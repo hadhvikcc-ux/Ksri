@@ -9,6 +9,15 @@
 <body>
 <div id="phone">
 
+  <!-- Shown while boot waits for Firebase Auth to restore a saved
+       session, so a returning user never sees the sign-in screen
+       flash up first (that looked like an auto log-off). -->
+  <div id="boot-loading" class="boot-loading hidden">
+    <div class="logo sm">K</div>
+    <p>Signing you in…</p>
+    <p class="tiny" style="opacity:.85">Checking your saved session — this takes a moment.</p>
+  </div>
+
   <!-- ============ AUTH / ONBOARDING ============ -->
   <div id="auth-screen" class="screen">
     <div class="auth-hero">
@@ -39,6 +48,9 @@
         <p id="email-link-note" class="tiny muted hidden">Sign-in links don't work inside the installed app — use your password below.</p>
         <button class="btn-outline" onclick="signInEmailPasswordFlow()">Sign in / Create account with password</button>
       </div>
+      <div class="auth-divider"><span>or</span></div>
+      <button class="btn-google" id="google-signin-btn" onclick="signInWithGoogleFlow()"><span class="google-g">G</span> Continue with Google</button>
+      <p class="tiny muted">Signs you in with your Gmail account — no password to type. On the installed app it uses your phone's Google account picker.</p>
       <div class="demo-otp demo-otp-big demo-only">Demo OTP for this build: <b class="demo-otp-code" id="demo-otp-signup">123456</b><br><span class="tiny">Use this code — no SMS is sent. It is the same code every time.</span></div>
       <button class="btn-primary" id="send-otp-btn" onclick="sendOtp()">Send OTP →</button>
       <button class="btn-outline demo-only" onclick="continueDemoAccount()">Continue with demo account →</button>

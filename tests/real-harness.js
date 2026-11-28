@@ -48,6 +48,8 @@ const ctx = {
     removeItem: (k) => { delete store[k]; }
   },
   CustomEvent: function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; },
+  // Fake FileReader for attachPhoto tests: files carry a _dataUrl.
+  FileReader: function () { this.readAsDataURL = (f) => { this.result = f._dataUrl || ''; if (this.onload) this.onload(); }; },
 };
 ctx.window = ctx;
 ctx.document = {
@@ -62,7 +64,7 @@ ctx.document = {
   createElement: () => makeEl('created'),
   addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
   documentElement: { style: {} },
-  body: { classList: { toggle: () => {}, add: () => {}, remove: () => {} } }
+  body: { classList: { toggle: () => {}, add: () => {}, remove: () => {} }, appendChild: () => {}, removeChild: () => {} }
 };
 ctx.window.addEventListener = (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); };
 ctx.window.dispatchEvent = (ev) => {
@@ -84,6 +86,7 @@ ctx.document.getElementById('demo-otp-signup');
 // ---- FAKE Firebase backend (same API surface as www/firebase.js) ----
 const fakeUser = { uid: 'u1', phoneNumber: '+919999999999', email: null };
 let linkEmailSaved = true; // whether the requesting email is in "localStorage"
+let googleNewUser = false; // whether the next Google sign-in is a brand-new user
 ctx.KsriFirebase = {
   ready: true,
   configured: true,
@@ -100,14 +103,32 @@ ctx.KsriFirebase = {
     ctx.KsriFirebase.user = fakeUser; return Promise.resolve(fakeUser);
   },
   completeEmailLinkWith: (email) => { calls.push(['completeEmailLinkWith', email]); linkEmailSaved = true; ctx.KsriFirebase.user = { uid: 'u1', email }; return Promise.resolve(ctx.KsriFirebase.user); },
-  createEmailAccount: (e, p) => { ctx.KsriFirebase.user = { uid: e === 'new@ksri.app' ? 'u9' : 'u1', email: e }; return Promise.resolve(ctx.KsriFirebase.user); },
+  createEmailAccount: (e, p) => {
+    if (e === 'wrongpass@ksri.app') { calls.push(['createEmailAccount', e]); return Promise.reject({ code: 'auth/email-already-in-use', message: 'Firebase: Error (auth/email-already-in-use).' }); }
+    ctx.KsriFirebase.user = { uid: e === 'new@ksri.app' ? 'u9' : 'u1', email: e }; return Promise.resolve(ctx.KsriFirebase.user);
+  },
   signInEmailPassword: (e, p) => {
     // Only the returning user can sign in; anyone else is "no account".
     if (e === 'returning@ksri.app') { ctx.KsriFirebase.user = { uid: 'u1', email: e }; calls.push(['signInEmailPassword', e]); return Promise.resolve(ctx.KsriFirebase.user); }
+    if (e === 'wrongpass@ksri.app') { calls.push(['signInEmailPassword', e]); return Promise.reject({ code: 'auth/invalid-credential', message: 'Firebase: Error (auth/invalid-credential).' }); }
     calls.push(['signInEmailPassword', e]); return Promise.reject({ code: 'auth/user-not-found', message: 'no user' });
   },
   signOut: () => { calls.push(['signOut']); ctx.KsriFirebase.user = null; return Promise.resolve(); },
-  upsertUserProfile: (p) => { calls.push(['upsertUserProfile', p.displayName]); return Promise.resolve(); },
+  // Google sign-in (Task 1): popup on web, ID-token bridge on native.
+  signInWithGoogle: () => {
+    calls.push(['signInWithGoogle']);
+    const uid = googleNewUser ? 'u9' : 'u1';
+    ctx.KsriFirebase.user = { uid, email: 'guser@gmail.com', displayName: 'G User' };
+    return Promise.resolve(ctx.KsriFirebase.user);
+  },
+  signInWithGoogleCredential: (idToken) => {
+    calls.push(['signInWithGoogleCredential', idToken]);
+    if (!idToken) return Promise.reject(new Error('Google sign-in did not return an ID token.'));
+    const uid = googleNewUser ? 'u9' : 'u1';
+    ctx.KsriFirebase.user = { uid, email: 'guser@gmail.com', displayName: 'G User' };
+    return Promise.resolve(ctx.KsriFirebase.user);
+  },
+  upsertUserProfile: (p) => { calls.push(['upsertUserProfile', p.displayName, p.email]); return Promise.resolve(); },
   getUserProfile: (uid) => Promise.resolve(uid === 'u2'
     ? { uid: 'u2', displayName: 'Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi' }
     : uid === 'u9' ? null // brand-new user: no Firestore profile yet
@@ -127,7 +148,16 @@ ctx.KsriFirebase = {
     return () => {};
   },
   stopAllListeners: () => {},
-  sendChatMessage: (chatId, text, extra) => { calls.push(['sendChatMessage', chatId, text]); return Promise.resolve(); },
+  sendChatMessage: (chatId, text, extra) => { calls.push(['sendChatMessage', chatId, text, extra && extra.type]); return Promise.resolve(); },
+  // ---- Real 1:1 calls (WebRTC signalling) ----
+  createCall: (peerUid, type, offer) => { calls.push(['createCall', peerUid, type]); return Promise.resolve('call_123'); },
+  answerCall: (callId, answer) => { calls.push(['answerCall', callId, answer && answer.type]); return Promise.resolve(); },
+  declineCall: (callId) => { calls.push(['declineCall', callId]); return Promise.resolve(); },
+  endCall: (callId) => { calls.push(['endCall', callId]); return Promise.resolve(); },
+  listenToCall: (callId, cb) => { ctx._callDocCb = cb; return () => {}; },
+  listenForIncomingCalls: (cb) => { ctx._incomingCb = cb; return () => {}; },
+  sendIceCandidate: (callId, candidate) => { calls.push(['sendIceCandidate', callId]); return Promise.resolve(true); },
+  listenToIceCandidates: (callId, cb) => { ctx._iceCb = cb; return () => {}; },
   markChatRead: (chatId) => { calls.push(['markChatRead', chatId]); return Promise.resolve(); },
   setTyping: () => {},
   reactToMessage: () => Promise.resolve(),
@@ -138,6 +168,11 @@ ctx.KsriFirebase = {
 };
 
 run('www/app.js');
+
+// Boot waits up to 6s for Auth to restore a session in production;
+// the harness shortens that wait so the boot assertions can run at
+// once (KSRI_AUTH_WAIT_MS is a test override only).
+ctx.KSRI_AUTH_WAIT_MS = 5;
 
 (async () => {
   // Boot: DOMContentLoaded, then the firebase-ready event.
@@ -287,6 +322,218 @@ run('www/app.js');
   await sleep(10);
   check('saved-email link completes', ctx.KsriFirebase.user && ctx.KsriFirebase.user.uid === 'u1');
   check('saved-email link user enters app', !els['app-screen']._cls.has('hidden'));
+
+  // ---- Real 1:1 calls (WebRTC signalling, item 4) ----
+  // Fake WebRTC: a stub peer connection + a stub media stream.
+  const fakeTrack = { enabled: true, kind: 'video', stop() {} };
+  const videoSender = { track: fakeTrack, replaced: [], replaceTrack(t) { this.replaced.push(t); this.track = t; return Promise.resolve(); } };
+  class FakePC {
+    constructor(config) { this.config = config; this.tracks = []; this.ice = []; this.closed = false; }
+    addTrack(t) { this.tracks.push(t); }
+    getSenders() { return [videoSender]; }
+    createOffer() { return Promise.resolve({ type: 'offer', sdp: 'fake-offer' }); }
+    createAnswer() { return Promise.resolve({ type: 'answer', sdp: 'fake-answer' }); }
+    setLocalDescription(d) { this.localDescription = d; return Promise.resolve(); }
+    setRemoteDescription(d) { this.remoteDescription = d; return Promise.resolve(); }
+    addIceCandidate(c) { this.ice.push(c); return Promise.resolve(); }
+    close() { this.closed = true; }
+  }
+  const fakeStream = { getTracks: () => [fakeTrack], getAudioTracks: () => [fakeTrack], getVideoTracks: () => [fakeTrack] };
+  ctx.RTCPeerConnection = FakePC;
+  ctx.navigator.mediaDevices = { getUserMedia: () => Promise.resolve(fakeStream) };
+  // Outgoing: startCall on a real 1:1 chat routes to WebRTC, not the sim.
+  ctx.startCall('Friend', 'voice');
+  await sleep(20);
+  check('real call creates a Firestore call invite', calls.some((c) => c[0] === 'createCall' && c[1] === 'u2' && c[2] === 'voice'));
+  check('real call screen shows Calling', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Calling') !== -1);
+  check('real call has a peer connection', !!ctx.realCall && !!ctx.realCall.pc);
+  // Callee answers: the call doc flips to connected with an answer.
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  check('answer sets the remote description', ctx.realCall && ctx.realCall.pc.remoteDescription && ctx.realCall.pc.remoteDescription.sdp === 'fake-answer');
+  check('call marked connected on answer', ctx.realCall && ctx.realCall.connected === true);
+  const pcOut = ctx.realCall.pc;
+  const callsBefore = ctx.state.calls.length;
+  ctx.endRealCall();
+  await sleep(10);
+  check('endRealCall signals Firestore', calls.some((c) => c[0] === 'endCall' && c[1] === 'call_123'));
+  check('call screen hidden after end', els['call-screen']._cls.has('hidden'));
+  check('call history entry added', ctx.state.calls.length === callsBefore + 1 && ctx.state.calls[0].name === 'Friend');
+  check('peer connection closed', pcOut.closed === true && ctx.realCall === null);
+  // Incoming: prompt, accept (answers the offer), decline.
+  ctx._incomingCb([{ _id: 'call_9', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(10);
+  check('incoming call prompt shown', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming voice call') !== -1);
+  ctx.acceptRealCall('call_9', 'voice');
+  await sleep(20);
+  ctx._callDocCb({ _id: 'call_9', from: 'u2', to: 'u1', type: 'voice', status: 'ringing', offer: { type: 'offer', sdp: 'fake-offer' } });
+  await sleep(20);
+  check('accept answers with an SDP answer', calls.some((c) => c[0] === 'answerCall' && c[1] === 'call_9' && c[2] === 'answer'));
+  check('accepted call connected', ctx.realCall && ctx.realCall.connected === true);
+  ctx.endRealCall();
+  await sleep(10);
+  check('accepted call ended cleanly', ctx.realCall === null);
+  ctx._incomingCb([{ _id: 'call_10', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(10);
+  ctx.declineRealCall('call_10');
+  check('decline signals Firestore', calls.some((c) => c[0] === 'declineCall' && c[1] === 'call_10'));
+  check('declined call logged as missed', ctx.state.calls[0].dir === 'missed');
+
+  // ---- Real screen sharing in a live 1:1 video call (Task 2) ----
+  // getDisplayMedia returns a screen stream; the screen track must
+  // REPLACE the camera track on the peer connection's video sender.
+  const screenTrack = { kind: 'video', stop() { screenTrack.stopped = true; }, onended: null };
+  const screenStream = { getVideoTracks: () => [screenTrack], getTracks: () => [screenTrack] };
+  let gdmCalls = 0;
+  ctx.navigator.mediaDevices.getDisplayMedia = () => { gdmCalls++; return Promise.resolve(screenStream); };
+  ctx.startCall('Friend', 'video');
+  await sleep(20);
+  check('real video call created for sharing', calls.some((c) => c[0] === 'createCall' && c[1] === 'u2' && c[2] === 'video'));
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  check('video call connected before sharing', ctx.realCall && ctx.realCall.connected === true);
+  ctx.toggleRealCallScreenShare();
+  await sleep(10);
+  check('share replaced the camera track on the sender', videoSender.replaced[0] === screenTrack);
+  check('call marked as sharing the screen', ctx.realCall && ctx.realCall.sharingScreen === true);
+  check('local preview shows the shared screen', els['local-video'].srcObject === screenStream);
+  // Stop: the camera track comes back on the same sender.
+  ctx.toggleRealCallScreenShare();
+  await sleep(10);
+  check('stop restored the camera track', videoSender.replaced[1] === fakeTrack);
+  check('call no longer sharing', ctx.realCall && ctx.realCall.sharingScreen === false);
+  check('local preview back to the camera', els['local-video'].srcObject === fakeStream);
+  // Share again, then end the call: the screen tracks must stop too.
+  ctx.toggleRealCallScreenShare();
+  await sleep(10);
+  ctx.endRealCall();
+  await sleep(10);
+  check('ending the call stops the screen track', screenTrack.stopped === true);
+  // Voice calls have no video sender: Share says so plainly and
+  // never opens the picker.
+  const gdmBefore = gdmCalls;
+  ctx.startCall('Friend', 'voice');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  ctx.toggleRealCallScreenShare();
+  await sleep(10);
+  check('voice-call share explains it needs a video call', (els['toast'].textContent || '').indexOf('Start a video call to share your screen') !== -1);
+  check('voice-call share never opened the picker', gdmCalls === gdmBefore);
+  ctx.endRealCall();
+  await sleep(10);
+
+  // ---- Photo compression + attach (item 7) ----
+  check('estimateDataUrlBytes counts base64', ctx.estimateDataUrlBytes('data:image/jpeg;base64,' + 'A'.repeat(1200)) === 900);
+  check('scaledDimensions caps the long side', (() => { const d = ctx.scaledDimensions(4000, 3000, 1280); return d.width === 1280 && d.height === 960; })());
+  check('nextCompressionQuality steps down', ctx.nextCompressionQuality(0.9) === 0.75 && ctx.nextCompressionQuality(0.4) === null);
+  // Small photo: sent straight through to Firestore as an image message.
+  const sentBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image').length;
+  ctx.attachPhoto({ target: { files: [{ _dataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(100) }], value: 'x' } });
+  await sleep(10);
+  check('small photo sent as image message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image').length === sentBefore + 1);
+  // Huge photo, no canvas in this harness: refused with a plain sentence.
+  ctx.attachPhoto({ target: { files: [{ _dataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(2000000) }], value: 'x' } });
+  await sleep(10);
+  check('oversize photo refused plainly', (els['toast'].textContent || '').indexOf('still too large after compression') !== -1);
+  check('oversize photo not sent', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image').length === sentBefore + 1);
+
+  // ---- Save a shared photo (item 6) ----
+  ctx.getChat('dm_u1_u2').messages.push({ id: 'img1', from: 'u2', text: '📷 Photo', time: Date.now(), type: 'image', dataUrl: 'data:image/jpeg;base64,AAAA', ticks: 2, starred: false, reactions: {} });
+  ctx.renderMessages();
+  check('image message shows a Save button', (els['messages'].innerHTML || '').indexOf('Save photo') !== -1);
+  // Web (no Capacitor here): anchor download.
+  ctx.saveSharedPhoto('img1');
+  check('web save downloads the photo', els['toast'].textContent === 'Photo downloaded');
+  // Native: stub Capacitor Filesystem + Share.
+  ctx.Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: {
+      Filesystem: { writeFile: (o) => { calls.push(['fsWriteFile', o.path, o.directory]); return Promise.resolve({ uri: 'file:///cache/' + o.path }); } },
+      Share: { share: (o) => { calls.push(['shareFiles', o.files[0]]); return Promise.resolve(); } }
+    }
+  };
+  ctx.saveSharedPhoto('img1');
+  await sleep(10);
+  check('native save writes to cache', calls.some((c) => c[0] === 'fsWriteFile' && c[1].indexOf('ksri-photo-') === 0 && c[2] === 'CACHE'));
+  check('native save opens the share sheet', calls.some((c) => c[0] === 'shareFiles' && c[1].indexOf('file:///cache/ksri-photo-') === 0));
+  check('native save toast guides the user', els['toast'].textContent === 'Photo shared — pick Photos or Files to save it');
+  delete ctx.Capacitor;
+
+  // ---- Late-restored session (items 1+8) ----
+  ctx.logout();
+  ctx.ksriConfirmYes();
+  check('signed out, auth screen shown', !els['auth-screen']._cls.has('hidden'));
+  // The session restores late (after boot decided): the auth event must
+  // bring the user straight back in, not leave them on sign-in.
+  ctx.KsriFirebase.user = fakeUser;
+  ctx.window.dispatchEvent(new ctx.CustomEvent('ksri-firebase-auth', { detail: { uid: 'u1' } }));
+  await sleep(20);
+  check('late auth event enters the app', !els['app-screen']._cls.has('hidden'));
+  check('late auth does not show sign-in', els['auth-screen']._cls.has('hidden'));
+
+  // ---- Wrong password (item 5) ----
+  ctx.logout();
+  ctx.ksriConfirmYes();
+  ctx.document.getElementById('id-input').value = 'wrongpass@ksri.app';
+  ctx.document.getElementById('email-password').value = 'wrongpassword';
+  ctx.signInEmailPasswordFlow();
+  await sleep(20);
+  check('wrong password says so plainly', els['id-error'].textContent === 'Wrong password for that email.');
+  check('wrong password shows no profile setup', els['step-profile']._cls.has('hidden'));
+  check('wrong password does not sign in', !ctx.KsriFirebase.user);
+
+  // ---- Sign in with Google, no password (Task 1) ----
+  // Web popup path (the fake stands in for signInWithPopup).
+  ctx.logout();
+  ctx.ksriConfirmYes();
+  ctx.signInWithGoogleFlow();
+  await sleep(20);
+  check('google popup sign-in called', calls.some((c) => c[0] === 'signInWithGoogle'));
+  check('returning google user enters app directly', !els['app-screen']._cls.has('hidden'));
+  check('returning google user skips profile step', els['step-profile']._cls.has('hidden'));
+  // New Google user: profile setup with the Google name prefilled.
+  ctx.logout();
+  ctx.ksriConfirmYes();
+  googleNewUser = true;
+  els['profile-name'].value = ''; // fresh profile screen (an earlier test typed a name here)
+  ctx.signInWithGoogleFlow();
+  await sleep(20);
+  check('new google user sees profile setup', !els['step-profile']._cls.has('hidden'));
+  check('new google user name prefilled from Google', els['profile-name'].value === 'G User');
+  ctx.finishRegistration();
+  await sleep(20);
+  check('new google user profile stores the google email', calls.some((c) => c[0] === 'upsertUserProfile' && c[1] === 'G User' && c[2] === 'guser@gmail.com'));
+  check('new google user enters app after setup', !els['app-screen']._cls.has('hidden'));
+  googleNewUser = false;
+  // Native path: the plugin's ID token is bridged into the JS SDK.
+  ctx.logout();
+  ctx.ksriConfirmYes();
+  ctx.Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: { FirebaseAuthentication: { signInWithGoogle: () => Promise.resolve({ credential: { idToken: 'native-tok-1' } }) } }
+  };
+  ctx.signInWithGoogleFlow();
+  await sleep(20);
+  check('native google id token bridged', calls.some((c) => c[0] === 'signInWithGoogleCredential' && c[1] === 'native-tok-1'));
+  check('native google user enters app', !els['app-screen']._cls.has('hidden'));
+  // Native plugin missing (older APK): plain sentence, no sign-in.
+  ctx.logout();
+  ctx.ksriConfirmYes();
+  ctx.Capacitor = { isNativePlatform: () => true };
+  ctx.signInWithGoogleFlow();
+  await sleep(20);
+  check('missing native plugin explains plainly', (els['id-error'].textContent || '').indexOf('not set up in this build yet') !== -1);
+  check('missing native plugin does not sign in', !ctx.KsriFirebase.user);
+  // Native cancel: plain sentence.
+  ctx.Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: { FirebaseAuthentication: { signInWithGoogle: () => Promise.reject(new Error('The user canceled the sign-in flow')) } }
+  };
+  ctx.signInWithGoogleFlow();
+  await sleep(20);
+  check('cancelled google sign-in says so plainly', els['id-error'].textContent === 'Google sign-in was cancelled.');
+  delete ctx.Capacitor;
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

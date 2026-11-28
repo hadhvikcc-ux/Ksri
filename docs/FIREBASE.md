@@ -34,6 +34,9 @@ see "Free-tier limits" at the end).
    - **Email link (passwordless sign-in)** → Enable → Save. (Tap-a-link
      sign-in. Firebase does **not** send 6-digit codes by email — email
      sign-in is by link or by password. There is no fake email OTP.)
+   - **Google** → Enable → Save. ("Continue with Google" — Gmail
+     sign-in with no password. See "Sign in with Google" below for the
+     extra Android setup: registering the app + SHA-1 + google-services.json.)
 3. Still in Authentication → **Settings → Authorized domains**: leave
    the defaults. If you later use a custom web domain for Ksri, add it
    here.
@@ -151,24 +154,116 @@ Note the exact wording — it tells you what to fix.
   the link works, but open it on the **same browser/device that
   requested it**; if the email was not saved there, the app asks you to
   type the email and finishes sign-in with it instead of failing.
-- **Returning users go straight in.** After logout, signing in again
-  (phone SMS or email + password) takes you directly to your chats —
-  profile setup (name/bio) is first-time only. Your account and chats
-  live in Firebase, so they come back on any device.
-- **Photos / voice notes in real chats** are stored inside the message
-  (Firestore limit ~1 MB per message), so very large photos are
-  refused with a message. Full media uploads (Firebase Storage) are a
-  future step.
-- **Status, Channels, Calls, Ksri AI, translations and voice
-  transcripts** are still demo data in real mode — only accounts and
-  1:1/group chats are real. Calls between real phones need WebRTC
-  signalling, which is not built yet.
+- **Sessions stay signed in until you sign off.** The app sets
+  Firebase local persistence explicitly and waits for Auth to
+  restore the saved session at boot (a "Signing you in…" screen)
+  before deciding which screen to show — so a returning user is
+  never flashed the sign-in screen and never looks logged out.
+  Nothing in the app signs you out except the Log out button.
+- **Login errors are one plain sentence.** A failed sign-in shows
+  e.g. "Wrong email or password." — never a raw code like
+  `auth/invalid-credential` and never a technical SDK message. Error
+  toasts wrap to fit the screen and stay visible for 6 seconds.
+- **Mic / camera permissions (installed app).** Calls, voice notes
+  and video need the Android permissions `CAMERA`, `RECORD_AUDIO`
+  and `MODIFY_AUDIO_SETTINGS`, which the CI build injects into
+  `AndroidManifest.xml` (see `.github/workflows/android.yml`). If a
+  permission is denied, the app tells you exactly which setting to
+  open (Android Settings → Apps → Ksri → Permissions) instead of
+  failing silently. If you installed an older APK, install the
+  newest build — it declares the permissions.
+- **Real 1:1 calls (voice/video).** Calls between two signed-in
+  phones are real WebRTC: Firestore only carries the invite
+  (offer/answer) and ICE candidates in the `calls` collection (see
+  `firestore.rules`); the audio/video is peer-to-peer via public
+  STUN servers, so both phones need internet. Group calls are still
+  simulated. Calls need the mic/camera permissions above.
+- **Photos / voice notes in real chats** are stored inside the
+  message (Firestore limit ~1 MB per message). Photos are now
+  compressed on the phone first (downscaled to 1280px, JPEG quality
+  stepped down) so most photos fit; if one still does not fit, the
+  app says so plainly instead of failing silently. Full media
+  uploads (Firebase Storage) are a future step.
+- **Saving a photo someone sent:** tap a photo (or long-press →
+  Save photo). On the installed app it is written to the cache and
+  the system share sheet opens — pick Photos or Files to save it to
+  the gallery. On the web it downloads directly.
+- **Status, Channels, Ksri AI, translations and voice transcripts**
+  are still demo data in real mode — only accounts, 1:1/group chats
+  and 1:1 calls are real.
 - **Notifications:** there is no push-notification server yet, so a
   message on a phone that is not open in the app will not buzz. In-app
   reminders and the 1-day-before planner reminders still work.
 - **Deleting the app / clearing data** signs you out locally; your
   account and chats stay in Firebase and come back when you sign in
   again on any device.
+
+## Sign in with Google ("Continue with Google", no password)
+
+The sign-in screen has a **"Continue with Google"** button. It signs
+you in with your Gmail account — the Google account picker appears,
+you pick the account, and you are in. No password is typed, and a new
+Google user is asked for a display name once (prefilled from the
+Google account); a returning Google user goes straight into chats.
+
+How it works under the hood:
+
+- **Web / preview:** a Firebase popup (`signInWithPopup`). The page's
+  domain must be on **Authentication → Settings → Authorized
+  domains** — the preview's hosted domain is NOT on that list, so
+  Google sign-in from the preview fails with a plain "this web
+  address is not allowed" message until the domain is added there.
+- **Installed Android app:** popups cannot complete from a `file://`
+  page, so the app uses the **native** Google account picker
+  (`@capacitor-firebase/authentication` v8.6.0, Capacitor 8) and
+  bridges the returned ID token into the JS SDK with
+  `signInWithCredential`. The rest of the app (session, chats, calls)
+  then works exactly as for any other sign-in.
+
+**One-time console setup for Android** (do this once; the web popup
+needs nothing beyond enabling Google above):
+
+1. **Register the Android app.** Firebase console → gear icon →
+   Project settings → Your apps → **Add app → Android**. Package
+   name: **`com.hadhvik.ksri`**. App nickname: `Ksri Android` →
+   Register app.
+2. **Add the SHA-1 fingerprint.** On the same page, under "SHA
+   certificate fingerprints", click **Add fingerprint** and paste:
+   **`12:B6:52:C3:1B:05:EC:24:8B:AF:57:4D:1E:5A:3F:68:B5:FB:3E:18`**
+   (SHA-256, if asked: `D9:69:EF:55:81:C9:00:A0:4D:89:39:B4:81:6F:7E:2C:F7:FF:27:57:EA:A6:87:5C:25:39:DA:0B:85:03:1C:A4`).
+   This is the fingerprint of the **fixed debug keystore**
+   `android-debug.keystore` at the repo root — every CI debug APK is
+   signed with it, so the fingerprint never changes (the old CI
+   builds used a fresh runner keystore each time, whose SHA-1 changed
+   on every build — Google sign-in would have failed on the next
+   build). The keystore is debug-only; its password is `ksri-debug`
+   (documented here and in the CI workflow). Never use it for a
+   release build, and never commit a release keystore.
+3. **Download `google-services.json`.** Still on that page, download
+   the file and put it at **`config/google-services.json`** in the
+   repo (see `config/README.md`), then push it. The Android CI
+   workflow copies it into `android/app/` before building. **Until
+   this file is in the repo, the APK still builds, but the native
+   Google button fails on the phone** (CI prints a warning).
+4. **Replace `.github/workflows/android.yml`** with the latest version
+   from the repo (it now injects the Google plugin config
+   `rgcfaIncludeGoogle`, copies `google-services.json`, and signs the
+   debug APK with the fixed keystore). Then push — the next Android
+   build includes Google sign-in.
+
+In **demo mode** (no Firebase) the Google button does not fake an
+account: it explains that Google sign-in needs the real app with
+internet and offers the demo account instead.
+
+## Screen sharing
+
+Real screen sharing works in a **desktop browser** (getDisplayMedia)
+inside a live 1:1 video call: tap 🖥️ Share in the call and the other
+phone sees your screen; stopping restores your camera. See
+`docs/SCREEN_SHARING.md` for the full status, including why the
+installed Android app cannot share for real yet (Android WebView has
+no screen capture) and what the app does instead (a short plain
+message before the call starts, plus the demo preview).
 
 ## Files involved
 

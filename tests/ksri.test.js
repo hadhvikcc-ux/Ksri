@@ -303,7 +303,7 @@ test('Real mode in app.js: mode detection + demo fallback', () => {
   assert.match(appJs, /Demo mode — no backend/);
   assert.match(appJs, /ksri-firebase-ready/);
   // Real auth flows exist; demo OTP path is untouched (see OTP test).
-  for (const s of ['sendPhoneCode', 'confirmPhoneCode', 'sendEmailLinkFlow', 'signInEmailPasswordFlow', 'completeEmailLink', 'upsertUserProfile', 'findUserByContact', 'ensureDM', 'startRealChats', 'listenToMyChats', 'listenToMessages', 'sendChatMessage', 'markChatRead', 'setTyping', 'openRealNewChat', 'searchRealUser', 'startRealChatWith', 'afterFirebaseAuth', 'stopRealChats', 'stopRealMessages']) {
+  for (const s of ['sendPhoneCode', 'confirmPhoneCode', 'sendEmailLinkFlow', 'signInEmailPasswordFlow', 'signInWithGoogleFlow', 'completeEmailLink', 'upsertUserProfile', 'findUserByContact', 'ensureDM', 'startRealChats', 'listenToMyChats', 'listenToMessages', 'sendChatMessage', 'markChatRead', 'setTyping', 'openRealNewChat', 'searchRealUser', 'startRealChatWith', 'afterFirebaseAuth', 'stopRealChats', 'stopRealMessages']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
   // Demo fallback: demo OTP + demo bypass still present, and demo chats
@@ -540,16 +540,25 @@ function makeAppEl(id) {
     _cls: cls
   };
 }
-function runAppJs(preloadedStore) {
+function runAppJs(preloadedStore, opts) {
   const vm = require('node:vm');
   const store = Object.assign({}, preloadedStore || {});
   const els = {};
   const listeners = {};
+  // With real timers, the app's top-level 20s reminder interval would
+  // keep the node event loop alive forever — track interval ids so the
+  // test can clear them (see the returned cleanup()).
+  const intervalIds = [];
   const ctx = {
     console,
-    // No-op timers: toast hides itself on a timer, but nothing under
-    // test needs a timer to fire — and this keeps the suite fast.
-    setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+    // No-op timers by default: toast hides itself on a timer, but
+    // nothing under test needs a timer to fire — and this keeps the
+    // suite fast. Pass { realTimers: true } for boot tests, where the
+    // auth-wait timeout must actually fire.
+    setTimeout: (opts && opts.realTimers) ? setTimeout : () => 0,
+    clearTimeout: (opts && opts.realTimers) ? clearTimeout : () => {},
+    setInterval: (opts && opts.realTimers) ? (fn, ms) => { const id = setInterval(fn, ms); intervalIds.push(id); return id; } : () => 0,
+    clearInterval: (opts && opts.realTimers) ? (id) => { clearInterval(id); const i = intervalIds.indexOf(id); if (i !== -1) intervalIds.splice(i, 1); } : () => {},
     Date, JSON, Math, Object, Array, Promise, RegExp, Error,
     navigator: {},
     location: { href: 'https://ksri.example/', protocol: 'https:' },
@@ -575,7 +584,11 @@ function runAppJs(preloadedStore) {
   // Simulate the hosted preview: scripts bundled in one IIFE scope, so
   // top-level declarations are NOT window globals unless published.
   vm.runInContext('(function(){\n' + appJs + '\n})();', ctx, { filename: 'app.js (IIFE-wrapped)' });
-  return { ctx, els, store, el: (id) => ctx.document.getElementById(id) };
+  return {
+    ctx, els, store, el: (id) => ctx.document.getElementById(id),
+    dispatch: (type, ev) => { (listeners[type] || []).forEach((fn) => fn(ev || { type, detail: null })); },
+    cleanup: () => { intervalIds.forEach((id) => clearInterval(id)); intervalIds.length = 0; }
+  };
 }
 
 test('signInEmailPasswordFlow: Firebase not ready takes the demo path', () => {
@@ -672,6 +685,8 @@ test('firebase.js adapter methods reject (not throw) when _fns is null', async (
   for (const [name, args] of [
     ['signInEmailPassword', ['a@b.co', 'password123']],
     ['createEmailAccount', ['a@b.co', 'password123']],
+    ['signInWithGoogle', []],
+    ['signInWithGoogleCredential', ['tok123']],
     ['sendEmailLink', ['a@b.co']],
     ['completeEmailLinkWith', ['a@b.co']],
     ['completeEmailLink', []],
@@ -706,4 +721,504 @@ test('corrupt saved state is repaired instead of crashing', () => {
   assert.match(appJs, /if \(!Array\.isArray\(state\.chats\)\) state\.chats = seed\(\)\.chats;/);
   assert.match(appJs, /if \(!state\.settings \|\| typeof state\.settings !== 'object'\)/);
   assert.match(appJs, /\(chat\.messages \|\| \[\]\)\.filter/);
+});
+
+/* ---------- 8-problem fix pass (2026-11-28) ---------- */
+
+test('login errors: invalid-credential maps plainly; raw SDK text is never shown', () => {
+  // The user's live complaint on the installed APK: the login error was
+  // "something message unreadable". Two causes: auth/invalid-credential
+  // was missing from the friendly map, so the raw SDK string
+  // "Firebase: Error (auth/invalid-credential)." was shown — and the
+  // fallback returned raw err.message for any unmapped code.
+  const vm = require('node:vm');
+  const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  const ctx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
+  ctx.window = ctx;
+  ctx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(fbSrc, ctx, { filename: 'firebase.js' });
+  const FB = ctx.KsriFirebase;
+  assert.equal(FB.friendlyAuthError({ code: 'auth/invalid-credential' }), 'Wrong email or password. Please try again — or create an account if you are new here.');
+  assert.equal(FB.friendlyAuthError({ code: 'auth/user-not-found' }), 'No account with that email. Create one with a password first.');
+  // Unknown auth code carrying a raw SDK message -> one plain sentence.
+  const unknown = FB.friendlyAuthError({ code: 'auth/operation-not-allowed', message: 'Firebase: Error (auth/operation-not-allowed).' });
+  assert.equal(unknown, 'Sign-in failed. Check your details and try again.');
+  assert.doesNotMatch(unknown, /Firebase|auth\//);
+  // Raw message without a code -> wrapper stripped, never shown raw.
+  const stripped = FB.friendlyAuthError({ message: 'Firebase: Error (auth/network-request-failed).' });
+  assert.doesNotMatch(stripped, /Firebase:/);
+  // Garbage in -> one plain sentence out, never "[object Object]".
+  assert.equal(FB.friendlyAuthError({}), 'Sign-in failed. Please try again.');
+  assert.equal(FB.friendlyAuthError({ message: '[object Object]' }), 'Sign-in failed. Please try again.');
+  // Sessions: persistence is set explicitly on init (item 1/8).
+  assert.match(fbSrc, /setPersistence\(F\._auth, authMod\.browserLocalPersistence\)/);
+});
+
+test('toast: a second toast is not hidden by the first timer; errors stay readable', () => {
+  // Second cause of "unreadable": every toast() started a fresh 2.2s
+  // timer and never cleared the previous one, so an earlier toast's
+  // timer hid a later error toast almost instantly. And the toast CSS
+  // was white-space:nowrap with no max-width, so a long error ran off
+  // both edges of the phone screen and could not be read at all.
+  assert.match(appJs, /if \(toastTimer\) clearTimeout\(toastTimer\);/);
+  assert.match(appJs, /function toastError\(msg\) \{ toast\(msg, 6000\); \}/);
+  assert.match(appJs, /ms \|\| 3500/);
+  assert.doesNotMatch(css, /\.toast\{[^}]*white-space:\s*nowrap/);
+  assert.match(css, /\.toast\{[^}]*max-width:\s*calc\(100% - 32px\)/);
+  assert.match(css, /\.toast\{[^}]*white-space:\s*normal/);
+  assert.match(css, /\.error\{[^}]*font-size:\s*14px/);
+});
+
+test('signInEmailPasswordFlow: wrong password says so, never the create-account error', async () => {
+  const { ctx, el, dispatch } = runAppJs();
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let createCalled = false;
+  ctx.KsriFirebase = {
+    ready: true, user: null, _fns: {},
+    friendlyAuthError: (e) => {
+      const map = {
+        'auth/invalid-credential': 'Wrong email or password. Please try again — or create an account if you are new here.',
+        'auth/email-already-in-use': 'An account with that email already exists — sign in with your password instead.',
+        'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.'
+      };
+      return map[(e && e.code) || ''] || ((e && e.message) || 'error');
+    },
+    signInEmailPassword: () => Promise.reject({ code: 'auth/invalid-credential', message: 'Firebase: Error (auth/invalid-credential).' }),
+    createEmailAccount: () => { createCalled = true; return Promise.reject({ code: 'auth/email-already-in-use', message: 'Firebase: Error (auth/email-already-in-use).' }); }
+  };
+  // Flip the app into real mode via the ready event (firebaseReady is
+  // a module var in the IIFE run, so only the event can set it).
+  dispatch('ksri-firebase-ready', { type: 'ksri-firebase-ready', detail: { ready: true, configured: true } });
+  // Establish the method step first, so "did not advance to profile"
+  // is observable in the stub DOM (elements start with no classes).
+  ctx.showStep('step-method');
+  el('id-input').value = 'returning@ksri.app';
+  el('email-password').value = 'wrongpassword';
+  ctx.signInEmailPasswordFlow();
+  await sleep(20);
+  assert.equal(createCalled, true, 'invalid-credential still tries creating (unknown email case)');
+  assert.equal(el('id-error').textContent, 'Wrong password for that email.');
+  assert.ok(!el('id-error')._cls.has('hidden'), 'error is shown');
+  assert.ok(el('step-profile')._cls.has('hidden'), 'no profile setup for a wrong password');
+  // A rate-limit error must NOT attempt account creation at all.
+  createCalled = false;
+  ctx.KsriFirebase.signInEmailPassword = () => Promise.reject({ code: 'auth/too-many-requests', message: 'too many' });
+  ctx.signInEmailPasswordFlow();
+  await sleep(20);
+  assert.equal(createCalled, false, 'no create-account attempt on a rate-limit error');
+  assert.match(el('id-error').textContent, /Too many attempts/);
+});
+
+test('stale login errors are cleared when the method or step changes', () => {
+  const { ctx, el } = runAppJs();
+  el('id-error').textContent = 'stale error';
+  el('id-error').classList.remove('hidden');
+  ctx.setMethod('email');
+  assert.equal(el('id-error').textContent, '');
+  assert.ok(el('id-error')._cls.has('hidden'), 'id error cleared on method switch');
+  el('otp-error').textContent = 'stale otp error';
+  el('otp-error').classList.remove('hidden');
+  ctx.showStep('step-method');
+  assert.equal(el('otp-error').textContent, '');
+  assert.ok(el('otp-error')._cls.has('hidden'), 'otp error cleared on step change');
+});
+
+test('boot waits for Auth; a saved session enters directly without sign-in', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const savedUser = { name: 'Test User', uid: 'u1', method: 'email', value: 'returning@ksri.app', joinedAt: 1, bio: '', color: '#25D366' };
+  const fakeFb = (user) => ({
+    ready: true, user,
+    friendlyAuthError: (e) => (e && e.message) || 'error',
+    getUserProfile: (uid) => Promise.resolve(uid === 'u1'
+      ? { uid: 'u1', displayName: 'Test User', phone: '', email: 'returning@ksri.app', avatarColor: '#25D366', bio: '' }
+      : null),
+    listenToMyChats: () => () => {},
+    listenForIncomingCalls: () => () => {}
+  });
+  // 1. Saved session: boot shows "Signing you in…", then enters directly.
+  const saved = runAppJs({ ksri_v1: JSON.stringify({ user: savedUser }) }, { realTimers: true });
+  saved.ctx.KSRI_AUTH_WAIT_MS = 10;
+  saved.ctx.KsriFirebase = fakeFb({ uid: 'u1', email: 'returning@ksri.app' });
+  saved.ctx.__ksriFirebaseSettled = true;
+  saved.dispatch('DOMContentLoaded');
+  assert.ok(saved.el('auth-screen')._cls.has('hidden'), 'sign-in screen not flashed while Auth restores');
+  await sleep(50);
+  assert.ok(saved.el('boot-loading')._cls.has('hidden'), 'loading hidden after boot decides');
+  assert.ok(!saved.el('app-screen')._cls.has('hidden'), 'saved session enters the app directly');
+  assert.ok(saved.el('auth-screen')._cls.has('hidden'), 'sign-in screen never shown for a saved session');
+  saved.cleanup();
+  // 2. No session: after the wait the sign-in screen shows.
+  const signedOut = runAppJs({}, { realTimers: true });
+  signedOut.ctx.KSRI_AUTH_WAIT_MS = 10;
+  signedOut.ctx.KsriFirebase = fakeFb(null);
+  signedOut.ctx.__ksriFirebaseSettled = true;
+  signedOut.dispatch('DOMContentLoaded');
+  await sleep(50);
+  assert.ok(!signedOut.el('auth-screen')._cls.has('hidden'), 'signed-out user sees the sign-in screen');
+  assert.ok(signedOut.el('app-screen')._cls.has('hidden'), 'app not entered without a session');
+  assert.ok(signedOut.el('boot-loading')._cls.has('hidden'), 'loading hidden after boot decides');
+  signedOut.cleanup();
+});
+
+test('real calls: Firestore signalling adapter + rules + STUN', async () => {
+  const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  for (const fn of ['createCall', 'answerCall', 'declineCall', 'endCall', 'listenToCall', 'listenForIncomingCalls', 'sendIceCandidate', 'listenToIceCandidates']) {
+    assert.match(fbSrc, new RegExp('F\\.' + fn + ' = function'), 'firebase.js has ' + fn);
+  }
+  assert.match(rules, /match \/calls\/\{callId\}/);
+  assert.match(rules, /match \/candidates\/\{candId\}/);
+  assert.match(appJs, /stun:stun\.l\.google\.com:19302/);
+  assert.match(appJs, /typeof RTCPeerConnection !== 'undefined'/);
+  assert.match(appJs, /function startRealCall\(chat, type, opts\)/);
+  assert.match(appJs, /function acceptRealCall\(callId, type\)/);
+  // Behavioural: create -> ringing doc; answer/end update it.
+  const vm = require('node:vm');
+  const store = {};
+  const fakeFs = {
+    collection: (db, ...parts) => ({ __path: parts.join('/') }),
+    doc: (db, ...parts) => ({ __path: parts.join('/') }),
+    addDoc: (ref, data) => { const id = 'call_1'; store[ref.__path + '/' + id] = data; return Promise.resolve({ id }); },
+    updateDoc: (ref, patch) => { Object.assign(store[ref.__path] || (store[ref.__path] = {}), patch); return Promise.resolve(); },
+    onSnapshot: (ref, cb) => { cb({ exists: () => !!store[ref.__path], data: () => store[ref.__path] || null, forEach: () => {} }); return () => {}; },
+    query: (ref) => ref,
+    where: () => ({}),
+    serverTimestamp: () => 'ts'
+  };
+  const ctx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
+  ctx.window = ctx;
+  ctx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(fbSrc, ctx, { filename: 'firebase.js' });
+  const FB = ctx.KsriFirebase;
+  FB._fns = { fs: fakeFs };
+  FB.user = { uid: 'u1' };
+  const id = await FB.createCall('u2', 'voice', { type: 'offer', sdp: 'x' });
+  assert.equal(id, 'call_1');
+  assert.equal(store['calls/call_1'].status, 'ringing');
+  assert.equal(store['calls/call_1'].from, 'u1');
+  assert.equal(store['calls/call_1'].to, 'u2');
+  await FB.answerCall('call_1', { type: 'answer', sdp: 'y' });
+  assert.equal(store['calls/call_1'].status, 'connected');
+  assert.equal(store['calls/call_1'].answer.sdp, 'y');
+  await FB.sendIceCandidate('call_1', { candidate: 'c1' });
+  assert.equal(store['calls/call_1/candidates/call_1'].from, 'u1');
+  await FB.endCall('call_1');
+  assert.equal(store['calls/call_1'].status, 'ended');
+  FB.user = null;
+  await assert.rejects(() => FB.createCall('u2', 'voice', null), /Sign in first/);
+});
+
+test('media permissions: denial explains which setting to open', async () => {
+  const { ctx } = runAppJs();
+  // No mediaDevices at all (stub navigator is {}).
+  await assert.rejects(() => ctx.requestMedia('audio'), /not available here/);
+  // Denied: the message names the setting, not the DOMException.
+  ctx.navigator.mediaDevices = { getUserMedia: () => Promise.reject({ name: 'NotAllowedError', message: 'Permission denied' }) };
+  await assert.rejects(() => ctx.requestMedia('audio'), /Android Settings → Apps → Ksri → Permissions/);
+  // No camera on the device.
+  ctx.navigator.mediaDevices = { getUserMedia: () => Promise.reject({ name: 'NotFoundError' }) };
+  await assert.rejects(() => ctx.requestMedia('video'), /No camera was found/);
+  assert.match(ctx.mediaDeniedMessage({ name: 'NotAllowedError' }, 'both'), /camera and microphone/);
+  // plainError delegates auth codes to the adapter (tested for real in
+  // the firebase.js vm test above) and sanitises everything else.
+  ctx.KsriFirebase = { friendlyAuthError: () => 'DELEGATED' };
+  assert.equal(ctx.plainError({ code: 'auth/invalid-credential', message: 'x' }), 'DELEGATED');
+  delete ctx.KsriFirebase;
+  assert.equal(ctx.plainError({ message: 'Missing or insufficient permissions.' }), 'You do not have access to that chat yet.');
+  assert.equal(ctx.plainError({}), 'Something went wrong. Please try again.');
+  assert.equal(ctx.plainError({ message: '[object Object]' }), 'Something went wrong. Please try again.');
+  assert.equal(ctx.plainError({ message: 'Firebase: Error (auth/unknown).' }), 'Something went wrong. Please try again.');
+});
+
+test('photo compression: pure helpers + oversize photos refused plainly', async () => {
+  const { ctx } = runAppJs();
+  assert.equal(ctx.estimateDataUrlBytes('data:image/jpeg;base64,' + 'A'.repeat(1200)), 900);
+  const d = ctx.scaledDimensions(4000, 3000, 1280);
+  assert.equal(d.width, 1280);
+  assert.equal(d.height, 960);
+  const d2 = ctx.scaledDimensions(800, 600, 1280);
+  assert.equal(d2.width, 800);
+  assert.equal(d2.height, 600);
+  assert.equal(ctx.nextCompressionQuality(0.9), 0.75);
+  assert.equal(ctx.nextCompressionQuality(0.4), null);
+  // Without a canvas (node) the original is returned untouched.
+  await new Promise((resolve) => ctx.compressImageDataUrl('data:image/jpeg;base64,' + 'A'.repeat(100), (out) => {
+    assert.ok(out.indexOf('A'.repeat(100)) !== -1);
+    resolve();
+  }));
+  assert.match(appJs, /This photo is still too large after compression/);
+  assert.match(appJs, /PHOTO_MAX_BYTES = 900000/);
+});
+
+test('safeMediaSrc: only base64 data URLs the app itself produces are rendered', () => {
+  const { ctx } = runAppJs();
+  // Valid: what FileReader / canvas compression produce.
+  assert.equal(ctx.safeMediaSrc('data:image/jpeg;base64,AAAA', 'image'), 'data:image/jpeg;base64,AAAA');
+  assert.equal(ctx.safeMediaSrc('data:image/png;base64,AAAA', 'image'), 'data:image/png;base64,AAAA');
+  assert.equal(ctx.safeMediaSrc('data:image/webp;base64,AAAA', 'image'), 'data:image/webp;base64,AAAA');
+  assert.equal(ctx.safeMediaSrc('data:image/gif;base64,AAAA', 'image'), 'data:image/gif;base64,AAAA');
+  assert.equal(ctx.safeMediaSrc('data:audio/mpeg;base64,AAAA', 'audio'), 'data:audio/mpeg;base64,AAAA');
+  // Invalid: everything else is refused, never rendered.
+  assert.equal(ctx.safeMediaSrc('x" onerror="alert(1)', 'image'), null);
+  assert.equal(ctx.safeMediaSrc('javascript:alert(1)', 'image'), null);
+  assert.equal(ctx.safeMediaSrc('data:text/html;base64,PHNjcmlwdD4=', 'image'), null);
+  assert.equal(ctx.safeMediaSrc('data:image/svg+xml;base64,PHN2Zz4=', 'image'), null);
+  assert.equal(ctx.safeMediaSrc('data:image/jpeg;base64,AA<AA', 'image'), null);
+  assert.equal(ctx.safeMediaSrc(null, 'image'), null);
+  assert.equal(ctx.safeMediaSrc('', 'image'), null);
+  assert.equal(ctx.safeMediaSrc('data:image/jpeg;base64,AAAA', 'audio'), null);
+  // A malicious image message from another user renders as unavailable, with no payload in the HTML.
+  const chat = { id: 'c1', isGroup: false, messages: [] };
+  const bad = { id: 'm1', from: 'attacker', text: '', time: Date.now(), type: 'image', dataUrl: 'x" onerror="alert(1)', ticks: 0, reactions: {} };
+  const html = ctx.messageHtml(chat, bad);
+  assert.doesNotMatch(html, /onerror|alert\(1\)/);
+  assert.match(html, /Photo unavailable/);
+  const good = { id: 'm2', from: 'friend', text: '', time: Date.now(), type: 'image', dataUrl: 'data:image/jpeg;base64,AAAA', ticks: 0, reactions: {} };
+  assert.match(ctx.messageHtml(chat, good), /<img class="attached"/);
+  const badVoice = { id: 'm3', from: 'attacker', text: '', time: Date.now(), type: 'voice', dataUrl: 'x" onerror="alert(1)', ticks: 0, reactions: {} };
+  assert.doesNotMatch(ctx.messageHtml(chat, badVoice), /onerror|alert\(1\)/);
+  assert.match(ctx.messageHtml(chat, badVoice), /Voice message unavailable/);
+});
+
+test('saveSharedPhoto: web download fallback + native Filesystem/Share path', async () => {
+  const { ctx, el } = runAppJs();
+  ctx.currentChatId = 'c-rahul';
+  const chat = ctx.getChat('c-rahul');
+  chat.messages.push({ id: 'img1', from: 'c-rahul', text: '📷 Photo', time: Date.now(), type: 'image', dataUrl: 'data:image/jpeg;base64,AAAA', ticks: 2, starred: false, reactions: {} });
+  ctx.renderMessages();
+  assert.match(el('messages').innerHTML, /Save photo/);
+  // Web (no Capacitor): anchor download -> toast.
+  ctx.saveSharedPhoto('img1');
+  assert.equal(el('toast').textContent, 'Photo downloaded');
+  // Native: stub Capacitor with Filesystem + Share.
+  const nativeCalls = [];
+  ctx.Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: {
+      Filesystem: { writeFile: (o) => { nativeCalls.push(['writeFile', o.path, o.directory]); return Promise.resolve({ uri: 'file:///cache/' + o.path }); } },
+      Share: { share: (o) => { nativeCalls.push(['share', o.files[0]]); return Promise.resolve(); } }
+    }
+  };
+  ctx.saveSharedPhoto('img1');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(nativeCalls.some((c) => c[0] === 'writeFile' && c[1].indexOf('ksri-photo-') === 0 && c[2] === 'CACHE'), 'writes to cache');
+  assert.ok(nativeCalls.some((c) => c[0] === 'share' && c[1].indexOf('file:///cache/ksri-photo-') === 0), 'shares the file for saving');
+  assert.equal(el('toast').textContent, 'Photo shared — pick Photos or Files to save it');
+  // Source shape: the plugins are Capacitor 8 deps, no vendored bundles.
+  assert.ok(pkg.dependencies['@capacitor/filesystem'], 'filesystem dep present');
+  assert.ok(pkg.dependencies['@capacitor/share'], 'share dep present');
+  assert.match(appJs, /getCapacitorPlugin\('Filesystem'\)/);
+  assert.match(appJs, /getCapacitorPlugin\('Share'\)/);
+});
+
+test('google sign-in: adapter popup + ID-token credential bridge (firebase.js)', async () => {
+  const vm = require('node:vm');
+  const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  const store = {};
+  const ctx = {
+    console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp,
+    location: { href: 'https://ksri.example/', protocol: 'https:' },
+    localStorage: {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; }
+    },
+    document: { getElementById: () => null },
+    CustomEvent: function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; },
+  };
+  ctx.window = ctx;
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(fbSrc, ctx, { filename: 'firebase.js' });
+  const FB = ctx.KsriFirebase;
+  // Error wording is one plain sentence, never the raw code.
+  assert.equal(FB.friendlyAuthError({ code: 'auth/popup-closed-by-user' }), 'Google sign-in was closed before it finished. Try again.');
+  assert.match(FB.friendlyAuthError({ code: 'auth/unauthorized-domain' }), /not allowed for Google sign-in/);
+  assert.doesNotMatch(FB.friendlyAuthError({ code: 'auth/popup-closed-by-user' }), /auth\//);
+  assert.match(FB.friendlyAuthError({ code: 'auth/account-exists-with-different-credential' }), /already registered with a different sign-in method/);
+  // Not initialised: reject, never throw (covered by the loop test too).
+  await assert.rejects(() => FB.signInWithGoogle(), /Firebase is not ready yet/);
+  await assert.rejects(() => FB.signInWithGoogleCredential('tok123'), /Firebase is not ready yet/);
+  // Stub the JS SDK auth surface the adapter bridges to.
+  let popupArgs = null, credArgs = null;
+  const fakeAuth = {
+    GoogleAuthProvider: class { static credential(idToken) { return { providerId: 'google.com', idToken }; } },
+    signInWithPopup: (auth, provider) => { popupArgs = { auth, provider }; return Promise.resolve({ user: { uid: 'gu1', email: 'g@gmail.com', displayName: 'G User' } }); },
+    signInWithCredential: (auth, cred) => { credArgs = { auth, cred }; return Promise.resolve({ user: { uid: 'gu1', email: 'g@gmail.com', displayName: 'G User' } }); }
+  };
+  FB._fns = { auth: fakeAuth };
+  await assert.rejects(() => FB.signInWithGoogleCredential(''), /did not return an ID token/);
+  const u = await FB.signInWithGoogle();
+  assert.equal(u.uid, 'gu1');
+  assert.equal(FB.user.uid, 'gu1', 'popup sign-in sets F.user like every other flow');
+  assert.ok(popupArgs.provider instanceof fakeAuth.GoogleAuthProvider, 'popup used a GoogleAuthProvider');
+  const u2 = await FB.signInWithGoogleCredential('tok123');
+  assert.equal(u2.uid, 'gu1');
+  assert.equal(credArgs.cred.idToken, 'tok123', 'native ID token bridged via GoogleAuthProvider.credential');
+  assert.equal(credArgs.cred.providerId, 'google.com');
+});
+
+test('google sign-in: button, demo explainer, web + native flows, plain errors', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // The button + wiring + repo-side setup are all present.
+  assert.match(indexHtml, /id="google-signin-btn"/);
+  assert.match(indexHtml, /Continue with Google/);
+  assert.match(indexHtml, /onclick="signInWithGoogleFlow\(\)"/);
+  assert.match(appJs, /signInWithGoogleFlow: signInWithGoogleFlow/);
+  assert.match(css, /\.btn-google/);
+  assert.equal(pkg.dependencies['@capacitor-firebase/authentication'], '8.6.0');
+  const capConfig = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8'));
+  assert.deepEqual(capConfig.plugins.FirebaseAuthentication.providers, ['google.com']);
+  assert.match(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), /!android-debug\.keystore/);
+  assert.ok(fs.existsSync(path.join(root, 'config', 'README.md')), 'config README for google-services.json');
+  assert.match(fs.readFileSync(path.join(root, 'docs', 'FIREBASE.md'), 'utf8'), /12:B6:52:C3:1B:05:EC:24:8B:AF:57:4D:1E:5A:3F:68:B5:FB:3E:18/);
+  assert.match(fs.readFileSync(path.join(root, 'docs', 'FIREBASE.md'), 'utf8'), /config\/google-services\.json/);
+
+  const googleFake = (opts) => {
+    const fake = {
+      ready: true, user: null,
+      friendlyAuthError: (e) => {
+        const map = {
+          'auth/popup-closed-by-user': 'Google sign-in was closed before it finished. Try again.',
+          'auth/unauthorized-domain': 'This web address is not allowed for Google sign-in yet. Add it in Firebase console → Authentication → Settings → Authorized domains.'
+        };
+        return map[(e && e.code) || ''] || ((e && e.message) || 'error');
+      },
+      getUserProfile: (uid) => Promise.resolve(opts.profile === undefined
+        ? { uid, displayName: 'G User', phone: '', email: 'guser@gmail.com', avatarColor: '#25D366', bio: '' }
+        : opts.profile),
+      upsertUserProfile: (p) => { opts.upserted = p; return Promise.resolve(); },
+      listenToMyChats: () => () => {},
+      listenForIncomingCalls: () => () => {}
+    };
+    /* Like the real adapter, a successful sign-in sets .user — the
+       app's enterAfterSignIn() reads window.KsriFirebase.user. */
+    if (opts.signInWithGoogle) fake.signInWithGoogle = (...args) => Promise.resolve(opts.signInWithGoogle(...args)).then((u) => { fake.user = u; return u; });
+    if (opts.signInWithGoogleCredential) fake.signInWithGoogleCredential = (...args) => Promise.resolve(opts.signInWithGoogleCredential(...args)).then((u) => { fake.user = u; return u; });
+    return fake;
+  };
+  const toRealMode = (t) => {
+    t.ctx.KsriFirebase = googleFake(t.fakeOpts);
+    t.dispatch('ksri-firebase-ready', { type: 'ksri-firebase-ready', detail: { ready: true, configured: true } });
+    t.ctx.showStep('step-method');
+    t.el('app-screen').classList.add('hidden'); // pre-condition: not in the app yet
+  };
+
+  // 1. Demo mode: no fake Google account — a modal explains it needs
+  //    the real app, and offers the demo account instead.
+  const demo = runAppJs();
+  demo.ctx.signInWithGoogleFlow();
+  assert.ok(!demo.el('modal')._cls.has('hidden'), 'demo Google explains instead of faking');
+  assert.match(demo.el('modal-card').innerHTML, /needs the real app/);
+  assert.match(demo.el('modal-card').innerHTML, /Continue with demo account/);
+
+  // 2. Web, returning Google user: straight into chats, no profile setup.
+  const web = runAppJs();
+  web.fakeOpts = { signInWithGoogle: () => Promise.resolve({ uid: 'u1', email: 'guser@gmail.com', displayName: 'G User' }) };
+  toRealMode(web);
+  web.ctx.signInWithGoogleFlow();
+  await sleep(20);
+  assert.ok(!web.el('app-screen')._cls.has('hidden'), 'returning Google user goes straight into chats');
+  assert.ok(web.el('step-profile')._cls.has('hidden'), 'returning Google user skips profile setup');
+
+  // 3. Web, new Google user: profile setup with the Google display
+  //    name prefilled, and the Google email stored on finish.
+  const fresh = runAppJs();
+  fresh.fakeOpts = { profile: null, signInWithGoogle: () => Promise.resolve({ uid: 'u9', email: 'guser@gmail.com', displayName: 'G User' }) };
+  toRealMode(fresh);
+  fresh.ctx.signInWithGoogleFlow();
+  await sleep(20);
+  assert.ok(!fresh.el('step-profile')._cls.has('hidden'), 'new Google user sees profile setup');
+  assert.equal(fresh.el('profile-name').value, 'G User', 'display name prefilled from the Google account');
+  fresh.ctx.finishRegistration();
+  await sleep(20);
+  assert.equal(fresh.fakeOpts.upserted.email, 'guser@gmail.com', 'profile stores the Google email');
+  assert.ok(!fresh.el('app-screen')._cls.has('hidden'), 'new Google user enters after setup');
+
+  // 4. Native (installed app): the plugin's ID token is bridged into
+  //    the JS SDK, and the user enters the app.
+  const native = runAppJs();
+  let bridgedToken = null;
+  native.fakeOpts = {
+    signInWithGoogleCredential: (idToken) => { bridgedToken = idToken; return Promise.resolve({ uid: 'u1', email: 'guser@gmail.com', displayName: 'G User' }); }
+  };
+  toRealMode(native);
+  native.ctx.Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: { FirebaseAuthentication: { signInWithGoogle: () => Promise.resolve({ credential: { idToken: 'tok123' } }) } }
+  };
+  native.ctx.signInWithGoogleFlow();
+  await sleep(20);
+  assert.equal(bridgedToken, 'tok123', 'native ID token bridged into the JS SDK');
+  assert.ok(!native.el('app-screen')._cls.has('hidden'), 'native Google user enters the app');
+
+  // 5. Native, plugin missing (older APK): one plain sentence, no crash.
+  const old = runAppJs();
+  old.fakeOpts = {};
+  toRealMode(old);
+  old.ctx.Capacitor = { isNativePlatform: () => true };
+  old.ctx.signInWithGoogleFlow();
+  await sleep(20);
+  assert.match(old.el('id-error').textContent, /not set up in this build yet/);
+  assert.ok(old.el('app-screen')._cls.has('hidden'), 'missing plugin does not sign anyone in');
+
+  // 6. Native cancel + web popup closed: plain sentences, no jargon.
+  const cancel = runAppJs();
+  cancel.fakeOpts = {};
+  toRealMode(cancel);
+  cancel.ctx.Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: { FirebaseAuthentication: { signInWithGoogle: () => Promise.reject({ message: 'The user canceled the sign-in flow' }) } }
+  };
+  cancel.ctx.signInWithGoogleFlow();
+  await sleep(20);
+  assert.equal(cancel.el('id-error').textContent, 'Google sign-in was cancelled.');
+
+  const popup = runAppJs();
+  popup.fakeOpts = { signInWithGoogle: () => Promise.reject({ code: 'auth/popup-closed-by-user', message: 'Firebase: Error (auth/popup-closed-by-user).' }) };
+  toRealMode(popup);
+  popup.ctx.signInWithGoogleFlow();
+  await sleep(20);
+  assert.equal(popup.el('id-error').textContent, 'Google sign-in was closed before it finished. Try again.');
+  assert.doesNotMatch(popup.el('id-error').textContent, /auth\//);
+});
+
+test('screen sharing: capability detection + pre-call unsupported path', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const { ctx, el } = runAppJs();
+  // No getDisplayMedia (Android WebView): unsupported, one plain
+  // sentence — never the raw API name alone.
+  ctx.navigator.mediaDevices = {};
+  const sup = ctx.getShareSupport();
+  assert.equal(sup.supported, false);
+  assert.match(sup.reason, /not available/);
+  assert.doesNotMatch(sup.reason, /getDisplayMedia/);
+  // With getDisplayMedia: supported.
+  ctx.navigator.mediaDevices = { getDisplayMedia: () => Promise.resolve({}) };
+  assert.equal(ctx.getShareSupport().supported, true);
+  // The reported bug: tapping Share in a chat started a call and
+  // failed mid-call with a long technical error. Now it is caught
+  // BEFORE the call starts, with the demo preview offered instead.
+  ctx.navigator.mediaDevices = {};
+  ctx.currentChatId = 'c-rahul';
+  el('call-screen').classList.add('hidden'); // pre-condition: no call in progress
+  ctx.startChatScreenShare();
+  assert.ok(!el('modal')._cls.has('hidden'), 'unsupported share shows the modal first');
+  assert.match(el('modal-card').innerHTML, /not available/);
+  assert.match(el('modal-card').innerHTML, /demo share/i);
+  assert.ok(el('call-screen')._cls.has('hidden'), 'no call started');
+  ctx.startCall('Rahul', 'video', { share: true });
+  assert.ok(el('call-screen')._cls.has('hidden'), 'startCall with share also refused before the call');
+  // Supported device: Share starts the call and the share tile.
+  const screenTrack = { kind: 'video', stop() {}, onended: null };
+  const screenStream = { getVideoTracks: () => [screenTrack], getTracks: () => [screenTrack] };
+  ctx.navigator.mediaDevices = { getDisplayMedia: () => Promise.resolve(screenStream) };
+  ctx.startChatScreenShare();
+  await sleep(20);
+  assert.ok(!el('call-screen')._cls.has('hidden'), 'supported share starts the call');
+  assert.match(el('share-tile').innerHTML, /sharing screen/);
 });

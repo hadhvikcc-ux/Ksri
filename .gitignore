@@ -17,5 +17,12 @@ android/.gradle/
 android/local.properties
 android/app/release/
 *.keystore
+# ...except the FIXED debug keystore for Ksri CI builds. The debug APK
+# is signed with this keystore on every CI run, so its SHA-1 never
+# changes — native Google Sign-In needs that stable SHA-1 registered
+# in the Firebase console. It is DEBUG-ONLY (password "ksri-debug",
+# documented in docs/FIREBASE.md); never use it for a release build,
+# and never commit a release keystore.
+!android-debug.keystore
 *.jks
 keystore.properties

@@ -143,5 +143,19 @@ ctx.ksriConfirmYes();
 check('logout clears user', ctx.state.user === null);
 check('auth screen shown after logout', !els['auth-screen']._cls.has('hidden'));
 
+// Google sign-in in demo mode: never fakes an account — it explains
+// Google needs the real app and offers the demo account instead.
+ctx.signInWithGoogleFlow();
+check('demo google explains instead of faking', !els['modal']._cls.has('hidden') && (els['modal-card'].innerHTML || '').indexOf('needs the real app') !== -1);
+check('demo google does not sign anyone in', ctx.state.user === null);
+ctx.closeModal();
+
+// Demo calls stay simulated (no Firebase, no WebRTC) — the call screen
+// still works end to end and logs history.
+ctx.startCall('Rahul Sharma', 'voice');
+check('demo call shows simulated call screen', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Calling') !== -1);
+ctx.endCall('Rahul Sharma', 'voice');
+check('demo call ends and adds history', els['call-screen']._cls.has('hidden') && ctx.state.calls[0].name === 'Rahul Sharma' && ctx.state.calls[0].dir === 'outgoing');
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

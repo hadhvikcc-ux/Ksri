@@ -20,6 +20,16 @@
  * - Firebase does NOT send 6-digit codes by email. Email sign-in is by
  *   sign-in LINK (tap the link in your inbox) or by email + password.
  *   There is deliberately no fake "email OTP" anywhere in this file.
+ * - Google sign-in: on the WEB it is a popup (signInWithPopup) and
+ *   needs the page's domain on Authentication → Settings → Authorized
+ *   domains. On the INSTALLED Android app (file://) popups cannot
+ *   complete, so the app signs in with the native Google account
+ *   picker (@capacitor-firebase/authentication) and bridges the ID
+ *   token in with signInWithCredential — see signInWithGoogleCredential.
+ *   That native path needs the Android app registered in the Firebase
+ *   console (package com.hadhvik.ksri + the SHA-1 of the fixed debug
+ *   keystore android-debug.keystore) and google-services.json copied
+ *   to config/google-services.json (see docs/FIREBASE.md).
  * - Email-link sign-in only works on the WEB (https). The installed
  *   Android app loads from a file:// URL, and a Firebase email link
  *   cannot complete back into a file:// page — the link opens in a
@@ -42,6 +52,11 @@
  *                                  (serverTimestamp), status: 'sent' |
  *                                  'delivered' | 'read', replyTo, reactions,
  *                                  edited, deleted, deletedFor: [uid] }
+ *   calls/{callId}               { from, to, type: 'voice'|'video',
+ *                                  status: 'ringing'|'connected'|
+ *                                  'declined'|'ended', offer, answer }
+ *     WebRTC signalling only — the media is peer-to-peer, never
+ *     stored. calls/{callId}/candidates/{id} carries ICE candidates.
  */
 'use strict';
 
@@ -89,6 +104,17 @@ window.KsriFirebase = (function () {
       F._fns = { app: appMod, auth: authMod, fs: fsMod };
       F._app = appMod.initializeApp(window.KSRI_FIREBASE_CONFIG);
       F._auth = authMod.getAuth(F._app);
+      /* Stay signed in until the user signs out: persist the session
+         in local storage explicitly. (The SDK default is local
+         persistence, but on a Capacitor WebView / file:// origin it
+         must not be left to chance — a session that silently failed
+         to restore looked like an "auto log-off".) Best effort: a
+         failure here must not block init. */
+      try {
+        if (authMod.setPersistence && authMod.browserLocalPersistence) {
+          authMod.setPersistence(F._auth, authMod.browserLocalPersistence).catch(function () { /* best effort */ });
+        }
+      } catch (e) { /* best effort */ }
       /* Offline persistence: chats keep working offline and sync later. */
       try {
         F._db = fsMod.initializeFirestore(F._app, {
@@ -129,14 +155,44 @@ window.KsriFirebase = (function () {
       'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
       'auth/user-not-found': 'No account with that email. Create one with a password first.',
       'auth/wrong-password': 'Wrong password for that email.',
+      /* Firebase SDK 13 returns auth/invalid-credential for BOTH a
+         wrong password and an unknown email. It was missing from this
+         map, so sign-in showed the raw SDK string
+         "Firebase: Error (auth/invalid-credential)." — jargon the user
+         cannot read. */
+      'auth/invalid-credential': 'Wrong email or password. Please try again — or create an account if you are new here.',
       'auth/invalid-email': 'That email address looks invalid.',
       'auth/email-already-in-use': 'An account with that email already exists — sign in with your password instead.',
       'auth/weak-password': 'Password must be at least 6 characters.',
       'auth/invalid-verification-id': 'Verification expired — ask for a new SMS code.',
       'auth/network-request-failed': 'No internet connection. Real sign-in needs internet; demo mode works offline.',
-      'ksri-need-email': 'We need the email address you used for the link — it was not saved on this device. Enter it and try again.'
+      'ksri-need-email': 'We need the email address you used for the link — it was not saved on this device. Enter it and try again.',
+      /* Google sign-in (popup on web, native account picker on Android). */
+      'auth/popup-closed-by-user': 'Google sign-in was closed before it finished. Try again.',
+      'auth/popup-blocked': 'Your browser blocked the Google sign-in window. Allow pop-ups for this page and try again.',
+      'auth/cancelled-popup-request': 'Google sign-in was cancelled. Try again.',
+      'auth/unauthorized-domain': 'This web address is not allowed for Google sign-in yet. Add it in Firebase console → Authentication → Settings → Authorized domains.',
+      'auth/operation-not-supported-in-this-environment': 'Google sign-in cannot open a pop-up here — use the installed app instead.',
+      'auth/account-exists-with-different-credential': 'That Google account is already registered with a different sign-in method. Sign in with that method first.',
+      'auth/credential-already-in-use': 'That Google account is already linked to another Ksri account.'
     };
-    return map[code] || ((err && err.message) || 'Sign-in failed. Please try again.');
+    return map[code] || friendlyAuthFallback(err, code);
+  }
+  /* Fallback for error codes with no specific sentence: NEVER surface
+     a raw SDK message. SDK messages read like
+     "Firebase: Error (auth/invalid-credential)." — technical jargon
+     that renders as "something message unreadable" on the phone.
+     Strip the wrapper; unknown auth codes get one plain sentence;
+     anything else is trimmed to one short line. */
+  function friendlyAuthFallback(err, code) {
+    var msg = '';
+    if (typeof err === 'string') msg = err;
+    else if (err && err.message) msg = String(err.message);
+    msg = msg.replace(/^Firebase:\s*Error\s*\([^)]*\)\.?\s*/i, '').trim();
+    if (code && code.indexOf('auth/') === 0) return 'Sign-in failed. Check your details and try again.';
+    if (!msg || msg === '[object Object]') return 'Sign-in failed. Please try again.';
+    if (msg.length > 140) msg = msg.slice(0, 137) + '…';
+    return msg;
   }
   F.friendlyAuthError = friendlyAuthError;
 
@@ -264,6 +320,47 @@ window.KsriFirebase = (function () {
       F.user = cred.user;
       return cred.user;
     }), 'Sign-in timed out — check your connection and try again.');
+  };
+
+  /* Sign in with Google (Gmail), no password.
+     WEB / PREVIEW: a popup with the Google account picker. The Google
+     provider must be enabled in the Firebase console, and the page's
+     domain must be on Authentication → Settings → Authorized domains
+     (the preview's hosted domain is NOT, so a popup there fails with
+     auth/unauthorized-domain — the installed app uses the native path
+     below instead, which has no domain check). */
+  F.signInWithGoogle = function () {
+    if (!F._fns) return notInitialised();
+    var auth = F._fns.auth;
+    var provider;
+    try {
+      provider = new auth.GoogleAuthProvider();
+    } catch (e) { return Promise.reject(e); }
+    return withTimeout(auth.signInWithPopup(F._auth, provider).then(function (cred) {
+      F.user = cred.user;
+      return cred.user;
+    }), 'Google sign-in timed out — check your connection and try again.');
+  };
+  /* Bridge a NATIVE Google sign-in into the JS SDK. The installed app
+     (file://) cannot do a popup/redirect, so it signs in with the
+     native account picker (@capacitor-firebase/authentication) and
+     hands the ID token here; GoogleAuthProvider.credential(idToken)
+     signs the SAME user into the JS SDK, so the existing
+     onAuthStateChanged / F.user / enterAfterSignIn flow works
+     unchanged. This is the plugin's own documented pattern
+     (capawesome-team/capacitor-firebase, docs/firebase-js-sdk.md). */
+  F.signInWithGoogleCredential = function (idToken) {
+    if (!F._fns) return notInitialised();
+    if (!idToken) return Promise.reject(new Error('Google sign-in did not return an ID token.'));
+    var auth = F._fns.auth;
+    var credential;
+    try {
+      credential = auth.GoogleAuthProvider.credential(idToken);
+    } catch (e) { return Promise.reject(e); }
+    return withTimeout(auth.signInWithCredential(F._auth, credential).then(function (cred) {
+      F.user = cred.user;
+      return cred.user;
+    }), 'Google sign-in timed out — check your connection and try again.');
   };
 
   F.signOut = function () {
@@ -442,6 +539,86 @@ window.KsriFirebase = (function () {
         updatedAt: fs.serverTimestamp()
       });
     });
+  };
+  /* ---------- real 1:1 calls (WebRTC signalling over Firestore) ----------
+     The media itself is peer-to-peer (RTCPeerConnection + public STUN
+     servers, wired up in app.js); Firestore only carries the call
+     invite (offer/answer) and ICE candidates. No media ever touches
+     Firestore. Signalling model:
+       calls/{callId}            { from, to, type: 'voice'|'video',
+                                  status: 'ringing' | 'connected' |
+                                  'declined' | 'ended', offer, answer,
+                                  createdAt, answeredAt, endedAt }
+       calls/{callId}/candidates/{id} { from, candidate, createdAt } */
+  F.createCall = function (peerUid, type, offer) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
+    var fs = F._fns.fs;
+    return fs.addDoc(fs.collection(F._db, 'calls'), {
+      from: F.user.uid, to: peerUid, type: type || 'voice',
+      status: 'ringing', offer: offer || null, answer: null,
+      createdAt: fs.serverTimestamp()
+    }).then(function (ref) { return ref.id; });
+  };
+  F.answerCall = function (callId, answer) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'calls', callId), {
+      answer: answer || null, status: 'connected', answeredAt: fs.serverTimestamp()
+    });
+  };
+  F.declineCall = function (callId) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'calls', callId), { status: 'declined' });
+  };
+  F.endCall = function (callId) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'calls', callId), { status: 'ended', endedAt: fs.serverTimestamp() });
+  };
+  F.listenToCall = function (callId, cb) {
+    if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.doc(F._db, 'calls', callId), function (snap) {
+      cb(snap.exists() ? snap.data() : null);
+    }, function (err) { cb(null, err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  F.listenForIncomingCalls = function (cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var q = fs.query(fs.collection(F._db, 'calls'),
+      fs.where('to', '==', F.user.uid),
+      fs.where('status', '==', 'ringing'));
+    var unsub = fs.onSnapshot(q, function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      cb(docs);
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  F.sendIceCandidate = function (callId, candidate) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
+    var fs = F._fns.fs;
+    var c = (candidate && candidate.toJSON) ? candidate.toJSON() : candidate;
+    return fs.addDoc(fs.collection(F._db, 'calls', callId, 'candidates'), {
+      from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
+    }).then(function () { return true; });
+  };
+  F.listenToIceCandidates = function (callId, cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.collection(F._db, 'calls', callId, 'candidates'), function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      cb(docs);
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
   };
   F.markChatRead = function (chatId) {
     var fs = F._fns.fs;

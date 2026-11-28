@@ -1,1 +1,1 @@
-{"appId":"com.hadhvik.ksri","appName":"Ksri","webDir":"www"}
+{"appId":"com.hadhvik.ksri","appName":"Ksri","plugins":{"FirebaseAuthentication":{"providers":["google.com"]}},"webDir":"www"}

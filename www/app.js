@@ -52,11 +52,58 @@ var WALLPAPERS = [
 /* ---------- helpers ---------- */
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+/* Media URLs from OTHER users arrive via Firestore and are interpolated
+   into <img>/<audio src="..."> — an unvalidated value is a stored-XSS
+   hole (e.g. src="x" onerror="..."). Only accept base64 data URLs of
+   the kinds this app itself produces (FileReader / canvas compression);
+   anything else renders as unavailable and is never put in the page.
+   Returns the URL when it is safe, or null. */
+function safeMediaSrc(src, kind) {
+  var s = String(src || '');
+  if (kind === 'audio') {
+    if (/^data:audio\/(mpeg|wav|ogg|mp4|webm|x-wav);base64,[A-Za-z0-9+/=]+$/.test(s)) return s;
+    return null;
+  }
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(s)) return s;
+  return null;
+}
 function uid() { return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function nowTime(d) { var t = d ? new Date(d) : new Date(); var h = t.getHours(), m = ('0' + t.getMinutes()).slice(-2); var ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return h + ':' + m + ' ' + ap; }
 function todayLabel(ts) { var d = new Date(ts), n = new Date(); if (d.toDateString() === n.toDateString()) return 'Today'; var y = new Date(n); y.setDate(y.getDate() - 1); if (d.toDateString() === y.toDateString()) return 'Yesterday'; return d.toLocaleDateString(); }
 function initials(name) { return name.split(' ').map(function (w) { return w[0]; }).slice(0, 2).join('').toUpperCase(); }
-function toast(msg) { var t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); setTimeout(function () { t.classList.add('hidden'); }, 2200); }
+/* One toast at a time, with a single timer: the old version started a
+   fresh 2.2s timer on every call and never cleared the previous one,
+   so an earlier toast's timer hid a LATER toast almost instantly —
+   an error message could flash and vanish before it could be read
+   ("something message unreadable"). Errors stay up longer via
+   toastError(). Default is now 3.5s so a full sentence can be read. */
+var toastTimer = null;
+function toast(msg, ms) {
+  var t = $('toast'); if (!t) return;
+  t.textContent = msg; t.classList.remove('hidden');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.add('hidden'); toastTimer = null; }, ms || 3500);
+}
+function toastError(msg) { toast(msg, 6000); }
+/* One short, plain, readable sentence for anything the user sees —
+   never a raw Firebase code ("auth/invalid-credential"), a raw SDK
+   message ("Firebase: Error (auth/…)."), "[object Object]" or a
+   stack. Auth errors go through Firebase's friendly map (which now
+   also sanitises its fallback); anything else is stripped and
+   trimmed to one short line. */
+function plainError(err, fallback) {
+  if (err && err.code && String(err.code).indexOf('auth/') === 0 && window.KsriFirebase && window.KsriFirebase.friendlyAuthError) {
+    return window.KsriFirebase.friendlyAuthError(err);
+  }
+  var msg = '';
+  if (typeof err === 'string') msg = err;
+  else if (err && err.message) msg = String(err.message);
+  msg = msg.replace(/^Firebase:\s*Error\s*\([^)]*\)\.?\s*/i, '').trim();
+  if (/missing or insufficient permissions/i.test(msg)) msg = 'You do not have access to that chat yet.';
+  if (!msg || msg === '[object Object]') return fallback || 'Something went wrong. Please try again.';
+  if (msg.length > 140) msg = msg.slice(0, 137) + '…';
+  return msg;
+}
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('Storage full — some media was not saved'); } }
 function load() { try { var raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
 
@@ -195,6 +242,14 @@ var realMsgsUnsub = null;
 var realMsgsChatId = null;
 var realTypingSent = false;
 
+/* ---------- REAL 1:1 CALLS (WebRTC) ---------- */
+var realCall = null;   /* active real call: { callId, chatId, peerUid,
+                          peerName, type, pc, localStream, remoteStream,
+                          unsubs, seenCandidates, role, connected, ended } */
+var incomingCallUnsub = null;
+var incomingCallShown = null; /* callId of the incoming prompt on screen */
+var incomingCallDoc = null; /* the ringing doc, for the caller's name */
+
 /* ---------- persistence helpers ---------- */
 function getChat(id) { return state.chats.find(function (c) { return c.id === id; }); }
 function lastMsg(chat) { var ms = (chat.messages || []).filter(function (m) { return !m.deleted; }); return ms[ms.length - 1]; }
@@ -210,10 +265,19 @@ function setMethod(m) {
   inp.type = m === 'phone' ? 'tel' : 'email';
   inp.placeholder = m === 'phone' ? '+91 98765 43210' : 'you@example.com';
   inp.value = '';
+  /* A stale error from the other method must not survive the switch. */
+  var errEl = $('id-error');
+  if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
   refreshAuthModeUI();
 }
 function showStep(id) {
   ['step-method', 'step-otp', 'step-profile'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
+  /* Every step change clears stale auth errors — an error from a
+     previous attempt must never sit under the new screen. */
+  var e1 = $('id-error');
+  if (e1) { e1.textContent = ''; e1.classList.add('hidden'); }
+  var e2 = $('otp-error');
+  if (e2) { e2.textContent = ''; e2.classList.add('hidden'); }
   /* The demo code is fixed, so (re)stamp it on every step — it can never
      be blank or stale, whatever path the user took to get here. */
   var a = $('demo-otp'); if (a) a.textContent = DEMO_OTP;
@@ -375,6 +439,7 @@ function enterAfterSignIn() {
      to step-profile unconditionally. */
   var fbUser = window.KsriFirebase && window.KsriFirebase.user;
   if (!fbUser) { showStep('step-method'); return; }
+  if (authEnterInFlight) return; authEnterInFlight = true;
   window.KsriFirebase.getUserProfile(fbUser.uid).then(function (p) {
     if (p) {
       state.user = {
@@ -384,15 +449,24 @@ function enterAfterSignIn() {
         uid: fbUser.uid, joinedAt: (state.user && state.user.joinedAt) || Date.now()
       };
       save();
+      authEnterInFlight = false;
       enterApp();
       toast('Welcome back, ' + state.user.name + '!');
     } else {
+      authEnterInFlight = false;
+      /* Google sign-in (no password): prefill the display name from
+         the Google account so a first-time user only confirms it. */
+      if (pendingMethod === 'google') {
+        if (fbUser.displayName) { var n0 = $('profile-name'); if (n0 && !n0.value) n0.value = fbUser.displayName; }
+        if (!pendingValue && fbUser.email) pendingValue = fbUser.email;
+      }
       showStep('step-profile');
       var n = $('profile-name'); if (n) n.focus();
     }
   }).catch(function () {
     /* Profile lookup failed (e.g. offline) — go in if we already have
        this user locally, otherwise fall back to profile setup. */
+    authEnterInFlight = false;
     if (state.user && state.user.uid === fbUser.uid) enterApp();
     else showStep('step-profile');
   });
@@ -456,7 +530,7 @@ function finishRegistration() {
     window.KsriFirebase.upsertUserProfile({
       displayName: name, bio: bio, avatarColor: AVATAR_COLORS[avatarColorIdx],
       phone: pendingMethod === 'phone' ? pendingValue : '',
-      email: pendingMethod === 'email' ? pendingValue : ''
+      email: (pendingMethod === 'email' || pendingMethod === 'google') ? pendingValue : ''
     }).catch(function () { /* best effort — a failed save must not block entering the app */ });
   }
   save();
@@ -466,6 +540,9 @@ function finishRegistration() {
 function logout() {
   confirmModal('Log out? Your chats stay on this device, but you will need to sign in again.', function () {
     /* REAL MODE: sign out of Firebase and stop live listeners. */
+    if (realCall) endRealCall();
+    stopIncomingCallListener();
+    authEnterInFlight = false;
     if (firebaseReady && window.KsriFirebase) {
       window.KsriFirebase.signOut();
       stopRealChats();
@@ -489,6 +566,7 @@ function enterApp() {
   if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user) {
     realMode = true;
     startRealChats();
+    startIncomingCallListener();
   }
   applyTheme(); applyFontSize();
   renderAll();
@@ -677,10 +755,21 @@ function messageHtml(chat, m) {
   }
   var body = '';
   if (m.deleted) body = '🚫 This message was deleted';
-  else if (m.type === 'image') body = '<img class="attached" src="' + m.dataUrl + '" alt="photo">' + esc(m.text || '');
-  else if (m.type === 'voice') body = '<div class="voice-note">🎙️ <audio controls src="' + m.dataUrl + '"></audio></div>' +
-    '<button class="btn-link" style="text-align:left;margin:4px 0 0" onclick="transcribeVoice(\'' + m.id + '\')">📝 Transcribe</button>' +
-    (m.transcript ? '<div class="translated">“' + esc(m.transcript) + '”</div>' : '');
+  else if (m.type === 'image') {
+    var imgSrc = safeMediaSrc(m.dataUrl, 'image');
+    body = imgSrc
+      ? '<img class="attached" src="' + imgSrc + '" alt="photo">' + esc(m.text || '') +
+        '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedPhoto(\'' + m.id + '\')">💾 Save photo</button>'
+      : '📷 Photo unavailable' + esc(m.text || '');
+  }
+  else if (m.type === 'voice') {
+    var audioSrc = safeMediaSrc(m.dataUrl, 'audio');
+    body = audioSrc
+      ? '<div class="voice-note">🎙️ <audio controls src="' + audioSrc + '"></audio></div>' +
+        '<button class="btn-link" style="text-align:left;margin:4px 0 0" onclick="transcribeVoice(\'' + m.id + '\')">📝 Transcribe</button>' +
+        (m.transcript ? '<div class="translated">“' + esc(m.transcript) + '”</div>' : '')
+      : '🎙️ Voice message unavailable';
+  }
   else if (m.type === 'poll') body = pollHtml(chat, m);
   else body = esc(m.text);
   if (m.translated) body += '<div class="translated">🌐 ' + esc(LANG_NAMES[m.translated.lang]) + ': ' + esc(m.translated.text) + '</div>';
@@ -774,7 +863,7 @@ function sendMessage() {
     onTypingInput();
     realTypingSent = false;
     window.KsriFirebase.sendChatMessage(chat.id, text, extra).catch(function (e) {
-      toast('Could not send: ' + (e && e.message ? e.message : e));
+      toastError('Could not send: ' + plainError(e));
     });
     return;
   }
@@ -819,33 +908,134 @@ function toggleEmojiPicker() {
   } else p.classList.add('hidden');
 }
 function insertEmoji(e) { var i = $('msg-input'); i.value += e; i.focus(); onTypingInput(); }
+/* ---------- PHOTO COMPRESSION (Firestore ~1 MB/message cap) ----------
+   A photo bigger than ~1 MB cannot be a Firestore message, and the
+   old code just refused it. Downscale to 1280px and step the JPEG
+   quality down until the result fits under PHOTO_MAX_BYTES. */
+var PHOTO_MAX_DIMENSION = 1280;
+var PHOTO_MAX_BYTES = 900000;
+var PHOTO_QUALITIES = [0.9, 0.75, 0.6, 0.5, 0.4];
+function estimateDataUrlBytes(dataUrl) {
+  var b64 = String(dataUrl || '').split(',')[1] || String(dataUrl || '');
+  return Math.floor(b64.length * 3 / 4);
+}
+function scaledDimensions(w, h, maxDim) {
+  if (w <= maxDim && h <= maxDim) return { width: w, height: h };
+  var s = Math.min(maxDim / w, maxDim / h);
+  return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) };
+}
+function nextCompressionQuality(q) {
+  var i = PHOTO_QUALITIES.indexOf(q);
+  if (i === -1 || i + 1 >= PHOTO_QUALITIES.length) return null;
+  return PHOTO_QUALITIES[i + 1];
+}
+function compressImageDataUrl(dataUrl, done) {
+  /* Already small enough — send as-is. Without a canvas (tests, very
+     old WebView) the original is returned and the size check in
+     attachPhoto decides. */
+  if (estimateDataUrlBytes(dataUrl) <= PHOTO_MAX_BYTES) { done(dataUrl); return; }
+  if (typeof document === 'undefined' || typeof Image === 'undefined') { done(dataUrl); return; }
+  var img = new Image();
+  img.onload = function () {
+    try {
+      var dim = scaledDimensions(img.width, img.height, PHOTO_MAX_DIMENSION);
+      var canvas = document.createElement('canvas');
+      canvas.width = dim.width; canvas.height = dim.height;
+      var ctx2 = canvas.getContext && canvas.getContext('2d');
+      if (!ctx2) { done(dataUrl); return; }
+      ctx2.drawImage(img, 0, 0, dim.width, dim.height);
+      var quality = PHOTO_QUALITIES[0], out = null;
+      while (quality !== null) {
+        try { out = canvas.toDataURL('image/jpeg', quality); } catch (e) { break; }
+        if (!out || estimateDataUrlBytes(out) <= PHOTO_MAX_BYTES) break;
+        quality = nextCompressionQuality(quality);
+      }
+      done(out || dataUrl);
+    } catch (e) { done(dataUrl); }
+  };
+  img.onerror = function () { done(dataUrl); };
+  img.src = dataUrl;
+}
 function attachPhoto(ev) {
   var chat = getChat(currentChatId); if (!chat) return;
   var file = ev.target.files[0]; if (!file) return;
   var reader = new FileReader();
   reader.onload = function () {
-    /* REAL MODE: photos go into the Firestore message (size limit ~1 MB
-       per document — larger photos are refused with a clear message). */
-    if (chat.real && firebaseReady && window.KsriFirebase) {
-      if (String(reader.result).length > 700000) { toast('Photo too large for a real chat message (Firestore limit ~1 MB). Try a smaller photo.'); return; }
-      window.KsriFirebase.sendChatMessage(chat.id, '📷 Photo', { type: 'image', dataUrl: reader.result }).catch(function (e) {
-        toast('Could not send photo: ' + (e && e.message ? e.message : e));
+    var original = String(reader.result);
+    try {
+      compressImageDataUrl(original, function (dataUrl) {
+        if (estimateDataUrlBytes(dataUrl) > PHOTO_MAX_BYTES) {
+          toastError('This photo is still too large after compression — try a smaller photo.');
+          return;
+        }
+        sendPhoto(chat, dataUrl);
       });
-      save(); renderChats();
-      toast('Photo sent');
-      return;
+    } catch (e) {
+      if (estimateDataUrlBytes(original) > PHOTO_MAX_BYTES) { toastError('This photo is still too large after compression — try a smaller photo.'); return; }
+      sendPhoto(chat, original);
     }
-    pushMessage(chat, msg('me', '📷 Photo', 0, { type: 'image', dataUrl: reader.result, ticks: 1 }));
-    save(); renderMessages(); renderChats();
-    toast('Photo sent');
   };
   reader.readAsDataURL(file);
   ev.target.value = '';
 }
+function sendPhoto(chat, dataUrl) {
+  /* REAL MODE: photos go into the Firestore message (compressed above
+     so they fit the ~1 MB document limit). */
+  if (chat.real && firebaseReady && window.KsriFirebase) {
+    window.KsriFirebase.sendChatMessage(chat.id, '📷 Photo', { type: 'image', dataUrl: dataUrl }).catch(function (e) {
+      toastError('Could not send photo: ' + plainError(e));
+    });
+    save(); renderChats();
+    toast('Photo sent');
+    return;
+  }
+  pushMessage(chat, msg('me', '📷 Photo', 0, { type: 'image', dataUrl: dataUrl, ticks: 1 }));
+  save(); renderMessages(); renderChats();
+  toast('Photo sent');
+}
+/* ---------- MEDIA PERMISSIONS (mic / camera) ----------
+   In the installed Android app, getUserMedia only works when the
+   native side declares CAMERA / RECORD_AUDIO / MODIFY_AUDIO_SETTINGS
+   in AndroidManifest.xml AND the WebView permission request is
+   granted (Capacitor's BridgeWebChromeClient requests the runtime
+   permission when the WebView asks). If the permission is missing or
+   denied, Android denies getUserMedia with NotAllowedError and the
+   call/voice note used to silently do nothing. Pre-check here and
+   show exact guidance instead of failing silently. */
+function mediaSettingsHint() {
+  return 'Allow it in Android Settings → Apps → Ksri → Permissions → Microphone and Camera, then try again. If you installed an older APK, install the newest build — it declares the permissions.';
+}
+function mediaDeniedMessage(err, kind) {
+  var what = kind === 'video' ? 'camera' : kind === 'audio' ? 'microphone' : 'camera and microphone';
+  var name = err && err.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError')
+    return 'Ksri could not use your ' + what + ' — permission was denied. ' + mediaSettingsHint();
+  if (name === 'NotFoundError' || name === 'OverconstrainedError')
+    return 'No ' + what + ' was found on this device.';
+  if (name === 'NotReadableError')
+    return 'Your ' + what + ' is busy in another app — close that app and try again.';
+  return 'Could not access your ' + what + (err && err.message ? ': ' + plainError(err) : '.');
+}
+/* Request mic/camera. The rejection message is already user-facing —
+   callers show it (modal for denials) instead of a raw DOMException. */
+function requestMedia(kind) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    return Promise.reject(new Error('Microphone/camera are not available here — use the installed app.'));
+  var constraints = kind === 'audio' ? { audio: true } : kind === 'video' ? { video: true } : { audio: true, video: true };
+  return navigator.mediaDevices.getUserMedia(constraints).catch(function (err) {
+    throw new Error(mediaDeniedMessage(err, kind));
+  });
+}
+function showMediaDenied(kind, friendlyMessage) {
+  /* A denial needs the full guidance (which setting to open) — a
+     short toast cannot carry it. Show it once, in a modal. */
+  var title = kind === 'video' ? 'Camera permission needed' : kind === 'audio' ? 'Microphone permission needed' : 'Camera and microphone permission needed';
+  openModal('<h3>🎙️ ' + title + '</h3><p>' + esc(friendlyMessage) + '</p>' +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">OK</button>');
+}
 function startVoiceNote(ev) {
   ev.preventDefault();
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Microphone not available in this browser — try the installed app'); return; }
-  navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+  requestMedia('audio').then(function (stream) {
     voiceChunks = [];
     mediaRecorder = new MediaRecorder(stream);
     mediaRecorder.ondataavailable = function (e) { voiceChunks.push(e.data); };
@@ -853,7 +1043,9 @@ function startVoiceNote(ev) {
     voiceStart = Date.now();
     $('mic-btn').classList.add('recording');
     toast('Recording… release to send');
-  }).catch(function () { toast('Microphone permission denied'); });
+  }).catch(function (err) {
+    showMediaDenied('audio', err && err.message ? err.message : 'Microphone unavailable.');
+  });
 }
 function stopVoiceNote(ev) {
   if (ev) ev.preventDefault();
@@ -868,7 +1060,7 @@ function stopVoiceNote(ev) {
         if (chat.real && firebaseReady && window.KsriFirebase) {
           if (String(reader.result).length > 700000) { toast('Voice note too long for a real chat message. Keep it short.'); return; }
           window.KsriFirebase.sendChatMessage(chat.id, '🎙️ Voice message (' + Math.round((Date.now() - voiceStart) / 1000) + 's)', { type: 'voice', dataUrl: reader.result }).catch(function (e) {
-            toast('Could not send voice note: ' + (e && e.message ? e.message : e));
+            toastError('Could not send voice note: ' + plainError(e));
           });
           save(); renderChats();
           return;
@@ -900,6 +1092,7 @@ function openMessageMenu(mid) {
     REACTIONS.map(function (r) { return '<button onclick="reactToMessage(\'' + mid + '\',\'' + r + '\')">' + r + '</button>'; }).join('') + '</div>' +
     '<button class="menu-item" onclick="setReply(\'' + mid + '\')">↩ Reply</button>' +
     '<button class="menu-item" onclick="copyMessage(\'' + mid + '\')">📋 Copy text</button>' +
+    (m.type === 'image' && m.dataUrl ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\')">💾 Save photo</button>' : '') +
     '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + (m.starred ? '☆ Unstar message' : '⭐ Star message') + '</button>' +
     '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">🌐 Translate…</button>' +
     '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">⏰ Remind me about this</button>' +
@@ -938,6 +1131,63 @@ function copyMessage(mid) {
   if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Copied'); });
   else toast('Copied: ' + text.slice(0, 40));
   closeModal();
+}
+/* ---------- SAVE A SHARED PHOTO ----------
+   There used to be no way to save a photo someone sent. The installed
+   app now writes it to the cache and opens the system share sheet so
+   the user can save it to Photos/Files. Filesystem has no public
+   Pictures directory on modern Android, so the share sheet is the
+   reliable "save to gallery" path — and it needs no storage
+   permission. On the web (preview) a plain download is used. */
+function getCapacitorPlugin(name) {
+  /* The installed app's WebView already has window.Capacitor from the
+     native bridge; registerPlugin() creates the proxy that routes to
+     the native plugin (cap sync generates the plugin list from
+     package.json). On the web there is no Capacitor, so this returns
+     null and callers use the download fallback. No vendored bundles
+     are needed. */
+  try {
+    var cap = window.Capacitor;
+    if (!cap) return null;
+    if (cap.Plugins && cap.Plugins[name]) return cap.Plugins[name];
+    if (cap.registerPlugin) return cap.registerPlugin(name);
+  } catch (e) { /* not available */ }
+  return null;
+}
+function downloadDataUrl(dataUrl, name) {
+  try {
+    var a = document.createElement('a');
+    a.href = dataUrl; a.download = name;
+    if (document.body && document.body.appendChild) {
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    } else if (a.click) { a.click(); }
+    toast('Photo downloaded');
+  } catch (e) { toastError('Could not save this photo'); }
+}
+function saveSharedPhoto(mid) {
+  var chat = getChat(currentChatId); if (!chat) return;
+  var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
+  if (m.type !== 'image' || !m.dataUrl) { toast('Nothing to save here'); return; }
+  if (!safeMediaSrc(m.dataUrl, 'image')) { toastError('Could not save this photo'); return; }
+  closeModal();
+  var base64 = String(m.dataUrl).split(',')[1] || '';
+  var stamp = m.time ? new Date(m.time).toISOString().slice(0, 10) : 'photo';
+  var name = 'ksri-photo-' + stamp + '-' + m.id + '.jpg';
+  var Filesystem = getCapacitorPlugin('Filesystem');
+  var Share = getCapacitorPlugin('Share');
+  var native = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+  if (native && Filesystem && Share) {
+    Filesystem.writeFile({ path: name, data: base64, directory: 'CACHE' }).then(function (res) {
+      return Share.share({ title: 'Save photo', files: [res.uri], dialogTitle: 'Save photo to…' });
+    }).then(function () {
+      toast('Photo shared — pick Photos or Files to save it');
+    }).catch(function () {
+      /* Native save failed — fall back to a plain download. */
+      downloadDataUrl(m.dataUrl, name);
+    });
+    return;
+  }
+  downloadDataUrl(m.dataUrl, name);
 }
 function starMessage(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
@@ -1000,7 +1250,7 @@ function doForward(mid, targetId) {
   /* REAL MODE: forward into a real chat via Firestore. */
   if (target.real && firebaseReady && window.KsriFirebase) {
     window.KsriFirebase.sendChatMessage(target.id, '↪ Forwarded: ' + (m.text || ''), {}).catch(function (e) {
-      toast('Could not forward: ' + (e && e.message ? e.message : e));
+      toastError('Could not forward: ' + plainError(e));
     });
     save(); closeModal(); toast('Forwarded to ' + target.name);
     renderChats();
@@ -1132,7 +1382,7 @@ function savePoll() {
   /* REAL MODE: poll goes to Firestore so everyone in the chat can vote. */
   if (chat.real && firebaseReady && window.KsriFirebase) {
     window.KsriFirebase.sendChatMessage(chat.id, '', { type: 'poll', poll: { question: q, options: opts.map(function (o) { return { text: o, votes: 0 }; }), voted: null } }).catch(function (e) {
-      toast('Could not post poll: ' + (e && e.message ? e.message : e));
+      toastError('Could not post poll: ' + plainError(e));
     });
     save(); closeModal(); renderChats();
     return;
@@ -1333,7 +1583,7 @@ function createGroupFlow() {
         '<button class="btn-primary" onclick="saveGroup()">Create group</button></div>';
       openModal(html);
     }).catch(function (e) {
-      openModal('<h3>👥 Create group</h3><p class="error">Could not load users: ' + esc(e && e.message ? e.message : e) + '</p><button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+      openModal('<h3>👥 Create group</h3><p class="error">Could not load users: ' + esc(plainError(e)) + '</p><button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
     });
     return;
   }
@@ -1358,7 +1608,7 @@ function saveGroup() {
       upsertRealChat(doc);
       save(); closeModal(); renderChats(); openChat(chatId);
       toast('Group "' + rname + '" created 👥');
-    }).catch(function (e) { toast('Could not create group: ' + (e && e.message ? e.message : e)); });
+    }).catch(function (e) { toastError('Could not create group: ' + plainError(e)); });
     return;
   }
   var name = $('group-name').value.trim();
@@ -1593,11 +1843,12 @@ function viewStatus(id) {
   var s = state.statuses.find(function (x) { return x.id === id; }); if (!s) return;
   s.viewed = true; save(); renderStatus();
   var v = $('status-viewer');
+  var statusImg = s.image ? safeMediaSrc(s.image, 'image') : null;
   v.innerHTML = '<div style="display:flex;gap:10px;align-items:center"><div class="avatar" style="background:' + s.color + '">' + esc(initials(s.user)) + '</div>' +
     '<div><b>' + esc(s.user) + '</b><div class="small" style="opacity:.8">' + nowTime(s.time) + ' · expires in 24h</div></div>' +
     '<button class="icon-btn" style="margin-left:auto" onclick="closeStatusViewer()">✕</button></div>' +
     '<div class="progress"><i></i></div>' +
-    '<div class="status-content">' + (s.image ? '<img src="' + s.image + '" alt="status">' : '') + '<div class="big">' + esc(s.text || '') + '</div></div>' +
+    '<div class="status-content">' + (statusImg ? '<img src="' + statusImg + '" alt="status">' : '') + '<div class="big">' + esc(s.text || '') + '</div></div>' +
     '<div style="display:flex;gap:8px"><input id="status-reply-input" type="text" placeholder="Reply to ' + esc(s.user.split(' ')[0]) + '…" style="flex:1">' +
     '<button class="send-btn" onclick="replyToStatus(\'' + s.id + '\')">➤</button></div>';
   v.classList.remove('hidden');
@@ -1635,6 +1886,12 @@ function startCallPrompt(isVideo) {
 }
 function startScreenShareCallPrompt() {
   if (!state.settings.screenShare) { toast('Screen sharing is off — turn it on in Settings › Screen sharing'); return; }
+  /* Detect BEFORE any call starts: on the installed app the WebView
+     cannot capture the screen at all, so starting a call first and
+     failing mid-call was the reported error. Offer the demo preview
+     here instead, before the user picks anyone. */
+  var support = getShareSupport();
+  if (!support.supported) { offerDemoScreenShare(support.reason); return; }
   var names = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes && !c.isAI; }).map(function (c) { return c.name; });
   var html = '<h3>🖥️ Share screen in a call</h3><p class="muted small">Pick who to call — the call starts as video with screen sharing on.</p>' +
     names.map(function (n) { return '<button class="menu-item" onclick="closeModal();startCall(\'' + esc(n).replace(/'/g, "\\'") + '\',\'video\',{share:true})">' + esc(n) + '</button>'; }).join('') +
@@ -1648,12 +1905,31 @@ function startChatCall(isVideo) {
 }
 function startChatScreenShare() {
   if (!state.settings.screenShare) { toast('Screen sharing is off — turn it on in Settings › Screen sharing'); return; }
+  /* Same pre-call check as the prompt: never start a call that is
+     about to fail on screen capture. */
+  var support = getShareSupport();
+  if (!support.supported) { offerDemoScreenShare(support.reason); return; }
   var chat = getChat(currentChatId); if (!chat) return;
   startCall(chat.name, 'video', { share: true });
 }
 function startCall(name, type, opts) {
   opts = opts || {};
   var chat = state.chats.find(function (c) { return c.name === name; });
+  /* Screen share was requested but this device cannot capture the
+     screen: say so BEFORE the call starts (unless this IS the demo
+     preview, which never needs real capture). */
+  if (opts.share && !opts.demo && !getShareSupport().supported) { offerDemoScreenShare(getShareSupport().reason); return; }
+  /* REAL MODE: a 1:1 chat with a real user gets a REAL WebRTC call
+     (Firestore signalling + peer-to-peer media). Groups, demo
+     contacts and the Ksri AI / Notes chats keep the simulated call
+     screen below — the old code showed a fake "Calling…" screen with
+     no media at all, which was "calling is not going". The demo
+     share (opts.demo) also stays simulated — it is a preview, not a
+     real call. */
+  if (firebaseReady && realMode && chat && chat.real && chat.otherUid && !chat.isGroup && !opts.group && !opts.demo) {
+    startRealCall(chat, type, opts);
+    return;
+  }
   var color = chat ? chat.color : '#25D366';
   var isGroup = !!(chat && chat.isGroup) || name.indexOf('Project Team') !== -1 || opts.group;
   callSeconds = 0;
@@ -1698,7 +1974,15 @@ function updateGroupTiles() {
 }
 function fmtShareTime(s) { return ('0' + Math.floor(s / 60)).slice(-2) + ':' + ('0' + (s % 60)).slice(-2); }
 function getShareSupport() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return { supported: false, reason: 'getDisplayMedia is not available in this browser / WebView. Real screen sharing needs a browser or Android WebView that supports it, plus the screen-capture permission.' };
+  /* One short, plain reason — never the raw API name alone. Android
+     WebView has NO screen capture at all (MDN: getDisplayMedia is
+     "No support" on WebView Android — it always fails), so on the
+     installed app the reason must say that in plain words. */
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    return { supported: false, reason: isFileApp()
+      ? 'Real screen sharing is not available in this app on Android — the Android WebView cannot capture the screen.'
+      : 'Real screen sharing is not available in this browser. Use a desktop browser (Chrome or Edge) for real sharing.' };
+  }
   return { supported: true, reason: '' };
 }
 function toggleScreenShare() {
@@ -1725,8 +2009,11 @@ function startScreenShare() {
   } else { offerDemoScreenShare('getDisplayMedia did not return a stream on this device.'); }
 }
 function offerDemoScreenShare(reason) {
-  openModal('<h3>🖥️ Screen sharing unavailable</h3><p class="muted small">' + esc(reason) + '</p>' +
-    '<p class="small">Real screen sharing on Android needs WebView / Capacitor permission and getDisplayMedia support. Try the demo simulated share instead — it shows a fake shared-screen tile in the call so you can preview the flow.</p>' +
+  /* The demo share is only a preview — a fake tile on THIS phone so
+     the flow can be tried. It never sends the screen to the other
+     side; the modal must say that plainly. */
+  openModal('<h3>🖥️ Screen sharing unavailable</h3><p>' + esc(reason) + '</p>' +
+    '<p class="muted small">The demo share below is only a preview — it shows a fake shared-screen tile on this phone. The other side does not see your screen.</p>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="closeModal();startDemoScreenShare()">▶ Try demo share</button></div>');
 }
@@ -1794,6 +2081,8 @@ function stopScreenShare(silent) {
 function toggleCallMute(btn) { btn.style.background = btn.style.background === 'rgb(37, 211, 102)' ? '' : '#25D366'; toast('Microphone ' + (btn.style.background ? 'muted 🔇' : 'unmuted')); }
 function toggleCallVideo(btn) { toast('Camera toggled 🎥'); }
 function endCall(name, type) {
+  /* A real call always ends through endRealCall (signalling + cleanup). */
+  if (realCall) { endRealCall(); return; }
   stopScreenShare(true);
   clearInterval(callTimerInt);
   $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = '';
@@ -1802,6 +2091,377 @@ function endCall(name, type) {
   state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#25D366', type: type, dir: 'outgoing', time: Date.now(), duration: callSeconds > 2 ? dur : 'Missed' });
   save(); renderCalls();
   toast('Call ended · ' + dur);
+}
+/* ---------- REAL 1:1 CALLS (WebRTC over Firestore signalling) ----------
+   The media is peer-to-peer: RTCPeerConnection + Google's public STUN
+   servers. Firestore only carries the invite (offer/answer in
+   calls/{callId}) and ICE candidates. Group calls stay simulated. */
+function realCallSupported() { return typeof RTCPeerConnection !== 'undefined'; }
+function newPeerConnection() {
+  if (!realCallSupported()) return null;
+  return new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
+}
+function startRealCall(chat, type, opts) {
+  opts = opts || {};
+  if (!realCallSupported()) {
+    toastError('Calling is not supported in this WebView — use the installed app.');
+    return;
+  }
+  if (realCall) { toast('You are already in a call'); return; }
+  var peerUid = chat.otherUid, peerName = chat.name;
+  /* Get the microphone/camera FIRST: if permission is denied the call
+     must not start at all — showing "Calling…" with no media was the
+     old failure. */
+  requestMedia(type === 'video' ? 'both' : 'audio').then(function (stream) {
+    var pc = newPeerConnection();
+    if (!pc) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      toastError('Calling is not supported in this WebView — use the installed app.');
+      return;
+    }
+    var call = {
+      callId: null, chatId: chat.id, peerUid: peerUid, peerName: peerName,
+      type: type, pc: pc, localStream: stream, remoteStream: null,
+      unsubs: [], seenCandidates: {}, role: 'caller',
+      connected: false, ended: false, remoteEnded: false,
+      /* Screen share requested with the call (e.g. "Video call +
+         share screen"): start it once the call connects. */
+      shareOnConnect: !!opts.share,
+      sharingScreen: false, cameraTrack: null, screenStream: null
+    };
+    realCall = call;
+    stream.getTracks().forEach(function (t) { try { pc.addTrack(t, stream); } catch (e) { /* old WebView */ } });
+    wirePeerConnection(call);
+    pc.createOffer().then(function (offer) {
+      return pc.setLocalDescription(offer).then(function () { return offer; });
+    }).then(function (offer) {
+      return window.KsriFirebase.createCall(peerUid, type, offer);
+    }).then(function (callId) {
+      call.callId = callId;
+      showRealCallScreen(call, 'Calling…');
+      call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
+        if (err) { endRealCall('Call failed: ' + plainError(err)); return; }
+        onRealCallDoc(call, doc);
+      }));
+      call.unsubs.push(window.KsriFirebase.listenToIceCandidates(callId, function (docs) {
+        addRemoteCandidates(call, docs);
+      }));
+    }).catch(function (e) {
+      endRealCall('Could not start the call: ' + plainError(e));
+    });
+  }).catch(function (err) {
+    showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+  });
+}
+function wirePeerConnection(call) {
+  var pc = call.pc;
+  pc.onicecandidate = function (e) {
+    if (e && e.candidate && call.callId && window.KsriFirebase) {
+      window.KsriFirebase.sendIceCandidate(call.callId, e.candidate).catch(function () { /* best effort */ });
+    }
+  };
+  pc.ontrack = function (e) {
+    var stream = (e && e.streams && e.streams[0]) || null;
+    if (!stream) return;
+    call.remoteStream = stream;
+    var v = $('remote-video'); if (v) v.srcObject = stream;
+    var a = $('remote-audio'); if (a) a.srcObject = stream;
+  };
+  pc.onconnectionstatechange = function () {
+    if (!pc) return;
+    if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && !call.connected) {
+      /* The peer connection died before connecting — say so instead of
+         leaving "Calling…" on screen forever. */
+      endRealCall('Call could not connect. Check your connection and try again.');
+    }
+  };
+}
+function addRemoteCandidates(call, docs) {
+  if (!call.pc || call.ended) return;
+  (docs || []).forEach(function (d) {
+    if (!d || d.from === myUid()) return;
+    var key = JSON.stringify(d.candidate || d);
+    if (call.seenCandidates[key]) return;
+    call.seenCandidates[key] = true;
+    try {
+      var p = call.pc.addIceCandidate(d.candidate);
+      if (p && p.catch) p.catch(function () { /* stale candidate — ignore */ });
+    } catch (e) { /* ignore */ }
+  });
+}
+/* One shared state machine for both sides of a call doc. */
+function onRealCallDoc(call, doc) {
+  if (call.ended) return;
+  if (!doc) { endRealCall('Call ended'); return; }
+  if (doc.status === 'ended') { call.remoteEnded = true; endRealCall(null); return; }
+  if (doc.status === 'declined') { call.remoteEnded = true; endRealCall(call.peerName + ' declined the call'); return; }
+  if (call.role === 'callee') { handleCalleeOffer(call, doc); return; }
+  if (doc.status === 'connected' && doc.answer && !call.connected) {
+    call.connected = true;
+    try {
+      var p = call.pc.setRemoteDescription(doc.answer);
+      if (p && p.catch) p.catch(function () { endRealCall('Call failed — could not connect.'); });
+    } catch (e) { endRealCall('Call failed — could not connect.'); return; }
+    setCallStatus('Connected');
+    startCallTimer();
+    /* Screen share was requested with the call — start it now that
+       the peer connection is live. A cancelled picker only toasts;
+       the call itself continues as a normal video call. */
+    if (call.shareOnConnect) { call.shareOnConnect = false; startRealScreenShare(); }
+  }
+}
+function handleCalleeOffer(call, doc) {
+  if (!doc || !doc.offer || call._offerHandled) return;
+  call._offerHandled = true;
+  call.peerUid = doc.from;
+  var chat = state.chats.find(function (c) { return c.otherUid === doc.from; });
+  if (chat) { call.chatId = chat.id; call.peerName = chat.name; }
+  else if (realUserCache[doc.from]) { call.peerName = realUserCache[doc.from].displayName || call.peerName; }
+  var pc = call.pc;
+  Promise.resolve(pc.setRemoteDescription(doc.offer)).then(function () {
+    return pc.createAnswer();
+  }).then(function (answer) {
+    return pc.setLocalDescription(answer).then(function () { return answer; });
+  }).then(function (answer) {
+    return window.KsriFirebase.answerCall(call.callId, answer);
+  }).then(function () {
+    call.connected = true;
+    showRealCallScreen(call, 'Connected');
+    startCallTimer();
+    call.unsubs.push(window.KsriFirebase.listenToIceCandidates(call.callId, function (docs) {
+      addRemoteCandidates(call, docs);
+    }));
+  }).catch(function (e) {
+    endRealCall('Could not answer the call: ' + plainError(e));
+  });
+}
+function showRealCallScreen(call, statusText) {
+  var cs = $('call-screen');
+  callSeconds = 0;
+  var isVideo = call.type === 'video';
+  var chat = call.chatId ? getChat(call.chatId) : null;
+  cs.innerHTML = '<div class="avatar" style="background:' + (chat ? chat.color : '#25D366') + '">' + esc(initials(call.peerName)) + '</div>' +
+    '<h2 style="margin-top:14px">' + esc(call.peerName) + '</h2>' +
+    '<div class="muted" style="color:#cfe8d8">' + (isVideo ? '🎥 Video call' : '📞 Voice call') + ' · real call</div>' +
+    '<div class="call-timer" id="call-timer">' + esc(statusText || 'Calling…') + '</div>' +
+    (isVideo
+      ? '<video id="remote-video" class="call-video-remote" autoplay playsinline></video>' +
+        '<video id="local-video" class="call-video-local" autoplay muted playsinline></video>'
+      : '<audio id="remote-audio" autoplay></audio>') +
+    '<div class="call-controls">' +
+    '<button class="call-ctrl" id="real-mute-btn" onclick="toggleRealCallMute(this)">🔇<small>Mute</small></button>' +
+    (isVideo ? '<button class="call-ctrl" id="real-video-btn" onclick="toggleRealCallVideo(this)">🎥<small>Video</small></button>' : '') +
+    (isVideo ? '<button class="call-ctrl" id="real-share-btn" onclick="toggleRealCallScreenShare()">🖥️<small>Share</small></button>' : '') +
+    '<button class="call-ctrl end" onclick="endRealCall()">📞<small>End</small></button></div>';
+  cs.classList.remove('hidden');
+  var lv = $('local-video');
+  if (lv && call.localStream) lv.srcObject = call.localStream;
+  var rv = $('remote-video');
+  if (rv && call.remoteStream) rv.srcObject = call.remoteStream;
+  var ra = $('remote-audio');
+  if (ra && call.remoteStream) ra.srcObject = call.remoteStream;
+}
+function setCallStatus(text) { var t = $('call-timer'); if (t) t.textContent = text; }
+function startCallTimer() {
+  clearInterval(callTimerInt);
+  callSeconds = 0;
+  var t = $('call-timer'); if (t) t.textContent = '00:00';
+  callTimerInt = setInterval(function () {
+    callSeconds++;
+    var el = $('call-timer');
+    if (el) { var m = ('0' + Math.floor(callSeconds / 60)).slice(-2), s = ('0' + (callSeconds % 60)).slice(-2); el.textContent = m + ':' + s; }
+  }, 1000);
+}
+function endRealCall(reason) {
+  var call = realCall; realCall = null;
+  clearInterval(callTimerInt);
+  var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
+  if (call) {
+    call.ended = true;
+    (call.unsubs || []).forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
+    if (call.pc) { try { call.pc.close(); } catch (e) { /* ignore */ } }
+    if (call.localStream) { try { call.localStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
+    /* A screen share outlives the camera tracks above — stop it too,
+       or the browser keeps showing "sharing" after the call ends. */
+    if (call.screenStream) { try { call.screenStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
+    /* Tell the other side — unless they already ended it (writing
+       'ended' again would just re-trigger their listener). */
+    if (call.callId && window.KsriFirebase && !call.remoteEnded) {
+      window.KsriFirebase.endCall(call.callId).catch(function () { /* best effort */ });
+    }
+    var chat = call.chatId ? getChat(call.chatId) : null;
+    state.calls.unshift({ id: uid(), name: call.peerName, color: chat ? chat.color : '#25D366', type: call.type, dir: call.role === 'callee' ? 'incoming' : 'outgoing', time: Date.now(), duration: call.connected && callSeconds > 2 ? dur : 'Missed' });
+    save(); renderCalls();
+  }
+  var cs = $('call-screen');
+  if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+  if (reason) toastError(reason);
+  else if (call) toast('Call ended' + (call.connected && callSeconds > 2 ? ' · ' + dur : ''));
+}
+function toggleRealCallMute(btn) {
+  if (!realCall || !realCall.localStream) return;
+  var track = realCall.localStream.getAudioTracks ? realCall.localStream.getAudioTracks()[0] : null;
+  if (!track) return;
+  track.enabled = !track.enabled;
+  if (btn) { btn.style.background = track.enabled ? '' : '#25D366'; btn.innerHTML = '🔇<small>' + (track.enabled ? 'Mute' : 'Muted') + '</small>'; }
+  toast(track.enabled ? 'Microphone unmuted' : 'Microphone muted 🔇');
+}
+function toggleRealCallVideo(btn) {
+  if (!realCall || !realCall.localStream) return;
+  var track = realCall.localStream.getVideoTracks ? realCall.localStream.getVideoTracks()[0] : null;
+  if (!track) return;
+  track.enabled = !track.enabled;
+  if (btn) { btn.style.background = track.enabled ? '' : '#25D366'; btn.innerHTML = '🎥<small>' + (track.enabled ? 'Video' : 'Video off') + '</small>'; }
+  toast(track.enabled ? 'Camera on 🎥' : 'Camera off');
+}
+/* ---------- REAL SCREEN SHARING IN A LIVE 1:1 CALL (web) ----------
+   getDisplayMedia gives a screen track, which REPLACES the camera
+   track on the peer connection's video sender (replaceTrack) — the
+   other phone then sees the shared screen instead of the camera, on
+   the same connection, with no re-negotiation. Stopping restores the
+   camera track. This only works where getDisplayMedia exists (a
+   desktop browser): Android WebView has none (MDN: No support), so
+   the Share button there explains that instead — see the pre-call
+   check in startChatScreenShare / startCall. Voice calls have no
+   video sender to replace, so sharing needs a video call. */
+function realCallVideoSender(call) {
+  if (!call || !call.pc || !call.pc.getSenders) return null;
+  var senders = call.pc.getSenders();
+  for (var i = 0; i < senders.length; i++) {
+    var t = senders[i] && senders[i].track;
+    if (t && t.kind === 'video') return senders[i];
+  }
+  return null;
+}
+function toggleRealCallScreenShare() {
+  if (!realCall) return;
+  if (realCall.sharingScreen) { stopRealScreenShare(); return; }
+  startRealScreenShare();
+}
+function startRealScreenShare() {
+  var call = realCall;
+  if (!call) return;
+  if (call.type !== 'video') { toast('Start a video call to share your screen — voice calls have no video to replace.'); return; }
+  if (call.sharingScreen) return;
+  var support = getShareSupport();
+  if (!support.supported) { toastError(support.reason); return; }
+  var sender = realCallVideoSender(call);
+  if (!sender) { toastError('This call has no video track to share from.'); return; }
+  navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }).then(function (stream) {
+    /* The call may have ended while the picker was open. */
+    if (!realCall || realCall !== call || call.ended) {
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ }
+      return;
+    }
+    var track = stream.getVideoTracks && stream.getVideoTracks()[0];
+    if (!track) { toastError('Screen sharing did not return a video track.'); return; }
+    call.cameraTrack = sender.track;
+    call.screenStream = stream;
+    call.sharingScreen = true;
+    try { sender.replaceTrack(track); } catch (e) { /* old WebView */ }
+    /* The user can also stop from the browser's own sharing bar. */
+    track.onended = function () { stopRealScreenShare(); };
+    var lv = $('local-video'); if (lv) lv.srcObject = stream;
+    var btn = $('real-share-btn'); if (btn) { btn.style.background = '#25D366'; btn.innerHTML = '🖥️<small>Sharing</small>'; }
+    toast('Sharing your screen — the other side can see it now 🖥️');
+  }).catch(function (err) {
+    /* A cancelled picker is not an error — just say so briefly. */
+    if (err && err.name === 'NotAllowedError') { toast('Screen sharing was cancelled.'); return; }
+    toastError('Could not start screen sharing: ' + plainError(err));
+  });
+}
+function stopRealScreenShare() {
+  var call = realCall;
+  if (!call || !call.sharingScreen) return;
+  var sender = realCallVideoSender(call);
+  if (sender && call.cameraTrack) { try { sender.replaceTrack(call.cameraTrack); } catch (e) { /* ignore */ } }
+  if (call.screenStream) { try { call.screenStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
+  call.screenStream = null; call.cameraTrack = null; call.sharingScreen = false;
+  var lv = $('local-video'); if (lv && call.localStream) lv.srcObject = call.localStream;
+  var btn = $('real-share-btn'); if (btn) { btn.style.background = ''; btn.innerHTML = '🖥️<small>Share</small>'; }
+  toast('Screen sharing stopped — camera is back 🎥');
+}
+/* ---------- INCOMING REAL CALLS ---------- */
+function startIncomingCallListener() {
+  if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user) return;
+  stopIncomingCallListener();
+  try {
+    incomingCallUnsub = window.KsriFirebase.listenForIncomingCalls(function (docs, err) {
+      if (err || !docs) return;
+      docs.forEach(function (doc) {
+        if (!doc || doc._id === incomingCallShown) return;
+        if (realCall) return; /* already in a call — the caller keeps ringing */
+        incomingCallShown = doc._id;
+        showIncomingRealCall(doc);
+      });
+    });
+  } catch (e) { /* best effort */ }
+}
+function stopIncomingCallListener() {
+  if (incomingCallUnsub) { try { incomingCallUnsub(); } catch (e) { /* ignore */ } incomingCallUnsub = null; }
+  incomingCallShown = null;
+  incomingCallDoc = null;
+}
+function showIncomingRealCall(doc) {
+  incomingCallDoc = doc;
+  var name = (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Unknown caller';
+  var cs = $('call-screen');
+  cs.innerHTML = '<div class="avatar" style="background:#29B6F6">' + esc(initials(name)) + '</div>' +
+    '<h2 style="margin-top:14px">' + esc(name) + '</h2><div style="color:#cfe8d8">' + (doc.type === 'video' ? '🎥 Incoming video call…' : '📞 Incoming voice call…') + '</div>' +
+    '<div class="call-controls"><button class="call-ctrl end" onclick="declineRealCall(\'' + doc._id + '\')">✕<small>Decline</small></button>' +
+    '<button class="call-ctrl" style="background:#25D366" onclick="acceptRealCall(\'' + doc._id + '\',\'' + (doc.type || 'voice') + '\')">📞<small>Accept</small></button></div>';
+  cs.classList.remove('hidden');
+  /* Resolve the caller's name (async) — the prompt updates when it loads. */
+  if (!realUserCache[doc.from] && window.KsriFirebase) {
+    window.KsriFirebase.getUserProfile(doc.from).then(function (p) {
+      if (!p) return;
+      realUserCache[doc.from] = p;
+      if (incomingCallShown === doc._id) showIncomingRealCall(doc);
+    }).catch(function () { /* name stays generic */ });
+  }
+}
+function declineRealCall(callId) {
+  incomingCallShown = null;
+  var name = (incomingCallDoc && realUserCache[incomingCallDoc.from] && realUserCache[incomingCallDoc.from].displayName) || 'Unknown caller';
+  incomingCallDoc = null;
+  if (window.KsriFirebase) window.KsriFirebase.declineCall(callId).catch(function () { /* best effort */ });
+  var cs = $('call-screen'); if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+  state.calls.unshift({ id: uid(), name: name, color: '#29B6F6', type: 'voice', dir: 'missed', time: Date.now(), duration: 'Missed' });
+  save(); renderCalls(); toast('Call declined');
+}
+function acceptRealCall(callId, type) {
+  if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
+  if (realCall) { toast('You are already in a call'); return; }
+  incomingCallShown = null;
+  incomingCallDoc = null;
+  requestMedia(type === 'video' ? 'both' : 'audio').then(function (stream) {
+    var pc = newPeerConnection();
+    if (!pc) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      toastError('Calling is not supported in this WebView — use the installed app.');
+      return;
+    }
+    var call = {
+      callId: callId, chatId: null, peerUid: null, peerName: 'Unknown caller',
+      type: type, pc: pc, localStream: stream, remoteStream: null,
+      unsubs: [], seenCandidates: {}, role: 'callee',
+      connected: false, ended: false, remoteEnded: false, _offerHandled: false,
+      shareOnConnect: false, sharingScreen: false, cameraTrack: null, screenStream: null
+    };
+    realCall = call;
+    stream.getTracks().forEach(function (t) { try { pc.addTrack(t, stream); } catch (e) { /* old WebView */ } });
+    wirePeerConnection(call);
+    /* The offer lives on the call doc — the first snapshot delivers it,
+       then this same listener watches for the caller hanging up. */
+    call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
+      if (err) { endRealCall('Call failed: ' + plainError(err)); return; }
+      if (!doc) { endRealCall('Call ended'); return; }
+      onRealCallDoc(call, doc);
+    }));
+    showRealCallScreen(call, 'Connecting…');
+  }).catch(function (err) {
+    showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+  });
 }
 function simulateIncomingCall() {
   var name = 'Rahul Sharma';
@@ -1927,7 +2587,7 @@ function openScreenShareSettings() {
   var html = '<h3>🖥️ Screen sharing</h3>' +
     '<p class="muted small">Share your screen in a voice or video call. Tap 🖥️ Share in a call, or 🖥️ in a chat header to start a video call with sharing on.</p>' +
     '<p class="small">On this device: <b>' + (supported ? 'Real screen sharing is available — your browser / WebView will ask which screen or window to share.' : 'Real screen sharing is NOT available here — Ksri will offer a demo simulated share so you can still try the flow.') + '</b></p>' +
-    '<p class="muted small">Real sharing on Android needs WebView / Capacitor permission and getDisplayMedia support. Nothing you share is recorded or saved by Ksri — sharing stops automatically when the call ends.</p>' +
+    '<p class="muted small">Real sharing works in a desktop browser. On Android, the WebView cannot capture the screen, so this app cannot share for real there yet — a native MediaProjection plugin would be needed (see docs/SCREEN_SHARING.md). Nothing you share is recorded or saved by Ksri — sharing stops automatically when the call ends.</p>' +
     '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Allow screen sharing</div><div class="val">Show the Share button in calls</div></div><div class="toggle' + (state.settings.screenShare ? ' on' : '') + '" onclick="toggleScreenShareSetting();closeModal();openScreenShareSettings()"></div></div>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Close</button>' +
     '<button class="btn-primary" onclick="closeModal();startDemoScreenShare()">Try demo share</button></div>';
@@ -2300,7 +2960,36 @@ function realAvatarColor(uid) { var h = 0; for (var i = 0; i < uid.length; i++) 
 window.addEventListener('ksri-firebase-ready', function (e) {
   firebaseReady = !!(e.detail && e.detail.ready);
   updateModeBadge();
+  /* Firebase became ready LATE (after the 4s demo fallback already
+     booted): if a session is already restored, re-enter real mode
+     instead of leaving a signed-in user in demo mode. */
+  if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user) {
+    var app = $('app-screen');
+    if (app && app.classList.contains('hidden') && !realMode) afterFirebaseAuth();
+  }
 });
+
+/* A restored session can arrive AFTER boot decided (Auth restores
+   async, and the demo fallback can fire first): if a user appears
+   while we are still on the sign-in screen, enter the app instead of
+   leaving a signed-in user staring at sign-in. Guarded to the auth
+   screen so a token refresh can never re-enter the app after logout,
+   and afterFirebaseAuth() dedupes rapid calls. */
+window.addEventListener('ksri-firebase-auth', function (e) {
+  if (!e || !e.detail || !e.detail.uid) return;
+  firebaseReady = true;
+  updateModeBadge();
+  var app = $('app-screen');
+  if (app && app.classList.contains('hidden') && !realMode) afterFirebaseAuth();
+});
+
+/* Double-entry guard: the auth event and the sign-in flow can both
+   try to enter within milliseconds of each other (restored session +
+   profile lookup racing). The second attempt is dropped while the
+   first is still awaiting the profile — the flag clears as soon as
+   the first enter completes, so a later legitimate sign-in is never
+   blocked. */
+var authEnterInFlight = false;
 
 function updateModeBadge() {
   var text = firebaseReady
@@ -2359,7 +3048,7 @@ function openModeInfo() {
       '<p>Your account and chats are real: messages are stored in Cloud Firestore and reach other signed-in phones live.</p>' +
       '<p class="muted small">Signed in as <b>' + esc(state.user ? state.user.value : '') + '</b> · ' +
       'Chats sync live · Works offline and syncs later · Only chat participants can read a chat (see firestore.rules).</p>' +
-      '<p class="muted small">Still demo-only in real mode: AI replies, translations, voice transcripts, status, channels and calls use the built-in demo data.</p>'
+      '<p class="muted small">Still demo-only in real mode: AI replies, translations, voice transcripts, status and channels use the built-in demo data. 1:1 voice/video calls are real (WebRTC); group calls are still simulated.</p>'
     : '<h3>🔌 Demo mode</h3>' +
       '<p>No Firebase config is set up yet, so Ksri runs fully offline: the OTP is always <b>123456</b> and chats are simulated on this device only.</p>' +
       '<p class="muted small">To go real: follow <b>docs/FIREBASE.md</b> — create a free Firebase project, paste the config into www/firebase-config.js, rebuild. No code changes needed beyond the config.</p>';
@@ -2469,20 +3158,115 @@ function signInEmailPasswordFlow() {
     return;
   }
   /* One button for both: try sign-in; if there is no account yet,
-     create one. A wrong password for an existing account fails here
-     with a clear message (see friendlyAuthError). */
+     create one. Firebase returns auth/invalid-credential for BOTH a
+     wrong password and an unknown email — so only create an account
+     when the error really means "no such account". Creating on a
+     wrong password used to fail with email-already-in-use and show
+     the misleading "An account with that email already exists" line.
+     That path now says plainly: "Wrong password for that email." */
   try {
     window.KsriFirebase.signInEmailPassword(v, pw).then(function () {
       enterAfterSignIn();
-    }).catch(function () {
-      window.KsriFirebase.createEmailAccount(v, pw).then(function () {
-        enterAfterSignIn();
-      }).catch(function (e) {
-        if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(e); err.classList.remove('hidden'); }
-      });
+    }).catch(function (signInErr) {
+      var code = signInErr && signInErr.code;
+      if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') {
+        window.KsriFirebase.createEmailAccount(v, pw).then(function () {
+          enterAfterSignIn();
+        }).catch(function (e) {
+          var msg = (e && e.code === 'auth/email-already-in-use')
+            ? 'Wrong password for that email.'
+            : window.KsriFirebase.friendlyAuthError(e);
+          if (err) { err.textContent = msg; err.classList.remove('hidden'); }
+        });
+      } else {
+        if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(signInErr); err.classList.remove('hidden'); }
+      }
     });
   } catch (e) {
     if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(e); err.classList.remove('hidden'); }
+  }
+}
+
+/* ---------- Sign in with Google (Gmail), no password ----------
+   Two paths, one result (a Firebase user → enterAfterSignIn):
+   - WEB / PREVIEW: Firebase popup with the Google account picker.
+   - INSTALLED APP (file://): popups cannot complete, so the native
+     Google account picker (@capacitor-firebase/authentication) runs
+     instead and its ID token is bridged into the JS SDK with
+     signInWithCredential — the same onAuthStateChanged flow then
+     applies. New Google users go through profile setup (name
+     prefilled from the Google account); returning users go straight
+     into chats. Demo mode never fakes a Google account: the button
+     explains that real Google sign-in needs Firebase + internet. */
+function isNativeApp() {
+  try {
+    return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  } catch (e) { return false; }
+}
+function signInWithGoogleFlow() {
+  var err = $('id-error');
+  if (err) err.classList.add('hidden');
+  /* Demo mode: no Firebase, no Google account to sign in with — say
+     so plainly instead of faking a Google user. */
+  if (!firebaseReady || !window.KsriFirebase) {
+    openModal('<h3>🔐 Continue with Google</h3><p>Google sign-in needs the real app with internet — this is demo mode, so there is no Google account to sign in with.</p><p class="muted small">Install the Ksri APK (real mode) and tap "Continue with Google" there, or continue with a demo account below.</p><div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button><button class="btn-primary" onclick="closeModal();continueDemoAccount()">Continue with demo account</button></div>');
+    return;
+  }
+  pendingMethod = 'google';
+  if (isNativeApp()) {
+    /* Native Google sign-in via the Capacitor plugin. The plugin is
+       only in builds made after it was added to package.json — an
+       older APK has no such plugin, so say so instead of crashing. */
+    var plugin = getCapacitorPlugin('FirebaseAuthentication');
+    if (!plugin || !plugin.signInWithGoogle) {
+      var msg = 'Google sign-in is not set up in this build yet — install the newest APK from GitHub and try again.';
+      if (err) { err.textContent = msg; err.classList.remove('hidden'); }
+      toastError(msg);
+      return;
+    }
+    try {
+      plugin.signInWithGoogle().then(function (result) {
+        var idToken = result && result.credential && result.credential.idToken;
+        if (!idToken) {
+          var m = 'Google sign-in did not return an ID token. Try again.';
+          if (err) { err.textContent = m; err.classList.remove('hidden'); }
+          toastError(m);
+          return;
+        }
+        return window.KsriFirebase.signInWithGoogleCredential(idToken);
+      }).then(function (user) {
+        if (!user) return; /* error branch above already reported */
+        if (user.email) pendingValue = user.email;
+        enterAfterSignIn();
+      }).catch(function (e) {
+        /* The native picker reports a user cancel as an error — say
+           "cancelled" instead of a scary failure. */
+        var raw = String((e && e.message) || '') + ' ' + String((e && e.code) || '');
+        var text = /cancel/i.test(raw) ? 'Google sign-in was cancelled.' : window.KsriFirebase.friendlyAuthError(e);
+        if (err) { err.textContent = text; err.classList.remove('hidden'); }
+        toastError(text);
+      });
+    } catch (e) {
+      var t2 = window.KsriFirebase.friendlyAuthError(e);
+      if (err) { err.textContent = t2; err.classList.remove('hidden'); }
+      toastError(t2);
+    }
+    return;
+  }
+  /* Web: popup with the Google account picker. */
+  try {
+    window.KsriFirebase.signInWithGoogle().then(function (user) {
+      if (user && user.email) pendingValue = user.email;
+      enterAfterSignIn();
+    }).catch(function (e) {
+      var text = window.KsriFirebase.friendlyAuthError(e);
+      if (err) { err.textContent = text; err.classList.remove('hidden'); }
+      toastError(text);
+    });
+  } catch (e) {
+    var t3 = window.KsriFirebase.friendlyAuthError(e);
+    if (err) { err.textContent = t3; err.classList.remove('hidden'); }
+    toastError(t3);
   }
 }
 
@@ -2559,7 +3343,7 @@ function startRealChats() {
   if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user) return;
   stopRealChats();
   realChatsUnsub = window.KsriFirebase.listenToMyChats(function (docs, err) {
-    if (err) { toast('Could not load real chats: ' + (err && err.message ? err.message : err)); return; }
+    if (err) { toastError('Could not load real chats: ' + plainError(err)); return; }
     var ids = {};
     docs.forEach(function (d) { ids[d._id] = true; upsertRealChat(d); });
     /* Drop real chats that no longer exist remotely. Demo chats stay in
@@ -2633,7 +3417,7 @@ function searchRealUser() {
       return '<button class="menu-item" onclick="startRealChatWith(\'' + esc(u.uid) + '\',\'' + esc(u.displayName || u.phone || u.email || '').replace(/\'/g, "\\'") + '\')">👤 ' + esc(u.displayName || u.phone || u.email || '') + ' <span class="muted small">' + esc(u.phone || u.email || '') + '</span></button>';
     }).join('');
   }).catch(function (e) {
-    box.innerHTML = '<p class="error">Search failed: ' + esc(e && e.message ? e.message : e) + '</p>';
+    box.innerHTML = '<p class="error">Search failed: ' + esc(plainError(e)) + '</p>';
   });
 }
 function startRealChatWith(uid, name) {
@@ -2642,12 +3426,13 @@ function startRealChatWith(uid, name) {
     var chat = upsertRealChat(doc);
     if (name) chat.name = name;
     save(); closeModal(); renderChats(); openChat(chatId);
-  }).catch(function (e) { toast('Could not start chat: ' + (e && e.message ? e.message : e)); });
+  }).catch(function (e) { toastError('Could not start chat: ' + plainError(e)); });
 }
 
 /* ---------- REAL BOOT ---------- */
 function afterFirebaseAuth() {
   if (window.KsriFirebase && window.KsriFirebase.user) {
+    if (authEnterInFlight) return; authEnterInFlight = true;
     realMode = true;
     var fbUser = window.KsriFirebase.user;
     window.KsriFirebase.getUserProfile(fbUser.uid).then(function (p) {
@@ -2670,8 +3455,16 @@ function afterFirebaseAuth() {
         state.user.uid = fbUser.uid;
       }
       save();
+      authEnterInFlight = false;
       enterApp();
-    }).catch(function () { enterApp(); });
+    }).catch(function () {
+      /* Profile lookup failed (e.g. it timed out): go in if we already
+         have this user saved locally, otherwise profile setup — a
+         failed lookup must never enter the app with no user at all. */
+      authEnterInFlight = false;
+      if (state.user && state.user.uid === fbUser.uid) enterApp();
+      else showStep('step-profile');
+    });
   } else {
     /* Real mode configured but not signed in — show the real sign-in screen. */
     realMode = false;
@@ -2684,6 +3477,19 @@ function afterFirebaseAuth() {
 }
 
 /* ---------- BOOT ---------- */
+/* How long boot waits for Firebase Auth to restore a saved session
+   before deciding which screen to show. Test override only:
+   window.KSRI_AUTH_WAIT_MS (the harnesses set it to a few ms). */
+function authWaitMs() {
+  var v = (typeof window !== 'undefined' && window.KSRI_AUTH_WAIT_MS) || 0;
+  return v > 0 ? v : 6000;
+}
+function showBootLoading() {
+  var l = $('boot-loading'); if (l) l.classList.remove('hidden');
+  var a = $('auth-screen'); if (a) a.classList.add('hidden');
+  var b = $('app-screen'); if (b) b.classList.add('hidden');
+}
+function hideBootLoading() { var l = $('boot-loading'); if (l) l.classList.add('hidden'); }
 document.addEventListener('DOMContentLoaded', function () {
   applyTheme(); applyFontSize();
   onTypingInput();
@@ -2691,6 +3497,7 @@ document.addEventListener('DOMContentLoaded', function () {
   var booted = false;
   var boot = function () {
     if (booted) return; booted = true;
+    hideBootLoading();
     /* firebase.js may have settled already (placeholder config settles
        synchronously); otherwise this runs when its ready event fires,
        or after the 4s fallback below (CDN unreachable -> demo mode). */
@@ -2712,7 +3519,7 @@ document.addEventListener('DOMContentLoaded', function () {
             promptForEmailLinkEmail();
             return;
           }
-          toast(window.KsriFirebase.friendlyAuthError(e));
+          toastError(window.KsriFirebase.friendlyAuthError(e));
           realMode = false;
           $('auth-screen').classList.remove('hidden');
           showStep('step-method');
@@ -2728,10 +3535,31 @@ document.addEventListener('DOMContentLoaded', function () {
     else { $('auth-screen').classList.remove('hidden'); showStep('step-method'); }
     checkScheduled(); checkReminders();
   };
+  /* Firebase is configured: Auth restores the saved session
+     ASYNCHRONOUSLY, so deciding now would show the sign-in screen to
+     a returning user and look like an auto log-off. Show "Signing you
+     in…" and wait for the first auth-state event (or the timeout)
+     before deciding. */
+  var waitForAuthThenBoot = function () {
+    if (booted) return;
+    showBootLoading();
+    var settled = false;
+    var done = function () { if (!settled) { settled = true; boot(); } };
+    window.addEventListener('ksri-firebase-auth', function onAuth() { done(); });
+    setTimeout(done, authWaitMs());
+  };
   if (window.__ksriFirebaseSettled) {
-    boot();
+    if (window.KsriFirebase && window.KsriFirebase.ready) waitForAuthThenBoot();
+    else boot();
   } else {
-    window.addEventListener('ksri-firebase-ready', boot);
+    window.addEventListener('ksri-firebase-ready', function onReady(e) {
+      firebaseReady = !!(e.detail && e.detail.ready);
+      /* The 4s fallback may already have booted into demo mode — the
+         top-level ready listener handles that late-ready case. */
+      if (booted) return;
+      if (firebaseReady) waitForAuthThenBoot();
+      else boot();
+    });
     setTimeout(boot, 4000);
   }
 });
@@ -2749,6 +3577,7 @@ document.addEventListener('DOMContentLoaded', function () {
 try {
   var KSRI_HANDLERS = {
     acceptCall: acceptCall,
+    acceptRealCall: acceptRealCall,
     addMember: addMember,
     addNote: addNote,
     attachPhoto: attachPhoto,
@@ -2768,11 +3597,13 @@ try {
     confirmModal: confirmModal,
     continueDemoAccount: continueDemoAccount,
     copyMessage: copyMessage,
+    compressImageDataUrl: compressImageDataUrl,
     createBroadcastFlow: createBroadcastFlow,
     createChannel: createChannel,
     createGroupFlow: createGroupFlow,
     cycleAvatarColor: cycleAvatarColor,
     declineCall: declineCall,
+    declineRealCall: declineRealCall,
     deleteChat: deleteChat,
     deleteEvent: deleteEvent,
     deleteMessage: deleteMessage,
@@ -2784,11 +3615,16 @@ try {
     editMessage: editMessage,
     editMyProfile: editMyProfile,
     endCall: endCall,
+    endRealCall: endRealCall,
     enterDemoMode: enterDemoMode,
+    estimateDataUrlBytes: estimateDataUrlBytes,
     exportBackup: exportBackup,
     fillDemoOtp: fillDemoOtp,
     finishRegistration: finishRegistration,
     forwardMessage: forwardMessage,
+    getCapacitorPlugin: getCapacitorPlugin,
+    getChat: getChat,
+    getShareSupport: getShareSupport,
     goToToday: goToToday,
     importBackup: importBackup,
     insertEmoji: insertEmoji,
@@ -2796,6 +3632,9 @@ try {
     lockAllChats: lockAllChats,
     logout: logout,
     markRead: markRead,
+    mediaDeniedMessage: mediaDeniedMessage,
+    messageHtml: messageHtml,
+    nextCompressionQuality: nextCompressionQuality,
     onMsgTap: onMsgTap,
     onTypingInput: onTypingInput,
     openAppMenu: openAppMenu,
@@ -2819,6 +3658,7 @@ try {
     openTodoCreator: openTodoCreator,
     openWallpaperPicker: openWallpaperPicker,
     otpTyped: otpTyped,
+    plainError: plainError,
     quickSchedule: quickSchedule,
     reactToMessage: reactToMessage,
     remindMessage: remindMessage,
@@ -2827,6 +3667,7 @@ try {
     renderMessages: renderMessages,
     replyToStatus: replyToStatus,
     requestNotificationPermission: requestNotificationPermission,
+    requestMedia: requestMedia,
     resendOtp: resendOtp,
     saveChannel: saveChannel,
     saveEdit: saveEdit,
@@ -2838,7 +3679,10 @@ try {
     savePoll: savePoll,
     savePrivacy: savePrivacy,
     saveScheduled: saveScheduled,
+    saveSharedPhoto: saveSharedPhoto,
     saveTodo: saveTodo,
+    safeMediaSrc: safeMediaSrc,
+    scaledDimensions: scaledDimensions,
     searchRealUser: searchRealUser,
     selectCalDay: selectCalDay,
     selectNoteCalDay: selectNoteCalDay,
@@ -2856,7 +3700,9 @@ try {
     setTodoChatFilter: setTodoChatFilter,
     setTodoFilter: setTodoFilter,
     setWallpaper: setWallpaper,
+    showStep: showStep,
     signInEmailPasswordFlow: signInEmailPasswordFlow,
+    signInWithGoogleFlow: signInWithGoogleFlow,
     simulateIncomingCall: simulateIncomingCall,
     skipOtp: skipOtp,
     snoozeReminder: snoozeReminder,
@@ -2868,13 +3714,17 @@ try {
     startChatWith: startChatWith,
     startDemoScreenShare: startDemoScreenShare,
     startGroupCall: startGroupCall,
+    startRealCall: startRealCall,
     startRealChatWith: startRealChatWith,
+    startRealScreenShare: startRealScreenShare,
     startScreenShareCallPrompt: startScreenShareCallPrompt,
     startVoiceNote: startVoiceNote,
     stopScreenShare: stopScreenShare,
+    stopRealScreenShare: stopRealScreenShare,
     stopVoiceNote: stopVoiceNote,
     submitEmailLinkEmail: submitEmailLinkEmail,
     switchTab: switchTab,
+    toastError: toastError,
     toggleArchive: toggleArchive,
     toggleArchived: toggleArchived,
     toggleCallMute: toggleCallMute,
@@ -2888,6 +3738,9 @@ try {
     toggleNoteCalendar: toggleNoteCalendar,
     togglePin: togglePin,
     toggleReadReceipts: toggleReadReceipts,
+    toggleRealCallMute: toggleRealCallMute,
+    toggleRealCallVideo: toggleRealCallVideo,
+    toggleRealCallScreenShare: toggleRealCallScreenShare,
     toggleScreenShare: toggleScreenShare,
     toggleScreenShareSetting: toggleScreenShareSetting,
     toggleTodo: toggleTodo,
