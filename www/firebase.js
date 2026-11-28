@@ -487,14 +487,31 @@ window.KsriFirebase = (function () {
     }).then(function (ref) { return ref.id; });
   };
 
+  /* Milliseconds for a Firestore Timestamp (or 0 when missing/pending).
+     A serverTimestamp() that has not been acknowledged yet reads as null,
+     so those chats sort last instead of crashing the sort. */
+  function tsMillis(v) {
+    if (!v) return 0;
+    if (typeof v.toMillis === 'function') return v.toMillis();
+    if (typeof v.seconds === 'number') return v.seconds * 1000;
+    if (typeof v === 'number') return v;
+    return 0;
+  }
+
   F.listenToMyChats = function (cb) {
     var fs = F._fns.fs;
+    /* Single-field array-contains query ONLY — deliberately no
+       orderBy('updatedAt'). array-contains + orderBy on another field
+       needs a composite Firestore index, and this project has none, so
+       that combination failed with "Could not load real chats"
+       (failed-precondition) on the phone. Newest-first ordering is done
+       client-side below instead. */
     var q = fs.query(fs.collection(F._db, 'chats'),
-      fs.where('participants', 'array-contains', F.user.uid),
-      fs.orderBy('updatedAt', 'desc'));
+      fs.where('participants', 'array-contains', F.user.uid));
     var unsub = fs.onSnapshot(q, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      docs.sort(function (a, b) { return tsMillis(b.updatedAt) - tsMillis(a.updatedAt); });
       cb(docs);
     }, function (err) { cb([], err); });
     F._unsubs.push(unsub);

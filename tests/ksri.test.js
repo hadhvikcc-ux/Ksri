@@ -481,6 +481,48 @@ test('ensureDM: denied existence check on a new chat still creates it', async ()
   assert.equal(store['chats/dm_u1_u2'].lastMessage, 'Hello');
 });
 
+test('listenToMyChats: no orderBy in the query, newest chats first', async () => {
+  // Regression test for "Could not load real chats" on the phone (new APK,
+  // commit 9a61584e). The chat-list query was array-contains on
+  // participants + orderBy('updatedAt'), which needs a composite Firestore
+  // index — and the project has none (verified in the console: zero
+  // composite indexes), so Firestore rejected it with failed-precondition.
+  // The query must now be a single-field array-contains query (covered by
+  // the automatic single-field indexes) with newest-first sorting done
+  // client-side. The fake fs below deliberately has NO orderBy at all, so
+  // any orderBy call throws and fails this test.
+  const vm = require('node:vm');
+  const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  const fakeSnapDocs = [
+    { id: 'c-old', data: () => ({ participants: ['u1', 'u2'], updatedAt: { toMillis: () => 1000 } }) },
+    { id: 'c-new', data: () => ({ participants: ['u1', 'u3'], updatedAt: { toMillis: () => 3000 } }) },
+    { id: 'c-none', data: () => ({ participants: ['u1', 'u4'] }) },
+    { id: 'c-sec', data: () => ({ participants: ['u1', 'u5'], updatedAt: { seconds: 2 } }) }
+  ];
+  const fakeSnap = { forEach: (fn) => fakeSnapDocs.forEach(fn) };
+  const fakeFs = {
+    collection: (db, name) => ({ __coll: name }),
+    where: (field, op, v) => ({ __where: [field, op, v] }),
+    query: (coll, ...rest) => ({ __q: [coll, ...rest] }),
+    onSnapshot: (q, ok) => { ok(fakeSnap); return () => {}; }
+  };
+  const ctx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
+  ctx.window = ctx;
+  ctx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(fbSrc, ctx, { filename: 'firebase.js' });
+  const FB = ctx.KsriFirebase;
+  FB._fns = { fs: fakeFs };
+  FB.user = { uid: 'u1' };
+
+  let got = null;
+  FB.listenToMyChats((docs, err) => { got = docs; assert.ifError(err); });
+  assert.ok(got, 'callback should fire');
+  // (join: the array lives in the vm realm, so deepEqual on prototypes fails)
+  assert.equal(got.map((d) => d._id).join(','), 'c-new,c-sec,c-old,c-none');
+});
+
 test('getUserProfile: a stalled Firestore read times out instead of freezing sign-in', async () => {
   // Regression test for "sign in just sits there" with hadhvikcc@gmail.com:
   // Firebase Auth succeeds (the console shows the sign-in) but the
