@@ -38,6 +38,31 @@ jobs:
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
 
+      - name: Inject mic/camera permissions into AndroidManifest.xml
+        # `npx cap add android` only declares INTERNET, so getUserMedia
+        # (calls, voice notes, video) is auto-denied on the phone.
+        # Capacitor's bridge requests the runtime permission when the
+        # WebView asks — but only for permissions declared here.
+        run: |
+          python3 - << 'PYEOF'
+          import re, pathlib
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          text = p.read_text()
+          perms = [
+              'android.permission.CAMERA',
+              'android.permission.RECORD_AUDIO',
+              'android.permission.MODIFY_AUDIO_SETTINGS',
+              'android.permission.READ_MEDIA_IMAGES',
+          ]
+          for perm in perms:
+              tag = f'    <uses-permission android:name="{perm}" />\n'
+              if perm not in text:
+                  text = re.sub(r'(<manifest[^>]*>\n)', r'\1' + tag, text, count=1)
+          p.write_text(text)
+          print('permissions injected')
+          PYEOF
+          grep -n "uses-permission" android/app/src/main/AndroidManifest.xml
+
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
