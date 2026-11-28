@@ -9,6 +9,10 @@ name: Android
 # GitHub removed from Actions runners in Sep 2026, so that step fails.
 # ubuntu-latest runners already ship an Android SDK (ANDROID_HOME is set),
 # so Gradle finds it without any setup-android step.
+# GOOGLE SIGN-IN: the debug APK is signed with the repo's fixed debug
+# keystore (android-debug.keystore, debug-only, password "ksri-debug") so
+# its SHA-1 never changes — native Google Sign-In needs that stable SHA-1
+# registered in Firebase (see docs/FIREBASE.md, "Sign in with Google").
 on:
   push:
     branches: [main]
@@ -17,6 +21,8 @@ on:
       - 'capacitor.config.json'
       - 'package.json'
       - 'package-lock.json'
+      - 'android-debug.keystore'
+      - 'config/google-services.json'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -37,6 +43,36 @@ jobs:
         run: |
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
+
+      - name: Copy google-services.json for native Google sign-in
+        # @capacitor-firebase/authentication needs google-services.json in
+        # android/app/ at build time. It lives at config/google-services.json
+        # in the repo (see config/README.md). If it is missing the APK still
+        # builds, but "Continue with Google" fails on the phone.
+        run: |
+          if [ -f config/google-services.json ]; then
+            cp config/google-services.json android/app/google-services.json
+            echo "google-services.json copied — native Google sign-in enabled"
+          else
+            echo "::warning::config/google-services.json is missing — the APK will still build, but 'Continue with Google' will fail on the phone until the file is added (see docs/FIREBASE.md, 'Sign in with Google')."
+          fi
+
+      - name: Enable the Firebase Auth Google provider in variables.gradle
+        # @capacitor-firebase/authentication only includes the Google
+        # sign-in code when rgcfaIncludeGoogle is true (its
+        # android/build.gradle reads it from rootProject.ext).
+        run: |
+          python3 - << 'PYEOF'
+          import pathlib
+          p = pathlib.Path('android/variables.gradle')
+          text = p.read_text()
+          additions = "    rgcfaIncludeGoogle = true\n    androidxCredentialsVersion = '1.3.0'\n"
+          if 'rgcfaIncludeGoogle' not in text:
+              text = text.replace('ext {', 'ext {\n' + additions, 1)
+          p.write_text(text)
+          print('google variables injected')
+          PYEOF
+          grep -n "rgcfaIncludeGoogle\|androidxCredentialsVersion" android/variables.gradle
 
       - name: Inject mic/camera permissions into AndroidManifest.xml
         # `npx cap add android` only declares INTERNET, so getUserMedia
@@ -68,6 +104,39 @@ jobs:
         with:
           java-version: '21'
           distribution: temurin
+
+      - name: Sign the debug build with the fixed debug keystore
+        # The runner's default debug keystore is fresh on every run, so
+        # its SHA-1 changes each build — native Google Sign-In would fail
+        # on the next build. The repo's android-debug.keystore (debug-only,
+        # password "ksri-debug", SHA-1 in docs/FIREBASE.md) is used instead.
+        run: |
+          python3 - << 'PYEOF'
+          import pathlib
+          ks = pathlib.Path('android-debug.keystore')
+          if not ks.exists():
+              raise SystemExit('android-debug.keystore is missing from the repo root — native Google sign-in cannot be signed with a stable SHA-1. See docs/FIREBASE.md.')
+          p = pathlib.Path('android/app/build.gradle')
+          text = p.read_text()
+          block = (
+              "    signingConfigs {\n"
+              "        debug {\n"
+              "            storeFile file('../../android-debug.keystore')\n"
+              "            storePassword 'ksri-debug'\n"
+              "            keyAlias 'ksri-debug'\n"
+              "            keyPassword 'ksri-debug'\n"
+              "        }\n"
+              "    }\n"
+          )
+          if 'signingConfigs' not in text:
+              text = text.replace('    buildTypes {', block + '    buildTypes {', 1)
+          if 'signingConfig signingConfigs.debug' not in text:
+              text = text.replace('    buildTypes {', '    buildTypes {\n        debug {\n            signingConfig signingConfigs.debug\n        }', 1)
+          p.write_text(text)
+          print('debug signing config injected')
+          PYEOF
+          grep -n -A6 "signingConfigs" android/app/build.gradle
+          keytool -list -v -keystore android-debug.keystore -storepass ksri-debug -alias ksri-debug | grep -i "SHA1"
 
       - name: Check preinstalled Android SDK
         run: |
