@@ -327,6 +327,26 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     addListener: (ev, fn) => { lnListeners[ev] = fn; return Promise.resolve(); }
   };
   ctx.Capacitor = { isNativePlatform: () => true, Plugins: { LocalNotifications: fakeLN } };
+  // ---- Notification permission is asked on entering the app ----
+  // A first call/message arriving while backgrounded could not show
+  // the system dialog, so the request failed and notifications were
+  // marked denied forever. Entering the app (foreground) asks once,
+  // while the permission is still undecided. (Called directly here:
+  // enterApp() itself would re-run startRealChats and reset the
+  // chat baseline the tests below rely on; the static suite asserts
+  // enterApp wires this function.)
+  let reqPermCalls = 0;
+  fakeLN.checkPermissions = () => Promise.resolve({ display: 'prompt' });
+  fakeLN.requestPermissions = () => { reqPermCalls++; return Promise.resolve({ display: 'granted' }); };
+  ctx.requestNotifPermissionOnEnter();
+  await sleep(10);
+  check('entering the app asks for notification permission once', reqPermCalls === 1);
+  // Already decided: asking again does not re-ask.
+  fakeLN.checkPermissions = () => Promise.resolve({ display: 'granted' });
+  ctx.requestNotifPermissionOnEnter();
+  await sleep(10);
+  check('asking with permission granted does not re-ask', reqPermCalls === 1);
+  fakeLN.requestPermissions = () => Promise.resolve({ display: 'granted' });
   const chatDoc = (lastMessageId, lastMessageBy, lastMessage) => [{ _id: 'dm_u1_u2', participants: ['u1', 'u2'], type: 'dm', name: '', lastMessage, lastMessageBy, lastMessageId, updatedAt: { toMillis: () => Date.now() }, typing: {} }];
   ctx.closeChat(); // the chat must NOT be open for its messages to notify
   ctx._chatsCb(chatDoc('m100', 'u2', 'Hello again'));

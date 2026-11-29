@@ -246,6 +246,21 @@ test('keep-alive foreground service: plugin wired, JS seam, setting, auto-start,
   // killed the CI run on 2f9138a).
 });
 
+test('notifications: permission asked when the app opens, not on first delivery', () => {
+  const ctx = loadAppVm();
+  // The bug: permission was only asked when a notification was about
+  // to be delivered. A first call/message arriving while the app was
+  // backgrounded could not show the system dialog, the request
+  // failed, and notifications were marked denied forever — so no
+  // call or message notification ever appeared on screen.
+  assert.equal(typeof ctx.requestNotifPermissionOnEnter, 'function');
+  assert.match(appJs, /function enterApp\(\)[\s\S]{0,1200}?requestNotifPermissionOnEnter\(\);/);
+  // Native plugin only: on the web/demo there is no plugin, so the
+  // proactive prompt must not fire (no browser prompt in the preview).
+  assert.match(appJs, /function requestNotifPermissionOnEnter\(\)[\s\S]{0,400}?if \(!notifPlugin\(\)\) return;/);
+  assert.match(appJs, /ensureNotifPermission\(function \(\) \{ \/\* granted or not/);
+});
+
 test('notes with target date from calendar, 1-day-before reminder', () => {
   for (const s of ['noteDateTime', 'fmtTargetDate', 'isNoteOverdue', 'syncReminderForNote', 'sortedNotes', 'openNotesPanel', 'openNoteCreator', 'upsertNote', 'addNote', 'saveNote', 'editNote', 'deleteNote', 'toggleNote', 'clearNoteTargetDate', 'toggleNoteCalendar', 'renderNoteCalendar', 'changeNoteCalMonth', 'selectNoteCalDay', 'noteCalView', 'targetDate', 'targetTime']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);

@@ -662,6 +662,10 @@ function enterApp() {
   /* Keep listening while backgrounded: start the keep-alive
      foreground service (installed app only, setting on). */
   maybeStartKeepAlive();
+  /* Ask for the notification permission while the app is OPEN, so a
+     call or message arriving later while backgrounded can actually
+     notify (see requestNotifPermissionOnEnter). */
+  requestNotifPermissionOnEnter();
 }
 
 /* ---------- TABS & CHAT LIST ---------- */
@@ -5015,10 +5019,25 @@ function markNotifDenied() {
   state.settings.notifPermDenied = true;
   try { save(); } catch (e) { /* ignore */ }
 }
+/* Ask for the notification permission when the app OPENS (foreground),
+   not on first delivery. The system dialog cannot appear while the
+   app is backgrounded, so a first call/message arriving in the
+   background used to fail the request and mark notifications denied
+   forever — after that no call or message notification ever appeared
+   on screen, even though the app was listening. Asking here means
+   the permission is already decided by the time a background call
+   arrives. Native plugin only: on the web the lazy prompt stays. */
+function requestNotifPermissionOnEnter() {
+  if (!notificationsOn()) return;
+  if (!notifPlugin()) return;
+  ensureNotifPermission(function () { /* granted or not — decided in the foreground */ });
+}
 /* cb(true) = system notifications may be shown; cb(false) = fall
-   back to an in-app toast. Never prompts at boot and never re-asks
-   after a denial — the flag is only cleared when the user flips the
-   Notifications toggle back on in Settings. */
+   back to an in-app toast. Never re-asks after a denial — the flag
+   is only cleared when the user flips the Notifications toggle back
+   on in Settings. (The proactive prompt on entering the app lives in
+   requestNotifPermissionOnEnter above; this function itself only
+   runs when a notification is about to be delivered.) */
 function ensureNotifPermission(cb) {
   if (!notificationsOn()) { cb(false); return; }
   if (state.settings && state.settings.notifPermDenied) { cb(false); return; }
