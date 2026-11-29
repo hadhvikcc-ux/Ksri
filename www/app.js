@@ -256,6 +256,7 @@ var firebaseReady = false;
 var realMode = false;
 var realOtpPending = false;
 var realUserCache = {};   /* uid -> Firestore user profile */
+var profileUnsubs = {};  /* uid -> onSnapshot unsubscriber for users/{uid} */
 var realChatsUnsub = null;
 var realMsgsUnsub = null;
 var realMsgsChatId = null;
@@ -4483,6 +4484,51 @@ function mapRealMessage(d) {
   if (d.deletedFor && d.deletedFor.indexOf(me) !== -1) m._hiddenForMe = true;
   return m;
 }
+/* ---------- LIVE PROFILE SYNC ----------
+   Profile names must sync automatically: when someone renames
+   themselves, every phone showing them must update without reopening
+   the chat or restarting. The old code did one getUserProfile per uid
+   and cached it in realUserCache forever, so a rename never arrived.
+   One onSnapshot per uid fixes it — Firestore pushes the new profile
+   the moment it changes. */
+function subscribeToProfile(uid) {
+  if (!uid || profileUnsubs[uid] || !window.KsriFirebase || !window.KsriFirebase.listenToUserProfile) return;
+  profileUnsubs[uid] = window.KsriFirebase.listenToUserProfile(uid, function (p, err) {
+    if (err || !p) return;
+    applyProfileUpdate(uid, p);
+  });
+}
+function applyProfileUpdate(uid, p) {
+  realUserCache[uid] = p;
+  var name = p.displayName || p.phone || p.email || 'Chat';
+  state.chats.forEach(function (c) {
+    if (!c.real) return;
+    if (!c.isGroup && c.otherUid === uid) {
+      c.name = name;
+      c.color = p.avatarColor || c.color;
+    }
+    c.messages.forEach(function (m) { if (m.senderId === uid) m.from = name; });
+  });
+  if (currentChatId) {
+    var cc = getChat(currentChatId);
+    if (cc && !cc.isGroup && cc.otherUid === uid) {
+      var n0 = $('chat-name'); if (n0) n0.textContent = name;
+      var a0 = $('chat-avatar'); if (a0) { a0.textContent = initials(name); a0.style.background = cc.color; }
+    }
+    renderMessages();
+  }
+  renderChats();
+}
+function unsubscribeStaleProfiles() {
+  var keep = {};
+  state.chats.forEach(function (c) {
+    if (c.real && !c.isGroup && c.otherUid) keep[c.otherUid] = true;
+    if (c.real && c.isGroup) (c.participants || []).forEach(function (u) { keep[u] = true; });
+  });
+  Object.keys(profileUnsubs).forEach(function (uid) {
+    if (!keep[uid]) { try { profileUnsubs[uid](); } catch (e) { /* ignore */ } delete profileUnsubs[uid]; }
+  });
+}
 function upsertRealChat(doc) {
   var me = myUid(); if (!me) return null;
   var others = (doc.participants || []).filter(function (u) { return u !== me; });
@@ -4512,14 +4558,20 @@ function upsertRealChat(doc) {
     var t = (doc.updatedAt && doc.updatedAt.toMillis) ? doc.updatedAt.toMillis() : Date.now();
     chat.messages = [{ id: 'preview', from: 'other', text: doc.lastMessage, time: t, type: 'text', ticks: 2, starred: false, reactions: {} }];
   }
-  /* Resolve the other person's name/avatar (async). */
+  /* Resolve the other person's name/avatar — live, not one-time.
+     subscribeToProfile fires immediately with the current profile
+     (so the name appears) and again on every change (so a rename
+     syncs automatically). The getUserProfile fetch below is only a
+     fallback for an adapter without the live listener. */
   if (!chat.isGroup && otherUid) {
     chat.otherUid = otherUid;
     var cached = realUserCache[otherUid];
     if (cached) {
       chat.name = cached.displayName || cached.phone || cached.email || 'Chat';
       chat.color = cached.avatarColor || chat.color;
-    } else {
+    }
+    subscribeToProfile(otherUid);
+    if (!profileUnsubs[otherUid] && !cached && window.KsriFirebase.getUserProfile) {
       window.KsriFirebase.getUserProfile(otherUid).then(function (p) {
         if (!p) return;
         realUserCache[otherUid] = p;
@@ -4547,6 +4599,7 @@ function startRealChats() {
        state (they are hidden by renderChats in real mode, and come back
        if the app ever returns to demo mode). */
     state.chats = state.chats.filter(function (c) { return !c.real || ids[c.id]; });
+    unsubscribeStaleProfiles();
     save();
     renderChats();
     if (currentChatId) { var cc = getChat(currentChatId); if (cc) renderMessages(); }
@@ -4554,6 +4607,10 @@ function startRealChats() {
 }
 function stopRealChats() {
   if (realChatsUnsub) { try { realChatsUnsub(); } catch (e) { /* ignore */ } realChatsUnsub = null; }
+  /* Profile listeners stop too (logout calls this) — otherwise the
+     stale unsubscribers would block re-subscribing after sign-in. */
+  Object.keys(profileUnsubs).forEach(function (uid) { try { profileUnsubs[uid](); } catch (e) { /* ignore */ } });
+  profileUnsubs = {};
 }
 function startRealMessages(chatId) {
   stopRealMessages();
@@ -4565,20 +4622,12 @@ function startRealMessages(chatId) {
     /* Auto-save new incoming attachments to the phone (installed
        app only; quiet, deduped — see autoSaveNewAttachments). */
     autoSaveNewAttachments(chat);
-    /* Resolve sender names for incoming messages. */
-    var need = {};
-    chat.messages.forEach(function (m) { if (m.senderId && m.senderId !== myUid() && !realUserCache[m.senderId]) need[m.senderId] = true; });
-    Object.keys(need).forEach(function (uid) {
-      window.KsriFirebase.getUserProfile(uid).then(function (p) {
-        if (!p) return;
-        realUserCache[uid] = p;
-        var c2 = getChat(chatId);
-        if (c2 && currentChatId === chatId) {
-          c2.messages.forEach(function (m) { if (m.senderId === uid) m.from = p.displayName || m.from; });
-          renderMessages();
-        }
-      }).catch(function () { /* names stay generic — best effort */ });
-    });
+    /* Resolve sender names for incoming messages — live, not one-time:
+       subscribe to every sender (cached or not), so a renamed sender's
+       name updates in this chat automatically. */
+    var senders = {};
+    chat.messages.forEach(function (m) { if (m.senderId && m.senderId !== myUid()) senders[m.senderId] = true; });
+    Object.keys(senders).forEach(function (uid) { subscribeToProfile(uid); });
     if (currentChatId === chatId) renderMessages();
     renderChats();
   });

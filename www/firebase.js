@@ -425,6 +425,20 @@ window.KsriFirebase = (function () {
       });
     });
   };
+  /* Live profile listener: a one-time getUserProfile can never show a
+     rename, because the cached name is used forever after. onSnapshot
+     fires immediately with the current profile and again on every
+     change, so names sync automatically. Same read permission as
+     getUserProfile — no rules change needed. */
+  F.listenToUserProfile = function (uid, cb) {
+    if (!F._fns) return function () {};
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.doc(F._db, 'users', uid), function (snap) {
+      cb(snap.exists() ? snap.data() : null);
+    }, function (err) { cb(null, err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
   F.updateLastSeen = function () {
     if (!F.user || !F._fns) return;
     var fs = F._fns.fs;

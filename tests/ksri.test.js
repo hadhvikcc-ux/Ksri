@@ -8,6 +8,7 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const appJs = fs.readFileSync(path.join(root, 'www', 'app.js'), 'utf8');
+const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'www', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'www', 'styles.css'), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -1788,6 +1789,26 @@ test('chat header fits a narrow phone: 6 action buttons, Share reachable', () =>
   // so hiding it there left no way to retry a missing SMS code.
   assert.ok(!/class="btn-link demo-only" onclick="resendOtp\(\)"/.test(indexHtml), 'Resend button must not be demo-only');
   assert.match(indexHtml, /class="btn-link" onclick="resendOtp\(\)"/);
+});
+
+test('profile names sync automatically (live listener, not one-time read)', () => {
+  assert.match(firebaseJs, /F\.listenToUserProfile = function \(uid, cb\)/);
+  assert.match(firebaseJs, /onSnapshot\(fs\.doc\(F\._db, 'users', uid\)/);
+  for (const s of ['subscribeToProfile', 'applyProfileUpdate', 'unsubscribeStaleProfiles', 'profileUnsubs']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // The DM path and the message path both subscribe; the one-time
+  // getUserProfile fetch is only a fallback for an old adapter.
+  assert.match(appJs, /subscribeToProfile\(otherUid\)/);
+  assert.match(appJs, /subscribeToProfile\(uid\)/);
+  // A profile change updates the chat name, the open header, and the
+  // sender name on existing messages.
+  assert.match(appJs, /c\.name = name;/);
+  assert.match(appJs, /m\.from = name;/);
+  assert.match(appJs, /\$\('chat-name'\); if \(n0\) n0\.textContent = name;/);
+  // Listeners are pruned when a chat disappears and cleared when
+  // chats stop (logout), or a stale entry blocks re-subscribing.
+  assert.match(appJs, /unsubscribeStaleProfiles\(\)/);
 });
 
 test('real group calls: pair ids and offerer rule', () => {

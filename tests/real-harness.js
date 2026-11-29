@@ -139,6 +139,16 @@ ctx.KsriFirebase = {
     : uid === 'u9' ? null // brand-new user: no Firestore profile yet
     : { uid: 'u1', displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user' }),
   updateLastSeen: () => {},
+  listenToUserProfile: (uid, cb) => {
+    calls.push(['listenToUserProfile', uid]);
+    ctx._profileCb = ctx._profileCb || {};
+    ctx._profileCb[uid] = cb;
+    // Real onSnapshot fires immediately with the current profile.
+    cb(uid === 'u2' ? { uid: 'u2', displayName: 'Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi' }
+      : uid === 'u3' ? { uid: 'u3', displayName: 'Third', phone: '+917777777777', email: '', avatarColor: '#AB47BC', bio: '' }
+      : { uid: 'u1', displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user' });
+    return () => { delete ctx._profileCb[uid]; };
+  },
   findUserByContact: (v) => Promise.resolve(v === '+918888888888'
     ? [{ uid: 'u2', displayName: 'Friend', phone: '+918888888888', email: '' }] : []),
   listUsers: () => Promise.resolve([{ uid: 'u2', displayName: 'Friend', phone: '+918888888888', email: '' }]),
@@ -246,11 +256,24 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('rendered list shows real chat', (els['chat-list'].innerHTML || '').indexOf('Friend') !== -1);
 
   // Open the real chat: live messages load, read marked.
+  const profileSubsBeforeOpen = calls.filter((c) => c[0] === 'listenToUserProfile' && c[1] === 'u2').length;
   ctx.openChat('dm_u1_u2');
   await sleep(10);
+  check('opening chat does not duplicate profile listener', calls.filter((c) => c[0] === 'listenToUserProfile' && c[1] === 'u2').length === profileSubsBeforeOpen);
   check('markChatRead called on open', calls.some((c) => c[0] === 'markChatRead' && c[1] === 'dm_u1_u2'));
   check('real message loaded from listener', ctx.getChat('dm_u1_u2').messages.some((m) => m.text === 'Hey from Friend'));
   check('incoming message from resolved name', ctx.getChat('dm_u1_u2').messages.some((m) => m.from === 'Friend'));
+
+  // Profile names sync automatically: a rename pushed to the profile
+  // listener must update the chat name, the open header and the
+  // sender name on existing messages — no reopen, no restart.
+  check('profile listener subscribed for DM peer', !!ctx._profileCb['u2']);
+  ctx._profileCb['u2']({ uid: 'u2', displayName: 'Renamed Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi' });
+  await sleep(10);
+  check('rename updates chat name', ctx.getChat('dm_u1_u2').name === 'Renamed Friend');
+  check('rename updates open chat header', els['chat-name'].textContent === 'Renamed Friend');
+  check('rename updates sender name on messages', ctx.getChat('dm_u1_u2').messages.some((m) => m.from === 'Renamed Friend'));
+  check('rename shows in chat list', (els['chat-list'].innerHTML || '').indexOf('Renamed Friend') !== -1);
 
   // Send a real message (no simulated reply).
   els['msg-input'].value = 'Hello real friend';
