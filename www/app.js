@@ -2905,13 +2905,24 @@ function newPeerConnection() {
      through a relay when the direct path fails. This is a free public
      demo relay (openrelay.metered.ca, documented demo credentials) —
      for production, create a free Metered account and swap these
-     entries for your own TURN credentials. */
+     entries for your own TURN credentials. NOTE (2026-11-29):
+     Metered's own page now says Open Relay needs a free account +
+     API key to fetch TURN credentials, and no longer documents the
+     openrelayproject static credentials — they may have stopped
+     working, which would explain a call failing while still ringing
+     (ICE 'failed' before anyone picks up). The Matrix.org public
+     relay below is added as a second relay so a call has another
+     path; ICE simply skips any relay that is down or rejects the
+     credentials, so a dead entry is harmless. The solid fix is
+     still your own free Metered account (20 GB/month). */
   return new RTCPeerConnection({ iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
     { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turns:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
+    { urls: 'turns:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:turn.matrix.org:3478', username: 'matrix', credential: 'matrix' },
+    { urls: 'turn:turn.matrix.org:3478?transport=tcp', username: 'matrix', credential: 'matrix' }
   ] });
 }
 function startRealCall(chat, type, opts) {

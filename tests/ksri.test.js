@@ -920,11 +920,21 @@ test('real calls: TURN relay in the peer connection, remote media explicitly pla
   assert.ok(servers.some((s) => s.urls === 'stun:stun.l.google.com:19302'));
   assert.ok(servers.some((s) => s.urls === 'stun:stun1.l.google.com:19302'));
   const turn = servers.filter((s) => (s.urls || '').indexOf('turn') === 0);
-  assert.ok(turn.length >= 3, 'turn + turns relays present');
-  assert.ok(turn.every((s) => s.username === 'openrelayproject' && s.credential === 'openrelayproject'));
+  assert.ok(turn.length >= 5, 'turn + turns relays present');
+  const openrelay = turn.filter((s) => (s.urls || '').indexOf('openrelay.metered.ca') !== -1);
+  assert.equal(openrelay.length, 3);
+  assert.ok(openrelay.every((s) => s.username === 'openrelayproject' && s.credential === 'openrelayproject'));
   assert.ok(servers.some((s) => s.urls === 'turn:openrelay.metered.ca:80'));
   assert.ok(servers.some((s) => s.urls === 'turn:openrelay.metered.ca:443'));
   assert.ok(servers.some((s) => s.urls === 'turns:openrelay.metered.ca:443'));
+  // Second relay as a fallback (Metered's own page no longer documents
+  // the openrelayproject static credentials): ICE skips a relay that
+  // is down or rejects its credentials, so a dead entry is harmless.
+  const matrix = turn.filter((s) => (s.urls || '').indexOf('turn.matrix.org') !== -1);
+  assert.equal(matrix.length, 2);
+  assert.ok(matrix.every((s) => s.username === 'matrix' && s.credential === 'matrix'));
+  assert.ok(servers.some((s) => s.urls === 'turn:turn.matrix.org:3478'));
+  assert.ok(servers.some((s) => s.urls === 'turn:turn.matrix.org:3478?transport=tcp'));
   // Without WebRTC support there is no peer connection at all.
   delete ctx.RTCPeerConnection;
   assert.equal(ctx.newPeerConnection(), null);
