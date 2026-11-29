@@ -148,7 +148,8 @@ ctx.KsriFirebase = {
     return () => {};
   },
   stopAllListeners: () => {},
-  sendChatMessage: (chatId, text, extra) => { calls.push(['sendChatMessage', chatId, text, extra && extra.type]); return Promise.resolve(); },
+  sendChatMessage: (chatId, text, extra) => { calls.push(['sendChatMessage', chatId, text, extra && extra.type, extra && extra.fileName ? extra.fileName : '']); return Promise.resolve(); },
+  uploadChatFile: (chatId, file, fileId) => { calls.push(['uploadChatFile', chatId, file.name, fileId]); return Promise.resolve('https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/' + encodeURIComponent('chat-files/' + chatId + '/' + fileId + '/' + file.name)); },
   // ---- Real 1:1 calls (WebRTC signalling) ----
   createCall: (peerUid, type, offer) => { calls.push(['createCall', peerUid, type]); return Promise.resolve('call_123'); },
   answerCall: (callId, answer) => { calls.push(['answerCall', callId, answer && answer.type]); return Promise.resolve(); },
@@ -459,6 +460,64 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('native save opens the share sheet', calls.some((c) => c[0] === 'shareFiles' && c[1].indexOf('file:///cache/ksri-photo-') === 0));
   check('native save toast guides the user', els['toast'].textContent === 'Photo shared — pick Photos or Files to save it');
   delete ctx.Capacitor;
+
+  // ---- File attachments: attach any file, Storage for large files ----
+  // Small PDF: sent inline as a data URL inside the message, like a photo.
+  const fileBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length;
+  ctx.attachFile({ target: { files: [{ name: 'notes.pdf', size: 2000, type: 'application/pdf', _dataUrl: 'data:application/pdf;base64,JVBERi0=' }], value: 'x' } });
+  await sleep(10);
+  check('small pdf sent inline as file message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length === fileBefore + 1 && calls.some((c) => c[0] === 'sendChatMessage' && c[3] === 'file' && c[4] === 'notes.pdf'));
+  // Large PDF: Storage upload under chat-files/{chatId}/{msgId}/{name}, then a file message carrying the URL.
+  const upBefore = calls.filter((c) => c[0] === 'uploadChatFile').length;
+  ctx.attachFile({ target: { files: [{ name: 'big-report.pdf', size: 3000000, type: 'application/pdf' }], value: 'x' } });
+  await sleep(20);
+  check('large pdf uploaded to Storage', calls.some((c) => c[0] === 'uploadChatFile' && c[1] === 'dm_u1_u2' && c[2] === 'big-report.pdf'));
+  check('large pdf sent as file message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length === fileBefore + 2);
+  // Over 25 MB: refused plainly, nothing uploaded or sent.
+  ctx.attachFile({ target: { files: [{ name: 'huge.zip', size: 30 * 1024 * 1024, type: 'application/zip' }], value: 'x' } });
+  await sleep(10);
+  check('oversize file refused plainly', (els['toast'].textContent || '').indexOf('25 MB') !== -1);
+  check('oversize file not uploaded', calls.filter((c) => c[0] === 'uploadChatFile').length === upBefore + 1);
+  // A received file message renders a card with name, human size and Save.
+  ctx.getChat('dm_u1_u2').messages.push({ id: 'file1', from: 'u2', senderId: 'u2', text: '📎 report.pdf', time: Date.now(), type: 'file', fileName: 'report.pdf', fileSize: 2048, fileKind: 'pdf', fileUrl: 'https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/chat-files%2Fdm_u1_u2%2Ff1%2Freport.pdf?alt=media&token=x', ticks: 2, starred: false, reactions: {} });
+  ctx.renderMessages();
+  check('file message shows name, size and Save', (els['messages'].innerHTML || '').indexOf('report.pdf') !== -1 && (els['messages'].innerHTML || '').indexOf('2 KB') !== -1 && (els['messages'].innerHTML || '').indexOf('Save file') !== -1);
+  // A video message renders a player, not a plain link.
+  ctx.getChat('dm_u1_u2').messages.push({ id: 'vid1', from: 'u2', senderId: 'u2', text: '🎥 Video', time: Date.now(), type: 'video', dataUrl: 'data:video/mp4;base64,AAAA', ticks: 2, starred: false, reactions: {} });
+  ctx.renderMessages();
+  check('video message shows a player', (els['messages'].innerHTML || '').indexOf('<video') !== -1);
+
+  // ---- Auto-save attachments into Documents/Ksri (native) ----
+  const autoChat = ctx.getChat('dm_u1_u2');
+  autoChat.messages.push({ id: 'file2', from: 'u2', senderId: 'u2', text: '📎 auto.pdf', time: Date.now(), type: 'file', fileName: 'auto.pdf', fileSize: 100, fileKind: 'pdf', dataUrl: 'data:application/pdf;base64,JVBERi0=', ticks: 2, starred: false, reactions: {} });
+  ctx.Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: { Filesystem: { writeFile: (o) => { calls.push(['fsWriteFile', o.path, o.directory]); return Promise.resolve({ uri: 'file:///documents/' + o.path }); } } }
+  };
+  const autoBefore = calls.filter((c) => c[0] === 'fsWriteFile' && c[1] === 'Ksri/auto.pdf').length;
+  ctx.autoSaveNewAttachments(autoChat);
+  await sleep(20);
+  check('auto-save writes received file to Documents/Ksri', calls.some((c) => c[0] === 'fsWriteFile' && c[1] === 'Ksri/auto.pdf' && c[2] === 'DOCUMENTS'));
+  check('auto-save marks the message saved', autoChat.messages.find((m) => m.id === 'file2')._autoSaved === true);
+  ctx.autoSaveNewAttachments(autoChat);
+  await sleep(20);
+  check('auto-save never saves the same file twice', calls.filter((c) => c[0] === 'fsWriteFile' && c[1] === 'Ksri/auto.pdf').length === autoBefore + 1);
+  ctx.renderMessages();
+  check('saved file shows a Saved indicator', (els['messages'].innerHTML || '').indexOf('✓ Saved') !== -1);
+  // Toggle off: a new file is not auto-saved.
+  ctx.toggleAutoSaveAttachments();
+  check('auto-save toggle turns off', ctx.state.settings.autoSaveAttachments === false);
+  autoChat.messages.push({ id: 'file3', from: 'u2', senderId: 'u2', text: '📎 second.pdf', time: Date.now(), type: 'file', fileName: 'second.pdf', fileSize: 100, fileKind: 'pdf', dataUrl: 'data:application/pdf;base64,JVBERi0=', ticks: 2, starred: false, reactions: {} });
+  ctx.autoSaveNewAttachments(autoChat);
+  await sleep(20);
+  check('auto-save off skips new files', calls.filter((c) => c[0] === 'fsWriteFile' && c[1] === 'Ksri/second.pdf').length === 0);
+  ctx.toggleAutoSaveAttachments();
+  check('auto-save toggle turns back on', ctx.state.settings.autoSaveAttachments === true);
+  // Web (no Capacitor): no silent save.
+  delete ctx.Capacitor;
+  ctx.autoSaveNewAttachments(autoChat);
+  await sleep(20);
+  check('web mode never silently auto-saves', calls.filter((c) => c[0] === 'fsWriteFile' && c[1] === 'Ksri/second.pdf').length === 0);
 
   // ---- Late-restored session (items 1+8) ----
   ctx.logout();

@@ -64,8 +64,26 @@ function safeMediaSrc(src, kind) {
     if (/^data:audio\/(mpeg|wav|ogg|mp4|webm|x-wav);base64,[A-Za-z0-9+/=]+$/.test(s)) return s;
     return null;
   }
+  if (kind === 'video') {
+    if (/^data:video\/(mp4|webm|ogg|quicktime|x-matroska);base64,[A-Za-z0-9+/=]+$/.test(s)) return s;
+    return null;
+  }
   if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(s)) return s;
   return null;
+}
+/* Download URLs for file attachments. A URL from another user is
+   untrusted input — it must never be interpolated into the page
+   unchecked (stored-XSS, same hole safeMediaSrc closes for data
+   URLs). Only accept this project's own Firebase Storage URLs for
+   files under chat-files/; anything else renders as a plain
+   "unavailable" label and is never put in the page. */
+function safeFileUrl(url) {
+  var s = String(url || '');
+  var bucket = (window.KSRI_FIREBASE_CONFIG && window.KSRI_FIREBASE_CONFIG.storageBucket) || 'ksri-8974b.firebasestorage.app';
+  var prefix = 'https://firebasestorage.googleapis.com/v0/b/' + bucket + '/o/chat-files%2F';
+  if (s.indexOf(prefix) !== 0) return null;
+  if (/[<>"'`\s\\]/.test(s)) return null;
+  return s;
 }
 function uid() { return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function nowTime(d) { var t = d ? new Date(d) : new Date(); var h = t.getHours(), m = ('0' + t.getMinutes()).slice(-2); var ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return h + ':' + m + ' ' + ap; }
@@ -118,7 +136,7 @@ function seed() {
     user: null,
     folder: 'all',
     showArchived: false,
-    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, disappearingDefault: 'off', screenShare: true },
+    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true },
     lockPin: null,
     unlocked: false,
     notes: (function () {
@@ -762,6 +780,35 @@ function messageHtml(chat, m) {
         '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedPhoto(\'' + m.id + '\')">💾 Save photo</button>'
       : '📷 Photo unavailable' + esc(m.text || '');
   }
+  else if (m.type === 'video') {
+    var videoSrc = safeMediaSrc(m.dataUrl, 'video') || safeFileUrl(m.fileUrl);
+    body = videoSrc
+      ? '<video class="attached-video" controls preload="metadata" src="' + videoSrc + '"></video>' + esc(m.text || '') +
+        '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">💾 Save video</button>'
+      : '🎥 Video unavailable' + esc(m.text || '');
+  }
+  else if (m.type === 'file') {
+    var icon = FILE_ICONS[m.fileKind] || '📎';
+    var fname = esc(m.fileName || 'File');
+    var fsize = m.fileSize ? formatFileSize(m.fileSize) : '';
+    var open = '';
+    if (m.fileKind === 'image' && m.dataUrl) {
+      var fImg = safeMediaSrc(m.dataUrl, 'image');
+      if (fImg) open = '<img class="attached" src="' + fImg + '" alt="photo">';
+    } else if (m.fileKind === 'video') {
+      var fVid = safeMediaSrc(m.dataUrl, 'video') || safeFileUrl(m.fileUrl);
+      if (fVid) open = '<video class="attached-video" controls preload="metadata" src="' + fVid + '"></video>';
+    } else if (m.fileUrl) {
+      var fUrl = safeFileUrl(m.fileUrl);
+      if (fUrl) open = '<a class="btn-link" style="display:block;margin:2px 0" href="' + fUrl + '" target="_blank" rel="noopener">⬇️ Open / download</a>';
+    } else if (m.dataUrl) {
+      open = ''; /* small inline file — the Save button below downloads it */
+    }
+    if (!open && !m.dataUrl && !m.fileUrl) open = '<span class="muted tiny">File unavailable</span>';
+    body = '<div class="file-card"><span style="font-size:22px">' + icon + '</span> <b>' + fname + '</b> <span class="muted tiny">' + esc(fsize) + '</span>' + open +
+      '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">💾 Save file</button>' +
+      (m._autoSaved ? '<span class="tiny muted"> ✓ Saved to Ksri folder</span>' : '') + '</div>' + esc(m.text || '');
+  }
   else if (m.type === 'voice') {
     var audioSrc = safeMediaSrc(m.dataUrl, 'audio');
     body = audioSrc
@@ -993,6 +1040,115 @@ function sendPhoto(chat, dataUrl) {
   save(); renderMessages(); renderChats();
   toast('Photo sent');
 }
+/* ---------- FILE ATTACHMENTS (any type) ----------
+   Photos keep the path above (compress → inline). Anything else the
+   📎 picker returns — videos, PDF, Word/Excel/PowerPoint, text, ZIP —
+   goes through attachFile:
+   - Small enough to fit the Firestore ~1 MB message budget: inline
+     as a data URL, exactly like a photo (videos play in the message).
+   - Bigger: uploaded to Firebase Storage (real mode only) and only
+     the download URL travels in the message.
+   - Demo mode has no Storage: a big file is refused with one plain
+     sentence instead of a faked upload. */
+var FILE_MAX_BYTES = 25 * 1024 * 1024; /* Storage rules cap: 25 MB */
+var FILE_ICONS = { image: '📷', video: '🎥', pdf: '📕', doc: '📝', sheet: '📊', slide: '📽️', zip: '🗜️', text: '📄', audio: '🎵', other: '📎' };
+function fileKindFor(name, mime) {
+  var n = String(name || '').toLowerCase();
+  var t = String(mime || '').toLowerCase();
+  var ext = n.indexOf('.') !== -1 ? n.split('.').pop() : '';
+  if (t.indexOf('image/') === 0 || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'].indexOf(ext) !== -1) return 'image';
+  if (t.indexOf('video/') === 0 || ['mp4', 'mov', 'webm', 'mkv', 'avi'].indexOf(ext) !== -1) return 'video';
+  if (t.indexOf('audio/') === 0 || ['mp3', 'wav', 'ogg', 'm4a'].indexOf(ext) !== -1) return 'audio';
+  if (t === 'application/pdf' || ext === 'pdf') return 'pdf';
+  if (t.indexOf('word') !== -1 || ['doc', 'docx'].indexOf(ext) !== -1) return 'doc';
+  if (t.indexOf('sheet') !== -1 || t.indexOf('excel') !== -1 || t === 'text/csv' || ['xls', 'xlsx', 'csv'].indexOf(ext) !== -1) return 'sheet';
+  if (t.indexOf('presentation') !== -1 || t.indexOf('powerpoint') !== -1 || ['ppt', 'pptx'].indexOf(ext) !== -1) return 'slide';
+  if (t.indexOf('zip') !== -1 || ['zip', 'rar', '7z'].indexOf(ext) !== -1) return 'zip';
+  if (t.indexOf('text/') === 0 || ext === 'txt') return 'text';
+  return 'other';
+}
+function formatFileSize(bytes) {
+  var n = Number(bytes) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(n % 1024 === 0 ? 0 : 1) + ' KB';
+  return (n / (1024 * 1024)).toFixed(n % (1024 * 1024) === 0 ? 0 : 1) + ' MB';
+}
+/* A raw file becomes a base64 data URL, which is ~4/3 the size —
+   inline only when the data URL still fits the message budget. */
+function fitsInline(fileSize) {
+  return Math.ceil((Number(fileSize) || 0) * 4 / 3) + 64 <= PHOTO_MAX_BYTES;
+}
+/* A filename from another user (or the picker) must never carry a
+   path or shell-hostile characters into the phone's storage. */
+function safeFileName(name) {
+  var n = String(name || 'file').replace(/[^A-Za-z0-9._\- ]/g, '_').replace(/^\.+/, '').trim();
+  if (!n) n = 'file';
+  return n.slice(0, 120);
+}
+function readFileAsDataURL(file, done) {
+  if (typeof FileReader === 'undefined') { done(null); return; }
+  var reader = new FileReader();
+  reader.onload = function () { done(String(reader.result || '')); };
+  reader.onerror = function () { done(null); };
+  reader.readAsDataURL(file);
+}
+function attachFile(ev) {
+  var chat = getChat(currentChatId); if (!chat) return;
+  var file = ev.target.files && ev.target.files[0]; if (!file) return;
+  /* Images keep the existing photo path (compress → inline). */
+  if ((file.type || '').indexOf('image/') === 0) { attachPhoto(ev); return; }
+  ev.target.value = '';
+  var name = file.name || 'file';
+  var kind = fileKindFor(name, file.type);
+  if (file.size > FILE_MAX_BYTES) { toastError('That file is over 25 MB — too large to send.'); return; }
+  var meta = { fileName: name, fileSize: file.size, fileType: file.type || '', fileKind: kind };
+  if (fitsInline(file.size)) {
+    readFileAsDataURL(file, function (dataUrl) {
+      if (!dataUrl || estimateDataUrlBytes(dataUrl) > PHOTO_MAX_BYTES) {
+        toastError('Could not read that file — try again.');
+        return;
+      }
+      sendFileMessage(chat, meta, dataUrl, null);
+    });
+    return;
+  }
+  /* Too big to inline: Firebase Storage (real mode only). */
+  if (!(chat.real && firebaseReady && window.KsriFirebase)) {
+    toastError('That file is too large for demo mode — file storage needs the real app with internet.');
+    return;
+  }
+  toast('Uploading ' + name + '…');
+  var fileId = uid();
+  window.KsriFirebase.uploadChatFile(chat.id, file, fileId).then(function (url) {
+    sendFileMessage(chat, meta, null, url);
+    toast('File sent');
+  }).catch(function (e) {
+    var m = plainError(e);
+    toastError(m.indexOf('Could not send this file') === 0 ? m : 'Could not send this file: ' + m);
+  });
+}
+function sendFileMessage(chat, meta, dataUrl, fileUrl) {
+  var isVideo = meta.fileKind === 'video';
+  var label = isVideo ? '🎥 Video' : '📎 ' + meta.fileName;
+  var extra = {
+    type: isVideo ? 'video' : 'file',
+    fileName: meta.fileName, fileSize: meta.fileSize,
+    fileType: meta.fileType, fileKind: meta.fileKind
+  };
+  if (dataUrl) extra.dataUrl = dataUrl;
+  if (fileUrl) extra.fileUrl = fileUrl;
+  if (chat.real && firebaseReady && window.KsriFirebase) {
+    window.KsriFirebase.sendChatMessage(chat.id, label, extra).catch(function (e) {
+      toastError('Could not send this file: ' + plainError(e));
+    });
+    save(); renderChats();
+    if (dataUrl) toast(isVideo ? 'Video sent' : 'File sent');
+    return;
+  }
+  pushMessage(chat, msg('me', label, 0, Object.assign({ ticks: 1 }, extra)));
+  save(); renderMessages(); renderChats();
+  toast(isVideo ? 'Video sent' : 'File sent');
+}
 /* ---------- MEDIA PERMISSIONS (mic / camera) ----------
    In the installed Android app, getUserMedia only works when the
    native side declares CAMERA / RECORD_AUDIO / MODIFY_AUDIO_SETTINGS
@@ -1093,6 +1249,7 @@ function openMessageMenu(mid) {
     '<button class="menu-item" onclick="setReply(\'' + mid + '\')">↩ Reply</button>' +
     '<button class="menu-item" onclick="copyMessage(\'' + mid + '\')">📋 Copy text</button>' +
     (m.type === 'image' && m.dataUrl ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\')">💾 Save photo</button>' : '') +
+    ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\')">💾 Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
     '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + (m.starred ? '☆ Unstar message' : '⭐ Star message') + '</button>' +
     '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">🌐 Translate…</button>' +
     '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">⏰ Remind me about this</button>' +
@@ -1154,15 +1311,15 @@ function getCapacitorPlugin(name) {
   } catch (e) { /* not available */ }
   return null;
 }
-function downloadDataUrl(dataUrl, name) {
+function downloadDataUrl(dataUrl, name, label) {
   try {
     var a = document.createElement('a');
     a.href = dataUrl; a.download = name;
     if (document.body && document.body.appendChild) {
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
     } else if (a.click) { a.click(); }
-    toast('Photo downloaded');
-  } catch (e) { toastError('Could not save this photo'); }
+    toast((label || 'File') + ' downloaded');
+  } catch (e) { toastError('Could not save this file'); }
 }
 function saveSharedPhoto(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
@@ -1183,11 +1340,165 @@ function saveSharedPhoto(mid) {
       toast('Photo shared — pick Photos or Files to save it');
     }).catch(function () {
       /* Native save failed — fall back to a plain download. */
-      downloadDataUrl(m.dataUrl, name);
+      downloadDataUrl(m.dataUrl, name, 'Photo');
     });
     return;
   }
-  downloadDataUrl(m.dataUrl, name);
+  downloadDataUrl(m.dataUrl, name, 'Photo');
+}
+/* ---------- SAVE A SHARED FILE / VIDEO ----------
+   Manual save for any attachment that is not a photo (photos keep
+   saveSharedPhoto above, with its share-sheet path). On the installed
+   app the file is written straight into Documents/Ksri so it shows
+   up in the phone's Files app; if that direct save is not possible
+   (Android scoped storage), it falls back to the app cache and the
+   user can still move it from there. On the web it downloads. */
+function saveSharedFile(mid) {
+  var chat = getChat(currentChatId); if (!chat) return;
+  var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
+  if (m.type === 'image') { saveSharedPhoto(mid); return; }
+  if ((m.type !== 'video' && m.type !== 'file') || (!m.dataUrl && !m.fileUrl)) { toast('Nothing to save here'); return; }
+  if (m.dataUrl && !safeMediaSrc(m.dataUrl, m.type === 'video' ? 'video' : 'image') && !/^data:[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+;base64,[A-Za-z0-9+/=]+$/.test(String(m.dataUrl))) { toastError('Could not save this file'); return; }
+  if (m.fileUrl && !safeFileUrl(m.fileUrl)) { toastError('Could not save this file'); return; }
+  closeModal();
+  var name = safeFileName(m.fileName || (m.type === 'video' ? 'video.mp4' : 'file'));
+  saveAttachmentBytes(chat, m, name, false).then(function (where) {
+    if (where === 'documents') toast('Saved to Documents/Ksri');
+    else if (where === 'cache') toast('Saved to app storage — open the chat to share it');
+    else toastError('Could not save this file');
+  });
+}
+/* Write one attachment's bytes to the phone. Returns a promise of
+   'documents' | 'cache' | null. Tries the user-visible Documents/Ksri
+   folder first; Android scoped storage may refuse that, so the app
+   cache is the fallback. `quiet` callers (auto-save) never open a
+   share sheet and never toast — they just record where it landed. */
+function saveAttachmentBytes(chat, m, name, quiet) {
+  var base64Promise;
+  if (m.dataUrl) {
+    base64Promise = Promise.resolve(String(m.dataUrl).split(',')[1] || '');
+  } else if (m.fileUrl) {
+    base64Promise = fetchAttachmentBase64(m.fileUrl);
+  } else {
+    return Promise.resolve(null);
+  }
+  var native = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+  var Filesystem = native ? getCapacitorPlugin('Filesystem') : null;
+  if (!native || !Filesystem) {
+    /* Web / preview: a plain download is the only save. */
+    if (m.dataUrl) { downloadDataUrl(m.dataUrl, name, m.type === 'video' ? 'Video' : 'File'); return Promise.resolve('download'); }
+    if (m.fileUrl) { downloadFileUrl(m.fileUrl, name); return Promise.resolve('download'); }
+    return Promise.resolve(null);
+  }
+  return base64Promise.then(function (base64) {
+    if (!base64) return null;
+    return Filesystem.writeFile({ path: 'Ksri/' + name, data: base64, directory: 'DOCUMENTS', recursive: true }).then(function () {
+      return 'documents';
+    }).catch(function () {
+      return Filesystem.writeFile({ path: name, data: base64, directory: 'CACHE' }).then(function () {
+        return 'cache';
+      }).catch(function () { return null; });
+    });
+  }).catch(function () { return null; });
+}
+function fetchAttachmentBase64(url) {
+  if (typeof fetch !== 'function') return Promise.resolve('');
+  return fetch(url).then(function (res) {
+    if (!res || typeof res.blob !== 'function') return '';
+    return res.blob();
+  }).then(function (blob) {
+    if (!blob) return '';
+    return new Promise(function (resolve) {
+      if (typeof FileReader === 'undefined') { resolve(''); return; }
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || '').split(',')[1] || ''); };
+      reader.onerror = function () { resolve(''); };
+      reader.readAsDataURL(blob);
+    });
+  }).catch(function () { return ''; });
+}
+function downloadFileUrl(url, name) {
+  try {
+    var a = document.createElement('a');
+    a.href = url; a.download = name; a.target = '_blank'; a.rel = 'noopener';
+    if (document.body && document.body.appendChild) {
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    } else if (a.click) { a.click(); }
+    toast('File downloaded');
+  } catch (e) { toastError('Could not save this file'); }
+}
+/* ---------- AUTO-SAVE ATTACHMENTS (installed app) ----------
+   When a file/photo/video arrives in a real chat, the installed app
+   quietly saves it into Documents/Ksri (cache fallback — see
+   saveAttachmentBytes) so it is in the phone's storage without the
+   user tapping anything. Dedupe by message id: a file is never saved
+   twice, even when the live listener re-fires. Settings →
+   "Auto-save attachments" turns it off (manual Save always stays).
+   Web/demo mode never auto-saves — browsers forbid silent downloads.
+   Quiet by design: no toast per file, just a "✓ Saved" mark on the
+   message and at most one short toast per chat open. */
+var SAVED_FILES_KEY = 'ksri_saved_files';
+var savedFileIds = null;
+function loadSavedFileIds() {
+  if (savedFileIds) return savedFileIds;
+  savedFileIds = {};
+  try {
+    var raw = localStorage.getItem(SAVED_FILES_KEY);
+    (raw ? JSON.parse(raw) : []).forEach(function (id) { savedFileIds[id] = true; });
+  } catch (e) { /* ignore */ }
+  return savedFileIds;
+}
+function markFileSaved(id) {
+  loadSavedFileIds()[id] = true;
+  try {
+    var ids = Object.keys(savedFileIds);
+    if (ids.length > 500) ids = ids.slice(ids.length - 500);
+    localStorage.setItem(SAVED_FILES_KEY, JSON.stringify(ids));
+  } catch (e) { /* ignore */ }
+}
+function autoSaveOn() {
+  return !state.settings || state.settings.autoSaveAttachments !== false;
+}
+function attachmentOf(m) {
+  if (!m || m.deleted) return false;
+  if (m.type === 'image' || m.type === 'video' || m.type === 'file') return !!(m.dataUrl || m.fileUrl);
+  return false;
+}
+function maybeAutoSaveFile(chat, m) {
+  if (!autoSaveOn()) return Promise.resolve(false);
+  if (!attachmentOf(m)) return Promise.resolve(false);
+  if (m.senderId && m.senderId === myUid()) return Promise.resolve(false);
+  if (m.from === 'me') return Promise.resolve(false);
+  if (loadSavedFileIds()[m.id]) { if (!m._autoSaved) m._autoSaved = true; return Promise.resolve(false); }
+  var native = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+  if (!native) return Promise.resolve(false); /* web/demo: no silent auto-save */
+  var name = safeFileName(m.fileName || (m.type === 'image' ? 'photo.jpg' : m.type === 'video' ? 'video.mp4' : 'file'));
+  return saveAttachmentBytes(chat, m, name, true).then(function (where) {
+    if (!where || where === 'download') return false;
+    markFileSaved(m.id);
+    m._autoSaved = true;
+    return true;
+  });
+}
+function autoSaveNewAttachments(chat) {
+  /* Called after a real chat's messages (re)load. Saves each new
+     incoming attachment once, then reports the batch with a single
+     short toast (never one toast per file). */
+  if (!chat || !chat.messages || !autoSaveOn()) return;
+  var pending = [];
+  chat.messages.forEach(function (m) {
+    if (!attachmentOf(m) || !m.senderId || m.senderId === myUid()) return;
+    if (loadSavedFileIds()[m.id]) { m._autoSaved = true; return; } /* saved in an earlier session — just show the mark */
+    pending.push(maybeAutoSaveFile(chat, m));
+  });
+  if (!pending.length) return;
+  Promise.all(pending).then(function (results) {
+    var n = results.filter(function (ok) { return !!ok; }).length;
+    if (n > 0) {
+      toast('Saved ' + n + ' attachment' + (n === 1 ? '' : 's') + ' to the Ksri folder');
+      if (currentChatId === chat.id) renderMessages();
+    }
+  });
 }
 function starMessage(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
@@ -2528,6 +2839,7 @@ function renderSettings() {
     tog('🌙 Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
     row('🔠 Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
     tog('🔔 Notifications', s.notifications ? 'Message notifications on' : 'Notifications off', s.notifications, 'toggleNotifications()') +
+    tog('💾 Auto-save attachments', autoSaveOn() ? 'Photos, videos and files you receive are saved to Documents/Ksri' : 'Attachments are not saved automatically — use 💾 Save on each file', autoSaveOn(), 'toggleAutoSaveAttachments()') +
     tog('🖥️ Screen sharing', s.screenShare ? 'Screen sharing allowed in calls' : 'Screen sharing off — Share button hidden', s.screenShare, 'toggleScreenShareSetting()') +
     row('🖥️ Screen sharing help', 'How sharing works on this device', 'openScreenShareSettings()') +
     row('⭐ Starred messages', 'Your saved messages', 'viewStarred()') +
@@ -2581,6 +2893,11 @@ function cycleFontSize() {
   save(); applyFontSize(); renderSettings(); toast('Font size: ' + state.settings.fontSize);
 }
 function toggleNotifications() { state.settings.notifications = !state.settings.notifications; save(); renderSettings(); toast(state.settings.notifications ? 'Notifications on 🔔' : 'Notifications off 🔕'); }
+function toggleAutoSaveAttachments() {
+  state.settings.autoSaveAttachments = !autoSaveOn();
+  save(); renderSettings();
+  toast(state.settings.autoSaveAttachments ? 'Auto-save on 💾 — new attachments save to Documents/Ksri' : 'Auto-save off — use 💾 Save on a file to save it');
+}
 function toggleScreenShareSetting() { state.settings.screenShare = !state.settings.screenShare; save(); renderSettings(); toast(state.settings.screenShare ? 'Screen sharing on 🖥️' : 'Screen sharing off — Share button hidden'); }
 function openScreenShareSettings() {
   var supported = navigator.mediaDevices && !!navigator.mediaDevices.getDisplayMedia;
@@ -3280,7 +3597,10 @@ function mapRealMessage(d) {
     text: d.deleted ? '' : (d.text || ''), time: t, type: d.type || 'text',
     ticks: d.status === 'read' ? 2 : 1, starred: false, reactions: {},
     edited: !!d.edited, deleted: !!d.deleted, replyTo: d.replyTo || null,
-    dataUrl: d.dataUrl || null, poll: d.poll || null
+    dataUrl: d.dataUrl || null, poll: d.poll || null,
+    fileName: d.fileName || null, fileSize: d.fileSize || 0,
+    fileType: d.fileType || '', fileKind: d.fileKind || null,
+    fileUrl: d.fileUrl || null
   };
   if (d.reactions) Object.keys(d.reactions).forEach(function (k) { if (d.reactions[k]) m.reactions[k] = true; });
   if (d.deletedFor && d.deletedFor.indexOf(me) !== -1) m._hiddenForMe = true;
@@ -3365,6 +3685,9 @@ function startRealMessages(chatId) {
     if (err) { toast('Could not load messages'); return; }
     var chat = getChat(chatId); if (!chat) return;
     chat.messages = docs.map(mapRealMessage).filter(function (m) { return !m._hiddenForMe; });
+    /* Auto-save new incoming attachments to the phone (installed
+       app only; quiet, deduped — see autoSaveNewAttachments). */
+    autoSaveNewAttachments(chat);
     /* Resolve sender names for incoming messages. */
     var need = {};
     chat.messages.forEach(function (m) { if (m.senderId && m.senderId !== myUid() && !realUserCache[m.senderId]) need[m.senderId] = true; });
@@ -3580,7 +3903,9 @@ try {
     acceptRealCall: acceptRealCall,
     addMember: addMember,
     addNote: addNote,
+    attachFile: attachFile,
     attachPhoto: attachPhoto,
+    autoSaveNewAttachments: autoSaveNewAttachments,
     backToMethod: backToMethod,
     cancelReply: cancelReply,
     cancelScheduled: cancelScheduled,
@@ -3619,7 +3944,10 @@ try {
     enterDemoMode: enterDemoMode,
     estimateDataUrlBytes: estimateDataUrlBytes,
     exportBackup: exportBackup,
+    fileKindFor: fileKindFor,
     fillDemoOtp: fillDemoOtp,
+    fitsInline: fitsInline,
+    formatFileSize: formatFileSize,
     finishRegistration: finishRegistration,
     forwardMessage: forwardMessage,
     getCapacitorPlugin: getCapacitorPlugin,
@@ -3679,8 +4007,11 @@ try {
     savePoll: savePoll,
     savePrivacy: savePrivacy,
     saveScheduled: saveScheduled,
+    saveSharedFile: saveSharedFile,
     saveSharedPhoto: saveSharedPhoto,
     saveTodo: saveTodo,
+    safeFileName: safeFileName,
+    safeFileUrl: safeFileUrl,
     safeMediaSrc: safeMediaSrc,
     scaledDimensions: scaledDimensions,
     searchRealUser: searchRealUser,
@@ -3727,6 +4058,7 @@ try {
     toastError: toastError,
     toggleArchive: toggleArchive,
     toggleArchived: toggleArchived,
+    toggleAutoSaveAttachments: toggleAutoSaveAttachments,
     toggleCallMute: toggleCallMute,
     toggleCallVideo: toggleCallVideo,
     toggleEmojiPicker: toggleEmojiPicker,

@@ -260,7 +260,7 @@
       <button class="icon-btn" title="Emoji" onclick="toggleEmojiPicker()">😊</button>
       <input id="msg-input" type="text" placeholder="Message" autocomplete="off" oninput="onTypingInput()" onkeydown="if(event.key==='Enter')sendMessage()">
       <button class="icon-btn" title="Attach" onclick="document.getElementById('attach-input').click()">📎</button>
-      <input id="attach-input" type="file" accept="image/*" class="hidden" onchange="attachPhoto(event)">
+      <input id="attach-input" type="file" class="hidden" onchange="attachFile(event)">
       <button class="icon-btn" title="Schedule message" onclick="openSchedulePicker()">🕒</button>
       <button class="icon-btn" title="Poll" onclick="openPollCreator()">📊</button>
       <button id="send-btn" class="send-btn" onclick="sendMessage()">➤</button>

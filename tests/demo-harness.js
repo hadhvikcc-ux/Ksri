@@ -46,6 +46,8 @@ const ctx = {
     removeItem: (k) => { delete store[k]; }
   },
   CustomEvent: function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; },
+  // Fake FileReader for attachFile tests: files carry a _dataUrl.
+  FileReader: function () { this.readAsDataURL = (f) => { this.result = f._dataUrl || ''; if (this.onload) this.onload(); }; },
 };
 ctx.window = ctx;
 ctx.document = {
@@ -131,6 +133,23 @@ els['msg-input'].value = 'Hello demo';
 const before = ctx.getChat(chatId).messages.length;
 ctx.sendMessage();
 check('demo message sent locally', ctx.getChat(chatId).messages.length === before + 1);
+
+// File attachments in demo mode: a small file goes inline and renders;
+// a large file is refused plainly (no Storage in demo mode, no faked upload).
+const fileBefore = ctx.getChat(chatId).messages.length;
+ctx.attachFile({ target: { files: [{ name: 'notes.pdf', size: 2000, type: 'application/pdf', _dataUrl: 'data:application/pdf;base64,JVBERi0=' }], value: 'x' } });
+check('demo small pdf sent inline', ctx.getChat(chatId).messages.length === fileBefore + 1 && ctx.getChat(chatId).messages[ctx.getChat(chatId).messages.length - 1].type === 'file');
+ctx.renderMessages();
+check('demo file message renders a card', (els['messages'].innerHTML || '').indexOf('notes.pdf') !== -1 && (els['messages'].innerHTML || '').indexOf('Save file') !== -1);
+ctx.attachFile({ target: { files: [{ name: 'big.pdf', size: 3000000, type: 'application/pdf' }], value: 'x' } });
+check('demo large file explains it needs the real app', (els['toast'].textContent || '').indexOf('real app') !== -1);
+check('demo large file not sent', ctx.getChat(chatId).messages.length === fileBefore + 1);
+// A small video is sent as a video message and renders a player.
+ctx.attachFile({ target: { files: [{ name: 'clip.mp4', size: 1000, type: 'video/mp4', _dataUrl: 'data:video/mp4;base64,AAAA' }], value: 'x' } });
+check('demo small video sent as video message', ctx.getChat(chatId).messages[ctx.getChat(chatId).messages.length - 1].type === 'video');
+ctx.renderMessages();
+check('demo video message shows a player', (els['messages'].innerHTML || '').indexOf('<video') !== -1);
+check('demo auto-save toggle defaults on', ctx.state.settings.autoSaveAttachments === true);
 
 // Settings mode row reflects demo mode.
 ctx.renderSettings();

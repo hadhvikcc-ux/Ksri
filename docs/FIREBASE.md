@@ -55,6 +55,18 @@ see "Free-tier limits" at the end).
 2. Delete everything in the editor and paste the entire contents of
    the file **`firestore.rules`** from this repo.
 3. Click **Publish**.
+4. **File attachments need a second rules file — but only on the
+   Blaze plan.** Firebase Storage is NOT available on the free Spark
+   plan: on Spark, Build → Storage shows only "upgrade your project's
+   pricing plan" and there is no Rules tab at all (verified in the
+   console 2026-11-29). If you upgrade the project to Blaze
+   (pay-as-you-go), open **Build → Storage** (create the default
+   bucket first if it asks — it uses the project's `storageBucket`
+   from `www/firebase-config.js`), open the **Rules** tab, and paste
+   the entire contents of **`storage.rules`** from this repo →
+   **Publish**. Until this is published, sending a file bigger than
+   ~900 KB fails with one plain sentence ("file storage is not set
+   up yet") — small files still send inline, inside the message.
 
 What the rules do, in plain words: anyone signed in can see user
 profiles (so you can find people), but a chat can only be read by the
@@ -182,12 +194,14 @@ Note the exact wording — it tells you what to fix.
   message (Firestore limit ~1 MB per message). Photos are now
   compressed on the phone first (downscaled to 1280px, JPEG quality
   stepped down) so most photos fit; if one still does not fit, the
-  app says so plainly instead of failing silently. Full media
-  uploads (Firebase Storage) are a future step.
+  app says so plainly instead of failing silently. Bigger files go
+  through Firebase Storage — see "File attachments" below.
 - **Saving a photo someone sent:** tap a photo (or long-press →
   Save photo). On the installed app it is written to the cache and
   the system share sheet opens — pick Photos or Files to save it to
-  the gallery. On the web it downloads directly.
+  the gallery. On the web it downloads directly. Other attachments
+  (videos, PDF, documents, ZIP) save straight to Documents/Ksri on
+  the phone — see "File attachments" below.
 - **Status, Channels, Ksri AI, translations and voice transcripts**
   are still demo data in real mode — only accounts, 1:1/group chats
   and 1:1 calls are real.
@@ -255,6 +269,45 @@ In **demo mode** (no Firebase) the Google button does not fake an
 account: it explains that Google sign-in needs the real app with
 internet and offers the demo account instead.
 
+## File attachments (photos, videos, PDF, Word, Excel, ZIP…)
+
+Tap 📎 in a chat to attach any file. How each file travels:
+
+- **Photos** are compressed first (downscaled to 1280px, JPEG
+  quality stepped down) and sent inside the message, as before.
+- **Small files** (the message stays under the Firestore ~1 MB
+  limit — about 650 KB of raw file) also travel inside the message
+  as a data URL, and play/show straight in the chat. Small videos
+  play with a video player.
+- **Bigger files (up to 25 MB)** upload to Firebase Storage at
+  `chat-files/{chatId}/{messageId}/{filename}` and only the download
+  link + name/size/type travel in the message. The other phone opens
+  or downloads it from that link. **This needs the Blaze plan:**
+  Firebase Storage is not available on the free Spark plan, so on
+  Spark a file too big to fit inline is refused with one plain
+  sentence instead of uploading.
+- **Demo mode has no Storage:** a file too big to fit inline is
+  refused with one plain sentence instead of a faked upload.
+
+**Auto-save on the phone (installed app):** every photo, video or
+file you *receive* in a real chat is quietly saved into the
+**Documents/Ksri** folder, so it shows up in the phone's Files app
+under Documents → Ksri. Each file is saved once (tracked by message
+id) — reopening the chat never saves it twice, and there is no toast
+per file, just a small "✓ Saved" mark on the message and at most one
+short toast per chat ("Saved 3 attachments to the Ksri folder").
+Turn it off in **Settings → Auto-save attachments** (manual 💾 Save
+on any file always stays). If Android refuses the direct save to
+Documents, the file is saved to the app's private cache instead, and
+the manual Save button still works. On the web / in demo mode there
+is no silent auto-save — browsers forbid silent downloads — so use
+the 💾 Save button on the file.
+
+**Storage rules (must be published):** the rules in
+`storage.rules` allow only signed-in users, cap each file at 25 MB,
+and allow only images, videos, audio, PDF, Word, Excel, PowerPoint,
+plain text and ZIP. Publish them as in Step 4 above.
+
 ## Screen sharing
 
 Real screen sharing works in a **desktop browser** (getDisplayMedia)
@@ -272,5 +325,6 @@ message before the call starts, plus the demo preview).
 | `www/firebase-config.js` | Your Firebase project values (placeholder until Step 5). |
 | `www/firebase.js` | Real auth + Firestore code (CDN SDK v13.4.0, no bundler). |
 | `firestore.rules` | Security rules — paste into the console (Step 4). |
+| `storage.rules` | Storage rules for file attachments — paste into Storage → Rules (Step 4). |
 | `www/app.js` | Switches between demo mode and real mode automatically. |
 | `docs/FIREBASE.md` | This guide. |

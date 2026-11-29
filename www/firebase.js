@@ -70,6 +70,9 @@ window.KsriFirebase = (function () {
     user: null,          /* Firebase Auth user (or null) */
     error: null,
     _app: null, _auth: null, _db: null, _fns: null,
+    _storage: null,      /* Firebase Storage (or null when unavailable) */
+    _storagePromise: null, /* resolves once the storage SDK has loaded */
+    storageReady: false,
     _confirmation: null, /* pending phone-code confirmation */
     _recaptcha: null,
     _unsubs: [],         /* active onSnapshot unsubscribers */
@@ -125,6 +128,16 @@ window.KsriFirebase = (function () {
       } catch (e) {
         F._db = fsMod.getFirestore(F._app); /* persistence unavailable — still works online */
       }
+      /* File attachments use Firebase Storage — loaded separately and
+         NON-BLOCKING: if the storage SDK cannot load, auth + Firestore
+         must still work, and uploads fail later with one plain sentence
+         ("file storage is not set up yet") instead of breaking sign-in.
+         F._storagePromise always resolves, so uploadChatFile can wait
+         for it without ever hanging. */
+      F._storagePromise = import(FIREBASE_CDN + 'firebase-storage.js').then(function (stMod) {
+        F._fns.storage = stMod;
+        try { F._storage = stMod.getStorage(F._app); F.storageReady = true; } catch (e) { /* storage unavailable */ }
+      }).catch(function () { /* storage unavailable — uploads fail plainly */ });
       authMod.onAuthStateChanged(F._auth, function (u) {
         F.user = u || null;
         if (u) F.updateLastSeen();
@@ -534,6 +547,29 @@ window.KsriFirebase = (function () {
     F._unsubs = [];
   };
 
+  /* ---------- file attachments (Firebase Storage) ----------
+     Small files travel inside the Firestore message as a data URL
+     (same ~1 MB budget as photos). Anything bigger is uploaded here
+     to `chat-files/{chatId}/{fileId}/{filename}` and only the
+     download URL + file details go in the message. If Storage never
+     loaded (no internet, SDK blocked, rules unpublished), this
+     rejects with ONE plain sentence — never a raw SDK error, and
+     never a silent failure. */
+  F.uploadChatFile = function (chatId, file, fileId) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to send a file.'));
+    var attempt = function () {
+      if (!F._fns.storage || !F._storage)
+        return Promise.reject(new Error('Could not send this file — file storage is not set up yet'));
+      var st = F._fns.storage;
+      var ref = st.ref(F._storage, 'chat-files/' + chatId + '/' + fileId + '/' + (file.name || 'file'));
+      return st.uploadBytes(ref, file).then(function () { return st.getDownloadURL(ref); });
+    };
+    /* Wait for the storage SDK to settle first: attaching a file in
+       the first second after boot must not fail just because the
+       separate storage import had not finished yet. */
+    return (F._storagePromise || Promise.resolve()).then(attempt, attempt);
+  };
   F.sendChatMessage = function (chatId, text, extra) {
     var fs = F._fns.fs;
     var data = {
@@ -550,9 +586,22 @@ window.KsriFirebase = (function () {
     };
     if (extra && extra.dataUrl) data.dataUrl = extra.dataUrl;
     if (extra && extra.poll) data.poll = extra.poll;
+    /* File attachments: name/size/type/kind, and either an inline
+       data URL (small files) or a Storage download URL (big files). */
+    if (extra && extra.fileName) data.fileName = extra.fileName;
+    if (extra && extra.fileSize) data.fileSize = extra.fileSize;
+    if (extra && extra.fileType) data.fileType = extra.fileType;
+    if (extra && extra.fileKind) data.fileKind = extra.fileKind;
+    if (extra && extra.fileUrl) data.fileUrl = extra.fileUrl;
     return fs.addDoc(fs.collection(F._db, 'chats', chatId, 'messages'), data).then(function () {
+      var label = text;
+      if (data.type === 'poll') label = '📊 Poll';
+      else if (data.type === 'image') label = '📷 Photo';
+      else if (data.type === 'video') label = '🎥 Video';
+      else if (data.type === 'voice') label = '🎙️ Voice message';
+      else if (data.type === 'file') label = '📎 ' + (data.fileName || 'File');
       return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
-        lastMessage: data.type === 'poll' ? '📊 Poll' : (data.type === 'image' ? '📷 Photo' : (data.type === 'voice' ? '🎙️ Voice message' : text)),
+        lastMessage: label,
         updatedAt: fs.serverTimestamp()
       });
     });

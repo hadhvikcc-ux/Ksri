@@ -523,6 +523,218 @@ test('listenToMyChats: no orderBy in the query, newest chats first', async () =>
   assert.equal(got.map((d) => d._id).join(','), 'c-new,c-sec,c-old,c-none');
 });
 
+/* Load app.js in a vm with stubbed DOM/timers so its pure helpers
+   (fileKindFor, formatFileSize, messageHtml, …) can be called
+   directly. Timers are no-ops here: app.js starts a 20s reminder
+   interval at load, which would keep the test process alive. */
+function loadAppVm() {
+  const vm = require('node:vm');
+  function makeEl(id) {
+    const cls = new Set();
+    return {
+      id, value: '', textContent: '', innerHTML: '', style: {}, dataset: {},
+      classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), toggle: () => {}, contains: (c) => cls.has(c) },
+      addEventListener: () => {}, focus: () => {}, click: () => {},
+      appendChild: () => {}, setAttribute: () => {}, getAttribute: () => null, _cls: cls
+    };
+  }
+  const els = {};
+  const ctx = {
+    console, Promise, Error, JSON, Math, Date, Object, Array, RegExp,
+    setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+    navigator: {}, location: { href: 'file:///www/index.html' },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    CustomEvent: function (t, o) { this.type = t; this.detail = (o && o.detail) || null; },
+    Image: function () {}, FileReader: function () {}, Blob: function () {}
+  };
+  ctx.window = ctx;
+  ctx.document = {
+    getElementById: (id) => { if (!els[id]) els[id] = makeEl(id); return els[id]; },
+    createElement: () => makeEl('created'), addEventListener: () => {},
+    querySelectorAll: () => [], querySelector: () => null,
+    body: { appendChild: () => {}, removeChild: () => {}, classList: { toggle: () => {}, add: () => {}, remove: () => {} } },
+    documentElement: { style: {} }
+  };
+  ctx.window.addEventListener = () => {};
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(appJs, ctx, { filename: 'app.js' });
+  return ctx;
+}
+
+test('file attachments: type detection, sizes, inline budget, safe names', () => {
+  const ctx = loadAppVm();
+  assert.equal(ctx.fileKindFor('photo.jpg', 'image/jpeg'), 'image');
+  assert.equal(ctx.fileKindFor('clip.mp4', 'video/mp4'), 'video');
+  assert.equal(ctx.fileKindFor('report.pdf', 'application/pdf'), 'pdf');
+  assert.equal(ctx.fileKindFor('notes.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), 'doc');
+  assert.equal(ctx.fileKindFor('budget.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), 'sheet');
+  assert.equal(ctx.fileKindFor('deck.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'), 'slide');
+  assert.equal(ctx.fileKindFor('files.zip', 'application/zip'), 'zip');
+  assert.equal(ctx.fileKindFor('readme.txt', 'text/plain'), 'text');
+  assert.equal(ctx.fileKindFor('song.mp3', 'audio/mpeg'), 'audio');
+  assert.equal(ctx.fileKindFor('weird.xyz', 'application/octet-stream'), 'other');
+  assert.equal(ctx.formatFileSize(500), '500 B');
+  assert.equal(ctx.formatFileSize(2048), '2 KB');
+  assert.equal(ctx.formatFileSize(1536), '1.5 KB');
+  assert.equal(ctx.formatFileSize(5 * 1024 * 1024), '5 MB');
+  // Base64 inflates by 4/3: ~650 KB of raw file still fits the 900 KB
+  // message budget, 900 KB of raw file does not.
+  assert.equal(ctx.fitsInline(600000), true);
+  assert.equal(ctx.fitsInline(900000), false);
+  assert.equal(ctx.safeFileName('../../etc/passwd'), '_.._etc_passwd');
+  assert.equal(ctx.safeFileName('my report (final).pdf'), 'my report _final_.pdf');
+  assert.equal(ctx.safeFileName(''), 'file');
+});
+
+test('file attachments: safeFileUrl only allows this project Storage URLs', () => {
+  const ctx = loadAppVm();
+  const good = 'https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/chat-files%2Fdm_u1_u2%2Ff1%2Freport.pdf?alt=media&token=abc123';
+  assert.equal(ctx.safeFileUrl(good), good);
+  assert.equal(ctx.safeFileUrl('https://evil.example.com/report.pdf'), null);
+  assert.equal(ctx.safeFileUrl('https://firebasestorage.googleapis.com/v0/b/other-project.appspot.com/o/chat-files%2Fx%2Fy%2Fa.pdf'), null);
+  assert.equal(ctx.safeFileUrl('https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/notes%2Freport.pdf'), null);
+  assert.equal(ctx.safeFileUrl('https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/chat-files%2Fx%2Fy%2Fa.pdf"><script>alert(1)</script>'), null);
+  assert.equal(ctx.safeFileUrl(''), null);
+  assert.equal(ctx.safeFileUrl(null), null);
+  // Video data URLs play; anything else is not a video.
+  assert.ok(ctx.safeMediaSrc('data:video/mp4;base64,AAAA', 'video'));
+  assert.equal(ctx.safeMediaSrc('data:text/html;base64,AAAA', 'video'), null);
+  assert.equal(ctx.safeMediaSrc('https://evil.example.com/v.mp4', 'video'), null);
+});
+
+test('file attachments: messageHtml renders a file card, a video player, never an untrusted URL', () => {
+  const ctx = loadAppVm();
+  const chat = { isGroup: false, messages: [] };
+  const base = { id: 'm1', from: 'u2', time: Date.now(), reactions: {} };
+  const fileHtml = ctx.messageHtml(chat, Object.assign({}, base, {
+    type: 'file', fileName: 'report.pdf', fileSize: 2048, fileKind: 'pdf',
+    fileUrl: 'https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/chat-files%2Fdm%2Ff1%2Freport.pdf?alt=media&token=x'
+  }));
+  assert.match(fileHtml, /report\.pdf/);
+  assert.match(fileHtml, /2 KB/);
+  assert.match(fileHtml, /📕/);
+  assert.match(fileHtml, /Open \/ download/);
+  assert.match(fileHtml, /Save file/);
+  const videoHtml = ctx.messageHtml(chat, Object.assign({}, base, {
+    type: 'video', dataUrl: 'data:video/mp4;base64,AAAA', text: ''
+  }));
+  assert.match(videoHtml, /<video[^>]*controls/);
+  assert.match(videoHtml, /Save video/);
+  // An untrusted file URL is never interpolated into the page.
+  const evilHtml = ctx.messageHtml(chat, Object.assign({}, base, {
+    type: 'file', fileName: 'x.pdf', fileSize: 10, fileKind: 'pdf',
+    fileUrl: 'https://evil.example.com/x.pdf'
+  }));
+  assert.doesNotMatch(evilHtml, /evil\.example\.com/);
+  assert.match(evilHtml, /Save file/);
+});
+
+test('file attachments: sendChatMessage carries file fields + chat preview label', async () => {
+  const vm = require('node:vm');
+  const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  const added = [];
+  const updated = [];
+  const fakeFs = {
+    collection: (db, ...parts) => ({ __path: parts.join('/') }),
+    doc: (db, ...parts) => ({ __path: parts.join('/') }),
+    addDoc: (coll, data) => { added.push(data); return Promise.resolve({ id: 'msg1' }); },
+    updateDoc: (ref, patch) => { updated.push(patch); return Promise.resolve(); },
+    serverTimestamp: () => 'ts'
+  };
+  const ctx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
+  ctx.window = ctx;
+  ctx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(fbSrc, ctx, { filename: 'firebase.js' });
+  const FB = ctx.KsriFirebase;
+  FB._fns = { fs: fakeFs };
+  FB.user = { uid: 'u1' };
+  await FB.sendChatMessage('dm_u1_u2', '📎 report.pdf', {
+    type: 'file', fileName: 'report.pdf', fileSize: 2048,
+    fileType: 'application/pdf', fileKind: 'pdf',
+    fileUrl: 'https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/chat-files%2Fdm%2Ff1%2Freport.pdf'
+  });
+  assert.equal(added[0].type, 'file');
+  assert.equal(added[0].fileName, 'report.pdf');
+  assert.equal(added[0].fileSize, 2048);
+  assert.equal(added[0].fileType, 'application/pdf');
+  assert.equal(added[0].fileKind, 'pdf');
+  assert.match(added[0].fileUrl, /chat-files/);
+  assert.equal(updated[0].lastMessage, '📎 report.pdf');
+  await FB.sendChatMessage('dm_u1_u2', '🎥 Video', { type: 'video', dataUrl: 'data:video/mp4;base64,AAAA' });
+  assert.equal(added[1].type, 'video');
+  assert.equal(updated[1].lastMessage, '🎥 Video');
+});
+
+test('file attachments: uploadChatFile uses Storage path, fails plainly when Storage is missing', async () => {
+  const vm = require('node:vm');
+  const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  function boot(storage) {
+    const ctx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
+    ctx.window = ctx;
+    ctx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
+    ctx.window.dispatchEvent = () => true;
+    vm.createContext(ctx);
+    vm.runInContext(fbSrc, ctx, { filename: 'firebase.js' });
+    const FB = ctx.KsriFirebase;
+    FB._fns = { fs: {} };
+    if (storage) { FB._fns.storage = storage; FB._storage = { __bucket: true }; }
+    FB._storagePromise = Promise.resolve();
+    FB.user = { uid: 'u1' };
+    return FB;
+  }
+  const uploaded = [];
+  const fakeStorage = {
+    ref: (storage, path) => ({ __path: path }),
+    uploadBytes: (ref, file) => { uploaded.push([ref.__path, file.name]); return Promise.resolve({}); },
+    getDownloadURL: (ref) => Promise.resolve('https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/' + encodeURIComponent(ref.__path))
+  };
+  const FB = boot(fakeStorage);
+  const url = await FB.uploadChatFile('dm_u1_u2', { name: 'report.pdf', size: 3000000 }, 'f1');
+  assert.equal(uploaded[0][0], 'chat-files/dm_u1_u2/f1/report.pdf');
+  assert.match(url, /firebasestorage\.googleapis\.com/);
+  // No Storage SDK: one plain sentence, never a raw SDK error.
+  const FB2 = boot(null);
+  await assert.rejects(FB2.uploadChatFile('dm_u1_u2', { name: 'a.pdf' }, 'f1'), /file storage is not set up yet/);
+});
+
+test('file attachments: storage.rules exist and cap files at 25 MB for signed-in users', () => {
+  const rulesPath = path.join(root, 'storage.rules');
+  assert.ok(fs.existsSync(rulesPath), 'storage.rules should exist');
+  const rules = fs.readFileSync(rulesPath, 'utf8');
+  assert.match(rules, /rules_version = '2'/);
+  assert.match(rules, /service firebase\.storage/);
+  assert.match(rules, /match \/chat-files\/\{chatId\}\/\{fileId\}\/\{fileName\}/);
+  assert.match(rules, /request\.resource\.size < 25 \* 1024 \* 1024/);
+  assert.match(rules, /request\.auth != null/);
+  assert.match(rules, /application\/pdf/);
+  assert.match(rules, /wordprocessingml/);
+  assert.match(rules, /spreadsheetml/);
+  assert.match(rules, /application\/zip/);
+  assert.match(rules, /allow update, delete: if false/);
+  // firebase.js loads the Storage SDK (non-blocking) and exposes uploadChatFile.
+  const fb = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  assert.match(fb, /firebase-storage\.js/);
+  assert.match(fb, /uploadChatFile/);
+  assert.match(fb, /Could not send this file — file storage is not set up yet/);
+});
+
+test('file attachments: picker accepts any file, auto-save toggle exists and defaults on', () => {
+  assert.match(indexHtml, /onchange="attachFile\(event\)"/);
+  assert.doesNotMatch(indexHtml, /id="attach-input" type="file" accept="image\/\*"/);
+  assert.ok(appJs.includes('function attachFile('), 'attachFile handler');
+  assert.ok(appJs.includes('function saveSharedFile('), 'saveSharedFile handler');
+  assert.ok(appJs.includes('function autoSaveNewAttachments('), 'auto-save hook');
+  assert.ok(appJs.includes('function toggleAutoSaveAttachments('), 'auto-save toggle');
+  assert.match(appJs, /autoSaveAttachments: true/);
+  assert.match(appJs, /Auto-save attachments/);
+  assert.match(appJs, /Documents\/Ksri/);
+  assert.ok(appJs.includes('function maybeAutoSaveFile('), 'dedupe by message id');
+  assert.match(appJs, /ksri_saved_files/);
+});
+
 test('getUserProfile: a stalled Firestore read times out instead of freezing sign-in', async () => {
   // Regression test for "sign in just sits there" with hadhvikcc@gmail.com:
   // Firebase Auth succeeds (the console shows the sign-in) but the
