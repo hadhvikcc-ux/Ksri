@@ -18,7 +18,7 @@
    app just uses the public relays as before. */
 window.KSRI_METERED_TURN = {
   app: 'ksri',
-  apiKey: '',
+  apiKey: '14f0f024072ee318b32c9776c5c69ff9583f',
   username: 'f56b2afa5cbca87e728464da',
   password: 'TxqqVsTNzxRt22dD'
 };
