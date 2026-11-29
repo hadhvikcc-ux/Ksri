@@ -76,7 +76,8 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
    already used env(safe-area-inset-bottom); the top was missed. */
 #app-header{background:var(--header); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 14px 12px; display:flex; justify-content:space-between; align-items:center}
 .brand{display:flex; align-items:center; gap:9px; font-size:21px; font-weight:700}
-.header-actions{display:flex; gap:2px}
+.header-actions{display:flex; gap:2px; flex-shrink:0}
+.header-actions .icon-btn{flex:0 0 auto}
 #global-search{display:flex; gap:8px; padding:8px 12px; background:var(--card); border-bottom:1px solid var(--border)}
 .tab-page{flex:1; overflow-y:auto; position:relative; padding-bottom:8px}
 .folder-chips{display:flex; gap:8px; padding:10px 12px 4px; overflow-x:auto}
@@ -263,6 +264,13 @@ body.dark .pri-low{background:#0b3d2e; color:#7be0b8}
 .note-target{color:var(--green-dark)}
 body.dark .note-target{color:var(--green)}
 @media (max-width:380px){ .msg{max-width:86%} }
+/* Chat header: 6 action buttons + back + avatar + name must fit a
+   ~360px phone. Eight buttons overflowed and clipped Share (and the
+   menu) off the right edge, so taps on them did nothing. The calendar
+   and task buttons moved to the ⋮ chat menu, where they already exist;
+   the remaining buttons shrink a little on narrow screens instead of
+   being squeezed or clipped. */
+@media (max-width:480px){ #chat-header .icon-btn{font-size:17px; padding:5px 6px} #chat-header .avatar{width:36px; height:36px; font-size:16px} }
 
 /* ---------- REAL MODE (Firebase) ---------- */
 .mode-badge{display:inline-block;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;margin-top:8px}

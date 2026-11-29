@@ -78,8 +78,11 @@ test('calendar + todo linked to chats, 1-day-before reminders', () => {
   assert.match(appJs, /24 \* 3600000/);
   assert.match(indexHtml, /tab-calendar/);
   assert.match(indexHtml, /tab-tasks/);
-  assert.match(indexHtml, /openEventCreator\(currentChatId\)/);
-  assert.match(indexHtml, /openTodoCreator\(currentChatId\)/);
+  // Per-chat event/task creators live in the ⋮ chat menu (openChatMenuFor
+  // passes the chat id); the header buttons were removed so the header
+  // fits a narrow phone without clipping Share.
+  assert.match(appJs, /Add calendar event/);
+  assert.match(appJs, /Add a task for this chat/);
   assert.match(css, /cal-grid/);
   assert.match(css, /reminder-banner/);
 });
@@ -1760,6 +1763,31 @@ test('screen sharing: setting off shows a modal, not a toast; installed-app reas
   ctx.location.protocol = 'https:';
   ctx.location.href = 'https://ksri.example/';
   assert.match(ctx.getShareSupport().reason, /in this browser/);
+});
+
+test('chat header fits a narrow phone: 6 action buttons, Share reachable', () => {
+  const header = indexHtml.slice(indexHtml.indexOf('<header id="chat-header">'), indexHtml.indexOf('</header>', indexHtml.indexOf('<header id="chat-header">')));
+  // Back button + 6 action buttons (search, voice, video, group, share, menu).
+  assert.equal((header.match(/class="icon-btn"/g) || []).length, 7);
+  for (const fn of ['openInChatSearch()', 'startChatCall(false)', 'startChatCall(true)', 'startChatGroupCallPrompt()', 'startChatScreenShare()', 'openChatMenu()']) {
+    assert.ok(header.includes(fn), 'chat header should keep ' + fn);
+  }
+  // Calendar/task moved to the ⋮ menu (they already exist there) — the
+  // header had 8 buttons and clipped Share off the right edge, so taps
+  // on it did nothing.
+  assert.ok(!header.includes('openEventCreator'), 'calendar button not in header');
+  assert.ok(!header.includes('openTodoCreator'), 'task button not in header');
+  assert.match(appJs, /Add calendar event/);
+  assert.match(appJs, /Add a task for this chat/);
+  // Buttons never shrink or clip: actions row cannot shrink, buttons
+  // keep their size, narrow screens shrink them deliberately instead.
+  assert.match(css, /\.header-actions\{display:flex; gap:2px; flex-shrink:0\}/);
+  assert.match(css, /\.header-actions \.icon-btn\{flex:0 0 auto\}/);
+  assert.match(css, /@media \(max-width:480px\)\{ #chat-header \.icon-btn\{font-size:17px; padding:5px 6px\}/);
+  // Resend is NOT demo-only: resendOtp() sends a real SMS in real mode,
+  // so hiding it there left no way to retry a missing SMS code.
+  assert.ok(!/class="btn-link demo-only" onclick="resendOtp\(\)"/.test(indexHtml), 'Resend button must not be demo-only');
+  assert.match(indexHtml, /class="btn-link" onclick="resendOtp\(\)"/);
 });
 
 test('real group calls: pair ids and offerer rule', () => {
