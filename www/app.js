@@ -2894,6 +2894,25 @@ function endCall(name, type) {
    machinery in a mesh (see REAL GROUP CALLS below); demo groups stay
    simulated. */
 function realCallSupported() { return typeof RTCPeerConnection !== 'undefined'; }
+/* The ICE servers in one place, so real calls and the connection
+   test below always use the same relays. */
+function iceServerGroups() {
+  return {
+    stun: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ],
+    openrelay: [
+      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turns:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
+    ],
+    matrix: [
+      { urls: 'turn:turn.matrix.org:3478', username: 'matrix', credential: 'matrix' },
+      { urls: 'turn:turn.matrix.org:3478?transport=tcp', username: 'matrix', credential: 'matrix' }
+    ]
+  };
+}
 function newPeerConnection() {
   if (!realCallSupported()) return null;
   /* STUN alone is not enough on mobile networks: behind CGNAT /
@@ -2915,15 +2934,85 @@ function newPeerConnection() {
      path; ICE simply skips any relay that is down or rejects the
      credentials, so a dead entry is harmless. The solid fix is
      still your own free Metered account (20 GB/month). */
-  return new RTCPeerConnection({ iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turns:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turn:turn.matrix.org:3478', username: 'matrix', credential: 'matrix' },
-    { urls: 'turn:turn.matrix.org:3478?transport=tcp', username: 'matrix', credential: 'matrix' }
-  ] });
+  var g = iceServerGroups();
+  return new RTCPeerConnection({ iceServers: g.stun.concat(g.openrelay, g.matrix) });
+}
+
+/* ---------- CALL CONNECTION TEST ----------
+   "Call could not connect" within seconds means the phones never
+   found a path to each other — but from the outside nobody can tell
+   whether the direct path, the OpenRelay relay or the Matrix relay
+   is the broken one. This test gathers ICE candidates on THIS phone
+   with each relay in turn and reports plainly which paths work, so
+   the fix (a working relay of your own, or a network problem) is
+   decided by evidence from the real device, not guessing. */
+function classifyIceCandidate(cand) {
+  var s = (cand && (cand.candidate || cand)) || '';
+  if (s.indexOf(' typ relay ') !== -1) return 'relay';
+  if (s.indexOf(' typ srflx ') !== -1) return 'srflx';
+  if (s.indexOf(' typ host ') !== -1) return 'host';
+  return 'other';
+}
+function gatherIceOnce(iceServers, timeoutMs) {
+  return new Promise(function (resolve) {
+    var found = { host: false, srflx: false, relay: false, count: 0 };
+    var done = false;
+    var pc = null;
+    var finish = function () {
+      if (done) return; done = true;
+      try { if (pc) pc.close(); } catch (e) { /* ignore */ }
+      resolve(found);
+    };
+    try {
+      pc = new RTCPeerConnection({ iceServers: iceServers });
+    } catch (e) { resolve(found); return; }
+    pc.onicecandidate = function (e) {
+      if (!e || !e.candidate) { finish(); return; }
+      var t = classifyIceCandidate(e.candidate);
+      if (t !== 'other') found[t] = true;
+      found.count++;
+    };
+    try { pc.createDataChannel('ksri-diag'); } catch (e) { /* ignore */ }
+    pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); }).catch(function () { finish(); });
+    setTimeout(finish, timeoutMs || 8000);
+  });
+}
+function runIceDiagnostics() {
+  if (!realCallSupported()) {
+    toast('Calling is not supported in this WebView — use the installed app.');
+    return Promise.resolve(null);
+  }
+  toast('Testing call connection…');
+  var groups = iceServerGroups();
+  return gatherIceOnce(groups.stun, 8000).then(function (stunRes) {
+    return gatherIceOnce(groups.stun.concat(groups.openrelay), 8000).then(function (orRes) {
+      return gatherIceOnce(groups.stun.concat(groups.matrix), 8000).then(function (mxRes) {
+        var res = { host: stunRes.host, direct: stunRes.srflx, openrelay: orRes.relay, matrix: mxRes.relay };
+        showIceDiagnostics(res);
+        return res;
+      });
+    });
+  });
+}
+function showIceDiagnostics(res) {
+  var line = function (ok, label, detail) {
+    return '<div style="margin:6px 0">' + (ok ? '✅' : '❌') + ' <b>' + label + '</b><br><span style="opacity:.75">' + detail + '</span></div>';
+  };
+  var verdict;
+  if (res.openrelay || res.matrix) {
+    verdict = 'A relay works, so calls should be able to connect. If a call still fails, the other phone may be closed, or its own connection is the problem — run this test on that phone too.';
+  } else if (res.direct) {
+    verdict = 'Direct connection works, but neither relay does. Calls can only connect when both phones can reach each other directly — on mobile data they usually cannot, so calls fail. The fix is your own free relay (a Metered account).';
+  } else {
+    verdict = 'This phone cannot reach any call server — not even the direct path. Check the internet connection and try again. If the internet works for everything else, the call servers may be blocked on this network.';
+  }
+  openModal('<h3>Call connection test</h3>' +
+    line(res.host, 'This phone', res.host ? 'Found its own network address.' : 'Could not even find its own network address.') +
+    line(res.direct, 'Direct path', res.direct ? 'This phone can be reached directly (works on the same Wi-Fi, rarely on mobile data).' : 'No direct path — the phones cannot reach each other without a relay.') +
+    line(res.openrelay, 'OpenRelay relay', res.openrelay ? 'Working — calls can go through this relay.' : 'Not working — no relay address from OpenRelay.') +
+    line(res.matrix, 'Matrix relay', res.matrix ? 'Working — calls can go through this relay.' : 'Not working — no relay address from Matrix.') +
+    '<p style="margin-top:10px">' + verdict + '</p>' +
+    '<div class="modal-actions"><button class="btn-primary" onclick="closeModal()">Done</button></div>');
 }
 function startRealCall(chat, type, opts) {
   opts = opts || {};
@@ -4104,6 +4193,7 @@ function renderSettings() {
   };
   $('settings-list').innerHTML =
     row('🔌 Connection', firebaseReady ? 'Real mode — Firebase connected' + (state.user && state.user.value ? ' · ' + esc(state.user.value) : '') : 'Demo mode — no backend, chats are simulated', 'openModeInfo()') +
+    row('📶 Test call connection', 'Checks if this phone can reach the other phone — direct, OpenRelay and Matrix', 'runIceDiagnostics()') +
     row('👤 Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
     row('🔒 Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
     tog('🌙 Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
@@ -5430,6 +5520,7 @@ try {
     closeInChatSearch: closeInChatSearch,
     closeModal: closeModal,
     closeStatusViewer: closeStatusViewer,
+    classifyIceCandidate: classifyIceCandidate,
     confirmModal: confirmModal,
     continueDemoAccount: continueDemoAccount,
     copyMessage: copyMessage,
@@ -5468,6 +5559,7 @@ try {
     flipDemoCallCamera: flipDemoCallCamera,
     flipGroupCallCamera: flipGroupCallCamera,
     flipRealCallCamera: flipRealCallCamera,
+    gatherIceOnce: gatherIceOnce,
     getCapacitorPlugin: getCapacitorPlugin,
     getChat: getChat,
     getNativeScreenSharePlugin: getNativeScreenSharePlugin,
@@ -5478,6 +5570,7 @@ try {
     groupOffererFor: groupOffererFor,
     groupPairId: groupPairId,
     groupPeerName: groupPeerName,
+    iceServerGroups: iceServerGroups,
     importBackup: importBackup,
     insertEmoji: insertEmoji,
     joinGroupCall: joinGroupCall,
@@ -5532,6 +5625,7 @@ try {
     retryProfileLookup: retryProfileLookup,
     ringtoneOn: ringtoneOn,
     ringtonePattern: ringtonePattern,
+    runIceDiagnostics: runIceDiagnostics,
     saveChannel: saveChannel,
     saveEdit: saveEdit,
     saveEvent: saveEvent,
@@ -5567,6 +5661,7 @@ try {
     setTodoFilter: setTodoFilter,
     setWallpaper: setWallpaper,
     showGroupCallScreen: showGroupCallScreen,
+    showIceDiagnostics: showIceDiagnostics,
     showStep: showStep,
     signInEmailPasswordFlow: signInEmailPasswordFlow,
     signInWithGoogleFlow: signInWithGoogleFlow,

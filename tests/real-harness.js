@@ -656,6 +656,40 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx._callDocCb({ status: 'declined' });
   await sleep(10);
   check('declined outgoing call stops the ringback', ctx.ringtoneKind === null && ctx.realCall === null);
+  // ---- Call connection diagnostics ----
+  // A fake PC that emits the candidate types the configured servers
+  // would produce: host always, srflx when STUN is configured, relay
+  // when a TURN relay is configured — per relay, so the result shows
+  // which relay actually works.
+  class DiagFakePC {
+    constructor(config) { this.config = config; this.closed = false; this.onicecandidate = null; }
+    createDataChannel() { return {}; }
+    createOffer() { return Promise.resolve({ type: 'offer', sdp: 'fake-offer' }); }
+    setLocalDescription() {
+      const urls = (this.config.iceServers || []).map((s) => s.urls || '').join(' ');
+      const cands = ['candidate:1 1 udp 2122260223 192.168.1.5 5000 typ host generation 0'];
+      if (urls.indexOf('stun:') !== -1) cands.push('candidate:2 1 udp 1686052607 203.0.113.9 6000 typ srflx generation 0');
+      if (urls.indexOf('openrelay') !== -1) cands.push('candidate:3 1 udp 41885439 198.51.100.7 7000 typ relay generation 0');
+      if (urls.indexOf('matrix.org') !== -1) cands.push('candidate:4 1 udp 41885439 198.51.100.8 7001 typ relay generation 0');
+      const self = this;
+      setTimeout(function () {
+        if (self.closed) return;
+        cands.forEach(function (c) { if (self.onicecandidate) self.onicecandidate({ candidate: { candidate: c } }); });
+        if (self.onicecandidate) self.onicecandidate({ candidate: null });
+      }, 0);
+      return Promise.resolve();
+    }
+    close() { this.closed = true; }
+  }
+  const SavedPC = ctx.RTCPeerConnection;
+  ctx.RTCPeerConnection = DiagFakePC;
+  const diag = await ctx.runIceDiagnostics();
+  check('diagnostics finds the direct path', diag && diag.direct === true);
+  check('diagnostics finds the OpenRelay relay', diag && diag.openrelay === true);
+  check('diagnostics finds the Matrix relay', diag && diag.matrix === true);
+  check('diagnostics shows its results on screen', !els['modal']._cls.has('hidden') && (els['modal-card'].innerHTML || '').indexOf('Call connection test') !== -1);
+  ctx.closeModal();
+  ctx.RTCPeerConnection = SavedPC;
   // Caller hangs up before we answer: the ringing doc leaves the
   // listener list — prompt dismissed, ring stopped, logged Missed.
   ctx._incomingCb([{ _id: 'call_10', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);

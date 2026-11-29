@@ -979,6 +979,33 @@ test('real calls: TURN relay in the peer connection, remote media explicitly pla
   assert.match(appJs, /No answer\. The other person did not pick up\./);
 });
 
+test('call connection test: ICE diagnostics in Settings, per-relay gathering', () => {
+  const ctx = loadAppVm();
+  // "Call could not connect" within seconds means the phones never
+  // found a path — this test runs on the phone itself and reports
+  // which path (direct, OpenRelay, Matrix) actually works.
+  assert.equal(typeof ctx.runIceDiagnostics, 'function');
+  assert.equal(typeof ctx.classifyIceCandidate, 'function');
+  assert.equal(typeof ctx.gatherIceOnce, 'function');
+  assert.equal(typeof ctx.iceServerGroups, 'function');
+  assert.equal(typeof ctx.showIceDiagnostics, 'function');
+  assert.match(appJs, /runIceDiagnostics: runIceDiagnostics/);
+  assert.match(appJs, /Test call connection/);
+  assert.match(appJs, /runIceDiagnostics\(\)/);
+  // Candidate classification, string and RTCIceCandidate-object form.
+  assert.equal(ctx.classifyIceCandidate('candidate:1 1 udp 2122260223 192.168.1.5 5000 typ host generation 0'), 'host');
+  assert.equal(ctx.classifyIceCandidate('candidate:2 1 udp 1686052607 203.0.113.9 6000 typ srflx generation 0'), 'srflx');
+  assert.equal(ctx.classifyIceCandidate('candidate:3 1 udp 41885439 198.51.100.7 7000 typ relay generation 0'), 'relay');
+  assert.equal(ctx.classifyIceCandidate('candidate:4 1 udp 1 10.0.0.1 5000 typ prflx generation 0'), 'other');
+  assert.equal(ctx.classifyIceCandidate({ candidate: 'candidate:1 1 udp 1 10.0.0.1 5000 typ relay generation 0' }), 'relay');
+  assert.equal(ctx.classifyIceCandidate(null), 'other');
+  // One source of truth: calls and diagnostics share the groups.
+  const g = ctx.iceServerGroups();
+  assert.ok(g.stun.some((s) => s.urls === 'stun:stun.l.google.com:19302'));
+  assert.ok(g.openrelay.some((s) => s.urls === 'turn:openrelay.metered.ca:80'));
+  assert.ok(g.matrix.some((s) => s.urls === 'turn:turn.matrix.org:3478'));
+});
+
 test('camera flip: Flip button on every video call screen, replaceTrack swap, one-camera message', () => {
   const ctx = loadAppVm();
   // The bug: there was NO flip control at all — the call screens only
