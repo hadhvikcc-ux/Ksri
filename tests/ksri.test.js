@@ -1597,8 +1597,10 @@ test('failed profile lookup never leaves a blank screen (boot trap)', async () =
   t.ctx.__ksriFirebaseSettled = true;
   t.dispatch('DOMContentLoaded');
   // The auth-wait timeout is a no-op here, so fire the auth event to
-  // let boot decide (same as the production wait expiring).
-  t.dispatch('ksri-firebase-auth', { type: 'ksri-firebase-auth' });
+  // let boot decide (same as the production wait expiring). The event
+  // carries the uid: boot only decides on a uid event, never on the
+  // first null event (that was the "relogin every time" bug).
+  t.dispatch('ksri-firebase-auth', { type: 'ksri-firebase-auth', detail: { uid: 'u1' } });
   await sleep(20);
   assert.ok(t.el('boot-loading')._cls.has('hidden'), 'loading hidden after boot decides');
   assert.ok(!t.el('auth-screen')._cls.has('hidden'), 'auth screen visible after failed lookup');
@@ -1619,7 +1621,7 @@ test('failed profile lookup never leaves a blank screen (boot trap)', async () =
   t2.ctx.KsriFirebase = fakeFb({ uid: 'u1', email: 'returning@ksri.app' }, () => Promise.reject(new Error('offline')));
   t2.ctx.__ksriFirebaseSettled = true;
   t2.dispatch('DOMContentLoaded');
-  t2.dispatch('ksri-firebase-auth', { type: 'ksri-firebase-auth' });
+  t2.dispatch('ksri-firebase-auth', { type: 'ksri-firebase-auth', detail: { uid: 'u1' } });
   await sleep(20);
   assert.ok(!t2.el('app-screen')._cls.has('hidden'), 'matching local user enters the app despite a failed lookup');
   assert.ok(t2.el('auth-screen')._cls.has('hidden'), 'auth screen hidden once inside the app');
@@ -2270,4 +2272,48 @@ test('real group members, presence and bento cards', () => {
   assert.match(css, /\.list\{padding:10px 12px; display:flex; flex-direction:column; gap:10px\}/);
   assert.match(css, /\.row\{[^}]*border-radius:18px/);
   assert.match(css, /\.settings-group\{[^}]*border-radius:18px/);
+});
+
+test('screen-share disconnect, relogin, profile sync, voice duration', () => {
+  // Fix 1 — ICE restart + renegotiation (1:1): a connected call whose
+  // ICE fails (backgrounded for the share-consent UI) restarts once
+  // and renegotiates instead of ending at once.
+  assert.match(firebaseJs, /F\.updateCallOffer = function \(callId, offer\)/);
+  assert.match(firebaseJs, /F\.updateCallAnswer = function \(callId, answer\)/);
+  assert.match(appJs, /function iceRestartTimeoutMs\(\)/);
+  assert.match(appJs, /pc\.onnegotiationneeded = function \(\)/);
+  assert.match(appJs, /call\.iceRestarting = true;/);
+  assert.match(appJs, /pc\.restartIce\(\)/);
+  assert.match(appJs, /call\.iceFailedTimer = setTimeout/);
+  assert.match(appJs, /call\._lastAnswerSdp !== ansSdp/);
+  assert.match(appJs, /call\._lastOfferSdp === offerSdp/);
+  assert.match(appJs, /if \(reoffer\) \{ call\.connected = true; return; \}/);
+  // A pre-connect ICE failure still ends the call at once.
+  assert.match(appJs, /if \(call\.mediaConnected && !call\.iceRestarting\)/);
+  // Fix 2 — relogin: boot waits for a uid auth event (not the first
+  // null one), and a native Google session is restored on boot.
+  assert.match(appJs, /if \(e && e\.detail && e\.detail\.uid\) done\(\);/);
+  assert.match(appJs, /function tryRestoreNativeGoogle\(\)/);
+  assert.match(appJs, /plugin\.getCurrentUser\(\)/);
+  assert.match(appJs, /plugin\.getIdToken\(\)/);
+  assert.match(appJs, /tryRestoreNativeGoogle\(\)\.then\(function \(restored\)/);
+  // Fix 3 — profile sync: a dead listener is dropped so it retries,
+  // a missing doc is shown honestly, and my own missing doc is
+  // written on boot so others can see my name.
+  assert.match(appJs, /var profileSeen = \{\};/);
+  assert.match(appJs, /profileSeen\[uid\] = true;/);
+  assert.match(appJs, /delete profileUnsubs\[uid\];/);
+  assert.match(appJs, /has not set up their profile yet/);
+  assert.match(appJs, /if \(!p && state\.user && window\.KsriFirebase\.upsertUserProfile\)/);
+  // Fix 4 — voice duration: a live timer while recording, the length
+  // stored with the note, and the stored length shown on playback
+  // (the player's own duration reads 00:00 for a webm).
+  assert.match(appJs, /function fmtDur\(secs\)/);
+  assert.match(appJs, /function voiceSecsOf\(m\)/);
+  assert.match(appJs, /voiceTimer = setInterval/);
+  assert.match(appJs, /clearInterval\(voiceTimer\)/);
+  assert.match(appJs, /voiceSecs: secs/);
+  assert.match(firebaseJs, /data\.voiceSecs = extra\.voiceSecs/);
+  assert.match(appJs, /voiceSecs: d\.voiceSecs \|\| null/);
+  assert.match(appJs, /fmtDur\(vSecs\)/);
 });

@@ -263,6 +263,7 @@ var realMode = false;
 var realOtpPending = false;
 var realUserCache = {};   /* uid -> Firestore user profile */
 var profileUnsubs = {};  /* uid -> onSnapshot unsubscriber for users/{uid} */
+var profileSeen = {};   /* uid -> the profile listener has fired at least once (even with no doc) */
 var realChatsUnsub = null;
 var realMsgsUnsub = null;
 var realMsgsChatId = null;
@@ -928,8 +929,14 @@ function messageHtml(chat, m, isNew) {
   }
   else if (m.type === 'voice') {
     var audioSrc = safeMediaSrc(m.dataUrl, 'audio');
+    var vSecs = voiceSecsOf(m);
     body = audioSrc
-      ? '<div class="voice-note">🎙️ <audio controls src="' + audioSrc + '"></audio></div>' +
+      ? '<div class="voice-note">🎙️ <audio controls src="' + audioSrc + '"></audio>' +
+        /* The native player's own duration reads 00:00 for a
+           MediaRecorder webm (no duration metadata) — show the
+           length the sender stored instead, so the note's real
+           duration is visible at a glance. */
+        (vSecs != null ? '<span class="muted tiny" style="margin-left:6px">' + fmtDur(vSecs) + '</span>' : '') + '</div>' +
         '<button class="btn-link" style="text-align:left;margin:4px 0 0" onclick="transcribeVoice(\'' + m.id + '\')">📝 Transcribe</button>' +
         (m.transcript ? '<div class="translated">“' + esc(m.transcript) + '”</div>' : '')
       : '🎙️ Voice message unavailable';
@@ -1333,6 +1340,19 @@ function showMediaDenied(kind, friendlyMessage) {
   openModal('<h3>🎙️ ' + title + '</h3><p>' + esc(friendlyMessage) + '</p>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">OK</button>');
 }
+/* Voice-note duration: MediaRecorder's webm has no usable duration
+   metadata (a player shows 00:00), so the sender stores the length
+   in seconds and the bubble shows it. voiceSecsOf also reads the
+   "(12s)" the message text has always carried, for older notes. */
+function fmtDur(secs) {
+  secs = Math.max(0, Math.round(secs || 0));
+  return Math.floor(secs / 60) + ':' + ('0' + (secs % 60)).slice(-2);
+}
+function voiceSecsOf(m) {
+  if (m && typeof m.voiceSecs === 'number') return m.voiceSecs;
+  var mm = m && m.text && String(m.text).match(/\((\d+)s\)/);
+  return mm ? Number(mm[1]) : null;
+}
 function startVoiceNote(ev) {
   ev.preventDefault();
   requestMedia('audio').then(function (stream) {
@@ -1341,6 +1361,16 @@ function startVoiceNote(ev) {
     mediaRecorder.ondataavailable = function (e) { voiceChunks.push(e.data); };
     mediaRecorder.start();
     voiceStart = Date.now();
+    /* Live duration on the mic button while recording: the timer
+       variable existed but was never wired, so recording showed
+       nothing at all until the message arrived. */
+    clearInterval(voiceTimer);
+    var mb = $('mic-btn');
+    if (mb) mb.textContent = '⏺ 0:00';
+    voiceTimer = setInterval(function () {
+      var b = $('mic-btn');
+      if (b) b.textContent = '⏺ ' + fmtDur((Date.now() - voiceStart) / 1000);
+    }, 500);
     $('mic-btn').classList.add('recording');
     toast('Recording… release to send');
   }).catch(function (err) {
@@ -1350,7 +1380,10 @@ function startVoiceNote(ev) {
 function stopVoiceNote(ev) {
   if (ev) ev.preventDefault();
   if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
+  clearInterval(voiceTimer); voiceTimer = null;
+  var mb = $('mic-btn'); if (mb) mb.textContent = '🎙️';
   var chat = getChat(currentChatId);
+  var secs = Math.max(0, Math.round((Date.now() - voiceStart) / 1000));
   mediaRecorder.onstop = function () {
     var blob = new Blob(voiceChunks, { type: 'audio/webm' });
     var reader = new FileReader();
@@ -1359,13 +1392,13 @@ function stopVoiceNote(ev) {
         /* REAL MODE: voice note as a Firestore message (same ~1 MB guard). */
         if (chat.real && firebaseReady && window.KsriFirebase) {
           if (String(reader.result).length > 700000) { toast('Voice note too long for a real chat message. Keep it short.'); return; }
-          window.KsriFirebase.sendChatMessage(chat.id, '🎙️ Voice message (' + Math.round((Date.now() - voiceStart) / 1000) + 's)', { type: 'voice', dataUrl: reader.result }).catch(function (e) {
+          window.KsriFirebase.sendChatMessage(chat.id, '🎙️ Voice message (' + secs + 's)', { type: 'voice', dataUrl: reader.result, voiceSecs: secs }).catch(function (e) {
             toastError('Could not send voice note: ' + plainError(e));
           });
           save(); renderChats();
           return;
         }
-        pushMessage(chat, msg('me', '🎙️ Voice message (' + Math.round((Date.now() - voiceStart) / 1000) + 's)', 0, { type: 'voice', dataUrl: reader.result, ticks: 1 })); save(); renderMessages(); renderChats();
+        pushMessage(chat, msg('me', '🎙️ Voice message (' + secs + 's)', 0, { type: 'voice', dataUrl: reader.result, voiceSecs: secs, ticks: 1 })); save(); renderMessages(); renderChats();
       }
     };
     reader.readAsDataURL(blob);
@@ -1998,7 +2031,7 @@ function openChatInfoFor(id) {
         }).catch(function () { /* stays on the loading row */ });
       }
     }
-    var pname = p ? (p.displayName || p.phone || p.email || chat.name) : chat.name;
+    var pname = p ? (p.displayName || p.phone || p.email || chat.name) : (profileSeen[chat.otherUid] ? 'Ksri user' : chat.name);
     var pcolor = (p && p.avatarColor) || chat.color;
     openModal('<h3>' + esc(pname) + '</h3>' +
       '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + pcolor + '">' + esc(initials(pname)) + '</div>' +
@@ -2007,7 +2040,11 @@ function openChatInfoFor(id) {
         (p.bio ? '<div class="settings-row"><div><div class="lbl">📝 Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
         (p.phone ? '<div class="settings-row"><div><div class="lbl">📞 Phone</div><div class="val">' + esc(p.phone) + '</div></div></div>' : '') +
         (p.email ? '<div class="settings-row"><div><div class="lbl">✉️ Email</div><div class="val">' + esc(p.email) + '</div></div></div>' : '') :
-        '<p class="muted small">Loading profile…</p>') +
+        /* The listener fired but there is no profile doc: this person
+           has not finished setting up their profile, so say so
+           plainly instead of spinning on "Loading profile…" forever.
+           The listener fires again the moment they save one. */
+        (profileSeen[chat.otherUid] ? '<p class="muted small">This person has not set up their profile yet — their name and details will appear here once they do.</p>' : '<p class="muted small">Loading profile…</p>')) +
       closeBtn);
     return;
   }
@@ -3318,6 +3355,10 @@ function playRemoteMedia(el, stream) {
     }
   } catch (e) { /* ignore */ }
 }
+function iceRestartTimeoutMs() {
+  var v = (typeof window !== 'undefined' && window.KSRI_ICE_RESTART_MS) || 0;
+  return v > 0 ? v : 12000;
+}
 function wirePeerConnection(call) {
   var pc = call.pc;
   pc.onicecandidate = function (e) {
@@ -3332,18 +3373,50 @@ function wirePeerConnection(call) {
     playRemoteMedia($('remote-video'), stream);
     playRemoteMedia($('remote-audio'), stream);
   };
+  /* ICE restart needs a fresh offer: restartIce() fires this, and the
+     new offer travels through the call doc (updateCallOffer) for the
+     other side to answer — see handleCalleeOffer / onRealCallDoc. */
+  pc.onnegotiationneeded = function () {
+    if (!call || call.ended || !call.callId || !call.iceRestarting) return;
+    if (!window.KsriFirebase || !window.KsriFirebase.updateCallOffer) return;
+    pc.createOffer().then(function (offer) {
+      return pc.setLocalDescription(offer).then(function () { return offer; });
+    }).then(function (offer) {
+      return window.KsriFirebase.updateCallOffer(call.callId, offer);
+    }).catch(function () { /* the restart timer ends the call if it never lands */ });
+  };
   pc.onconnectionstatechange = function () {
     if (!pc || call.ended) return;
     if (pc.connectionState === 'connected') {
-      /* Media is actually flowing now — the call is really up. */
+      /* Media is actually flowing now — the call is really up. A
+         restart that recovered clears its timer and flag. */
       call.mediaConnected = true;
       clearMediaConnectTimeout(call);
+      if (call.iceFailedTimer) { clearTimeout(call.iceFailedTimer); call.iceFailedTimer = null; }
+      call.iceRestarting = false;
       return;
     }
     if (pc.connectionState === 'failed') {
-      /* ICE gave up — whether before any media flowed or after it
-         died mid-call, this connection cannot carry voice/video. End
-         it plainly instead of leaving a dead "Connected" screen. */
+      /* ICE gave up. Before any media flowed, that is a genuine
+         cannot-connect — end at once, as before. AFTER media flowed,
+         the usual cause is the app being backgrounded (the
+         screen-share consent UI pauses the WebView and starves ICE
+         checks), and the path often comes back: the caller restarts
+         ICE once and renegotiates, the callee waits for that
+         re-offer. Only if nothing recovers within the window does
+         the call end — so coming back from a share no longer drops
+         a working call. */
+      if (call.mediaConnected && !call.iceRestarting) {
+        call.iceRestarting = true;
+        if (call.role === 'caller' && pc.restartIce) { try { pc.restartIce(); } catch (e) { /* older WebView */ } }
+        call.iceFailedTimer = setTimeout(function () {
+          call.iceFailedTimer = null;
+          if (!call.ended && call.pc && call.pc.connectionState === 'failed') {
+            endRealCall('Call could not connect. Check your connection and try again.');
+          }
+        }, iceRestartTimeoutMs());
+        return;
+      }
       endRealCall('Call could not connect. Check your connection and try again.');
       return;
     }
@@ -3376,29 +3449,47 @@ function onRealCallDoc(call, doc) {
   if (doc.status === 'ended') { call.remoteEnded = true; endRealCall(null); return; }
   if (doc.status === 'declined') { call.remoteEnded = true; endRealCall(call.peerName + ' declined the call'); return; }
   if (call.role === 'callee') { handleCalleeOffer(call, doc); return; }
-  if (doc.status === 'connected' && doc.answer && !call.connected) {
-    call.connected = true;
-    /* They picked up — stop the ring timer and start the media
-       timeout so ICE gets a fresh window to connect after signalling. */
-    clearRingTimeout(call);
-    startMediaConnectTimeout(call);
-    try {
-      var p = call.pc.setRemoteDescription(doc.answer);
-      if (p && p.catch) p.catch(function () { endRealCall('Call failed — could not connect.'); });
-    } catch (e) { endRealCall('Call failed — could not connect.'); return; }
-    setCallStatus('Connected');
-    stopRingtone();
-    stopCallRinging();
-    startCallTimer();
-    /* Screen share was requested with the call — start it now that
-       the peer connection is live. A cancelled picker only toasts;
-       the call itself continues as a normal video call. */
-    if (call.shareOnConnect) { call.shareOnConnect = false; startRealScreenShare(); }
+  if (doc.status === 'connected' && doc.answer) {
+    /* A fresh answer also arrives here: the callee's answer to an
+       ICE-restart re-offer (a new SDP while the call is already up).
+       Accept it by SDP change; only the FIRST answer runs the
+       connect UI (ring timer, media timeout, call timer, share). */
+    var ansSdp = (doc.answer && doc.answer.sdp) || '';
+    if (!call.connected || call._lastAnswerSdp !== ansSdp) {
+      var firstConnect = !call.connected;
+      call.connected = true;
+      call._lastAnswerSdp = ansSdp;
+      /* They picked up — stop the ring timer and start the media
+         timeout so ICE gets a fresh window to connect after signalling. */
+      if (firstConnect) { clearRingTimeout(call); startMediaConnectTimeout(call); }
+      try {
+        var p = call.pc.setRemoteDescription(doc.answer);
+        if (p && p.catch) p.catch(function () { endRealCall('Call failed — could not connect.'); });
+      } catch (e) { endRealCall('Call failed — could not connect.'); return; }
+      if (!firstConnect) return;
+      setCallStatus('Connected');
+      stopRingtone();
+      stopCallRinging();
+      startCallTimer();
+      /* Screen share was requested with the call — start it now that
+         the peer connection is live. A cancelled picker only toasts;
+         the call itself continues as a normal video call. */
+      if (call.shareOnConnect) { call.shareOnConnect = false; startRealScreenShare(); }
+    }
   }
 }
 function handleCalleeOffer(call, doc) {
-  if (!doc || !doc.offer || call._offerHandled) return;
+  /* The first offer starts the call; a LATER offer with a different
+     SDP is an ICE-restart re-offer from the caller — answer it the
+     same way, but skip the connect UI (call screen, timer, candidate
+     listener) when the call is already up, so the timer never resets
+     and the listener is never doubled. */
+  if (!doc || !doc.offer) return;
+  var offerSdp = (doc.offer && doc.offer.sdp) || '';
+  if (call._offerHandled && call._lastOfferSdp === offerSdp) return;
+  var reoffer = !!call._offerHandled;
   call._offerHandled = true;
+  call._lastOfferSdp = offerSdp;
   call.peerUid = doc.from;
   var chat = state.chats.find(function (c) { return c.otherUid === doc.from; });
   if (chat) { call.chatId = chat.id; call.peerName = chat.name; }
@@ -3409,8 +3500,14 @@ function handleCalleeOffer(call, doc) {
   }).then(function (answer) {
     return pc.setLocalDescription(answer).then(function () { return answer; });
   }).then(function (answer) {
+    /* A re-offer's answer is an update, not the first answer: the
+       call doc already says 'connected', so answerCall (which also
+       writes status) would be harmless — but the plain update keeps
+       the doc's shape exact for the caller's re-answer check. */
+    if (reoffer && window.KsriFirebase.updateCallAnswer) return window.KsriFirebase.updateCallAnswer(call.callId, answer);
     return window.KsriFirebase.answerCall(call.callId, answer);
   }).then(function () {
+    if (reoffer) { call.connected = true; return; }
     call.connected = true;
     stopRingtone();
     showRealCallScreen(call, 'Connected');
@@ -3482,8 +3579,10 @@ function endRealCall(reason) {
   stopRingtone();
   var call = realCall; realCall = null;
   /* The media-connect timeout belongs to this call: clear it here so
-     a stale timer can never end a later call. */
+     a stale timer can never end a later call. Same for the
+     ICE-restart grace timer. */
   if (call) clearMediaConnectTimeout(call);
+  if (call && call.iceFailedTimer) { clearTimeout(call.iceFailedTimer); call.iceFailedTimer = null; }
   if (call) clearRingTimeout(call);
   clearInterval(callTimerInt);
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
@@ -5218,7 +5317,7 @@ function mapRealMessage(d) {
     dataUrl: d.dataUrl || null, poll: d.poll || null,
     fileName: d.fileName || null, fileSize: d.fileSize || 0,
     fileType: d.fileType || '', fileKind: d.fileKind || null,
-    fileUrl: d.fileUrl || null
+    fileUrl: d.fileUrl || null, voiceSecs: d.voiceSecs || null
   };
   if (d.reactions) Object.keys(d.reactions).forEach(function (k) { if (d.reactions[k]) m.reactions[k] = true; });
   if (d.deletedFor && d.deletedFor.indexOf(me) !== -1) m._hiddenForMe = true;
@@ -5234,7 +5333,18 @@ function mapRealMessage(d) {
 function subscribeToProfile(uid) {
   if (!uid || profileUnsubs[uid] || !window.KsriFirebase || !window.KsriFirebase.listenToUserProfile) return;
   profileUnsubs[uid] = window.KsriFirebase.listenToUserProfile(uid, function (p, err) {
-    if (err || !p) return;
+    if (err) {
+      /* A transient listener error used to kill that person's sync
+         for the whole session: the dead unsubscriber stayed stored,
+         so subscribeToProfile never re-subscribed and the one-time
+         fallback was skipped too — the name stayed generic forever.
+         Drop the dead subscription so the next render retries. */
+      try { profileUnsubs[uid](); } catch (e) { /* ignore */ }
+      delete profileUnsubs[uid];
+      return;
+    }
+    profileSeen[uid] = true;
+    if (!p) return; /* no profile doc yet — the listener fires again if one is created */
     applyProfileUpdate(uid, p);
   });
 }
@@ -5618,6 +5728,19 @@ function afterFirebaseAuth() {
       } else {
         state.user.uid = fbUser.uid;
       }
+      /* No profile doc yet for this account (e.g. an older sign-in
+         that never saved one, or a fresh install): write it now from
+         the local profile, so OTHER people see this person's name
+         instead of a generic label. Without this, a missing doc
+         stays missing forever and nobody's phone can sync the name. */
+      if (!p && state.user && window.KsriFirebase.upsertUserProfile) {
+        var v = state.user.value || '';
+        window.KsriFirebase.upsertUserProfile({
+          displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
+          phone: v.indexOf('@') === -1 ? v : '',
+          email: v.indexOf('@') !== -1 ? v : ''
+        }).catch(function () { /* best effort */ });
+      }
       save();
       authEnterInFlight = false;
       enterApp();
@@ -5629,14 +5752,44 @@ function afterFirebaseAuth() {
       showProfileAfterFailedLookup(fbUser);
     });
   } else {
-    /* Real mode configured but not signed in — show the real sign-in screen. */
-    realMode = false;
-    $('auth-screen').classList.remove('hidden');
-    $('app-screen').classList.add('hidden');
-    showStep('step-method');
-    updateModeBadge();
+    /* Real mode configured but no web session yet — before showing
+       sign-in, check the NATIVE Google plugin: its session lives
+       outside the web SDK, so a Google sign-in reports null here on
+       every cold start even though the Google account is still
+       signed in. Restoring it silently (below) is what stops the
+       "relogin every time" loop for Google users. */
+    tryRestoreNativeGoogle().then(function (restored) {
+      if (restored) return; /* the auth event enters the app */
+      realMode = false;
+      $('auth-screen').classList.remove('hidden');
+      $('app-screen').classList.add('hidden');
+      showStep('step-method');
+      updateModeBadge();
+    });
   }
   checkScheduled(); checkReminders();
+}
+
+/* Restore a native Google session on boot: if the Capacitor
+   FirebaseAuthentication plugin still holds a signed-in Google
+   user, bridge its fresh ID token into the web SDK — the same
+   signInWithCredential the sign-in button uses — so the normal
+   onAuthStateChanged flow enters the app. Returns true when a
+   restore was started; false (never an error shown) when there is
+   no plugin, no native user, or the token is stale. */
+function tryRestoreNativeGoogle() {
+  if (!isNativeApp() || !firebaseReady || !window.KsriFirebase || !window.KsriFirebase.signInWithGoogleCredential) return Promise.resolve(false);
+  var plugin = getCapacitorPlugin('FirebaseAuthentication');
+  if (!plugin || !plugin.getCurrentUser || !plugin.getIdToken) return Promise.resolve(false);
+  return plugin.getCurrentUser().then(function (res) {
+    var u = res && res.user;
+    if (!u) return false;
+    return plugin.getIdToken().then(function (tok) {
+      var idToken = tok && tok.token;
+      if (!idToken) return false;
+      return window.KsriFirebase.signInWithGoogleCredential(idToken).then(function () { return true; });
+    });
+  }).catch(function () { return false; });
 }
 
 /* ---------- BOOT ---------- */
@@ -5737,7 +5890,12 @@ document.addEventListener('DOMContentLoaded', function () {
     showBootLoading();
     var settled = false;
     var done = function () { if (!settled) { settled = true; boot(); } };
-    window.addEventListener('ksri-firebase-auth', function onAuth() { done(); });
+    /* Only a uid decides: Firebase fires onAuthStateChanged once with
+       null while the saved session is still restoring, and deciding
+       on that first null showed the sign-in screen to a returning
+       user — the "relogin every time" bug. Wait for the restore (or
+       the timeout, which covers a genuinely signed-out user). */
+    window.addEventListener('ksri-firebase-auth', function onAuth(e) { if (e && e.detail && e.detail.uid) done(); });
     setTimeout(done, authWaitMs());
   };
   if (window.__ksriFirebaseSettled) {

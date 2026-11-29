@@ -169,6 +169,8 @@ ctx.KsriFirebase = {
   // ---- Real 1:1 calls (WebRTC signalling) ----
   createCall: (peerUid, type, offer) => { calls.push(['createCall', peerUid, type]); return Promise.resolve('call_123'); },
   answerCall: (callId, answer) => { calls.push(['answerCall', callId, answer && answer.type]); return Promise.resolve(); },
+  updateCallOffer: (callId, offer) => { calls.push(['updateCallOffer', callId, offer && offer.type, offer && offer.sdp]); return Promise.resolve(); },
+  updateCallAnswer: (callId, answer) => { calls.push(['updateCallAnswer', callId, answer && answer.type, answer && answer.sdp]); return Promise.resolve(); },
   declineCall: (callId) => { calls.push(['declineCall', callId]); return Promise.resolve(); },
   endCall: (callId) => { calls.push(['endCall', callId]); return Promise.resolve(); },
   listenToCall: (callId, cb) => { ctx._callDocCb = cb; return () => {}; },
@@ -574,7 +576,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   const fakeTrack = { enabled: true, kind: 'video', stop() {} };
   const videoSender = { track: fakeTrack, replaced: [], replaceTrack(t) { this.replaced.push(t); this.track = t; return Promise.resolve(); } };
   class FakePC {
-    constructor(config) { this.config = config; this.tracks = []; this.ice = []; this.closed = false; this.connectionState = 'new'; }
+    constructor(config) { this.config = config; this.tracks = []; this.ice = []; this.closed = false; this.connectionState = 'new'; this.restartCalls = 0; }
     addTrack(t) { this.tracks.push(t); }
     getSenders() { return [videoSender]; }
     createOffer() { return Promise.resolve({ type: 'offer', sdp: 'fake-offer' }); }
@@ -582,6 +584,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     setLocalDescription(d) { this.localDescription = d; return Promise.resolve(); }
     setRemoteDescription(d) { this.remoteDescription = d; return Promise.resolve(); }
     addIceCandidate(c) { this.ice.push(c); return Promise.resolve(); }
+    restartIce() { this.restartCalls++; if (this.onnegotiationneeded) this.onnegotiationneeded(); }
     close() { this.closed = true; }
   }
   const fakeStream = { getTracks: () => [fakeTrack], getAudioTracks: () => [fakeTrack], getVideoTracks: () => [fakeTrack] };
@@ -599,6 +602,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(10);
   check('answer sets the remote description', ctx.realCall && ctx.realCall.pc.remoteDescription && ctx.realCall.pc.remoteDescription.sdp === 'fake-answer');
   check('call marked connected on answer', ctx.realCall && ctx.realCall.connected === true);
+  // Caller side: a fresh answer (the callee's reply to an ICE-restart
+  // re-offer) is applied without re-running the connect UI.
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer-2' } });
+  await sleep(10);
+  check('caller applies a re-answer after restart', ctx.realCall && ctx.realCall.pc.remoteDescription && ctx.realCall.pc.remoteDescription.sdp === 'fake-answer-2');
+  check('re-answer keeps the call connected', ctx.realCall && ctx.realCall.connected === true);
   check('ringback stops when the call connects', ctx.ringtoneKind === null);
   const pcOut = ctx.realCall.pc;
   const callsBefore = ctx.state.calls.length;
@@ -797,11 +806,30 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('ICE connected marks media-connected', ctx.realCall && ctx.realCall.mediaConnected === true);
   await sleep(300);
   check('media-connected call stays up past the timeout', ctx.realCall !== null && !els['call-screen']._cls.has('hidden'));
-  // ICE fails after media flowed: the call ends with a plain message.
+  // ICE fails after media flowed: the call RESTARTS instead of dying
+  // (backgrounding for screen-share consent starves ICE) — it ends
+  // only if the restart does not recover in time.
+  ctx.KSRI_ICE_RESTART_MS = 80;
   pcMedia.connectionState = 'failed';
   pcMedia.onconnectionstatechange();
-  check('ICE failed after connected ends the call', ctx.realCall === null);
-  check('ICE failed after connected says so plainly', (els['toast'].textContent || '').indexOf('Call could not connect') !== -1);
+  await sleep(10);
+  check('ICE failed after connected restarts instead of ending', ctx.realCall !== null && pcMedia.restartCalls === 1);
+  check('ICE restart sends a fresh offer', calls.some((c) => c[0] === 'updateCallOffer' && c[1] === 'call_123'));
+  // Recovery: ICE connects again — the call survives, no end.
+  pcMedia.connectionState = 'connected';
+  pcMedia.onconnectionstatechange();
+  check('ICE recovery after restart keeps the call up', ctx.realCall !== null && ctx.realCall.iceRestarting === false);
+  await sleep(150);
+  check('recovered call still up past the restart window', ctx.realCall !== null);
+  // A second failure that never recovers ends the call plainly.
+  pcMedia.connectionState = 'failed';
+  pcMedia.onconnectionstatechange();
+  await sleep(10);
+  check('second ICE failure restarts again', ctx.realCall !== null && pcMedia.restartCalls === 2);
+  await sleep(150);
+  check('unrecovered ICE failure ends the call', ctx.realCall === null);
+  check('unrecovered ICE failure says so plainly', (els['toast'].textContent || '').indexOf('Call could not connect') !== -1);
+  delete ctx.KSRI_ICE_RESTART_MS;
   // Signalling-connected but ICE never connects: the timeout ends it.
   ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS = 60;
   ctx.startCall('Friend', 'voice');
@@ -831,6 +859,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   pcCallee.connectionState = 'connected';
   pcCallee.onconnectionstatechange();
   check('callee ICE connected marks media-connected', ctx.realCall && ctx.realCall.mediaConnected === true);
+  // Callee side: a re-offer (ICE restart from the caller) is answered
+  // as an update, and the call stays up (no timer reset, no re-ring).
+  ctx._callDocCb({ _id: 'call_14', from: 'u2', to: 'u1', type: 'voice', status: 'ringing', offer: { type: 'offer', sdp: 'fake-offer-2' } });
+  await sleep(20);
+  check('callee answers an ICE-restart re-offer', calls.some((c) => c[0] === 'updateCallAnswer' && c[1] === 'call_14' && c[3] === 'fake-answer'));
+  check('re-offer keeps the call up', ctx.realCall !== null && ctx.realCall.connected === true);
   ctx.endRealCall();
   await sleep(10);
   delete ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
@@ -1495,6 +1529,38 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('non-admin group info has no Add member', infoHtml.indexOf('Add member') === -1);
   check('non-admin group info has no Remove', infoHtml.indexOf('Remove') === -1);
   ctx.closeModal();
+
+  // ---- Profile sync: dead listener retries, missing doc is honest ----
+  ctx.subscribeToProfile('u3');
+  await sleep(5);
+  check('profile listener marks the uid seen', ctx.profileSeen && ctx.profileSeen['u3'] === true);
+  var subsBefore = calls.filter((c) => c[0] === 'listenToUserProfile' && c[1] === 'u3').length;
+  ctx._profileCb['u3'](null, new Error('permission-denied'));
+  check('listener error drops the dead subscription', !ctx.profileUnsubs['u3']);
+  ctx.subscribeToProfile('u3');
+  check('errored profile re-subscribes on the next render', calls.filter((c) => c[0] === 'listenToUserProfile' && c[1] === 'u3').length === subsBefore + 1);
+  // Missing profile doc: the profile view says so instead of loading forever.
+  ctx.upsertRealChat({ _id: 'dm_u1_u9', participants: ['u1', 'u9'], type: 'dm', lastMessage: '', updatedAt: { toMillis: () => Date.now() }, typing: {} });
+  delete ctx.realUserCache['u9'];
+  ctx.profileSeen['u9'] = true;
+  ctx.openChatInfoFor('dm_u1_u9');
+  infoHtml = els['modal-card'].innerHTML || '';
+  check('missing profile says it is not set up yet', infoHtml.indexOf('has not set up their profile yet') !== -1);
+  ctx.closeModal();
+  // ---- Voice note duration ----
+  check('fmtDur formats seconds', ctx.fmtDur(12) === '0:12' && ctx.fmtDur(75) === '1:15' && ctx.fmtDur(0) === '0:00');
+  check('voiceSecsOf reads the stored field', ctx.voiceSecsOf({ voiceSecs: 12 }) === 12);
+  check('voiceSecsOf reads the (12s) text for older notes', ctx.voiceSecsOf({ text: '🎙️ Voice message (12s)' }) === 12);
+  check('voiceSecsOf is null without a duration', ctx.voiceSecsOf({ text: 'hello' }) === null);
+  // A voice message renders its stored duration (the player reads 00:00).
+  ctx.currentChatId = 'dm_u1_u2';
+  var vChat = ctx.getChat('dm_u1_u2');
+  vChat.messages.push({ id: 'vm1', from: 'me', text: '🎙️ Voice message (12s)', time: Date.now(), type: 'voice', dataUrl: 'data:audio/webm;base64,AAA', voiceSecs: 12, ticks: 2, starred: false, reactions: {} });
+  ctx.renderMessages();
+  check('voice message shows its real duration', (els['messages'].innerHTML || '').indexOf('0:12') !== -1);
+  // ---- Native Google restore: no plugin here, so it resolves false ----
+  check('tryRestoreNativeGoogle is a function', typeof ctx.tryRestoreNativeGoogle === 'function');
+  check('tryRestoreNativeGoogle resolves false without a native plugin', (await ctx.tryRestoreNativeGoogle()) === false);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

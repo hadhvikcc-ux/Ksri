@@ -641,6 +641,10 @@ window.KsriFirebase = (function () {
     if (extra && extra.fileType) data.fileType = extra.fileType;
     if (extra && extra.fileKind) data.fileKind = extra.fileKind;
     if (extra && extra.fileUrl) data.fileUrl = extra.fileUrl;
+    /* Voice-note length in seconds (the audio file itself carries no
+       usable duration — MediaRecorder webm shows 00:00 — so the
+       sender stores it and the player shows it). */
+    if (extra && extra.voiceSecs) data.voiceSecs = extra.voiceSecs;
     return fs.addDoc(fs.collection(F._db, 'chats', chatId, 'messages'), data).then(function (ref) {
       var label = text;
       if (data.type === 'poll') label = '📊 Poll';
@@ -687,6 +691,21 @@ window.KsriFirebase = (function () {
     return fs.updateDoc(fs.doc(F._db, 'calls', callId), {
       answer: answer || null, status: 'connected', answeredAt: fs.serverTimestamp()
     });
+  };
+  /* ICE-restart renegotiation: after a mid-call ICE failure (e.g.
+     the app was backgrounded for the screen-share consent UI and
+     ICE starved), the restarting side sends a FRESH offer / answer
+     through the same call doc. The rules allow it — from/to are
+     immutable and the writer is a party to the call. */
+  F.updateCallOffer = function (callId, offer) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'calls', callId), { offer: offer || null });
+  };
+  F.updateCallAnswer = function (callId, answer) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'calls', callId), { answer: answer || null });
   };
   F.declineCall = function (callId) {
     if (!F._fns) return notInitialised();
