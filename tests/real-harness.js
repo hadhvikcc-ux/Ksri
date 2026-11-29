@@ -668,7 +668,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(10);
 
   // ---- Photo compression + attach (item 7) ----
-  check('estimateDataUrlBytes counts base64', ctx.estimateDataUrlBytes('data:image/jpeg;base64,' + 'A'.repeat(1200)) === 900);
+  // Size is measured on the STORED string, not decoded bytes:
+  // Firestore's limit counts the base64 string, so a photo that
+  // "fit" at 900,000 decoded bytes was really a ~1,200,000-character
+  // string Firestore refused ("longer than 1048487 bytes").
+  check('estimateDataUrlBytes counts the stored string', ctx.estimateDataUrlBytes('data:image/jpeg;base64,' + 'A'.repeat(1200)) === 1223);
+  check('1.2M-char photo string measures over budget', ctx.estimateDataUrlBytes('data:image/jpeg;base64,' + 'A'.repeat(1200000)) > 900000);
   check('scaledDimensions caps the long side', (() => { const d = ctx.scaledDimensions(4000, 3000, 1280); return d.width === 1280 && d.height === 960; })());
   check('nextCompressionQuality steps down', ctx.nextCompressionQuality(0.9) === 0.75 && ctx.nextCompressionQuality(0.4) === null);
   // Small photo: sent straight through to Firestore as an image message.

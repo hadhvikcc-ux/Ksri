@@ -118,6 +118,7 @@ function plainError(err, fallback) {
   else if (err && err.message) msg = String(err.message);
   msg = msg.replace(/^Firebase:\s*Error\s*\([^)]*\)\.?\s*/i, '').trim();
   if (/missing or insufficient permissions/i.test(msg)) msg = 'You do not have access to that chat yet.';
+  if (/longer than 1048487/i.test(msg)) msg = 'That file is too large to send — try a smaller one.';
   if (!msg || msg === '[object Object]') return fallback || 'Something went wrong. Please try again.';
   if (msg.length > 140) msg = msg.slice(0, 137) + '…';
   return msg;
@@ -1007,14 +1008,19 @@ function toggleEmojiPicker() {
 function insertEmoji(e) { var i = $('msg-input'); i.value += e; i.focus(); onTypingInput(); }
 /* ---------- PHOTO COMPRESSION (Firestore ~1 MB/message cap) ----------
    A photo bigger than ~1 MB cannot be a Firestore message, and the
-   old code just refused it. Downscale to 1280px and step the JPEG
-   quality down until the result fits under PHOTO_MAX_BYTES. */
+   old code just refused it. Downscale to 1280px (640px if needed) and
+   step the JPEG quality down until the result fits under
+   PHOTO_MAX_BYTES. The budget is measured on the STORED data-URL
+   string: Firestore's limit counts the base64 string, not the decoded
+   bytes, so measuring decoded bytes let a "900,000-byte" photo through
+   as a ~1,200,000-character string that Firestore refused. */
 var PHOTO_MAX_DIMENSION = 1280;
 var PHOTO_MAX_BYTES = 900000;
 var PHOTO_QUALITIES = [0.9, 0.75, 0.6, 0.5, 0.4];
 function estimateDataUrlBytes(dataUrl) {
-  var b64 = String(dataUrl || '').split(',')[1] || String(dataUrl || '');
-  return Math.floor(b64.length * 3 / 4);
+  /* The stored string is ASCII, so its length IS its byte size.
+     Do NOT measure decoded bytes here — see the header comment. */
+  return String(dataUrl || '').length;
 }
 function scaledDimensions(w, h, maxDim) {
   if (w <= maxDim && h <= maxDim) return { width: w, height: h };
@@ -1035,17 +1041,24 @@ function compressImageDataUrl(dataUrl, done) {
   var img = new Image();
   img.onload = function () {
     try {
-      var dim = scaledDimensions(img.width, img.height, PHOTO_MAX_DIMENSION);
       var canvas = document.createElement('canvas');
-      canvas.width = dim.width; canvas.height = dim.height;
       var ctx2 = canvas.getContext && canvas.getContext('2d');
       if (!ctx2) { done(dataUrl); return; }
-      ctx2.drawImage(img, 0, 0, dim.width, dim.height);
-      var quality = PHOTO_QUALITIES[0], out = null;
-      while (quality !== null) {
-        try { out = canvas.toDataURL('image/jpeg', quality); } catch (e) { break; }
-        if (!out || estimateDataUrlBytes(out) <= PHOTO_MAX_BYTES) break;
-        quality = nextCompressionQuality(quality);
+      /* Try full size first, then half size: a very detailed photo can
+         still exceed the budget at 1280px / quality 0.4, and halving
+         the dimensions almost always brings it under. */
+      var dims = [PHOTO_MAX_DIMENSION, 640];
+      var out = null;
+      for (var di = 0; di < dims.length && !(out && estimateDataUrlBytes(out) <= PHOTO_MAX_BYTES); di++) {
+        var dim = scaledDimensions(img.width, img.height, dims[di]);
+        canvas.width = dim.width; canvas.height = dim.height;
+        ctx2.drawImage(img, 0, 0, dim.width, dim.height);
+        var quality = PHOTO_QUALITIES[0];
+        while (quality !== null) {
+          try { out = canvas.toDataURL('image/jpeg', quality); } catch (e) { break; }
+          if (!out || estimateDataUrlBytes(out) <= PHOTO_MAX_BYTES) break;
+          quality = nextCompressionQuality(quality);
+        }
       }
       done(out || dataUrl);
     } catch (e) { done(dataUrl); }

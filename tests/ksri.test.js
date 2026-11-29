@@ -1441,6 +1441,7 @@ test('media permissions: denial explains which setting to open', async () => {
   assert.equal(ctx.plainError({ code: 'auth/invalid-credential', message: 'x' }), 'DELEGATED');
   delete ctx.KsriFirebase;
   assert.equal(ctx.plainError({ message: 'Missing or insufficient permissions.' }), 'You do not have access to that chat yet.');
+  assert.equal(ctx.plainError({ message: 'The value of property "dataUrl" is longer than 1048487 bytes.' }), 'That file is too large to send — try a smaller one.');
   assert.equal(ctx.plainError({}), 'Something went wrong. Please try again.');
   assert.equal(ctx.plainError({ message: '[object Object]' }), 'Something went wrong. Please try again.');
   assert.equal(ctx.plainError({ message: 'Firebase: Error (auth/unknown).' }), 'Something went wrong. Please try again.');
@@ -1448,7 +1449,12 @@ test('media permissions: denial explains which setting to open', async () => {
 
 test('photo compression: pure helpers + oversize photos refused plainly', async () => {
   const { ctx } = runAppJs();
-  assert.equal(ctx.estimateDataUrlBytes('data:image/jpeg;base64,' + 'A'.repeat(1200)), 900);
+  // Size is measured on the STORED string, not decoded bytes:
+  // Firestore's limit counts the base64 string, so a photo that
+  // "fit" at 900,000 decoded bytes was really a ~1,200,000-character
+  // string Firestore refused ("longer than 1048487 bytes").
+  assert.equal(ctx.estimateDataUrlBytes('data:image/jpeg;base64,' + 'A'.repeat(1200)), 1223);
+  assert.ok(ctx.estimateDataUrlBytes('data:image/jpeg;base64,' + 'A'.repeat(1200000)) > 900000);
   const d = ctx.scaledDimensions(4000, 3000, 1280);
   assert.equal(d.width, 1280);
   assert.equal(d.height, 960);
