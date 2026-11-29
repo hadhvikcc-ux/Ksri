@@ -136,7 +136,7 @@ function seed() {
     user: null,
     folder: 'all',
     showArchived: false,
-    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true },
+    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true, ringtone: true },
     lockPin: null,
     unlocked: false,
     notes: (function () {
@@ -230,6 +230,7 @@ if (!state.settings || typeof state.settings !== 'object') state.settings = seed
 state.notes.forEach(function (n) { if (n.targetDate === undefined) n.targetDate = ''; if (n.targetTime === undefined) n.targetTime = '09:00'; });
 if (!state.settings) state.settings = {};
 if (state.settings.screenShare === undefined) state.settings.screenShare = true;
+if (state.settings.ringtone === undefined) state.settings.ringtone = true;
 var screenShare = { active: false, demo: false, stream: null, seconds: 0, timerInt: null, sharer: null, isGroup: false, chatName: null };
 var calView = (function () { var n = new Date(); return { y: n.getFullYear(), m: n.getMonth(), selected: null }; })();
 var todoFilter = 'all';
@@ -2186,6 +2187,116 @@ function renderCalls() {
       '<button class="icon-btn" style="color:var(--green)">' + (c.type === 'video' ? '🎥' : '📞') + '</button></div>';
   }).join('') || '<p class="muted center" style="padding:20px">No calls yet</p>';
 }
+/* ---------- RINGTONES (Web Audio, no sound file) ----------
+   There was NO ringtone code at all — no Audio, no Web Audio, no
+   vibrate, no sound asset — so calls were silent on both sides. The
+   sound is generated with the Web Audio API (two-tone oscillators
+   with a gain envelope, so there are no clicks), because a binary
+   sound asset cannot be pushed to this repo. One ring at a time:
+   startRingtone always stops whatever is playing first. */
+var ringtoneCtx = null;      /* lazily-created AudioContext */
+var ringtoneOscs = [];       /* oscillators of the current burst */
+var ringtoneTimers = [];     /* pattern timeouts (cleared on stop) */
+var ringtoneKind = null;     /* 'incoming' | 'ringback' | null */
+var incomingRingTimeout = null; /* 45s unanswered-incoming timer */
+function ringtoneOn() { return !state.settings || state.settings.ringtone !== false; }
+/* Test override, same pattern as KSRI_AUTH_WAIT_MS: the harnesses
+   shorten the 45s unanswered-incoming wait to a few ms. */
+function incomingRingTimeoutMs() {
+  return (typeof window !== 'undefined' && window.KSRI_INCOMING_RING_TIMEOUT_MS) || 45000;
+}
+/* The two patterns are deliberately different, so the ear knows
+   which side is ringing: incoming is the classic double-ring
+   (two tones, 0.4s on / 0.4s off / 0.4s on / 2s off) plus
+   vibration; ringback is a single 440 Hz tone, 1s on / 2s off. */
+function ringtonePattern(kind) {
+  if (kind === 'ringback') return { freqs: [440], on: 1000, off: 2000, vibrate: null };
+  return { freqs: [880, 1320], on: 400, off: 400, on2: 400, gap: 2000, vibrate: [400, 400, 400, 2000] };
+}
+/* Create (or wake) the shared AudioContext. An incoming call arrives
+   with no user gesture, so a fresh context may start suspended —
+   attempt resume() and proceed regardless; if sound is unavailable,
+   vibration still works. Never throws. */
+function primeAudio() {
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!ringtoneCtx) ringtoneCtx = new AC();
+    if (ringtoneCtx.state === 'suspended' && ringtoneCtx.resume) {
+      var p = ringtoneCtx.resume();
+      if (p && p.catch) p.catch(function () { /* ignore */ });
+    }
+    return ringtoneCtx;
+  } catch (e) { return null; }
+}
+/* One tone burst: all frequencies at once, faded in and out so the
+   start/stop never clicks. Oscillators stop themselves when the
+   burst ends; stopRingtone stops them immediately. */
+function ringtoneBurst(actx, freqs, ms) {
+  var t0 = 0;
+  var gain = null;
+  try {
+    t0 = actx.currentTime || 0;
+    gain = actx.createGain();
+    var g = gain.gain;
+    var dur = ms / 1000;
+    if (g.setValueAtTime) g.setValueAtTime(0, t0);
+    if (g.linearRampToValueAtTime) g.linearRampToValueAtTime(0.12, t0 + 0.03);
+    if (g.setValueAtTime) g.setValueAtTime(0.12, Math.max(t0 + 0.03, t0 + dur - 0.05));
+    if (g.linearRampToValueAtTime) g.linearRampToValueAtTime(0, t0 + dur);
+    if (gain.connect) gain.connect(actx.destination);
+  } catch (e) { return; }
+  freqs.forEach(function (f) {
+    try {
+      var o = actx.createOscillator();
+      o.type = 'sine';
+      if (o.frequency) o.frequency.value = f;
+      if (o.connect) o.connect(gain);
+      if (o.start) o.start();
+      ringtoneOscs.push(o);
+      ringtoneTimers.push(setTimeout(function () { try { if (o.stop) o.stop(); } catch (e) {} }, ms + 50));
+    } catch (e) { /* ignore */ }
+  });
+}
+/* One pattern cycle, then schedule the next: incoming is
+   burst-pause-burst-long pause; ringback is burst-long pause. The
+   vibration pattern re-fires each cycle so it keeps buzzing while
+   the phone rings. */
+function ringtoneTick() {
+  if (!ringtoneKind) return;
+  var pat = ringtonePattern(ringtoneKind);
+  if (ringtoneCtx) ringtoneBurst(ringtoneCtx, pat.freqs, pat.on);
+  if (pat.vibrate) { try { if (navigator.vibrate) navigator.vibrate(pat.vibrate); } catch (e) {} }
+  var next = pat.on;
+  if (pat.on2) {
+    ringtoneTimers.push(setTimeout(function () {
+      if (!ringtoneKind || !ringtoneCtx) return;
+      ringtoneBurst(ringtoneCtx, pat.freqs, pat.on2);
+    }, pat.on + pat.off));
+    next = pat.on + pat.off + pat.on2 + pat.gap;
+  } else {
+    next = pat.on + pat.off;
+  }
+  ringtoneTimers.push(setTimeout(ringtoneTick, next));
+}
+function startRingtone(kind) {
+  stopRingtone();
+  if (!ringtoneOn()) return;
+  ringtoneKind = kind === 'ringback' ? 'ringback' : 'incoming';
+  primeAudio();
+  /* Even with no audio (no AudioContext / still suspended), the ring
+     "plays": vibration still works and the state is visible. */
+  ringtoneTick();
+}
+function stopRingtone() {
+  ringtoneKind = null;
+  if (incomingRingTimeout) { try { clearTimeout(incomingRingTimeout); } catch (e) {} incomingRingTimeout = null; }
+  ringtoneTimers.forEach(function (t) { try { clearTimeout(t); } catch (e) {} });
+  ringtoneTimers = [];
+  ringtoneOscs.forEach(function (o) { try { if (o.stop) o.stop(); } catch (e) {} });
+  ringtoneOscs = [];
+  try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+}
 function startCallPrompt(isVideo) {
   var names = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes && !c.isAI; }).map(function (c) { return c.name; });
   var html = '<h3>' + (isVideo ? '🎥 Video call' : '📞 Voice call') + '</h3><p class="muted small">Pick a contact:</p>' +
@@ -2263,8 +2374,9 @@ function startCall(name, type, opts) {
     (state.settings.screenShare ? '<button class="call-ctrl" id="share-ctrl" onclick="toggleScreenShare()">🖥️<small>Share</small></button>' : '') +
     '<button class="call-ctrl end" onclick="endCall(\'' + esc(name).replace(/'/g, "\\'") + '\',\'' + type + '\')">📞<small>End</small></button></div>';
   cs.classList.remove('hidden');
+  startRingtone('ringback');
   if (opts.share) { if (opts.demo) startDemoScreenShare(); else startScreenShare(); }
-  setTimeout(function () { var t = $('call-timer'); if (t && !cs.classList.contains('hidden')) t.textContent = '00:00'; }, 1500);
+  setTimeout(function () { var t = $('call-timer'); if (t && !cs.classList.contains('hidden')) { t.textContent = '00:00'; stopRingtone(); } }, 1500);
   callTimerInt = setInterval(function () {
     callSeconds++;
     var t = $('call-timer');
@@ -2392,6 +2504,7 @@ function stopScreenShare(silent) {
 function toggleCallMute(btn) { btn.style.background = btn.style.background === 'rgb(37, 211, 102)' ? '' : '#25D366'; toast('Microphone ' + (btn.style.background ? 'muted 🔇' : 'unmuted')); }
 function toggleCallVideo(btn) { toast('Camera toggled 🎥'); }
 function endCall(name, type) {
+  stopRingtone();
   /* A real call always ends through endRealCall (signalling + cleanup). */
   if (realCall) { endRealCall(); return; }
   stopScreenShare(true);
@@ -2450,6 +2563,7 @@ function startRealCall(chat, type, opts) {
     }).then(function (callId) {
       call.callId = callId;
       showRealCallScreen(call, 'Calling…');
+      startRingtone('ringback');
       call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
         if (err) { endRealCall('Call failed: ' + plainError(err)); return; }
         onRealCallDoc(call, doc);
@@ -2514,6 +2628,7 @@ function onRealCallDoc(call, doc) {
       if (p && p.catch) p.catch(function () { endRealCall('Call failed — could not connect.'); });
     } catch (e) { endRealCall('Call failed — could not connect.'); return; }
     setCallStatus('Connected');
+    stopRingtone();
     startCallTimer();
     /* Screen share was requested with the call — start it now that
        the peer connection is live. A cancelled picker only toasts;
@@ -2537,6 +2652,7 @@ function handleCalleeOffer(call, doc) {
     return window.KsriFirebase.answerCall(call.callId, answer);
   }).then(function () {
     call.connected = true;
+    stopRingtone();
     showRealCallScreen(call, 'Connected');
     startCallTimer();
     call.unsubs.push(window.KsriFirebase.listenToIceCandidates(call.callId, function (docs) {
@@ -2584,6 +2700,9 @@ function startCallTimer() {
   }, 1000);
 }
 function endRealCall(reason) {
+  /* Central safety net: the ringtone stops on EVERY end path —
+     connected, declined, failed, hung up — never left ringing. */
+  stopRingtone();
   var call = realCall; realCall = null;
   clearInterval(callTimerInt);
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
@@ -2699,6 +2818,13 @@ function startIncomingCallListener() {
   try {
     incomingCallUnsub = window.KsriFirebase.listenForIncomingCalls(function (docs, err) {
       if (err || !docs) return;
+      /* The caller hung up before we answered: the ringing doc left
+         the delivered list while its prompt was still on screen.
+         Dismiss it, stop the ring and log it as Missed. */
+      if (incomingCallShown && !docs.some(function (d) { return d && d._id === incomingCallShown; })) {
+        dismissIncomingRealCall(true);
+        return;
+      }
       docs.forEach(function (doc) {
         if (!doc || doc._id === incomingCallShown) return;
         if (realCall) return; /* already in a call — the caller keeps ringing */
@@ -2710,8 +2836,24 @@ function startIncomingCallListener() {
 }
 function stopIncomingCallListener() {
   if (incomingCallUnsub) { try { incomingCallUnsub(); } catch (e) { /* ignore */ } incomingCallUnsub = null; }
+  stopRingtone();
   incomingCallShown = null;
   incomingCallDoc = null;
+}
+/* Hide the incoming prompt and stop its ring. Optionally log it as a
+   missed call (caller hung up, nobody answered in 45s, or declined). */
+function dismissIncomingRealCall(logMissed) {
+  stopRingtone();
+  var doc = incomingCallDoc;
+  incomingCallShown = null;
+  incomingCallDoc = null;
+  var cs = $('call-screen');
+  if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+  if (logMissed && doc) {
+    var name = (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Unknown caller';
+    state.calls.unshift({ id: uid(), name: name, color: '#29B6F6', type: doc.type || 'voice', dir: 'missed', time: Date.now(), duration: 'Missed' });
+    save(); renderCalls();
+  }
 }
 function showIncomingRealCall(doc) {
   incomingCallDoc = doc;
@@ -2722,6 +2864,13 @@ function showIncomingRealCall(doc) {
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineRealCall(\'' + doc._id + '\')">✕<small>Decline</small></button>' +
     '<button class="call-ctrl" style="background:#25D366" onclick="acceptRealCall(\'' + doc._id + '\',\'' + (doc.type || 'voice') + '\')">📞<small>Accept</small></button></div>';
   cs.classList.remove('hidden');
+  startRingtone('incoming');
+  /* Unanswered for 45s: stop ringing, dismiss the prompt and log it
+     as Missed instead of ringing forever. */
+  if (incomingRingTimeout) clearTimeout(incomingRingTimeout);
+  incomingRingTimeout = setTimeout(function () {
+    if (incomingCallShown === doc._id) dismissIncomingRealCall(true);
+  }, incomingRingTimeoutMs());
   /* Resolve the caller's name (async) — the prompt updates when it loads. */
   if (!realUserCache[doc.from] && window.KsriFirebase) {
     window.KsriFirebase.getUserProfile(doc.from).then(function (p) {
@@ -2732,15 +2881,12 @@ function showIncomingRealCall(doc) {
   }
 }
 function declineRealCall(callId) {
-  incomingCallShown = null;
-  var name = (incomingCallDoc && realUserCache[incomingCallDoc.from] && realUserCache[incomingCallDoc.from].displayName) || 'Unknown caller';
-  incomingCallDoc = null;
   if (window.KsriFirebase) window.KsriFirebase.declineCall(callId).catch(function () { /* best effort */ });
-  var cs = $('call-screen'); if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
-  state.calls.unshift({ id: uid(), name: name, color: '#29B6F6', type: 'voice', dir: 'missed', time: Date.now(), duration: 'Missed' });
-  save(); renderCalls(); toast('Call declined');
+  dismissIncomingRealCall(true);
+  toast('Call declined');
 }
 function acceptRealCall(callId, type) {
+  stopRingtone();
   if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
   if (realCall) { toast('You are already in a call'); return; }
   incomingCallShown = null;
@@ -2782,14 +2928,16 @@ function simulateIncomingCall() {
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineCall()">✕<small>Decline</small></button>' +
     '<button class="call-ctrl" style="background:#25D366" onclick="acceptCall(\'' + name + '\')">📞<small>Accept</small></button></div>';
   cs.classList.remove('hidden');
+  startRingtone('incoming');
 }
 function declineCall() {
+  stopRingtone();
   stopScreenShare(true);
   $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = '';
   state.calls.unshift({ id: uid(), name: 'Rahul Sharma', color: '#29B6F6', type: 'voice', dir: 'missed', time: Date.now(), duration: 'Missed' });
   save(); renderCalls(); toast('Call declined');
 }
-function acceptCall(name) { $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = ''; startCall(name, 'voice'); }
+function acceptCall(name) { stopRingtone(); $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = ''; startCall(name, 'voice'); }
 function startGroupCall(share) { startCall('🚀 Project Team', share ? 'video' : 'voice', { group: true, share: !!share }); toast('Group call started with 5 members 👥' + (share ? ' — screen sharing on' : '')); }
 
 /* ---------- CHANNELS ---------- */
@@ -2839,6 +2987,7 @@ function renderSettings() {
     tog('🌙 Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
     row('🔠 Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
     tog('🔔 Notifications', s.notifications ? 'Message notifications on' : 'Notifications off', s.notifications, 'toggleNotifications()') +
+    tog('📞 Ringtone', ringtoneOn() ? 'Incoming calls ring (with vibration), outgoing calls play a dial tone' : 'Calls are silent — no ringtone, dial tone or vibration', ringtoneOn(), 'toggleRingtone()') +
     tog('💾 Auto-save attachments', autoSaveOn() ? 'Photos, videos and files you receive are saved to Documents/Ksri' : 'Attachments are not saved automatically — use 💾 Save on each file', autoSaveOn(), 'toggleAutoSaveAttachments()') +
     tog('🖥️ Screen sharing', s.screenShare ? 'Screen sharing allowed in calls' : 'Screen sharing off — Share button hidden', s.screenShare, 'toggleScreenShareSetting()') +
     row('🖥️ Screen sharing help', 'How sharing works on this device', 'openScreenShareSettings()') +
@@ -2893,6 +3042,12 @@ function cycleFontSize() {
   save(); applyFontSize(); renderSettings(); toast('Font size: ' + state.settings.fontSize);
 }
 function toggleNotifications() { state.settings.notifications = !state.settings.notifications; save(); renderSettings(); toast(state.settings.notifications ? 'Notifications on 🔔' : 'Notifications off 🔕'); }
+function toggleRingtone() {
+  state.settings.ringtone = !ringtoneOn();
+  save(); renderSettings();
+  if (!ringtoneOn()) stopRingtone();
+  toast(state.settings.ringtone ? 'Ringtone on 🔔 — calls will ring' : 'Ringtone off — calls are silent');
+}
 function toggleAutoSaveAttachments() {
   state.settings.autoSaveAttachments = !autoSaveOn();
   save(); renderSettings();
@@ -3815,6 +3970,12 @@ function showBootLoading() {
 function hideBootLoading() { var l = $('boot-loading'); if (l) l.classList.add('hidden'); }
 document.addEventListener('DOMContentLoaded', function () {
   applyTheme(); applyFontSize();
+  /* Warm up audio on the first tap, so a ringtone can play even
+     though browsers block sound until the user has interacted with
+     the page. An incoming call arrives with no gesture, so
+     startRingtone also tries resume() — this is the first line of
+     defence, that is the second. */
+  if (document.addEventListener) document.addEventListener('pointerdown', primeAudio, { once: true });
   onTypingInput();
   updateModeBadge();
   var booted = false;
@@ -3934,6 +4095,7 @@ try {
     deleteMessage: deleteMessage,
     deleteNote: deleteNote,
     deleteTodo: deleteTodo,
+    dismissIncomingRealCall: dismissIncomingRealCall,
     dismissReminder: dismissReminder,
     doForward: doForward,
     doTranslate: doTranslate,
@@ -3987,6 +4149,7 @@ try {
     openWallpaperPicker: openWallpaperPicker,
     otpTyped: otpTyped,
     plainError: plainError,
+    primeAudio: primeAudio,
     quickSchedule: quickSchedule,
     reactToMessage: reactToMessage,
     remindMessage: remindMessage,
@@ -3997,6 +4160,8 @@ try {
     requestNotificationPermission: requestNotificationPermission,
     requestMedia: requestMedia,
     resendOtp: resendOtp,
+    ringtoneOn: ringtoneOn,
+    ringtonePattern: ringtonePattern,
     saveChannel: saveChannel,
     saveEdit: saveEdit,
     saveEvent: saveEvent,
@@ -4048,10 +4213,12 @@ try {
     startRealCall: startRealCall,
     startRealChatWith: startRealChatWith,
     startRealScreenShare: startRealScreenShare,
+    startRingtone: startRingtone,
     startScreenShareCallPrompt: startScreenShareCallPrompt,
     startVoiceNote: startVoiceNote,
     stopScreenShare: stopScreenShare,
     stopRealScreenShare: stopRealScreenShare,
+    stopRingtone: stopRingtone,
     stopVoiceNote: stopVoiceNote,
     submitEmailLinkEmail: submitEmailLinkEmail,
     switchTab: switchTab,
@@ -4073,6 +4240,7 @@ try {
     toggleRealCallMute: toggleRealCallMute,
     toggleRealCallVideo: toggleRealCallVideo,
     toggleRealCallScreenShare: toggleRealCallScreenShare,
+    toggleRingtone: toggleRingtone,
     toggleScreenShare: toggleScreenShare,
     toggleScreenShareSetting: toggleScreenShareSetting,
     toggleTodo: toggleTodo,

@@ -325,6 +325,39 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('saved-email link user enters app', !els['app-screen']._cls.has('hidden'));
 
   // ---- Real 1:1 calls (WebRTC signalling, item 4) ----
+  // Fake AudioContext (same shape as tests/ksri.test.js): records every
+  // oscillator so the ring patterns can be asserted without real sound.
+  function FakeAudioContext() {
+    this.state = 'running';
+    this.currentTime = 0;
+    this.destination = {};
+    this.createdOscs = [];
+    this.createdGains = [];
+    this.resumeCalls = 0;
+  }
+  FakeAudioContext.prototype.resume = function () { this.resumeCalls++; this.state = 'running'; return Promise.resolve(); };
+  FakeAudioContext.prototype.createOscillator = function () {
+    const o = {
+      type: '', frequency: { value: 0 }, started: false, stopped: false,
+      connect: function () {},
+      start: function () { this.started = true; },
+      stop: function () { this.stopped = true; }
+    };
+    this.createdOscs.push(o);
+    return o;
+  };
+  FakeAudioContext.prototype.createGain = function () {
+    const g = {
+      gain: { value: 0, setValueAtTime: function () {}, linearRampToValueAtTime: function () {} },
+      connect: function () {}, disconnect: function () {}
+    };
+    this.createdGains.push(g);
+    return g;
+  };
+  const vibrateCalls = [];
+  const oscCount = () => (ctx.ringtoneCtx ? ctx.ringtoneCtx.createdOscs.length : 0);
+  ctx.AudioContext = FakeAudioContext;
+  ctx.navigator.vibrate = (p) => { vibrateCalls.push(p); return true; };
   // Fake WebRTC: a stub peer connection + a stub media stream.
   const fakeTrack = { enabled: true, kind: 'video', stop() {} };
   const videoSender = { track: fakeTrack, replaced: [], replaceTrack(t) { this.replaced.push(t); this.track = t; return Promise.resolve(); } };
@@ -348,11 +381,13 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('real call creates a Firestore call invite', calls.some((c) => c[0] === 'createCall' && c[1] === 'u2' && c[2] === 'voice'));
   check('real call screen shows Calling', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Calling') !== -1);
   check('real call has a peer connection', !!ctx.realCall && !!ctx.realCall.pc);
+  check('outgoing call plays the ringback tone', ctx.ringtoneKind === 'ringback' && !!ctx.ringtoneCtx && ctx.ringtoneCtx.createdOscs.some((o) => o.frequency.value === 440));
   // Callee answers: the call doc flips to connected with an answer.
   ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
   await sleep(10);
   check('answer sets the remote description', ctx.realCall && ctx.realCall.pc.remoteDescription && ctx.realCall.pc.remoteDescription.sdp === 'fake-answer');
   check('call marked connected on answer', ctx.realCall && ctx.realCall.connected === true);
+  check('ringback stops when the call connects', ctx.ringtoneKind === null);
   const pcOut = ctx.realCall.pc;
   const callsBefore = ctx.state.calls.length;
   ctx.endRealCall();
@@ -362,23 +397,70 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('call history entry added', ctx.state.calls.length === callsBefore + 1 && ctx.state.calls[0].name === 'Friend');
   check('peer connection closed', pcOut.closed === true && ctx.realCall === null);
   // Incoming: prompt, accept (answers the offer), decline.
+  const incOscsBefore = oscCount();
   ctx._incomingCb([{ _id: 'call_9', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
   await sleep(10);
   check('incoming call prompt shown', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming voice call') !== -1);
+  check('incoming call rings two tones', ctx.ringtoneKind === 'incoming' && oscCount() === incOscsBefore + 2 && ctx.ringtoneCtx.createdOscs.slice(-2).map((o) => o.frequency.value).join(',') === '880,1320');
+  check('incoming call vibrates', vibrateCalls.some((p) => Array.isArray(p) && p.join(',') === '400,400,400,2000'));
   ctx.acceptRealCall('call_9', 'voice');
   await sleep(20);
+  check('accept stops the incoming ring', ctx.ringtoneKind === null);
   ctx._callDocCb({ _id: 'call_9', from: 'u2', to: 'u1', type: 'voice', status: 'ringing', offer: { type: 'offer', sdp: 'fake-offer' } });
   await sleep(20);
   check('accept answers with an SDP answer', calls.some((c) => c[0] === 'answerCall' && c[1] === 'call_9' && c[2] === 'answer'));
   check('accepted call connected', ctx.realCall && ctx.realCall.connected === true);
+  check('accepted call stays silent (no ringback for the callee)', ctx.ringtoneKind === null);
   ctx.endRealCall();
   await sleep(10);
   check('accepted call ended cleanly', ctx.realCall === null);
+  // Outgoing call declined by the other side: ringback stops, call ends.
+  ctx.startCall('Friend', 'voice');
+  await sleep(20);
+  check('second outgoing call rings back', ctx.ringtoneKind === 'ringback');
+  ctx._callDocCb({ status: 'declined' });
+  await sleep(10);
+  check('declined outgoing call stops the ringback', ctx.ringtoneKind === null && ctx.realCall === null);
+  // Caller hangs up before we answer: the ringing doc leaves the
+  // listener list — prompt dismissed, ring stopped, logged Missed.
   ctx._incomingCb([{ _id: 'call_10', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
   await sleep(10);
-  ctx.declineRealCall('call_10');
-  check('decline signals Firestore', calls.some((c) => c[0] === 'declineCall' && c[1] === 'call_10'));
+  check('second incoming prompt shown', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming voice call') !== -1);
+  check('second incoming rings', ctx.ringtoneKind === 'incoming');
+  ctx._incomingCb([]);
+  await sleep(10);
+  check('caller hangup dismisses the prompt', els['call-screen']._cls.has('hidden'));
+  check('caller hangup stops the ring', ctx.ringtoneKind === null);
+  check('caller hangup logged as missed', ctx.state.calls[0].dir === 'missed');
+  // Decline: prompt, decline signals Firestore, ring stops, missed.
+  ctx._incomingCb([{ _id: 'call_11', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(10);
+  check('third incoming prompt shown', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming voice call') !== -1);
+  check('third incoming rings', ctx.ringtoneKind === 'incoming');
+  ctx.declineRealCall('call_11');
+  check('decline signals Firestore', calls.some((c) => c[0] === 'declineCall' && c[1] === 'call_11'));
+  check('declined call stops the ring', ctx.ringtoneKind === null);
   check('declined call logged as missed', ctx.state.calls[0].dir === 'missed');
+  // Unanswered for 45s (shortened here): ring stops, prompt dismissed, Missed.
+  ctx.KSRI_INCOMING_RING_TIMEOUT_MS = 60;
+  ctx._incomingCb([{ _id: 'call_12', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(10);
+  check('timeout test incoming rings', ctx.ringtoneKind === 'incoming');
+  await sleep(150);
+  check('unanswered incoming stops ringing', ctx.ringtoneKind === null);
+  check('unanswered incoming dismissed', els['call-screen']._cls.has('hidden'));
+  check('unanswered incoming logged as missed', ctx.state.calls[0].dir === 'missed');
+  delete ctx.KSRI_INCOMING_RING_TIMEOUT_MS;
+  // Ringtone off: the prompt still shows, but nothing rings.
+  ctx.toggleRingtone();
+  check('ringtone toggle turns off', ctx.state.settings.ringtone === false);
+  const silentBefore = oscCount();
+  ctx._incomingCb([{ _id: 'call_13', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(10);
+  check('ringtone off: prompt shows but stays silent', !els['call-screen']._cls.has('hidden') && ctx.ringtoneKind === null && oscCount() === silentBefore);
+  ctx.declineRealCall('call_13');
+  ctx.toggleRingtone();
+  check('ringtone toggle turns back on', ctx.state.settings.ringtone === true);
 
   // ---- Real screen sharing in a live 1:1 video call (Task 2) ----
   // getDisplayMedia returns a screen stream; the screen track must

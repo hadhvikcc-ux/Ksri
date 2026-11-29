@@ -523,6 +523,37 @@ test('listenToMyChats: no orderBy in the query, newest chats first', async () =>
   assert.equal(got.map((d) => d._id).join(','), 'c-new,c-sec,c-old,c-none');
 });
 
+/* Fake AudioContext for ringtone tests (same stub style as the
+   FileReader stub in loadAppVm): records every oscillator it creates
+   so the ring patterns can be asserted without real sound. */
+function FakeAudioContext() {
+  this.state = 'running';
+  this.currentTime = 0;
+  this.destination = {};
+  this.createdOscs = [];
+  this.createdGains = [];
+  this.resumeCalls = 0;
+}
+FakeAudioContext.prototype.resume = function () { this.resumeCalls++; this.state = 'running'; return Promise.resolve(); };
+FakeAudioContext.prototype.createOscillator = function () {
+  var o = {
+    type: '', frequency: { value: 0 }, started: false, stopped: false,
+    connect: function () {},
+    start: function () { this.started = true; },
+    stop: function () { this.stopped = true; }
+  };
+  this.createdOscs.push(o);
+  return o;
+};
+FakeAudioContext.prototype.createGain = function () {
+  var g = {
+    gain: { value: 0, setValueAtTime: function () {}, linearRampToValueAtTime: function () {} },
+    connect: function () {}, disconnect: function () {}
+  };
+  this.createdGains.push(g);
+  return g;
+};
+
 /* Load app.js in a vm with stubbed DOM/timers so its pure helpers
    (fileKindFor, formatFileSize, messageHtml, …) can be called
    directly. Timers are no-ops here: app.js starts a 20s reminder
@@ -545,7 +576,8 @@ function loadAppVm() {
     navigator: {}, location: { href: 'file:///www/index.html' },
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     CustomEvent: function (t, o) { this.type = t; this.detail = (o && o.detail) || null; },
-    Image: function () {}, FileReader: function () {}, Blob: function () {}
+    Image: function () {}, FileReader: function () {}, Blob: function () {},
+    AudioContext: FakeAudioContext
   };
   ctx.window = ctx;
   ctx.document = {
@@ -628,6 +660,91 @@ test('file attachments: messageHtml renders a file card, a video player, never a
   }));
   assert.doesNotMatch(evilHtml, /evil\.example\.com/);
   assert.match(evilHtml, /Save file/);
+});
+
+test('ringtones: incoming double-ring vs ringback, start/stop, toggle off', () => {
+  const ctx = loadAppVm();
+  assert.equal(ctx.state.settings.ringtone, true);
+  assert.equal(ctx.ringtoneOn(), true);
+  const vibrateCalls = [];
+  ctx.navigator.vibrate = (p) => { vibrateCalls.push(p); return true; };
+  // stopRingtone() also calls vibrate(0) — count only real patterns.
+  const patternVibrations = () => vibrateCalls.filter((p) => Array.isArray(p)).length;
+  // No sound hardware at all: primeAudio returns null, nothing throws,
+  // and the ring still "plays" (vibration) instead of crashing.
+  delete ctx.AudioContext;
+  assert.equal(ctx.primeAudio(), null);
+  ctx.startRingtone('incoming');
+  assert.equal(ctx.ringtoneKind, 'incoming');
+  assert.equal(patternVibrations(), 1);
+  assert.equal(vibrateCalls.filter((p) => Array.isArray(p))[0].join(','), '400,400,400,2000');
+  ctx.stopRingtone();
+  assert.equal(ctx.ringtoneKind, null);
+  assert.equal(vibrateCalls[vibrateCalls.length - 1], 0);
+  // With a (fake) AudioContext: incoming rings two tones, ringback one.
+  ctx.AudioContext = FakeAudioContext;
+  ctx.startRingtone('incoming');
+  const ac = ctx.ringtoneCtx;
+  assert.ok(ac, 'audio context created lazily');
+  assert.equal(ac.createdOscs.length, 2);
+  assert.equal(ac.createdOscs.map((o) => o.frequency.value).join(','), '880,1320');
+  assert.ok(ac.createdOscs.every((o) => o.started));
+  assert.equal(patternVibrations(), 2);
+  // Starting a ringback stops the incoming ring first (one ring only).
+  const incomingOscs = ac.createdOscs.slice();
+  ctx.startRingtone('ringback');
+  assert.equal(ctx.ringtoneKind, 'ringback');
+  assert.ok(incomingOscs.every((o) => o.stopped));
+  assert.equal(ac.createdOscs.length, 3);
+  assert.equal(ac.createdOscs[2].frequency.value, 440);
+  assert.ok(ac.createdOscs[2].started);
+  assert.equal(patternVibrations(), 2, 'ringback does not vibrate');
+  // stopRingtone stops everything and is idempotent.
+  ctx.stopRingtone();
+  assert.equal(ctx.ringtoneKind, null);
+  assert.ok(ac.createdOscs.every((o) => o.stopped));
+  ctx.stopRingtone();
+  assert.equal(ctx.ringtoneKind, null);
+  // Toggle off: no sound, no vibration.
+  ctx.state.settings.ringtone = false;
+  const oscsBefore = ac.createdOscs.length;
+  const patBefore = patternVibrations();
+  ctx.startRingtone('incoming');
+  assert.equal(ctx.ringtoneKind, null);
+  assert.equal(ac.createdOscs.length, oscsBefore);
+  assert.equal(patternVibrations(), patBefore);
+  assert.equal(ctx.ringtoneOn(), false);
+  ctx.state.settings.ringtone = true;
+  assert.equal(ctx.ringtoneOn(), true);
+});
+
+test('ringtones: pattern timings differ for incoming vs ringback', () => {
+  const ctx = loadAppVm();
+  const incoming = ctx.ringtonePattern('incoming');
+  assert.equal(incoming.freqs.join(','), '880,1320');
+  assert.equal(incoming.on, 400);
+  assert.equal(incoming.off, 400);
+  assert.equal(incoming.on2, 400);
+  assert.equal(incoming.gap, 2000);
+  assert.equal(incoming.vibrate.join(','), '400,400,400,2000');
+  const ringback = ctx.ringtonePattern('ringback');
+  assert.equal(ringback.freqs.join(','), '440');
+  assert.equal(ringback.on, 1000);
+  assert.equal(ringback.off, 2000);
+  assert.equal(ringback.on2, undefined);
+  assert.equal(ringback.vibrate, null);
+  // Unknown kind falls back to the incoming pattern.
+  assert.equal(ctx.ringtonePattern('other').freqs.join(','), '880,1320');
+});
+
+test('ringtones: wired into real + demo call paths and settings', () => {
+  for (const s of ['startRingtone', 'stopRingtone', 'primeAudio', 'toggleRingtone', 'dismissIncomingRealCall', 'incomingRingTimeoutMs']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(appJs, /Ringtone/);
+  assert.match(appJs, /startRingtone\('ringback'\)/);
+  assert.match(appJs, /startRingtone\('incoming'\)/);
+  assert.match(appJs, /pointerdown.*primeAudio/);
 });
 
 test('file attachments: sendChatMessage carries file fields + chat preview label', async () => {

@@ -171,10 +171,69 @@ ctx.closeModal();
 
 // Demo calls stay simulated (no Firebase, no WebRTC) — the call screen
 // still works end to end and logs history.
+// Fake AudioContext (same shape as tests/ksri.test.js): records every
+// oscillator so the ring patterns can be asserted without real sound.
+function FakeAudioContext() {
+  this.state = 'running';
+  this.currentTime = 0;
+  this.destination = {};
+  this.createdOscs = [];
+  this.createdGains = [];
+  this.resumeCalls = 0;
+}
+FakeAudioContext.prototype.resume = function () { this.resumeCalls++; this.state = 'running'; return Promise.resolve(); };
+FakeAudioContext.prototype.createOscillator = function () {
+  const o = {
+    type: '', frequency: { value: 0 }, started: false, stopped: false,
+    connect: function () {},
+    start: function () { this.started = true; },
+    stop: function () { this.stopped = true; }
+  };
+  this.createdOscs.push(o);
+  return o;
+};
+FakeAudioContext.prototype.createGain = function () {
+  const g = {
+    gain: { value: 0, setValueAtTime: function () {}, linearRampToValueAtTime: function () {} },
+    connect: function () {}, disconnect: function () {}
+  };
+  this.createdGains.push(g);
+  return g;
+};
+const vibrateCalls = [];
+ctx.AudioContext = FakeAudioContext;
+ctx.navigator.vibrate = (p) => { vibrateCalls.push(p); return true; };
 ctx.startCall('Rahul Sharma', 'voice');
 check('demo call shows simulated call screen', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Calling') !== -1);
+check('demo outgoing call plays the ringback tone', ctx.ringtoneKind === 'ringback' && !!ctx.ringtoneCtx && ctx.ringtoneCtx.createdOscs.some((o) => o.frequency.value === 440));
 ctx.endCall('Rahul Sharma', 'voice');
 check('demo call ends and adds history', els['call-screen']._cls.has('hidden') && ctx.state.calls[0].name === 'Rahul Sharma' && ctx.state.calls[0].dir === 'outgoing');
+check('demo end stops the ringtone', ctx.ringtoneKind === null && ctx.ringtoneCtx.createdOscs.every((o) => o.stopped));
+
+// Incoming demo call rings (double-ring + vibration); accept stops it
+// and dials out with the ringback; decline stops it and logs Missed.
+const oscsBefore = ctx.ringtoneCtx.createdOscs.length;
+ctx.simulateIncomingCall();
+check('demo incoming call shows prompt', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming voice call') !== -1);
+check('demo incoming call rings two tones', ctx.ringtoneKind === 'incoming' && ctx.ringtoneCtx.createdOscs.length === oscsBefore + 2 && ctx.ringtoneCtx.createdOscs.slice(-2).map((o) => o.frequency.value).join(',') === '880,1320');
+check('demo incoming call vibrates', vibrateCalls.some((p) => Array.isArray(p) && p.join(',') === '400,400,400,2000'));
+ctx.acceptCall('Rahul Sharma');
+check('demo accept stops the incoming ring and starts ringback', ctx.ringtoneKind === 'ringback');
+ctx.endCall('Rahul Sharma', 'voice');
+check('demo end after accept stops the ringback', ctx.ringtoneKind === null);
+ctx.simulateIncomingCall();
+ctx.declineCall();
+check('demo decline stops the ring and logs missed', ctx.ringtoneKind === null && ctx.state.calls[0].dir === 'missed');
+
+// Ringtone off: the prompt still shows, but nothing rings.
+ctx.toggleRingtone();
+check('ringtone toggle turns off', ctx.state.settings.ringtone === false);
+const silentBefore = ctx.ringtoneCtx.createdOscs.length;
+ctx.simulateIncomingCall();
+check('ringtone off: incoming prompt shows but stays silent', !els['call-screen']._cls.has('hidden') && ctx.ringtoneKind === null && ctx.ringtoneCtx.createdOscs.length === silentBefore);
+ctx.declineCall();
+ctx.toggleRingtone();
+check('ringtone toggle turns back on', ctx.state.settings.ringtone === true);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
