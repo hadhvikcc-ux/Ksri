@@ -4,12 +4,21 @@
    and Matrix both give no relay address. So calls can only connect
    when both phones reach each other directly, which almost never
    happens on mobile data. Your own relay is the fix.
-   1. Sign up free at https://dashboard.metered.ca and create an app.
-   2. Put the app name (the <name> in <name>.metered.live) and the
-      TURN API key (Dashboard -> your app -> API Keys) here.
-   3. The app fetches fresh TURN credentials from Metered when it
-      starts. The key is a client-side publishable key — Metered's
-      own docs fetch it from the browser — the same as the Firebase
-      web apiKey in firebase-config.js. Leave both fields empty and
-      the app just uses the public relays as before. */
-window.KSRI_METERED_TURN = { app: '', apiKey: '' };
+   App name: ksri (https://ksri.metered.live).
+   Two ways to use the credential (Dashboard -> TURN Server ->
+   Credentials, on the credential's row):
+   1. apiKey — "Get credential -> Show API Key". The app fetches
+      fresh TURN credentials from Metered when it starts. This is
+      the preferred path (credentials are time-limited and refresh).
+   2. username + password — used directly as ICE servers, no fetch.
+      This is what is filled in below (the credential's own
+      username/password, designed by Metered for frontend use, the
+      same as the Firebase web apiKey in firebase-config.js).
+   Leave a path empty and it is skipped. With neither filled in, the
+   app just uses the public relays as before. */
+window.KSRI_METERED_TURN = {
+  app: 'ksri',
+  apiKey: '',
+  username: 'f56b2afa5cbca87e728464da',
+  password: 'TxqqVsTNzxRt22dD'
+};

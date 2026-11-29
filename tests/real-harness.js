@@ -716,6 +716,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   delete ctx.window.KSRI_METERED_TURN;
   ctx.meteredIceServers = null;
   ctx.meteredTurnFetched = false;
+  // Static credential (username + password) works without the apiKey.
+  ctx.window.KSRI_METERED_TURN = { username: 'u1', password: 'p1' };
+  check('metered static config counts as configured', !!ctx.meteredTurnConfig());
+  check('metered static servers use the global relay', ctx.iceServerGroups().metered.some((s) => s.urls === 'turn:global.relay.metered.ca:443' && s.username === 'u1' && s.credential === 'p1'));
+  check('calls use the static relay first', ctx.newPeerConnection().config.iceServers.filter((s) => (s.urls || '').indexOf('turn') === 0)[0].urls === 'turn:global.relay.metered.ca:80');
+  delete ctx.window.KSRI_METERED_TURN;
   // Caller hangs up before we answer: the ringing doc leaves the
   // listener list — prompt dismissed, ring stopped, logged Missed.
   ctx._incomingCb([{ _id: 'call_10', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);

@@ -2906,8 +2906,23 @@ var meteredIceServers = null;
 var meteredTurnFetched = false;
 function meteredTurnConfig() {
   var cfg = (typeof window !== 'undefined' && window.KSRI_METERED_TURN) || {};
-  if (!cfg.app || !cfg.apiKey) return null;
-  return cfg;
+  /* Configured when either path is filled in: the apiKey fetch, or
+     the static username + password. */
+  if ((cfg.app && cfg.apiKey) || (cfg.username && cfg.password)) return cfg;
+  return null;
+}
+/* Static ICE servers from the credential's username + password
+   (Dashboard -> TURN Server -> Credentials). These are long-lived,
+   so they work even without the apiKey fetch. */
+function meteredTurnStaticServers() {
+  var cfg = (typeof window !== 'undefined' && window.KSRI_METERED_TURN) || {};
+  if (!cfg.username || !cfg.password) return [];
+  return [
+    { urls: 'turn:global.relay.metered.ca:80', username: cfg.username, credential: cfg.password },
+    { urls: 'turn:global.relay.metered.ca:443', username: cfg.username, credential: cfg.password },
+    { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: cfg.username, credential: cfg.password },
+    { urls: 'turns:global.relay.metered.ca:443', username: cfg.username, credential: cfg.password }
+  ];
 }
 /* Fetch fresh TURN credentials from Metered's REST API. The
    credentials are time-limited, so they are fetched on app start
@@ -2916,7 +2931,7 @@ function meteredTurnConfig() {
    the app carries on with the public relays. */
 function fetchMeteredIceServers() {
   var cfg = meteredTurnConfig();
-  if (!cfg || typeof fetch === 'undefined') return Promise.resolve(null);
+  if (!cfg || !cfg.app || !cfg.apiKey || typeof fetch === 'undefined') return Promise.resolve(null);
   var url = 'https://' + cfg.app + '.metered.live/api/v1/turn/credentials?apiKey=' + encodeURIComponent(cfg.apiKey);
   var timeout = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 8000); });
   var req;
@@ -2951,7 +2966,7 @@ function iceServerGroups() {
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' }
     ],
-    metered: meteredIceServers || [],
+    metered: (meteredIceServers || []).concat(meteredTurnStaticServers()),
     openrelay: [
       { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
       { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
@@ -5646,6 +5661,7 @@ try {
     mediaDeniedMessage: mediaDeniedMessage,
     messageHtml: messageHtml,
     meteredTurnConfig: meteredTurnConfig,
+    meteredTurnStaticServers: meteredTurnStaticServers,
     nextCompressionQuality: nextCompressionQuality,
     notificationsOn: notificationsOn,
     notifyIncomingCall: notifyIncomingCall,

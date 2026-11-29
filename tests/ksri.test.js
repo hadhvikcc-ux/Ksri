@@ -1020,6 +1020,15 @@ test('call connection test: ICE diagnostics in Settings, per-relay gathering', (
   assert.equal(turn2[0].urls, 'turn:global.relay.metered.ca:443');
   ctx.meteredIceServers = null;
   delete ctx.window.KSRI_METERED_TURN;
+  // Static credential (username + password, no apiKey) also counts as
+  // configured and is used first.
+  ctx.window.KSRI_METERED_TURN = { username: 'u1', password: 'p1' };
+  assert.ok(ctx.meteredTurnConfig());
+  assert.ok(ctx.meteredTurnStaticServers().some((s) => s.urls === 'turn:global.relay.metered.ca:443' && s.username === 'u1' && s.credential === 'p1'));
+  const pc3 = ctx.newPeerConnection();
+  const turn3 = pc3.config.iceServers.filter((s) => (s.urls || '').indexOf('turn') === 0);
+  assert.equal(turn3[0].urls, 'turn:global.relay.metered.ca:80');
+  delete ctx.window.KSRI_METERED_TURN;
 });
 
 test('camera flip: Flip button on every video call screen, replaceTrack swap, one-camera message', () => {
