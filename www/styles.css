@@ -23,24 +23,42 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Ar
    for a garbled message.) */
 .error{color:var(--danger); font-size:14px; line-height:1.45; font-weight:600; margin:6px 0}
 button{font-family:inherit; cursor:pointer; border:none; background:none; color:var(--text)}
+/* Motion: every button and row answers a tap the same way — a soft
+   press, a lift on hover, and a ripple where the finger landed
+   (see the ripple listener in app.js). Transform/opacity only, so
+   taps stay smooth on a phone. This rule sits early so later rules
+   that set position (like .fab's absolute) still win. */
+.btn-primary,.btn-outline,.btn-danger-outline,.btn-google,.fab,.send-btn,.mic-btn,.call-ctrl,.icon-btn,.chip,.method-btn,.nav-btn,.menu-item,.cal-day,.row{position:relative; overflow:hidden; transition:transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease}
+.ripple{position:absolute; border-radius:50%; background:rgba(255,255,255,.45); transform:scale(0); animation:rippleIn .6s ease-out forwards; pointer-events:none}
+.btn-outline .ripple,.btn-danger-outline .ripple,.chip .ripple,.method-btn .ripple,.menu-item .ripple,.cal-day .ripple,.row .ripple{background:rgba(18,140,126,.18)}
+@keyframes rippleIn{to{transform:scale(1); opacity:0}}
 input,textarea,select{font-family:inherit; font-size:15px; padding:11px 12px; border:1px solid var(--border);
   border-radius:10px; background:var(--input-bg); color:var(--text); width:100%; outline:none}
 input:focus{border-color:var(--green)}
 label{display:block; font-size:13px; color:var(--muted); margin:14px 0 5px}
-.btn-primary{background:var(--green); color:#fff; font-weight:600; padding:12px; border-radius:24px; width:100%; margin-top:16px; font-size:15px}
+.btn-primary{background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-weight:600; padding:12px; border-radius:24px; width:100%; margin-top:16px; font-size:15px; box-shadow:0 4px 14px rgba(37,211,102,.35)}
+.btn-primary:hover{transform:translateY(-1px); box-shadow:0 6px 18px rgba(37,211,102,.45)}
+.btn-primary:active{transform:scale(.97)}
 .btn-outline{border:1px solid var(--green); color:var(--green); font-weight:600; padding:10px 14px; border-radius:24px; margin:6px 0}
+.btn-outline:hover{background:rgba(37,211,102,.08)}
+.btn-outline:active{transform:scale(.97)}
 .btn-link{color:var(--green-dark); font-size:14px; margin-top:10px; display:block; width:100%; text-align:center}
 body.dark .btn-link{color:var(--green)}
 .btn-danger-outline{border:1px solid var(--danger); color:var(--danger); font-weight:600; padding:11px; border-radius:24px; width:100%; margin-top:14px}
+.btn-danger-outline:hover{background:rgba(217,48,37,.08)}
+.btn-danger-outline:active{transform:scale(.97)}
 /* "Continue with Google" — white button, dark text, like Google's own
    sign-in button. Works in both themes. */
 .auth-divider{display:flex;align-items:center;gap:10px;margin:18px 0 4px;color:var(--muted);font-size:13px}
 .auth-divider:before,.auth-divider:after{content:'';flex:1;height:1px;background:var(--border)}
-.btn-google{background:#fff;color:#1f1f1f;border:1px solid #dadce0;font-weight:600;padding:12px;border-radius:24px;width:100%;margin-top:10px;font-size:15px;display:flex;align-items:center;justify-content:center;gap:10px}
+.btn-google{background:#fff;color:#1f1f1f;border:1px solid #dadce0;font-weight:600;padding:12px;border-radius:24px;width:100%;margin-top:10px;font-size:15px;display:flex;align-items:center;justify-content:center;gap:10px; box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.btn-google:hover{transform:translateY(-1px); box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.btn-google:active{transform:scale(.97)}
 .google-g{font-weight:800;font-size:18px;color:#4285F4}
 body.dark .btn-google{background:#2a2a2a;color:#fff;border-color:#444}
 .icon-btn{font-size:20px; padding:6px 8px; border-radius:50%; color:#fff}
 .icon-btn:hover{background:rgba(255,255,255,.15)}
+.icon-btn:active{transform:scale(.88)}
 
 /* Auth */
 #auth-screen{overflow-y:auto; background:linear-gradient(180deg,var(--teal),var(--green-dark)); color:#fff}
@@ -54,7 +72,8 @@ body.dark .btn-google{background:#2a2a2a;color:#fff;border-color:#444}
 .auth-card h2{font-size:20px; margin-bottom:6px}
 .method-row{display:flex; gap:10px; margin:14px 0 4px}
 .method-btn{flex:1; padding:12px; border:2px solid var(--border); border-radius:12px; font-size:15px; font-weight:600}
-.method-btn.active{border-color:var(--green); background:#e7f8ef; color:var(--green-dark)}
+.method-btn.active{border-color:var(--green); background:#e7f8ef; color:var(--green-dark); box-shadow:0 2px 10px rgba(37,211,102,.25)}
+.method-btn:active{transform:scale(.97)}
 body.dark .method-btn.active{background:#0b3d2e; color:var(--green)}
 .demo-otp{background:#fff3cd; color:#664d03; border:2px solid #e6a700; border-radius:10px; padding:12px; margin:12px 0; font-size:16px; text-align:center}
 body.dark .demo-otp{background:#3a2f00; color:#ffe08a}
@@ -82,11 +101,13 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 .tab-page{flex:1; overflow-y:auto; position:relative; padding-bottom:8px}
 .folder-chips{display:flex; gap:8px; padding:10px 12px 4px; overflow-x:auto}
 .chip{padding:7px 14px; border-radius:18px; background:var(--card); border:1px solid var(--border); font-size:13.5px; white-space:nowrap; color:var(--text)}
-.chip.active{background:var(--green); color:#fff; border-color:var(--green)}
+.chip.active{background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; border-color:var(--green); box-shadow:0 2px 8px rgba(37,211,102,.35)}
+.chip:active{transform:scale(.94)}
 #bottom-nav{display:flex; background:var(--nav); border-top:1px solid var(--border); padding:4px 0 calc(6px + env(safe-area-inset-bottom))}
 .nav-btn{flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:18px; color:var(--muted); position:relative; padding:4px 0}
 .nav-btn span{font-size:11px}
-.nav-btn.active{color:var(--green)}
+.nav-btn.active{color:var(--green); animation:navPop .25s ease}
+@keyframes navPop{0%{transform:scale(.85)} 100%{transform:scale(1)}}
 .nav-badge{position:absolute; top:2px; right:calc(50% - 22px); background:var(--green); color:#fff; font-size:10px; font-style:normal; min-width:17px; height:17px; border-radius:9px; display:flex; align-items:center; justify-content:center; padding:0 4px}
 
 /* Lists */
@@ -105,7 +126,9 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 .section-title{padding:16px 14px 6px; font-size:14px; color:var(--green-dark)}
 body.dark .section-title{color:var(--green)}
 .archived-row{padding:12px 16px; color:var(--muted); font-size:14px; cursor:pointer; background:var(--card)}
-.fab{position:absolute; right:16px; bottom:18px; width:56px; height:56px; border-radius:50%; background:var(--green); color:#fff; font-size:24px; box-shadow:var(--shadow)}
+.fab{position:absolute; right:16px; bottom:18px; width:56px; height:56px; border-radius:50%; background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-size:24px; box-shadow:0 6px 16px rgba(37,211,102,.45)}
+.fab:hover{transform:scale(1.06)}
+.fab:active{transform:scale(.94)}
 .status-my{display:flex; gap:12px; padding:14px; align-items:center; background:var(--card); cursor:pointer; position:relative}
 .plus-badge{position:absolute; left:44px; bottom:12px; width:20px; height:20px; border-radius:50%; background:var(--green); color:#fff; font-size:14px; display:flex; align-items:center; justify-content:center; border:2px solid var(--card)}
 .status-ring{border:3px solid var(--green); padding:2px; border-radius:50%}
@@ -125,14 +148,22 @@ body.dark .section-title{color:var(--green)}
 
 /* Chat view */
 #chat-screen{background:var(--chat-bg)}
+#chat-screen:not(.hidden){animation:chatIn .28s cubic-bezier(.2,.8,.3,1)}
+@keyframes chatIn{from{transform:translateX(40px); opacity:0} to{transform:translateX(0); opacity:1}}
 #chat-header{background:var(--header); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; display:flex; align-items:center; gap:6px}
 .chat-head-info{flex:1; min-width:0; cursor:pointer}
 .chat-head-info b{display:block; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 #in-chat-search{display:flex; gap:8px; padding:8px 12px; background:var(--card)}
 .wallpaper-note{text-align:center; font-size:12px; color:var(--muted); padding:6px; background:var(--card)}
 .messages{flex:1; overflow-y:auto; padding:14px 12px 8px; display:flex; flex-direction:column; gap:3px}
-.day-chip{align-self:center; background:var(--card); color:var(--muted); font-size:12px; padding:5px 12px; border-radius:8px; margin:8px 0; box-shadow:var(--shadow)}
+.day-chip{align-self:center; background:var(--card); color:var(--muted); font-size:12px; padding:5px 12px; border-radius:8px; margin:8px 0; box-shadow:var(--shadow); animation:fadeIn .3s ease}
+@keyframes fadeIn{from{opacity:0} to{opacity:1}}
 .msg{max-width:78%; padding:7px 10px 5px; border-radius:10px; position:relative; box-shadow:0 1px 1px rgba(0,0,0,.08); font-size:15px; line-height:1.35; word-break:break-word; cursor:pointer}
+/* A message that just arrived slides up into place. Only messages
+   added since the last render get this class (see renderMessages) —
+   re-rendering the whole list on a tick update must NOT replay it. */
+.msg-new{animation:msgIn .3s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes msgIn{from{opacity:0; transform:translateY(10px) scale(.96)} to{opacity:1; transform:translateY(0) scale(1)}}
 .msg.out{align-self:flex-end; background:var(--bubble-out); border-top-right-radius:2px}
 .msg.in{align-self:flex-start; background:var(--bubble-in); border-top-left-radius:2px}
 .msg .sender{font-size:12.5px; font-weight:700; margin-bottom:2px}
@@ -149,16 +180,23 @@ body.dark .section-title{color:var(--green)}
 .poll-opt{padding:8px; border:1px solid var(--border); border-radius:8px; margin:6px 0; cursor:pointer; font-size:14px}
 .poll-opt.voted{border-color:var(--green)}
 .typing{display:flex; gap:4px; padding:10px 14px; align-self:flex-start; background:var(--bubble-in); border-radius:12px}
-.typing i{width:7px; height:7px; background:var(--muted); border-radius:50%; animation:blink 1.2s infinite}
-.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
-@keyframes blink{0%,100%{opacity:.3}50%{opacity:1}}
+.typing i{width:7px; height:7px; background:var(--muted); border-radius:50%; animation:typingBounce 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes typingBounce{0%,60%,100%{transform:translateY(0); opacity:.35} 30%{transform:translateY(-4px); opacity:1}}
 .smart-replies{display:flex; gap:8px; padding:6px 10px; overflow-x:auto; background:var(--chat-bg)}
 .smart-replies button{border:1px solid var(--green); color:var(--green-dark); border-radius:16px; padding:6px 12px; font-size:13px; white-space:nowrap; background:var(--card)}
 body.dark .smart-replies button{color:var(--green)}
 #composer{display:flex; gap:4px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--card)}
 #composer .icon-btn{color:var(--muted)}
 #msg-input{flex:1; border-radius:22px; background:var(--bg)}
-.send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:var(--green); color:#fff; font-size:18px; flex-shrink:0}
+.send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-size:18px; flex-shrink:0; box-shadow:0 3px 10px rgba(37,211,102,.4)}
+.send-btn:hover,.mic-btn:hover{transform:scale(1.06)}
+.send-btn:active,.mic-btn:active{transform:scale(.9)}
+/* The send button pops in each time it appears (it swaps with the
+   mic when the user starts typing — display none -> block restarts
+   the animation). */
+.send-btn{animation:sendPop .3s cubic-bezier(.2,.9,.3,1.4)}
+@keyframes sendPop{0%{transform:scale(.4)} 100%{transform:scale(1)}}
 .mic-btn.recording{background:var(--danger); animation:pulse 1s infinite}
 @keyframes pulse{50%{transform:scale(1.1)}}
 .emoji-picker{display:flex; flex-wrap:wrap; gap:4px; padding:10px; background:var(--card); max-height:150px; overflow-y:auto}
@@ -172,6 +210,8 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 /* Modal / overlays */
 .modal{position:absolute; inset:0; background:rgba(0,0,0,.5); display:flex; align-items:flex-end; justify-content:center; z-index:50}
 .modal-card{background:var(--card); width:100%; max-width:480px; max-height:82%; overflow-y:auto; border-radius:18px 18px 0 0; padding:20px}
+.modal-in{animation:modalIn .28s cubic-bezier(.2,.8,.3,1)}
+@keyframes modalIn{from{transform:translateY(24px); opacity:0} to{transform:translateY(0); opacity:1}}
 .modal-card h3{margin-bottom:10px; font-size:18px}
 .modal-card .btn-primary{margin-top:14px}
 .modal-actions{display:flex; gap:8px; margin-top:14px}
@@ -184,6 +224,8 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
    edges of the screen and could not be read at all. It now wraps,
    fits the screen, and (via toastError) stays up 6s for errors. */
 .toast{position:absolute; bottom:90px; left:50%; transform:translateX(-50%); background:#323232; color:#fff; padding:12px 18px; border-radius:22px; font-size:15px; line-height:1.45; text-align:center; z-index:99; box-shadow:var(--shadow); pointer-events:none; max-width:calc(100% - 32px); white-space:normal; word-break:break-word}
+.toast-in{animation:toastIn .25s ease}
+@keyframes toastIn{from{opacity:0; transform:translate(-50%,8px)} to{opacity:1; transform:translate(-50%,0)}}
 /* Boot "Signing you in…" overlay (session restore wait). */
 .boot-loading{position:absolute; inset:0; background:linear-gradient(180deg,var(--teal),var(--green-dark)); color:#fff; z-index:40; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; font-size:16px}
 .boot-loading .logo{margin:0}
@@ -195,6 +237,8 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .call-timer{font-size:20px; margin-top:14px; opacity:.9}
 .call-controls{margin-top:auto; display:flex; gap:18px}
 .call-ctrl{width:62px; height:62px; border-radius:50%; background:rgba(255,255,255,.18); font-size:24px; color:#fff; display:flex; align-items:center; justify-content:center; flex-direction:column}
+.call-ctrl:hover{background:rgba(255,255,255,.28)}
+.call-ctrl:active{transform:scale(.92)}
 .call-ctrl.end{background:#ea4335}
 .call-ctrl small{font-size:10px; margin-top:2px}
 .status-viewer{position:absolute; inset:0; background:#000; color:#fff; z-index:60; display:flex; flex-direction:column; padding:calc(20px + env(safe-area-inset-top)) 20px 20px}
@@ -291,3 +335,7 @@ body.dark .note-target{color:var(--green)}
 body.dark .mode-badge.demo{background:#3a2f00;color:#ffe08a}
 body.dark .mode-badge.real{background:#0b3d2e;color:#7be0b8}
 #recaptcha-container{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
+/* Respect reduced motion: no animation, no transition. */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important}
+}

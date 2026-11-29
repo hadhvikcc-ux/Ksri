@@ -1096,6 +1096,17 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.getChat('dm_u1_u2').messages.push({ id: 'img1', from: 'u2', text: '📷 Photo', time: Date.now(), type: 'image', dataUrl: 'data:image/jpeg;base64,AAAA', ticks: 2, starred: false, reactions: {} });
   ctx.renderMessages();
   check('image message shows a Save button', (els['messages'].innerHTML || '').indexOf('Save photo') !== -1);
+  // ---- Message entrance motion ----
+  // Opening a chat does not animate old messages; only a message
+  // added since the last render slides in, and a re-render with
+  // nothing new does not replay it.
+  ctx.renderMessages();
+  check('opening a chat does not animate old messages', (els['messages'].innerHTML || '').indexOf('msg-new') === -1);
+  ctx.getChat('dm_u1_u2').messages.push({ id: 'm-motion', from: 'u2', text: 'Hello with motion', time: Date.now(), ticks: 1 });
+  ctx.renderMessages();
+  check('a new message animates in', (els['messages'].innerHTML || '').indexOf('msg-new') !== -1);
+  ctx.renderMessages();
+  check('re-render does not re-animate', (els['messages'].innerHTML || '').indexOf('msg-new') === -1);
   // Web (no Capacitor here): anchor download.
   ctx.saveSharedPhoto('img1');
   check('web save downloads the photo', els['toast'].textContent === 'Photo downloaded');

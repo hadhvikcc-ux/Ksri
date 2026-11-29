@@ -2184,3 +2184,30 @@ test('group conference tiles auto-adjust: equal-share grid per member count', ()
   assert.match(css, /\.call-video-remote\{width:100%; max-width:420px;/);
   assert.match(css, /\.share-tile\{margin-top:14px; width:100%; max-width:420px;/);
 });
+
+test('button look + chat motion: gradients, press, ripple, entrance', () => {
+  // Buttons: gradient primary, hover lift, press scale, tap ripple.
+  assert.match(css, /\.btn-primary\{background:linear-gradient\(135deg,var\(--green\),var\(--green-dark\)\)/);
+  assert.match(css, /\.btn-primary:hover\{transform:translateY\(-1px\)/);
+  assert.match(css, /\.btn-primary:active\{transform:scale\(\.97\)\}/);
+  assert.match(css, /\.ripple\{position:absolute; border-radius:50%;/);
+  assert.match(css, /@keyframes rippleIn\{to\{transform:scale\(1\); opacity:0\}\}/);
+  assert.match(appJs, /closest\('\.btn-primary,\.btn-outline,\.btn-danger-outline,\.btn-google,\.fab,\.send-btn,\.mic-btn,\.call-ctrl,\.icon-btn,\.chip,\.method-btn,\.nav-btn,\.menu-item,\.cal-day,\.row'\)/);
+  // Send button pops in when it swaps with the mic.
+  assert.match(css, /\.send-btn\{animation:sendPop/);
+  assert.match(css, /@keyframes sendPop\{0%\{transform:scale\(\.4\)\}/);
+  // Chat windows: screen slides in, only new messages animate in,
+  // typing dots bounce, toast and modal slide up.
+  assert.match(css, /#chat-screen:not\(\.hidden\)\{animation:chatIn/);
+  assert.match(css, /@keyframes chatIn\{from\{transform:translateX\(40px\); opacity:0\}/);
+  assert.match(css, /\.msg-new\{animation:msgIn/);
+  assert.match(css, /@keyframes msgIn\{from\{opacity:0; transform:translateY\(10px\) scale\(\.96\)\}/);
+  assert.match(css, /@keyframes typingBounce\{0%,60%,100%\{transform:translateY\(0\); opacity:\.35\}/);
+  assert.match(css, /\.toast-in\{animation:toastIn/);
+  assert.match(css, /\.modal-in\{animation:modalIn/);
+  assert.match(appJs, /lastMsgShown/);
+  assert.match(appJs, /messageHtml\(chat, m, prevShown >= 0 && shown > prevShown\)/);
+  assert.match(appJs, /t\.classList\.remove\('toast-in'\); void t\.offsetWidth; t\.classList\.add\('toast-in'\)/);
+  // Reduced motion is respected.
+  assert.match(css, /@media \(prefers-reduced-motion:reduce\)/);
+});

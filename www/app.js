@@ -99,6 +99,8 @@ var toastTimer = null;
 function toast(msg, ms) {
   var t = $('toast'); if (!t) return;
   t.textContent = msg; t.classList.remove('hidden');
+  /* Restart the slide-up each time, so every toast animates in. */
+  t.classList.remove('toast-in'); void t.offsetWidth; t.classList.add('toast-in');
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(function () { t.classList.add('hidden'); toastTimer = null; }, ms || 3500);
 }
@@ -824,6 +826,10 @@ function closeChat() {
 }
 
 /* ---------- MESSAGES ---------- */
+/* How many messages were shown the last time this chat rendered —
+   only messages past that count animate in (see .msg-new). */
+var lastMsgChatId = null;
+var lastMsgShown = -1;
 function renderMessages() {
   var chat = getChat(currentChatId);
   if (!chat) return;
@@ -831,21 +837,24 @@ function renderMessages() {
   var box = $('messages');
   var html = '<div class="day-chip">🔒 Messages are end-to-end encrypted' + ((firebaseReady && realMode) ? '' : ' (demo)') + ' · ' + todayLabel(Date.now()) + '</div>';
   var shown = 0;
+  var prevShown = (currentChatId === lastMsgChatId) ? lastMsgShown : -1;
   chat.messages.forEach(function (m) {
     if (m._hiddenForMe) return; /* deleted for me in a real chat */
     if (q && (m.text || '').toLowerCase().indexOf(q) === -1) return;
     shown++;
-    html += messageHtml(chat, m);
+    html += messageHtml(chat, m, prevShown >= 0 && shown > prevShown);
   });
   if (chat.typing) html += '<div class="typing"><i></i><i></i><i></i></div>';
   if (q && shown === 0) html += '<p class="muted center" style="padding:20px">No messages match "' + esc(q) + '"</p>';
   box.innerHTML = html;
   box.scrollTop = box.scrollHeight;
+  lastMsgChatId = currentChatId;
+  lastMsgShown = shown;
   updateChatStatus(chat);
 }
-function messageHtml(chat, m) {
+function messageHtml(chat, m, isNew) {
   var out = m.from === 'me';
-  var cls = 'msg ' + (out ? 'out' : 'in') + (m.deleted ? ' deleted' : '');
+  var cls = 'msg ' + (out ? 'out' : 'in') + (m.deleted ? ' deleted' : '') + (isNew ? ' msg-new' : '');
   var sender = '';
   if (!out && chat.isGroup && m.from !== 'Ksri AI') sender = '<div class="sender" style="color:' + (chat.color || '#128C7E') + '">' + esc(m.from) + '</div>';
   var reply = '';
@@ -1797,7 +1806,12 @@ function savePoll() {
 }
 
 /* ---------- MODAL ---------- */
-function openModal(html) { $('modal-card').innerHTML = html; $('modal').classList.remove('hidden'); }
+function openModal(html) {
+  $('modal-card').innerHTML = html; $('modal').classList.remove('hidden');
+  /* Restart the slide-up each time, so every modal animates in. */
+  var c = $('modal-card');
+  c.classList.remove('modal-in'); void c.offsetWidth; c.classList.add('modal-in');
+}
 function closeModal() { openInfoChatId = null; $('modal').classList.add('hidden'); $('modal-card').innerHTML = ''; }
 /* In-page confirmation, replacing the native confirm() dialog. A
    sandboxed iframe without allow-modals makes confirm() return false
@@ -5493,6 +5507,23 @@ document.addEventListener('DOMContentLoaded', function () {
      startRingtone also tries resume() — this is the first line of
      defence, that is the second. */
   if (document.addEventListener) document.addEventListener('pointerdown', primeAudio, { once: true });
+  /* Tap ripple on buttons and rows (see .ripple in styles.css):
+     a small expanding circle where the finger landed. Purely
+     visual — it changes no handler and no layout. */
+  if (document.addEventListener) document.addEventListener('pointerdown', function (e) {
+    var t = e.target;
+    var b = t && t.closest ? t.closest('.btn-primary,.btn-outline,.btn-danger-outline,.btn-google,.fab,.send-btn,.mic-btn,.call-ctrl,.icon-btn,.chip,.method-btn,.nav-btn,.menu-item,.cal-day,.row') : null;
+    if (!b || !b.getBoundingClientRect) return;
+    var r = b.getBoundingClientRect();
+    var d = Math.max(r.width, r.height) * 2.2;
+    var s = document.createElement('span');
+    s.className = 'ripple';
+    s.style.width = s.style.height = d + 'px';
+    s.style.left = (e.clientX - r.left - d / 2) + 'px';
+    s.style.top = (e.clientY - r.top - d / 2) + 'px';
+    b.appendChild(s);
+    setTimeout(function () { if (s.remove) s.remove(); }, 650);
+  });
   onTypingInput();
   updateModeBadge();
   var booted = false;
