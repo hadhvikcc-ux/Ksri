@@ -561,6 +561,33 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(10);
   delete ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
 
+  // ---- Ringing is not a media failure: the caller rings up to 45s ----
+  // The media timeout must never run while the call is still ringing:
+  // a call unanswered for 15s used to die with "Call could not connect".
+  ctx.KSRI_RING_TIMEOUT_MS = 60;
+  ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS = 5000;
+  ctx.startCall('Friend', 'voice');
+  await sleep(20);
+  check('ringing call still up while waiting for an answer', ctx.realCall !== null && ctx.realCall.connected === false);
+  await sleep(150);
+  check('unanswered call ends after the ring timeout', ctx.realCall === null);
+  check('unanswered call says No answer plainly', (els['toast'].textContent || '').indexOf('No answer') !== -1);
+  check('unanswered call logged as missed', ctx.state.calls[0].duration === 'Missed');
+  // Answer before the ring timeout: the ring timer clears and the call
+  // stays up (the media window restarts on answer instead).
+  ctx.KSRI_RING_TIMEOUT_MS = 200;
+  ctx.startCall('Friend', 'voice');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  check('answered call clears the ring timer', ctx.realCall && ctx.realCall.connected === true);
+  await sleep(300);
+  check('answered call still up past the old ring timeout', ctx.realCall !== null);
+  ctx.endRealCall();
+  await sleep(10);
+  delete ctx.KSRI_RING_TIMEOUT_MS;
+  delete ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
+
   // ---- Real screen sharing in a live 1:1 video call (Task 2) ----
   // getDisplayMedia returns a screen stream; the screen track must
   // REPLACE the camera track on the peer connection's video sender.

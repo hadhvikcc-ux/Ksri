@@ -791,11 +791,20 @@ test('real calls: TURN relay in the peer connection, remote media explicitly pla
   ctx.window.KSRI_MEDIA_CONNECT_TIMEOUT_MS = 250;
   assert.equal(ctx.mediaConnectTimeoutMs(), 250);
   delete ctx.window.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
+  // Ring timeout: 45s by default, overridable the same way. It bounds
+  // ringing only — the media timeout must never run while unanswered.
+  assert.equal(ctx.ringTimeoutMs(), 45000);
+  ctx.window.KSRI_RING_TIMEOUT_MS = 250;
+  assert.equal(ctx.ringTimeoutMs(), 250);
+  delete ctx.window.KSRI_RING_TIMEOUT_MS;
   // The media helpers are wired into the call paths.
   assert.match(appJs, /startMediaConnectTimeout\(call\)/);
   assert.match(appJs, /call\.mediaConnected = true/);
   assert.match(appJs, /playRemoteMedia\(\$\('remote-video'\), stream\)/);
   assert.match(appJs, /playRemoteMedia\(\$\('remote-audio'\), stream\)/);
+  assert.match(appJs, /startRingTimeout\(call\)/);
+  assert.match(appJs, /clearRingTimeout\(call\)/);
+  assert.match(appJs, /No answer\. The other person did not pick up\./);
 });
 
 test('file attachments: sendChatMessage carries file fields + chat preview label', async () => {

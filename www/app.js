@@ -2598,7 +2598,7 @@ function startRealCall(chat, type, opts) {
       callId: null, chatId: chat.id, peerUid: peerUid, peerName: peerName,
       type: type, pc: pc, localStream: stream, remoteStream: null,
       unsubs: [], seenCandidates: {}, role: 'caller',
-      connected: false, mediaConnected: false, mediaTimeout: null, ended: false, remoteEnded: false,
+      connected: false, mediaConnected: false, mediaTimeout: null, ringTimeout: null, ended: false, remoteEnded: false,
       /* Screen share requested with the call (e.g. "Video call +
          share screen"): start it once the call connects. */
       shareOnConnect: !!opts.share,
@@ -2615,10 +2615,10 @@ function startRealCall(chat, type, opts) {
       call.callId = callId;
       showRealCallScreen(call, 'Calling…');
       startRingtone('ringback');
-      /* Bound the wait for media: if ICE never connects, the timeout
-         ends the call with a plain message instead of leaving
-         "Calling…" / "Connected" on screen forever. */
-      startMediaConnectTimeout(call);
+      /* Ringing only: the media timeout starts when the other side
+         answers (see onRealCallDoc) — starting it here killed
+         unanswered calls after 15s with a misleading error. */
+      startRingTimeout(call);
       call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
         if (err) { endRealCall('Call failed: ' + plainError(err)); return; }
         onRealCallDoc(call, doc);
@@ -2653,6 +2653,25 @@ function startMediaConnectTimeout(call) {
 }
 function clearMediaConnectTimeout(call) {
   if (call && call.mediaTimeout) { try { clearTimeout(call.mediaTimeout); } catch (e) { /* ignore */ } call.mediaTimeout = null; }
+}
+/* Ringing is not a media failure: the other person may simply take a
+   while to pick up. The caller rings for up to 45s (same as the
+   incoming side's ring timeout); only after the answer does the
+   15s media window apply. The media timeout must never run while
+   the call is still ringing — it used to end unanswered calls after
+   15s with a misleading "could not connect". */
+function ringTimeoutMs() {
+  return (typeof window !== 'undefined' && window.KSRI_RING_TIMEOUT_MS) || 45000;
+}
+function startRingTimeout(call) {
+  clearRingTimeout(call);
+  call.ringTimeout = setTimeout(function () {
+    if (call.ended || realCall !== call || call.connected) return;
+    endRealCall('No answer. The other person did not pick up.');
+  }, ringTimeoutMs());
+}
+function clearRingTimeout(call) {
+  if (call && call.ringTimeout) { try { clearTimeout(call.ringTimeout); } catch (e) { /* ignore */ } call.ringTimeout = null; }
 }
 /* Attaching a remote stream is not enough: some WebViews leave the
    element paused even with the autoplay attribute, so the other side
@@ -2730,8 +2749,9 @@ function onRealCallDoc(call, doc) {
   if (call.role === 'callee') { handleCalleeOffer(call, doc); return; }
   if (doc.status === 'connected' && doc.answer && !call.connected) {
     call.connected = true;
-    /* The answer arrived — restart the media timeout so ICE gets a
-       fresh window to connect after signalling. */
+    /* They picked up — stop the ring timer and start the media
+       timeout so ICE gets a fresh window to connect after signalling. */
+    clearRingTimeout(call);
     startMediaConnectTimeout(call);
     try {
       var p = call.pc.setRemoteDescription(doc.answer);
@@ -2822,6 +2842,7 @@ function endRealCall(reason) {
   /* The media-connect timeout belongs to this call: clear it here so
      a stale timer can never end a later call. */
   if (call) clearMediaConnectTimeout(call);
+  if (call) clearRingTimeout(call);
   clearInterval(callTimerInt);
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
   if (call) {
@@ -3020,7 +3041,7 @@ function acceptRealCall(callId, type) {
       callId: callId, chatId: null, peerUid: null, peerName: 'Unknown caller',
       type: type, pc: pc, localStream: stream, remoteStream: null,
       unsubs: [], seenCandidates: {}, role: 'callee',
-      connected: false, mediaConnected: false, mediaTimeout: null, ended: false, remoteEnded: false, _offerHandled: false,
+      connected: false, mediaConnected: false, mediaTimeout: null, ringTimeout: null, ended: false, remoteEnded: false, _offerHandled: false,
       shareOnConnect: false, sharingScreen: false, cameraTrack: null, screenStream: null
     };
     realCall = call;
