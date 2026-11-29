@@ -13,6 +13,10 @@ name: Android
 # keystore (android-debug.keystore, debug-only, password "ksri-debug") so
 # its SHA-1 never changes — native Google Sign-In needs that stable SHA-1
 # registered in Firebase (see docs/FIREBASE.md, "Sign in with Google").
+# UPDATES: the same fixed keystore also means a new APK installs OVER the
+# old one as an update (same package + same signature). Each build also
+# bumps versionCode to the GitHub run number, so every new APK is strictly
+# newer than the installed one and Android never refuses it as a downgrade.
 on:
   push:
     branches: [main]
@@ -43,6 +47,28 @@ jobs:
         run: |
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
+
+      - name: Bump versionCode so each build installs as an update
+        # `npx cap add android` generates versionCode 1 on every build.
+        # A new APK is only accepted as an update over the installed app
+        # when its versionCode is not lower than the installed one — so
+        # make each build strictly newer by using the GitHub run number
+        # (unique and increasing for this workflow) as the versionCode.
+        # Installing the new APK then always offers "Update" and keeps
+        # the app's data, instead of needing an uninstall first.
+        run: |
+          python3 - << 'PYEOF'
+          import os, pathlib, re
+          p = pathlib.Path('android/app/build.gradle')
+          text = p.read_text()
+          run_number = os.environ['GITHUB_RUN_NUMBER']
+          new, n = re.subn(r'versionCode \d+', 'versionCode ' + run_number, text, count=1)
+          if n == 0:
+              raise SystemExit('versionCode line not found in android/app/build.gradle')
+          p.write_text(new)
+          print('versionCode set to', run_number)
+          PYEOF
+          grep -n "versionCode" android/app/build.gradle
 
       - name: Copy google-services.json for native Google sign-in
         # @capacitor-firebase/authentication needs google-services.json in
