@@ -686,6 +686,124 @@ window.KsriFirebase = (function () {
     F._unsubs.push(unsub);
     return unsub;
   };
+  /* ---------- real group calls (mesh WebRTC over Firestore) ----------
+     Same idea as the 1:1 calls, but one peer connection per pair of
+     members (mesh) so everyone hears/sees everyone. Signalling model:
+       groupCalls/{id}            { hostUid, groupChatId, groupName,
+                                   type: 'voice'|'video',
+                                   status: 'ringing' | 'ended',
+                                   participants: [uids],
+                                   members: { uid: 'ringing'|'joined'|
+                                     'declined'|'left' },
+                                   createdAt, endedAt }
+       groupCalls/{id}/pairs/{pairId}  pairId = 'pair_<a>_<b>' with the
+                                   two uids sorted; { from, to, offer,
+                                   answer, createdAt }
+       groupCalls/{id}/pairs/{pairId}/candidates/{candId}
+                                   { from, candidate, createdAt }
+     Offerer rule (app.js): for a pair, the member with the
+     lexicographically larger uid creates the offer, once both are
+     'joined'. The other side answers any offer addressed to it. That
+     gives each pair exactly one offer with no race. */
+  F.createGroupCall = function (opts) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
+    var fs = F._fns.fs;
+    var participants = (opts && opts.participants) || [F.user.uid];
+    var members = {};
+    participants.forEach(function (u) { members[u] = (u === F.user.uid) ? 'joined' : 'ringing'; });
+    return fs.addDoc(fs.collection(F._db, 'groupCalls'), {
+      hostUid: F.user.uid,
+      groupChatId: (opts && opts.groupChatId) || null,
+      groupName: (opts && opts.groupName) || 'Group',
+      type: (opts && opts.type) || 'voice',
+      status: 'ringing',
+      participants: participants,
+      members: members,
+      createdAt: fs.serverTimestamp()
+    }).then(function (ref) { return ref.id; });
+  };
+  F.updateGroupCallMember = function (groupCallId, uid, state) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    var patch = {};
+    patch['members.' + uid] = state;
+    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch);
+  };
+  F.endGroupCall = function (groupCallId) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), { status: 'ended', endedAt: fs.serverTimestamp() });
+  };
+  F.listenToGroupCall = function (groupCallId, cb) {
+    if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.doc(F._db, 'groupCalls', groupCallId), function (snap) {
+      cb(snap.exists() ? snap.data() : null);
+    }, function (err) { cb(null, err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  F.listenForIncomingGroupCalls = function (cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var q = fs.query(fs.collection(F._db, 'groupCalls'),
+      fs.where('participants', 'array-contains', F.user.uid),
+      fs.where('status', '==', 'ringing'));
+    var unsub = fs.onSnapshot(q, function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      cb(docs);
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  F.createGroupPair = function (groupCallId, pairId, fromUid, toUid, offer) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.setDoc(fs.doc(F._db, 'groupCalls', groupCallId, 'pairs', pairId), {
+      from: fromUid, to: toUid, offer: offer || null, answer: null,
+      createdAt: fs.serverTimestamp()
+    }, { merge: true });
+  };
+  F.answerGroupPair = function (groupCallId, pairId, answer) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId, 'pairs', pairId), {
+      answer: answer || null, answeredAt: fs.serverTimestamp()
+    });
+  };
+  F.listenToGroupPairs = function (groupCallId, cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs'), function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      cb(docs);
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  F.sendGroupPairCandidate = function (groupCallId, pairId, candidate) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
+    var fs = F._fns.fs;
+    var c = (candidate && candidate.toJSON) ? candidate.toJSON() : candidate;
+    return fs.addDoc(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs', pairId, 'candidates'), {
+      from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
+    }).then(function () { return true; });
+  };
+  F.listenToGroupPairCandidates = function (groupCallId, pairId, cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs', pairId, 'candidates'), function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      cb(docs);
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
   F.markChatRead = function (chatId) {
     var fs = F._fns.fs;
     var q = fs.query(fs.collection(F._db, 'chats', chatId, 'messages'),

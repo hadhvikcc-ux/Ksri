@@ -135,6 +135,7 @@ ctx.KsriFirebase = {
   upsertUserProfile: (p) => { calls.push(['upsertUserProfile', p.displayName, p.email]); return Promise.resolve(); },
   getUserProfile: (uid) => Promise.resolve(uid === 'u2'
     ? { uid: 'u2', displayName: 'Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi' }
+    : uid === 'u3' ? { uid: 'u3', displayName: 'Third', phone: '+917777777777', email: '', avatarColor: '#AB47BC', bio: '' }
     : uid === 'u9' ? null // brand-new user: no Firestore profile yet
     : { uid: 'u1', displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user' }),
   updateLastSeen: () => {},
@@ -163,6 +164,17 @@ ctx.KsriFirebase = {
   listenForIncomingCalls: (cb) => { ctx._incomingCb = cb; return () => {}; },
   sendIceCandidate: (callId, candidate) => { calls.push(['sendIceCandidate', callId]); return Promise.resolve(true); },
   listenToIceCandidates: (callId, cb) => { ctx._iceCb = cb; return () => {}; },
+  // ---- Real group calls (mesh WebRTC signalling) ----
+  createGroupCall: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length]); return Promise.resolve('gcall_1'); },
+  updateGroupCallMember: (groupCallId, uid, state) => { calls.push(['updateGroupCallMember', groupCallId, uid, state]); return Promise.resolve(); },
+  endGroupCall: (groupCallId) => { calls.push(['endGroupCall', groupCallId]); return Promise.resolve(); },
+  listenToGroupCall: (groupCallId, cb) => { ctx._groupCallCb = cb; return () => {}; },
+  listenForIncomingGroupCalls: (cb) => { ctx._incomingGroupCb = cb; return () => {}; },
+  createGroupPair: (groupCallId, pairId, fromUid, toUid, offer) => { calls.push(['createGroupPair', groupCallId, pairId, fromUid, toUid, offer && offer.type]); return Promise.resolve(); },
+  answerGroupPair: (groupCallId, pairId, answer) => { calls.push(['answerGroupPair', groupCallId, pairId, answer && answer.type]); return Promise.resolve(); },
+  listenToGroupPairs: (groupCallId, cb) => { ctx._groupPairsCb = cb; return () => {}; },
+  sendGroupPairCandidate: (groupCallId, pairId, candidate) => { calls.push(['sendGroupPairCandidate', groupCallId, pairId]); return Promise.resolve(true); },
+  listenToGroupPairCandidates: (groupCallId, pairId, cb) => { ctx._groupPairCandCb = ctx._groupPairCandCb || {}; ctx._groupPairCandCb[pairId] = cb; return () => {}; },
   markChatRead: (chatId) => { calls.push(['markChatRead', chatId]); return Promise.resolve(); },
   setTyping: () => {},
   reactToMessage: () => Promise.resolve(),
@@ -801,6 +813,194 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(20);
   check('cancelled google sign-in says so plainly', els['id-error'].textContent === 'Google sign-in was cancelled.');
   delete ctx.Capacitor;
+
+  // ---- Real group calls (mesh voice/video conference) ----
+  // Signed in as u2 (the middle uid): u1 is below me so I offer to
+  // u1, u3 is above me so u3 offers to me — both sides of the
+  // offerer rule are exercised in one call.
+  ctx.KsriFirebase.user = { uid: 'u2', email: 'returning@ksri.app' };
+  ctx.enterAfterSignIn();
+  await sleep(20);
+  check('group tests signed in as u2', ctx.KsriFirebase.user && ctx.KsriFirebase.user.uid === 'u2');
+  check('group tests app screen shown', !els['app-screen']._cls.has('hidden'));
+  const groupChat = { id: 'g1', name: 'Test Group', isGroup: true, real: true, participants: ['u1', 'u2', 'u3'], color: '#25D366', messages: [] };
+  ctx.state.chats.push(groupChat);
+  ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS = 200;
+  ctx.KSRI_RING_TIMEOUT_MS = 5000;
+  const groupDoc = (members) => ({ status: 'ringing', hostUid: 'u2', groupChatId: 'g1', groupName: 'Test Group', type: 'voice', participants: ['u1', 'u2', 'u3'], members });
+  // Host: start a voice conference from the real group.
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  check('group call creates a Firestore groupCalls doc', calls.some((c) => c[0] === 'createGroupCall' && c[1] === 'Test Group' && c[2] === 'voice' && c[3] === 3));
+  check('group call screen shows the group and ringing', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Test Group') !== -1 && (els['call-screen'].innerHTML || '').indexOf('Ringing') !== -1);
+  check('group call count shows who is in', (els['group-call-count'].textContent || '') === '1 of 3 in the call');
+  check('group call screen shows a tile per member', (els['group-tiles'].innerHTML || '').indexOf('group-tile-name') !== -1);
+  check('group tiles name the members', (els['group-tiles'].innerHTML || '').indexOf('Test User') !== -1 && (els['group-tiles'].innerHTML || '').indexOf('Third') !== -1);
+  check('host rings back while waiting', ctx.ringtoneKind === 'ringback');
+  check('no peer connections before anyone joins', !!ctx.realGroupCall && Object.keys(ctx.realGroupCall.peers).length === 0);
+  // u3 declines: no peer, tile says Declined, the call carries on.
+  ctx._groupCallCb(groupDoc({ u1: 'ringing', u2: 'joined', u3: 'declined' }));
+  await sleep(10);
+  check('declined member gets no peer connection', !ctx.realGroupCall.peers['u3']);
+  check('declined member tile says Declined', (els['group-tiles'].innerHTML || '').indexOf('Declined') !== -1);
+  check('call continues after a decline', ctx.realGroupCall !== null && !els['call-screen']._cls.has('hidden'));
+  check('no pair offer to a declined member', !calls.some((c) => c[0] === 'createGroupPair' && c[4] === 'u3'));
+  // u1 joins: I am the larger uid, so I offer to u1.
+  ctx._groupCallCb(groupDoc({ u1: 'joined', u2: 'joined', u3: 'declined' }));
+  await sleep(20);
+  check('group count updates when a member joins', (els['group-call-count'].textContent || '') === '2 of 3 in the call');
+  check('host offers to the joined member (larger uid offers)', calls.some((c) => c[0] === 'createGroupPair' && c[1] === 'gcall_1' && c[2] === 'pair_u1_u2' && c[3] === 'u2' && c[4] === 'u1' && c[5] === 'offer'));
+  check('one peer connection per joined member', !!ctx.realGroupCall.peers['u1'] && Object.keys(ctx.realGroupCall.peers).length === 1);
+  const pcU1 = ctx.realGroupCall.peers['u1'].pc;
+  check('group peer connection carries the TURN relay', (pcU1.config.iceServers || []).some((s) => (s.urls || '').indexOf('turn:openrelay.metered.ca:80') === 0));
+  check('group peer connection carries the local tracks', pcU1.tracks.length >= 1);
+  // u1 answers the offer; the pair's ICE candidate arrives too.
+  ctx._groupPairsCb([{ _id: 'pair_u1_u2', from: 'u2', to: 'u1', offer: { type: 'offer', sdp: 'fake-offer' }, answer: { type: 'answer', sdp: 'fake-answer' } }]);
+  await sleep(10);
+  check('pair answer sets the remote description', pcU1.remoteDescription && pcU1.remoteDescription.sdp === 'fake-answer');
+  ctx._groupPairCandCb['pair_u1_u2']([{ _id: 'cand1', from: 'u1', candidate: { candidate: 'fake-candidate' } }]);
+  await sleep(10);
+  check('pair ICE candidate reaches the peer connection', pcU1.ice.length === 1);
+  // Remote media is explicitly played, not just attached.
+  pcU1.ontrack({ streams: [remoteStream] });
+  check('group remote audio attached on track', els['group-tile-audio-u1'].srcObject === remoteStream);
+  check('group remote audio plays at full volume unmuted', els['group-tile-audio-u1'].volume === 1 && els['group-tile-audio-u1'].muted === false && els['group-tile-audio-u1'].playCalls >= 1);
+  // Re-rendering the tiles re-attaches the remote stream with a play.
+  const groupPlayBefore = els['group-tile-audio-u1'].playCalls;
+  ctx.renderGroupCallScreen();
+  check('group tile re-render replays the remote audio', els['group-tile-audio-u1'].srcObject === remoteStream && els['group-tile-audio-u1'].playCalls > groupPlayBefore);
+  // ICE connects: the call is up and the ringback stops.
+  pcU1.connectionState = 'connected';
+  pcU1.onconnectionstatechange();
+  check('group peer connected on ICE', ctx.realGroupCall.peers['u1'].connected === true);
+  check('group call connected on first peer', ctx.realGroupCall.connected === true);
+  check('ringback stops when the first peer connects', ctx.ringtoneKind === null);
+  // u1 leaves: their pc closes, their tile disappears, the rest continue.
+  ctx._groupCallCb(groupDoc({ u1: 'left', u2: 'joined', u3: 'declined' }));
+  await sleep(10);
+  check('leaving member peer connection closed', pcU1.closed === true);
+  check('leaving member removed from peers', !ctx.realGroupCall.peers['u1']);
+  check('leaving member tile disappears', (els['group-tiles'].innerHTML || '').indexOf('group-tile-audio-u1') === -1);
+  check('call continues for the rest after a member leaves', ctx.realGroupCall !== null);
+  // Host ends: Firestore signalled, screen hidden, history logged.
+  const groupHistoryBefore = ctx.state.calls.length;
+  ctx.endGroupCall();
+  await sleep(10);
+  check('host end signals Firestore', calls.some((c) => c[0] === 'endGroupCall' && c[1] === 'gcall_1'));
+  check('host end closes the call', ctx.realGroupCall === null);
+  check('group call screen hidden after host end', els['call-screen']._cls.has('hidden'));
+  check('group call logged in history', ctx.state.calls.length === groupHistoryBefore + 1 && ctx.state.calls[0].name === 'Test Group');
+
+  // Video conference: u3 joins (larger uid) — u3 offers, I answer.
+  ctx.startRealGroupCall(groupChat, 'video');
+  await sleep(20);
+  const videoDoc = (members) => ({ status: 'ringing', hostUid: 'u2', groupChatId: 'g1', groupName: 'Test Group', type: 'video', participants: ['u1', 'u2', 'u3'], members });
+  ctx._groupCallCb(videoDoc({ u1: 'ringing', u2: 'joined', u3: 'joined' }));
+  await sleep(10);
+  check('larger member offers first (I do not offer to u3)', !calls.some((c) => c[0] === 'createGroupPair' && c[2] === 'pair_u2_u3'));
+  ctx._groupPairsCb([{ _id: 'pair_u2_u3', from: 'u3', to: 'u2', offer: { type: 'offer', sdp: 'fake-offer-3' }, answer: null }]);
+  await sleep(20);
+  check('offer addressed to me is answered', calls.some((c) => c[0] === 'answerGroupPair' && c[1] === 'gcall_1' && c[2] === 'pair_u2_u3' && c[3] === 'answer'));
+  const pcV = ctx.realGroupCall.peers['u3'].pc;
+  check('offer sets the remote description', pcV.remoteDescription && pcV.remoteDescription.sdp === 'fake-offer-3');
+  check('video group call shows video tiles', (els['group-tiles'].innerHTML || '').indexOf('group-tile-video-u3') !== -1);
+  pcV.ontrack({ streams: [remoteStream] });
+  check('video group remote tile attached on track', els['group-tile-video-u3'].srcObject === remoteStream);
+  check('video group remote tile plays', els['group-tile-video-u3'].playCalls >= 1);
+  check('video group local preview attached', els['group-local-video'].srcObject !== null);
+  ctx.endGroupCall();
+  await sleep(10);
+
+  // Ringing is not a media failure: nobody joins within 45s (60ms here).
+  ctx.KSRI_RING_TIMEOUT_MS = 60;
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  check('second group call ringing', ctx.realGroupCall !== null);
+  await sleep(150);
+  check('unanswered group call ends after the ring timeout', ctx.realGroupCall === null);
+  check('unanswered group call says No answer plainly', (els['toast'].textContent || '').indexOf('No answer') !== -1);
+  check('unanswered group call ends the Firestore doc', calls.filter((c) => c[0] === 'endGroupCall').length >= 2);
+  check('unanswered group call logged as missed', ctx.state.calls[0].duration === 'Missed');
+  delete ctx.KSRI_RING_TIMEOUT_MS;
+
+  // Incoming: prompt, join the mesh, host ends for everyone.
+  const incGroupDoc = (id, members) => ({ _id: id, hostUid: 'u1', groupChatId: 'g1', groupName: 'Test Group', type: 'voice', status: 'ringing', participants: ['u1', 'u2', 'u3'], members });
+  ctx._incomingGroupCb([incGroupDoc('gcall_9', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
+  await sleep(10);
+  check('incoming group call prompt shown', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming group voice call') !== -1);
+  check('incoming group call rings', ctx.ringtoneKind === 'incoming');
+  ctx.acceptGroupCall();
+  await sleep(20);
+  check('joining marks me joined in Firestore', calls.some((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_9' && c[2] === 'u2' && c[3] === 'joined'));
+  check('joining shows the group call screen', ctx.realGroupCall !== null && ctx.realGroupCall.groupCallId === 'gcall_9' && !els['call-screen']._cls.has('hidden'));
+  check('joining stops the incoming ring', ctx.ringtoneKind === null);
+  ctx._groupCallCb({ status: 'ringing', hostUid: 'u1', groupChatId: 'g1', groupName: 'Test Group', type: 'voice', participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'joined', u3: 'ringing' } });
+  await sleep(20);
+  check('joiner offers to the host (larger uid offers)', calls.some((c) => c[0] === 'createGroupPair' && c[1] === 'gcall_9' && c[2] === 'pair_u1_u2' && c[3] === 'u2' && c[4] === 'u1'));
+  ctx._groupCallCb({ status: 'ended', hostUid: 'u1', groupChatId: 'g1', groupName: 'Test Group', type: 'voice', participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'joined', u3: 'ringing' } });
+  await sleep(10);
+  check('host ending ends the call for a member too', ctx.realGroupCall === null);
+  check('member call screen hidden after host end', els['call-screen']._cls.has('hidden'));
+  // Decline: prompt, decline signals Firestore, ring stops, missed.
+  ctx._incomingGroupCb([incGroupDoc('gcall_10', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
+  await sleep(10);
+  check('second incoming group prompt shown', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming group voice call') !== -1);
+  ctx.declineGroupCall();
+  check('decline marks me declined in Firestore', calls.some((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_10' && c[2] === 'u2' && c[3] === 'declined'));
+  check('declined group call stops the ring', ctx.ringtoneKind === null);
+  check('declined group call dismissed', els['call-screen']._cls.has('hidden'));
+  check('declined group call logged as missed', ctx.state.calls[0].dir === 'missed');
+  // Caller hangs up before we answer: prompt dismissed, ring stopped, Missed.
+  ctx._incomingGroupCb([incGroupDoc('gcall_11', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
+  await sleep(10);
+  check('third incoming group prompt shown', !els['call-screen']._cls.has('hidden'));
+  ctx._incomingGroupCb([]);
+  await sleep(10);
+  check('group caller hangup dismisses the prompt', els['call-screen']._cls.has('hidden'));
+  check('group caller hangup stops the ring', ctx.ringtoneKind === null);
+  check('group caller hangup logged as missed', ctx.state.calls[0].dir === 'missed');
+  // Unanswered for 45s (shortened here): ring stops, marked declined, Missed.
+  ctx.KSRI_INCOMING_RING_TIMEOUT_MS = 60;
+  ctx._incomingGroupCb([incGroupDoc('gcall_12', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
+  await sleep(10);
+  check('timeout test incoming group rings', ctx.ringtoneKind === 'incoming');
+  await sleep(150);
+  check('unanswered incoming group stops ringing', ctx.ringtoneKind === null);
+  check('unanswered incoming group dismissed', els['call-screen']._cls.has('hidden'));
+  check('unanswered incoming group marked declined', calls.some((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_12' && c[2] === 'u2' && c[3] === 'declined'));
+  check('unanswered incoming group logged as missed', ctx.state.calls[0].dir === 'missed');
+  delete ctx.KSRI_INCOMING_RING_TIMEOUT_MS;
+
+  // Demo group (no real members) keeps the simulated call.
+  const demoGroup = { id: 'gd', name: 'Demo Group', isGroup: true, real: false, color: '#AB47BC', messages: [] };
+  ctx.state.chats.push(demoGroup);
+  const groupCallsTotal = calls.filter((c) => c[0] === 'createGroupCall').length;
+  ctx.startCall('Demo Group', 'voice');
+  await sleep(20);
+  check('demo group call stays simulated (no Firestore group call)', calls.filter((c) => c[0] === 'createGroupCall').length === groupCallsTotal);
+  ctx.endCall('Demo Group', 'voice');
+  await sleep(10);
+  ctx.startChatGroupCall('gd', 'voice');
+  await sleep(20);
+  check('startChatGroupCall on a demo group stays simulated', calls.filter((c) => c[0] === 'createGroupCall').length === groupCallsTotal && !els['call-screen']._cls.has('hidden'));
+  ctx.endCall('Demo Group', 'voice');
+  await sleep(10);
+  // Calls tab: real groups are listed with a group-call button.
+  ctx.startCallPrompt(false);
+  check('call prompt lists the real group', (els['modal-card'].innerHTML || '').indexOf('Test Group') !== -1 && (els['modal-card'].innerHTML || '').indexOf("startChatGroupCall('g1'") !== -1);
+  ctx.closeModal();
+  // startChatGroupCall on the real group starts a real call.
+  ctx.startChatGroupCall('g1', 'voice');
+  await sleep(20);
+  check('startChatGroupCall starts a real group call', ctx.realGroupCall !== null && ctx.realGroupCall.groupCallId === 'gcall_1');
+  ctx.endGroupCall();
+  await sleep(10);
+  // Header 👥 button offers a voice or video conference.
+  ctx.currentChatId = 'g1';
+  ctx.startChatGroupCallPrompt();
+  check('header group-call button offers voice and video', (els['modal-card'].innerHTML || '').indexOf('Voice conference') !== -1 && (els['modal-card'].innerHTML || '').indexOf('Video conference') !== -1);
+  ctx.closeModal();
+  delete ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

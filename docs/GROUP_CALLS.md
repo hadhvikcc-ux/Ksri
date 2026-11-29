@@ -1,0 +1,87 @@
+# Real group calls (voice + video conference)
+
+Real multi-person calls over the same WebRTC machinery as the 1:1 calls
+(Firestore signalling in `www/firebase.js`, `newPeerConnection` with
+STUN + OpenRelay TURN in `www/app.js`). Up to **5 participants**
+including you. Demo groups (no real members) keep the existing
+simulated group call — nothing changes there.
+
+## Signalling model (Firestore)
+
+```
+groupCalls/{groupCallId}
+  hostUid, groupChatId, groupName, type: 'voice' | 'video',
+  status: 'ringing' | 'ended',
+  participants: [uids],            # incl. the host, max 5
+  members: { uid: 'ringing' | 'joined' | 'declined' | 'left' },
+  createdAt, endedAt
+
+groupCalls/{id}/pairs/{pairId}     # pairId = 'pair_<a>_<b>', uids sorted
+  from, to, offer, answer, createdAt
+
+groupCalls/{id}/pairs/{pairId}/candidates/{candId}
+  from, candidate, createdAt
+```
+
+## How a call works
+
+1. **Start** — from a real group chat header (👥 button, voice/video
+   choice), the header 📞/🎥 buttons, or the Calls tab (real groups are
+   listed with a 👥 button). The host's app gets mic/camera first, then
+   creates the `groupCalls` doc (status `ringing`, host `joined`,
+   everyone else `ringing`) and rings back for up to 45s.
+2. **Join** — every other member gets an incoming group-call prompt via
+   `listenForIncomingGroupCalls` (same pattern as the 1:1 listener).
+   **Join** marks them `joined` and they enter the mesh; **Decline**
+   marks them `declined` and the call carries on without them.
+   Unanswered for 45s, the prompt dismisses itself and marks declined.
+   If the host hangs up first, the prompt dismisses and logs Missed.
+3. **Mesh** — one peer connection per pair, so everyone hears/sees
+   everyone. **Offerer rule:** for a pair, the member with the
+   lexicographically larger uid creates the offer, once both members
+   are `joined`; the other side answers any offer addressed to it.
+   Each pair gets exactly one offer, no race.
+4. **Media** — same ICE config as 1:1 (Google STUN + free OpenRelay
+   TURN relay), same 15s media-connect timeout **per peer**. Unlike a
+   1:1 call, one dead peer does not end the call: its tile shows
+   "Couldn't connect" and the rest carry on. If no peer connects at
+   all, one plain toast says so. Remote streams are attached per tile
+   and explicitly played (`playRemoteMedia`).
+5. **Leave / end** — a member leaving marks themselves `left`, closes
+   their peer connections, and their tile disappears; the rest
+   continue. The host's **End** sets status `ended`, which ends the
+   call for everyone. Missed group calls are logged in Calls history
+   as Missed; answered ones as Outgoing (host) / Incoming (member).
+
+## Screen
+
+A tile per participant on the `#call-screen` overlay: remote video
+tiles for video calls, avatar + name for voice calls, local preview,
+mute / video-off / End controls, and a "N of M in the call" count.
+Tiles show who is ringing, who declined, who is connecting, and who
+couldn't connect. Re-rendering re-attaches every live remote stream
+with an explicit play.
+
+## Firestore rules
+
+`firestore.rules` has a `groupCalls` block mirroring the `calls`
+rules: only participants can read/update, only the host can create,
+`hostUid`/`groupChatId`/`participants` immutable; pair docs and
+candidates readable/creatable only by the two parties of that pair.
+
+**Publish required:** the rules must be published in the Firebase
+console (Build → Firestore Database → Rules → paste `firestore.rules`
+→ Publish) before real group calls work on the phones. Until then the
+app gets "Missing or insufficient permissions" on group calls.
+
+## Limits / honest notes
+
+- Mesh means each phone sends one stream per other member: fine for
+  2–5 people, not for large conferences.
+- OpenRelay is a free shared TURN relay — it may be slower or
+  occasionally unavailable; for production, swap it for your own
+  TURN credentials (same place as the 1:1 calls, `newPeerConnection`).
+- No push notifications: a member only sees the incoming prompt while
+  the app is open (same as 1:1 calls).
+- A real multi-phone group call has not been tested on real networks
+  yet — it needs the APK on 3 phones and the published rules.

@@ -87,5 +87,61 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+
+    // Real group calls (mesh WebRTC signalling only — no media is
+    // stored). A group call can only be read or updated by its
+    // participants, and only the host can create it. hostUid,
+    // groupChatId and participants are immutable, so a call can
+    // never be hijacked into a different group. Members update
+    // their own state (joined / declined / left) via members.<uid>;
+    // the app only lets the host end the call (status 'ended').
+    match /groupCalls/{groupCallId} {
+      function inGroupCall() {
+        return signedIn()
+          && request.auth.uid in resource.data.participants;
+      }
+      allow read: if inGroupCall();
+      allow create: if signedIn()
+        && request.auth.uid == request.resource.data.hostUid
+        && request.auth.uid in request.resource.data.participants
+        && request.resource.data.status == 'ringing';
+      allow update: if inGroupCall()
+        && request.resource.data.hostUid == resource.data.hostUid
+        && request.resource.data.groupChatId == resource.data.groupChatId
+        && request.resource.data.participants == resource.data.participants;
+      allow delete: if false;
+
+      // Per-pair signalling: only the two parties of that pair can
+      // read it; the offerer (from) creates it, the other side
+      // answers it. from/to are immutable.
+      match /pairs/{pairId} {
+        function inParentGroupCall() {
+          return signedIn() && request.auth.uid in
+            get(/databases/$(database)/documents/groupCalls/$(groupCallId)).data.participants;
+        }
+        function inPair() {
+          return signedIn() && (request.auth.uid ==
+            get(/databases/$(database)/documents/groupCalls/$(groupCallId)/pairs/$(pairId)).data.from
+            || request.auth.uid ==
+            get(/databases/$(database)/documents/groupCalls/$(groupCallId)/pairs/$(pairId)).data.to);
+        }
+        allow read: if inPair();
+        allow create: if inParentGroupCall()
+          && request.auth.uid == request.resource.data.from;
+        allow update: if inPair()
+          && request.resource.data.from == resource.data.from
+          && request.resource.data.to == resource.data.to;
+        allow delete: if false;
+
+        // ICE candidates for this pair: only the two parties, and
+        // each candidate must be labelled with its sender.
+        match /candidates/{candId} {
+          allow read: if inPair();
+          allow create: if inPair()
+            && request.resource.data.from == request.auth.uid;
+          allow update, delete: if false;
+        }
+      }
+    }
   }
 }

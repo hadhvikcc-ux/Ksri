@@ -85,7 +85,7 @@ test('calendar + todo linked to chats, 1-day-before reminders', () => {
 });
 
 test('screen sharing in calls', () => {
-  for (const s of ['getDisplayMedia', 'startScreenShare', 'stopScreenShare', 'toggleScreenShare', 'startDemoScreenShare', 'beginRealScreenShare', 'offerDemoScreenShare', 'startChatScreenShare', 'startScreenShareCallPrompt', 'toggleScreenShareSetting', 'openScreenShareSettings', 'screenShare', 'share-banner', 'share-tile', 'groupTilesHtml', 'startGroupCall']) {
+  for (const s of ['getDisplayMedia', 'startScreenShare', 'stopScreenShare', 'toggleScreenShare', 'startDemoScreenShare', 'beginRealScreenShare', 'offerDemoScreenShare', 'offerEnableScreenShare', 'isNativeApp', 'startChatScreenShare', 'startScreenShareCallPrompt', 'toggleScreenShareSetting', 'openScreenShareSettings', 'screenShare', 'share-banner', 'share-tile', 'groupTilesHtml', 'startGroupCall']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
   assert.match(appJs, /screenShare: true/);
@@ -1729,4 +1729,80 @@ test('screen sharing: capability detection + pre-call unsupported path', async (
   await sleep(20);
   assert.ok(!el('call-screen')._cls.has('hidden'), 'supported share starts the call');
   assert.match(el('share-tile').innerHTML, /sharing screen/);
+});
+
+test('screen sharing: setting off shows a modal, not a toast; installed-app reason', () => {
+  // loadAppVm (no IIFE wrap) exposes state, unlike runAppJs.
+  const ctx = loadAppVm();
+  const modal = ctx.document.getElementById('modal');
+  const card = ctx.document.getElementById('modal-card');
+  const callScreen = ctx.document.getElementById('call-screen');
+  // Setting off: Share must not fail silently with a 3.5s toast — a
+  // modal with a button to turn sharing on.
+  ctx.state.settings.screenShare = false;
+  ctx.navigator.mediaDevices = {};
+  modal._cls.add('hidden');
+  ctx.startChatScreenShare();
+  assert.ok(!modal._cls.has('hidden'), 'setting-off share shows the modal');
+  assert.match(card.innerHTML, /Screen sharing is off/);
+  assert.match(card.innerHTML, /Turn sharing on/);
+  assert.equal(callScreen.innerHTML, '', 'no call started');
+  // The modal's button turns sharing back on.
+  ctx.toggleScreenShareSetting();
+  assert.equal(ctx.state.settings.screenShare, true);
+  // Reason wording: installed app (Capacitor bridge) names Android;
+  // file:// without the bridge is the generic app message; a plain
+  // browser gets the browser message.
+  ctx.Capacitor = { isNativePlatform: () => true };
+  assert.match(ctx.getShareSupport().reason, /in this app on Android/);
+  delete ctx.Capacitor;
+  assert.match(ctx.getShareSupport().reason, /in this app — use a desktop browser/);
+  ctx.location.protocol = 'https:';
+  ctx.location.href = 'https://ksri.example/';
+  assert.match(ctx.getShareSupport().reason, /in this browser/);
+});
+
+test('real group calls: pair ids and offerer rule', () => {
+  const ctx = loadAppVm();
+  // The pair id is the two uids sorted, so both sides agree on one id.
+  assert.equal(ctx.groupPairId('u1', 'u2'), 'pair_u1_u2');
+  assert.equal(ctx.groupPairId('u2', 'u1'), 'pair_u1_u2');
+  assert.equal(ctx.groupPairId('u3', 'u2'), 'pair_u2_u3');
+  // Offerer rule: the lexicographically larger uid creates the offer.
+  assert.equal(ctx.groupOffererFor('u1', 'u2'), 'u2');
+  assert.equal(ctx.groupOffererFor('u3', 'u2'), 'u3');
+  assert.equal(ctx.groupOffererFor('u2', 'u2'), 'u2');
+  // Real members: everyone except me; demo groups have none.
+  ctx.KsriFirebase = { user: { uid: 'u2' } };
+  assert.equal(ctx.realGroupMembers({ isGroup: true, participants: ['u1', 'u2', 'u3'] }).join(','), 'u1,u3');
+  assert.equal(ctx.realGroupMembers({ isGroup: true }).join(','), '');
+  assert.equal(ctx.realGroupMembers({ isGroup: false, participants: ['u1', 'u2'] }).join(','), '');
+});
+
+test('real group calls: source, rules, styles and docs', () => {
+  const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  const docs = fs.readFileSync(path.join(root, 'docs', 'GROUP_CALLS.md'), 'utf8');
+  for (const s of ['startRealGroupCall', 'joinGroupCall', 'acceptGroupCall', 'declineGroupCall', 'endGroupCall', 'endGroupCallLocal', 'showGroupCallScreen', 'renderGroupCallScreen', 'ensureGroupPeer', 'maybeCreateGroupPairs', 'handleGroupPairDoc', 'closeGroupPeer', 'startIncomingGroupCallListener', 'stopIncomingGroupCallListener', 'showIncomingGroupCall', 'dismissIncomingGroupCall', 'startChatGroupCall', 'startChatGroupCallPrompt', 'realGroupMembers', 'groupPairId', 'groupOffererFor', 'GROUP_CALL_MAX']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  for (const s of ['createGroupCall', 'updateGroupCallMember', 'endGroupCall', 'listenToGroupCall', 'listenForIncomingGroupCalls', 'createGroupPair', 'answerGroupPair', 'listenToGroupPairs', 'sendGroupPairCandidate', 'listenToGroupPairCandidates']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  // The 1:1 call paths are untouched: startRealCall still exists.
+  assert.ok(appJs.includes('function startRealCall('), 'startRealCall still exists');
+  // Rules: a groupCalls block mirroring the calls block; the existing
+  // calls/chats/users rules are still there.
+  assert.match(rules, /match \/groupCalls\/\{groupCallId\}/);
+  assert.match(rules, /match \/pairs\/\{pairId\}/);
+  assert.match(rules, /match \/calls\/\{callId\}/);
+  assert.match(rules, /match \/chats\/\{chatId\}/);
+  assert.match(rules, /match \/users\/\{uid\}/);
+  // Group tiles have their own styles; the doc explains the model.
+  assert.ok(css.includes('.group-tile-video'), 'styles.css should style group video tiles');
+  assert.ok(css.includes('.group-tile-name'), 'styles.css should style group tile names');
+  assert.ok(docs.includes('groupCalls'), 'docs/GROUP_CALLS.md should describe the signalling model');
+  assert.ok(docs.includes('larger uid'), 'docs should state the offerer rule');
+  // Entry point: header 👥 button.
+  assert.ok(indexHtml.includes('startChatGroupCallPrompt'), 'index.html should have the header group-call button');
 });

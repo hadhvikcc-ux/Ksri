@@ -269,6 +269,16 @@ var incomingCallUnsub = null;
 var incomingCallShown = null; /* callId of the incoming prompt on screen */
 var incomingCallDoc = null; /* the ringing doc, for the caller's name */
 
+/* ---------- REAL GROUP CALLS (mesh WebRTC) ---------- */
+var realGroupCall = null; /* active real group call: { groupCallId,
+                          chatId, groupName, type, participants, members,
+                          peers, localStream, unsubs, role, connected,
+                          ended, remoteEnded, ringTimeout, pairDocs } */
+var incomingGroupCallUnsub = null;
+var incomingGroupCallShown = null; /* groupCallId of the incoming prompt */
+var incomingGroupCallDoc = null; /* the ringing doc, for the group name */
+var incomingGroupRingTimeout = null; /* 45s unanswered-group-call timer */
+
 /* ---------- persistence helpers ---------- */
 function getChat(id) { return state.chats.find(function (c) { return c.id === id; }); }
 function lastMsg(chat) { var ms = (chat.messages || []).filter(function (m) { return !m.deleted; }); return ms[ms.length - 1]; }
@@ -595,7 +605,9 @@ function logout() {
   confirmModal('Log out? Your chats stay on this device, but you will need to sign in again.', function () {
     /* REAL MODE: sign out of Firebase and stop live listeners. */
     if (realCall) endRealCall();
+    if (realGroupCall) endGroupCall();
     stopIncomingCallListener();
+    stopIncomingGroupCallListener();
     authEnterInFlight = false;
     if (firebaseReady && window.KsriFirebase) {
       window.KsriFirebase.signOut();
@@ -621,6 +633,7 @@ function enterApp() {
     realMode = true;
     startRealChats();
     startIncomingCallListener();
+    startIncomingGroupCallListener();
   }
   applyTheme(); applyFontSize();
   renderAll();
@@ -2334,15 +2347,26 @@ function stopRingtone() {
 }
 function startCallPrompt(isVideo) {
   var names = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes && !c.isAI; }).map(function (c) { return c.name; });
+  var realGroups = state.chats.filter(function (c) { return c.real && c.isGroup && realGroupMembers(c).length >= 1; });
   var html = '<h3>' + (isVideo ? '🎥 Video call' : '📞 Voice call') + '</h3><p class="muted small">Pick a contact:</p>' +
     names.map(function (n) { return '<button class="menu-item" onclick="closeModal();startCall(\'' + esc(n).replace(/'/g, "\\'") + '\',\'' + (isVideo ? 'video' : 'voice') + '\')">' + esc(n) + '</button>'; }).join('') +
+    (realGroups.length ? '<p class="muted small" style="margin-top:10px">Groups — real conference call:</p>' +
+      realGroups.map(function (g) { return '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(g.id).replace(/'/g, "\\'") + '\',\'' + (isVideo ? 'video' : 'voice') + '\')">👥 ' + esc(g.name) + '</button>'; }).join('') : '') +
     '<button class="menu-item" onclick="closeModal();startGroupCall()">👥 Group call (Project Team)</button>' +
     '<button class="menu-item" onclick="closeModal();startScreenShareCallPrompt()">🖥️ Video call + share screen</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
 }
+/* Start a group call from the Calls tab (by chat id, so two groups
+   with the same name cannot be confused). Real groups get a real
+   mesh conference; anything else falls back to the simulated call. */
+function startChatGroupCall(chatId, type) {
+  var chat = getChat(chatId); if (!chat) return;
+  if (chat.real && chat.isGroup && realGroupMembers(chat).length >= 1) { startRealGroupCall(chat, type); return; }
+  startCall(chat.name, type, { group: true });
+}
 function startScreenShareCallPrompt() {
-  if (!state.settings.screenShare) { toast('Screen sharing is off — turn it on in Settings › Screen sharing'); return; }
+  if (!state.settings.screenShare) { offerEnableScreenShare(); return; }
   /* Detect BEFORE any call starts: on the installed app the WebView
      cannot capture the screen at all, so starting a call first and
      failing mid-call was the reported error. Offer the demo preview
@@ -2360,8 +2384,19 @@ function startChatCall(isVideo) {
   var chat = getChat(currentChatId); if (!chat) return;
   startCall(chat.name, isVideo ? 'video' : 'voice');
 }
+/* Group-call button in the chat header: offers a voice or video
+   conference for the open group. On a 1:1 chat it just starts a
+   normal voice call. */
+function startChatGroupCallPrompt() {
+  var chat = getChat(currentChatId); if (!chat) return;
+  if (!chat.isGroup) { startChatCall(false); return; }
+  openModal('<h3>👥 Group call — ' + esc(chat.name) + '</h3><p class="muted small">Real conference call with the group members:</p>' +
+    '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(chat.id).replace(/'/g, "\\'") + '\',\'voice\')">📞 Voice conference</button>' +
+    '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(chat.id).replace(/'/g, "\\'") + '\',\'video\')">🎥 Video conference</button>' +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>');
+}
 function startChatScreenShare() {
-  if (!state.settings.screenShare) { toast('Screen sharing is off — turn it on in Settings › Screen sharing'); return; }
+  if (!state.settings.screenShare) { offerEnableScreenShare(); return; }
   /* Same pre-call check as the prompt: never start a call that is
      about to fail on screen capture. */
   var support = getShareSupport();
@@ -2386,6 +2421,12 @@ function startCall(name, type, opts) {
   if (firebaseReady && realMode && chat && chat.real && chat.otherUid && !chat.isGroup && !opts.group && !opts.demo) {
     startRealCall(chat, type, opts);
     return;
+  }
+  /* REAL MODE: a real group chat with real members gets a REAL mesh
+     group call (one peer connection per pair, see REAL GROUP CALLS).
+     Demo groups (no real members) keep the simulated call screen. */
+  if (firebaseReady && realMode && chat && chat.real && chat.isGroup && !opts.demo) {
+    if (realGroupMembers(chat).length >= 1) { startRealGroupCall(chat, type); return; }
   }
   var color = chat ? chat.color : '#25D366';
   var isGroup = !!(chat && chat.isGroup) || name.indexOf('Project Team') !== -1 || opts.group;
@@ -2431,24 +2472,44 @@ function updateGroupTiles() {
   gt.innerHTML = groupTilesHtml(screenShare.chatName || '');
 }
 function fmtShareTime(s) { return ('0' + Math.floor(s / 60)).slice(-2) + ':' + ('0' + (s % 60)).slice(-2); }
+function isNativeApp() {
+  /* The installed Android app runs under Capacitor, which serves the
+     app from https://localhost (not file://) and injects the
+     window.Capacitor bridge — so isFileApp() is false on the phone
+     even though it IS the installed app. Detect the bridge instead. */
+  try {
+    if (typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function') return !!window.Capacitor.isNativePlatform();
+  } catch (e) { /* ignore */ }
+  return false;
+}
 function getShareSupport() {
   /* One short, plain reason — never the raw API name alone. Android
      WebView has NO screen capture at all (MDN: getDisplayMedia is
      "No support" on WebView Android — it always fails), so on the
      installed app the reason must say that in plain words. */
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-    return { supported: false, reason: isFileApp()
+    return { supported: false, reason: isNativeApp()
       ? 'Real screen sharing is not available in this app on Android — the Android WebView cannot capture the screen.'
-      : 'Real screen sharing is not available in this browser. Use a desktop browser (Chrome or Edge) for real sharing.' };
+      : isFileApp()
+        ? 'Real screen sharing is not available in this app — use a desktop browser (Chrome or Edge) for real sharing.'
+        : 'Real screen sharing is not available in this browser. Use a desktop browser (Chrome or Edge) for real sharing.' };
   }
   return { supported: true, reason: '' };
+}
+/* The setting is off: a 3.5s toast is too easy to miss (it looked
+   exactly like "nothing happens" when Share was tapped). Show a modal
+   with a button that turns sharing on instead. */
+function offerEnableScreenShare() {
+  openModal('<h3>🖥️ Screen sharing is off</h3><p>Turn it on to share your screen in calls.</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="closeModal();toggleScreenShareSetting()">Turn sharing on</button></div>');
 }
 function toggleScreenShare() {
   if (screenShare.active) { stopScreenShare(); return; }
   startScreenShare();
 }
 function startScreenShare() {
-  if (!state.settings.screenShare) { toast('Screen sharing is off — turn it on in Settings › Screen sharing'); return; }
+  if (!state.settings.screenShare) { offerEnableScreenShare(); return; }
   if (screenShare.active) return;
   if ($('call-screen') && $('call-screen').classList.contains('hidden')) {
     // No call in progress — start a video call with sharing on, using the open chat if any.
@@ -2542,6 +2603,8 @@ function endCall(name, type) {
   stopRingtone();
   /* A real call always ends through endRealCall (signalling + cleanup). */
   if (realCall) { endRealCall(); return; }
+  /* A real group call ends through endGroupCall (host ends for all). */
+  if (realGroupCall) { endGroupCall(); return; }
   stopScreenShare(true);
   clearInterval(callTimerInt);
   $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = '';
@@ -2554,7 +2617,9 @@ function endCall(name, type) {
 /* ---------- REAL 1:1 CALLS (WebRTC over Firestore signalling) ----------
    The media is peer-to-peer: RTCPeerConnection + Google's public STUN
    servers. Firestore only carries the invite (offer/answer in
-   calls/{callId}) and ICE candidates. Group calls stay simulated. */
+   calls/{callId}) and ICE candidates. Real group calls use the same
+   machinery in a mesh (see REAL GROUP CALLS below); demo groups stay
+   simulated. */
 function realCallSupported() { return typeof RTCPeerConnection !== 'undefined'; }
 function newPeerConnection() {
   if (!realCallSupported()) return null;
@@ -2966,7 +3031,7 @@ function startIncomingCallListener() {
       }
       docs.forEach(function (doc) {
         if (!doc || doc._id === incomingCallShown) return;
-        if (realCall) return; /* already in a call — the caller keeps ringing */
+        if (realCall || realGroupCall) return; /* already in a call — the caller keeps ringing */
         incomingCallShown = doc._id;
         showIncomingRealCall(doc);
       });
@@ -3057,6 +3122,524 @@ function acceptRealCall(callId, type) {
     showRealCallScreen(call, 'Connecting…');
   }).catch(function (err) {
     showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+  });
+}
+/* ---------- REAL GROUP CALLS (mesh WebRTC over Firestore) ----------
+   One peer connection per pair of members (mesh), signalled through
+   groupCalls/{groupCallId} + pairs/{pairId} + candidates (firebase.js).
+   Signalling model (see docs/GROUP_CALLS.md):
+   - The caller (host) creates the groupCalls doc with status 'ringing'
+     and members { uid: 'ringing' | 'joined' | 'declined' | 'left' }.
+   - Every other member gets an incoming group-call prompt via
+     listenForIncomingGroupCalls. Accept joins the mesh; Decline marks
+     them declined and the call carries on without them.
+   - Offerer rule: for a pair, the member with the lexicographically
+     LARGER uid creates the offer, once both members are 'joined'.
+     The other side answers any offer addressed to it. Each pair gets
+     exactly one offer, no race.
+   - The host's End ends the call for everyone (status 'ended'); a
+     member leaving marks themselves 'left', closes their pcs, and the
+     rest continue. Max 5 participants including the caller.
+   - The same ICE config as the 1:1 calls (STUN + OpenRelay TURN),
+     the same 15s media-connect timeout per peer, and the same
+     playRemoteMedia for remote streams. */
+var GROUP_CALL_MAX = 5;
+
+/* The real UIDs of a group's members other than me. A group has no
+   real members when it is a demo group (participants are demo contacts
+   with no uid). Only real groups get a real mesh call. */
+function realGroupMembers(chat) {
+  if (!chat || !chat.isGroup || !chat.participants) return [];
+  var me = myUid();
+  return chat.participants.filter(function (u) { return u && u !== me; });
+}
+/* Pair doc id: the two uids sorted, so both sides agree on one id. */
+function groupPairId(a, b) { return 'pair_' + [a, b].sort().join('_'); }
+/* Offerer rule (pure, unit-tested): the larger uid offers. */
+function groupOffererFor(a, b) { return a > b ? a : b; }
+function groupPeerName(uid) {
+  if (!uid) return 'Member';
+  if (uid === myUid()) return state.user ? state.user.name : 'You';
+  var p = realUserCache[uid];
+  if (p && p.displayName) return p.displayName;
+  return uid.length > 10 ? uid.slice(0, 10) : uid;
+}
+function resolveGroupPeerNames(uids) {
+  if (!window.KsriFirebase) return;
+  (uids || []).forEach(function (uid) {
+    if (!uid || realUserCache[uid]) return;
+    window.KsriFirebase.getUserProfile(uid).then(function (p) {
+      if (!p) return;
+      realUserCache[uid] = p;
+      renderGroupCallScreen();
+    }).catch(function () { /* name stays a short id */ });
+  });
+}
+function logGroupCallHistory(name, type, dir, durSeconds) {
+  var chat = state.chats.find(function (c) { return c.name === name; });
+  var dur = durSeconds > 2
+    ? ('0' + Math.floor(durSeconds / 60)).slice(-2) + ':' + ('0' + (durSeconds % 60)).slice(-2)
+    : 'Missed';
+  state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#25D366', type: type, dir: dir, time: Date.now(), duration: dir === 'missed' ? 'Missed' : dur });
+  save(); renderCalls();
+}
+
+function startRealGroupCall(chat, type) {
+  if (!chat || !chat.real || !chat.isGroup) return;
+  var others = realGroupMembers(chat);
+  if (!others.length) { startCall(chat.name, type, { group: true }); return; }
+  if (realGroupCall || realCall) { toast('You are already in a call.'); return; }
+  if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
+  var me = myUid(); if (!me) return;
+  var participants = [me].concat(others).slice(0, GROUP_CALL_MAX);
+  if (participants.length < 2) { toast('This group has no other members to call.'); return; }
+  /* Get the microphone/camera FIRST: if permission is denied the call
+     must not start at all — showing "Calling…" with no media was the
+     old 1:1 failure. */
+  requestMedia(type === 'video' ? 'both' : 'audio').then(function (stream) {
+    return window.KsriFirebase.createGroupCall({
+      participants: participants, groupChatId: chat.id,
+      groupName: chat.name, type: type
+    }).then(function (groupCallId) {
+      var members = {};
+      participants.forEach(function (u) { members[u] = (u === me) ? 'joined' : 'ringing'; });
+      realGroupCall = {
+        groupCallId: groupCallId, chatId: chat.id, groupName: chat.name,
+        type: type, participants: participants, members: members,
+        peers: {}, localStream: stream, unsubs: [], role: 'host',
+        connected: false, ended: false, remoteEnded: false,
+        ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
+      };
+      resolveGroupPeerNames(participants);
+      showGroupCallScreen();
+      startRingtone('ringback');
+      startGroupCallRingTimeout();
+      attachGroupCallListeners();
+    }).catch(function (e) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      toast('Could not start the group call. ' + plainError(e));
+    });
+  }).catch(function (err) {
+    showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+  });
+}
+
+/* The host rings for up to 45s (same as the 1:1 ring timer): if nobody
+   joins, the call ends with "No answer" instead of ringing forever.
+   The timer clears the moment the first member joins. */
+function startGroupCallRingTimeout() {
+  clearGroupCallRingTimeout();
+  var call = realGroupCall; if (!call) return;
+  call.ringTimeout = setTimeout(function () {
+    if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    var othersJoined = call.participants.some(function (u) {
+      return u !== myUid() && realGroupCall.members[u] === 'joined';
+    });
+    if (othersJoined) return;
+    if (window.KsriFirebase) window.KsriFirebase.endGroupCall(call.groupCallId).catch(function () { /* best effort */ });
+    endGroupCallLocal('no-answer');
+    toast('No answer. Nobody joined the group call.');
+  }, ringTimeoutMs());
+}
+function clearGroupCallRingTimeout() {
+  var call = realGroupCall;
+  if (call && call.ringTimeout) { try { clearTimeout(call.ringTimeout); } catch (e) { /* ignore */ } call.ringTimeout = null; }
+}
+
+function attachGroupCallListeners() {
+  var call = realGroupCall; if (!call || !window.KsriFirebase) return;
+  var F = window.KsriFirebase;
+  call.unsubs.push(F.listenToGroupCall(call.groupCallId, function (data, err) {
+    if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    if (err) { endGroupCallLocal('failed'); toast('Group call failed: ' + plainError(err)); return; }
+    if (!data) return;
+    if (data.status === 'ended') { endGroupCallLocal('remote-ended'); return; }
+    if (data.members) {
+      var changed = false;
+      Object.keys(data.members).forEach(function (uid) {
+        var prev = realGroupCall.members[uid];
+        realGroupCall.members[uid] = data.members[uid];
+        if (data.members[uid] !== prev) changed = true;
+        if (data.members[uid] === 'left' && prev !== 'left') closeGroupPeer(uid);
+      });
+      var anyoneJoined = call.participants.some(function (u) { return u !== myUid() && realGroupCall.members[u] === 'joined'; });
+      if (anyoneJoined) clearGroupCallRingTimeout();
+      /* Always (re)check for pairs: a joiner who already marked
+         themselves 'joined' locally gets a first snapshot identical
+         to local state — no "change", but the offer still has to be
+         made. maybeCreateGroupPairs is idempotent (guarded by
+         peers[] and pairDocs[]), so running it on every snapshot
+         cannot double-offer. */
+      maybeCreateGroupPairs();
+      if (changed) { resolveGroupPeerNames(call.participants); renderGroupCallScreen(); }
+    }
+  }));
+  call.unsubs.push(F.listenToGroupPairs(call.groupCallId, function (pairs) {
+    if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    (pairs || []).forEach(function (doc) { handleGroupPairDoc(doc); });
+  }));
+}
+
+/* Offerer side: for every other member who has joined, if I am the
+   larger uid I create the pc + offer and write the pair doc. The
+   smaller uid only answers (see handleGroupPairDoc) — so each pair
+   gets exactly one offer. */
+function maybeCreateGroupPairs() {
+  var call = realGroupCall; if (!call || !window.KsriFirebase) return;
+  var me = myUid(); if (!me) return;
+  call.participants.forEach(function (peerUid) {
+    if (peerUid === me) return;
+    if (call.members[peerUid] !== 'joined') return;
+    if (call.peers[peerUid]) return;
+    if (call.pairDocs[groupPairId(me, peerUid)]) return;
+    if (groupOffererFor(me, peerUid) !== me) return;
+    var peer = ensureGroupPeer(peerUid);
+    if (!peer) return;
+    peer.pc.createOffer().then(function (offer) {
+      return peer.pc.setLocalDescription(offer).then(function () { return offer; });
+    }).then(function (offer) {
+      if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+      return window.KsriFirebase.createGroupPair(call.groupCallId, groupPairId(me, peerUid), me, peerUid, offer);
+    }).catch(function () { /* best effort — the pair may arrive from the other side */ });
+  });
+}
+
+/* One peer connection per pair (mesh). Same ICE config as the 1:1
+   calls (STUN + OpenRelay TURN), same per-peer 15s media timeout. */
+function ensureGroupPeer(peerUid) {
+  var call = realGroupCall; if (!call) return null;
+  if (call.peers[peerUid]) return call.peers[peerUid];
+  var pc = newPeerConnection();
+  if (!pc) { toastError('Calling is not supported in this WebView — use the installed app.'); return null; }
+  var peer = { pc: pc, remoteStream: null, connected: false, failed: false, seenCandidates: {}, candUnsub: null, timeout: null, offerHandled: false, answerApplied: false };
+  call.peers[peerUid] = peer;
+  if (call.localStream) call.localStream.getTracks().forEach(function (t) { try { pc.addTrack(t, call.localStream); } catch (e) { /* old WebView */ } });
+  var pairId = groupPairId(myUid(), peerUid);
+  pc.onicecandidate = function (e) {
+    if (e && e.candidate && window.KsriFirebase) {
+      window.KsriFirebase.sendGroupPairCandidate(call.groupCallId, pairId, e.candidate).catch(function () { /* best effort */ });
+    }
+  };
+  pc.ontrack = function (e) {
+    var stream = (e && e.streams && e.streams[0]) || null;
+    if (!stream) return;
+    peer.remoteStream = stream;
+    playRemoteMedia($('group-tile-video-' + peerUid), stream);
+    playRemoteMedia($('group-tile-audio-' + peerUid), stream);
+  };
+  pc.onconnectionstatechange = function () {
+    if (!pc || !realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    if (pc.connectionState === 'connected') {
+      peer.connected = true;
+      if (peer.timeout) { clearTimeout(peer.timeout); peer.timeout = null; }
+      if (!call.connected) { call.connected = true; call.startedAt = Date.now(); startCallTimer(); stopRingtone(); }
+      renderGroupCallScreen();
+      return;
+    }
+    if (pc.connectionState === 'failed' || (pc.connectionState === 'disconnected' && !peer.connected)) {
+      peer.failed = true;
+      renderGroupCallScreen();
+      checkGroupMediaFailed();
+    }
+  };
+  /* Per-peer media timeout (same 15s pattern as the 1:1 calls): ICE
+     never connecting must not leave a "Connecting…" tile forever.
+     Unlike the 1:1 call, one dead peer does NOT end the call — the
+     rest of the group carries on. */
+  peer.timeout = setTimeout(function () {
+    if (peer.connected || peer.failed) return;
+    peer.failed = true;
+    renderGroupCallScreen();
+    checkGroupMediaFailed();
+  }, mediaConnectTimeoutMs());
+  if (window.KsriFirebase) {
+    peer.candUnsub = window.KsriFirebase.listenToGroupPairCandidates(call.groupCallId, pairId, function (docs) {
+      if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+      (docs || []).forEach(function (d) {
+        if (!d || d.from === myUid() || peer.seenCandidates[d._id]) return;
+        peer.seenCandidates[d._id] = true;
+        try {
+          var p = pc.addIceCandidate(d.candidate);
+          if (p && p.catch) p.catch(function () { /* stale candidate — ignore */ });
+        } catch (e) { /* ignore */ }
+      });
+    });
+  }
+  return peer;
+}
+
+/* Pair-doc side: answer an offer addressed to me, or apply the answer
+   to my own offer. Pairs between two other members are ignored. */
+function handleGroupPairDoc(doc) {
+  var call = realGroupCall; if (!call || !doc) return;
+  var me = myUid(); if (!me) return;
+  if (doc.from !== me && doc.to !== me) return;
+  var pairId = doc._id || groupPairId(doc.from, doc.to);
+  var peerUid = doc.from === me ? doc.to : doc.from;
+  call.pairDocs[pairId] = doc;
+  if (doc.to === me && doc.offer) {
+    var peer = ensureGroupPeer(peerUid);
+    if (!peer || peer.offerHandled) return;
+    peer.offerHandled = true;
+    peer.pc.setRemoteDescription(doc.offer).then(function () {
+      return peer.pc.createAnswer();
+    }).then(function (answer) {
+      return peer.pc.setLocalDescription(answer).then(function () { return answer; });
+    }).then(function (answer) {
+      if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+      return window.KsriFirebase.answerGroupPair(call.groupCallId, pairId, answer);
+    }).catch(function () { /* best effort */ });
+    return;
+  }
+  if (doc.from === me && doc.answer) {
+    var mine = call.peers[peerUid];
+    if (!mine || mine.answerApplied) return;
+    mine.answerApplied = true;
+    mine.pc.setRemoteDescription(doc.answer).catch(function () { /* stale answer */ });
+  }
+}
+
+function closeGroupPeer(uid, call) {
+  call = call || realGroupCall; if (!call) return;
+  var peer = call.peers[uid]; if (!peer) return;
+  delete call.peers[uid];
+  if (peer.timeout) { try { clearTimeout(peer.timeout); } catch (e) { /* ignore */ } }
+  if (peer.candUnsub) { try { peer.candUnsub(); } catch (e) { /* ignore */ } }
+  if (peer.pc) { try { peer.pc.close(); } catch (e) { /* ignore */ } }
+}
+
+/* If every attempted peer failed and none connected, say so once —
+   the call itself stays up (a late member can still join). */
+function checkGroupMediaFailed() {
+  var call = realGroupCall; if (!call || call.mediaFailedToastShown) return;
+  var peers = Object.keys(call.peers).map(function (u) { return call.peers[u]; });
+  if (!peers.length) return;
+  var anyConnected = peers.some(function (p) { return p.connected; });
+  var allFailed = peers.every(function (p) { return p.failed; });
+  if (allFailed && !anyConnected) {
+    call.mediaFailedToastShown = true;
+    toast('Could not connect to anyone in the group. Check your connection and try again.');
+  }
+}
+
+/* ---------- GROUP CALL SCREEN ---------- */
+function showGroupCallScreen() {
+  var call = realGroupCall; if (!call) return;
+  var cs = $('call-screen');
+  callSeconds = 0;
+  var isVideo = call.type === 'video';
+  cs.innerHTML = '<h2 style="margin-top:6px">👥 ' + esc(call.groupName) + '</h2>' +
+    '<div class="muted" style="color:#cfe8d8">' + (isVideo ? '🎥 Video conference' : '📞 Voice conference') + ' · real group call</div>' +
+    '<div class="call-timer" id="call-timer">Ringing…</div>' +
+    '<div id="group-call-count" class="muted" style="color:#cfe8d8"></div>' +
+    '<div class="group-tiles" id="group-tiles"></div>' +
+    '<div class="call-controls">' +
+    '<button class="call-ctrl" id="group-mute-btn" onclick="toggleGroupCallMute(this)">🔇<small>Mute</small></button>' +
+    (isVideo ? '<button class="call-ctrl" id="group-video-btn" onclick="toggleGroupCallVideo(this)">🎥<small>Video</small></button>' : '') +
+    '<button class="call-ctrl end" onclick="endGroupCall()">📞<small>End</small></button></div>';
+  cs.classList.remove('hidden');
+  renderGroupCallScreen();
+}
+function groupTileHtml(uid, name, isVideo, memberState, isLocal) {
+  var call = realGroupCall;
+  var peer = (!isLocal && call) ? call.peers[uid] : null;
+  var stateText = '';
+  if (memberState === 'ringing') stateText = 'Ringing…';
+  else if (memberState === 'declined') stateText = 'Declined';
+  else if (memberState === 'joined' && peer && peer.failed) stateText = 'Couldn\'t connect';
+  else if (memberState === 'joined' && peer && !peer.connected) stateText = 'Connecting…';
+  var media = '';
+  if (isVideo && memberState === 'joined') {
+    media = isLocal
+      ? '<video id="group-local-video" class="group-tile-video" autoplay muted playsinline></video>'
+      : '<video id="group-tile-video-' + uid + '" class="group-tile-video" autoplay playsinline></video>';
+  } else if (!isVideo && memberState === 'joined' && !isLocal) {
+    media = '<audio id="group-tile-audio-' + uid + '" autoplay></audio>';
+  }
+  var showAvatar = !(isVideo && memberState === 'joined');
+  return '<div class="participant-tile' + (memberState === 'declined' ? ' group-tile-dim' : '') + '">' +
+    (showAvatar ? '<div class="avatar" style="background:' + (isLocal ? '#25D366' : '#29B6F6') + '">' + esc(initials(name)) + '</div>' : '') +
+    media +
+    '<div class="group-tile-name">' + esc(name) + (isLocal ? ' (you)' : '') + '</div>' +
+    (stateText ? '<div class="group-tile-state">' + esc(stateText) + '</div>' : '') +
+    '</div>';
+}
+function renderGroupCallScreen() {
+  var call = realGroupCall; if (!call) return;
+  var tiles = $('group-tiles'); if (!tiles) return;
+  var me = myUid();
+  var isVideo = call.type === 'video';
+  var joined = call.participants.filter(function (u) { return call.members[u] === 'joined'; }).length;
+  var count = $('group-call-count');
+  if (count) count.textContent = joined + ' of ' + call.participants.length + ' in the call';
+  var status = $('call-timer');
+  if (status && !call.connected) status.textContent = joined > 1 ? 'Connected' : 'Ringing…';
+  var html = groupTileHtml('me', state.user ? state.user.name : 'You', isVideo, 'joined', true);
+  call.participants.forEach(function (uid) {
+    if (uid === me) return;
+    var st = call.members[uid] || 'ringing';
+    if (st === 'left') return; /* their tile disappears when they leave */
+    html += groupTileHtml(uid, groupPeerName(uid), isVideo, st, false);
+  });
+  tiles.innerHTML = html;
+  /* Rebuilding the tiles destroys the old video/audio elements, so
+     every live stream is re-attached (with an explicit play — see
+     playRemoteMedia). */
+  if (isVideo) {
+    var lv = $('group-local-video');
+    if (lv && call.localStream) lv.srcObject = call.localStream;
+  }
+  Object.keys(call.peers).forEach(function (uid) {
+    var peer = call.peers[uid];
+    if (!peer || !peer.remoteStream) return;
+    playRemoteMedia($('group-tile-video-' + uid), peer.remoteStream);
+    playRemoteMedia($('group-tile-audio-' + uid), peer.remoteStream);
+  });
+}
+function toggleGroupCallMute(btn) {
+  var call = realGroupCall; if (!call || !call.localStream) return;
+  var muted = false;
+  call.localStream.getAudioTracks().forEach(function (t) { t.enabled = !t.enabled; muted = !t.enabled; });
+  if (btn) btn.classList.toggle('active', muted);
+}
+function toggleGroupCallVideo(btn) {
+  var call = realGroupCall; if (!call || !call.localStream) return;
+  var off = false;
+  call.localStream.getVideoTracks().forEach(function (t) { t.enabled = !t.enabled; off = !t.enabled; });
+  if (btn) btn.classList.toggle('active', off);
+}
+
+/* Host ends for everyone (status 'ended'); a member just leaves
+   (their own state 'left') and the rest continue. */
+function endGroupCall() {
+  var call = realGroupCall; if (!call) return;
+  stopRingtone();
+  if (call.role === 'host' && window.KsriFirebase) {
+    window.KsriFirebase.endGroupCall(call.groupCallId).catch(function () { /* best effort */ });
+  } else if (window.KsriFirebase) {
+    window.KsriFirebase.updateGroupCallMember(call.groupCallId, myUid(), 'left').catch(function () { /* best effort */ });
+  }
+  endGroupCallLocal('ended');
+}
+function endGroupCallLocal(reason) {
+  var call = realGroupCall; if (!call) return;
+  stopRingtone();
+  clearGroupCallRingTimeout();
+  realGroupCall = null;
+  clearInterval(callTimerInt);
+  (call.unsubs || []).forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
+  Object.keys(call.peers || {}).forEach(function (uid) { closeGroupPeer(uid, call); });
+  if (call.localStream) { try { call.localStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
+  var cs = $('call-screen');
+  if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+  var dur = call.startedAt ? Math.floor((Date.now() - call.startedAt) / 1000) : 0;
+  if (reason === 'no-answer') logGroupCallHistory(call.groupName, call.type, 'missed', 0);
+  else logGroupCallHistory(call.groupName, call.type, call.role === 'host' ? 'outgoing' : 'incoming', dur);
+}
+
+/* ---------- INCOMING GROUP CALLS ---------- */
+function startIncomingGroupCallListener() {
+  stopIncomingGroupCallListener();
+  if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user) return;
+  try {
+    incomingGroupCallUnsub = window.KsriFirebase.listenForIncomingGroupCalls(function (docs, err) {
+      if (err || !docs) return;
+      var me = myUid();
+      /* The host ended the call before we answered: the ringing doc
+         left the list while its prompt was still on screen. */
+      if (incomingGroupCallShown && !docs.some(function (d) { return d && d._id === incomingGroupCallShown; })) {
+        var gone = incomingGroupCallDoc;
+        dismissIncomingGroupCall();
+        if (gone) logGroupCallHistory(gone.groupName || 'Group', gone.type || 'voice', 'missed', 0);
+        return;
+      }
+      docs.forEach(function (doc) {
+        if (!doc || doc._id === incomingGroupCallShown) return;
+        if (doc.hostUid === me) return; /* my own call, echoed back */
+        if (!doc.members || doc.members[me] !== 'ringing') return;
+        if (realGroupCall || realCall) {
+          /* Already in a call: decline quietly so the host sees it. */
+          window.KsriFirebase.updateGroupCallMember(doc._id, me, 'declined').catch(function () { /* best effort */ });
+          return;
+        }
+        incomingGroupCallShown = doc._id;
+        showIncomingGroupCall(doc);
+      });
+    });
+  } catch (e) { /* best effort */ }
+}
+function stopIncomingGroupCallListener() {
+  if (incomingGroupCallUnsub) { try { incomingGroupCallUnsub(); } catch (e) { /* ignore */ } incomingGroupCallUnsub = null; }
+  if (incomingGroupRingTimeout) { clearTimeout(incomingGroupRingTimeout); incomingGroupRingTimeout = null; }
+}
+function dismissIncomingGroupCall() {
+  stopRingtone();
+  incomingGroupCallShown = null;
+  incomingGroupCallDoc = null;
+  if (incomingGroupRingTimeout) { clearTimeout(incomingGroupRingTimeout); incomingGroupRingTimeout = null; }
+  var cs = $('call-screen');
+  if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+}
+function showIncomingGroupCall(doc) {
+  incomingGroupCallDoc = doc;
+  var cs = $('call-screen');
+  cs.innerHTML = '<div class="avatar" style="background:#25D366">👥</div>' +
+    '<h2 style="margin-top:14px">' + esc(doc.groupName || 'Group') + '</h2>' +
+    '<div style="color:#cfe8d8">👥 Incoming group ' + (doc.type === 'video' ? 'video' : 'voice') + ' call…</div>' +
+    '<div class="muted small" style="color:#cfe8d8">from <span id="incoming-group-host">' + esc(groupPeerName(doc.hostUid)) + '</span> · ' + (doc.participants ? doc.participants.length : 0) + ' members</div>' +
+    '<div class="call-controls"><button class="call-ctrl end" onclick="declineGroupCall()">✕<small>Decline</small></button>' +
+    '<button class="call-ctrl" style="background:#25D366" onclick="acceptGroupCall()">📞<small>Join</small></button></div>';
+  cs.classList.remove('hidden');
+  startRingtone('incoming');
+  /* Unanswered for 45s: stop ringing, mark declined (so the host
+     sees it) and log it as Missed instead of ringing forever. */
+  if (incomingGroupRingTimeout) clearTimeout(incomingGroupRingTimeout);
+  incomingGroupRingTimeout = setTimeout(function () {
+    if (incomingGroupCallShown === doc._id) declineGroupCall(true);
+  }, incomingRingTimeoutMs());
+  /* The host's name loads async — update the prompt when it lands. */
+  if (window.KsriFirebase) {
+    window.KsriFirebase.getUserProfile(doc.hostUid).then(function (p) {
+      if (!p) return;
+      realUserCache[doc.hostUid] = p;
+      var el = $('incoming-group-host');
+      if (el && incomingGroupCallShown === doc._id) el.textContent = p.displayName || doc.hostUid;
+    }).catch(function () { /* name stays a short id */ });
+  }
+}
+function declineGroupCall(silent) {
+  var doc = incomingGroupCallDoc;
+  dismissIncomingGroupCall();
+  if (doc && window.KsriFirebase) window.KsriFirebase.updateGroupCallMember(doc._id, myUid(), 'declined').catch(function () { /* best effort */ });
+  if (doc) logGroupCallHistory(doc.groupName || 'Group', doc.type || 'voice', 'missed', 0);
+  if (!silent) toast('Group call declined');
+}
+function acceptGroupCall() {
+  var doc = incomingGroupCallDoc;
+  if (!doc) return;
+  dismissIncomingGroupCall();
+  joinGroupCall(doc);
+}
+function joinGroupCall(doc) {
+  if (!doc) return;
+  if (realGroupCall || realCall) { toast('You are already in a call.'); return; }
+  if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
+  var me = myUid(); if (!me) return;
+  requestMedia(doc.type === 'video' ? 'both' : 'audio').then(function (stream) {
+    realGroupCall = {
+      groupCallId: doc._id, chatId: doc.groupChatId || null, groupName: doc.groupName || 'Group',
+      type: doc.type || 'voice', participants: doc.participants || [me],
+      members: doc.members || {}, peers: {}, localStream: stream, unsubs: [],
+      role: 'member', connected: false, ended: false, remoteEnded: false,
+      ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
+    };
+    realGroupCall.members[me] = 'joined';
+    window.KsriFirebase.updateGroupCallMember(doc._id, me, 'joined').catch(function () { /* best effort */ });
+    resolveGroupPeerNames(realGroupCall.participants);
+    showGroupCallScreen();
+    attachGroupCallListeners();
+  }).catch(function (err) {
+    showMediaDenied(doc.type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
   });
 }
 function simulateIncomingCall() {
@@ -4199,6 +4782,7 @@ document.addEventListener('DOMContentLoaded', function () {
 try {
   var KSRI_HANDLERS = {
     acceptCall: acceptCall,
+    acceptGroupCall: acceptGroupCall,
     acceptRealCall: acceptRealCall,
     addMember: addMember,
     addNote: addNote,
@@ -4227,6 +4811,7 @@ try {
     createGroupFlow: createGroupFlow,
     cycleAvatarColor: cycleAvatarColor,
     declineCall: declineCall,
+    declineGroupCall: declineGroupCall,
     declineRealCall: declineRealCall,
     deleteChat: deleteChat,
     deleteEvent: deleteEvent,
@@ -4234,12 +4819,14 @@ try {
     deleteNote: deleteNote,
     deleteTodo: deleteTodo,
     dismissIncomingRealCall: dismissIncomingRealCall,
+    dismissIncomingGroupCall: dismissIncomingGroupCall,
     dismissReminder: dismissReminder,
     doForward: doForward,
     doTranslate: doTranslate,
     editMessage: editMessage,
     editMyProfile: editMyProfile,
     endCall: endCall,
+    endGroupCall: endGroupCall,
     endRealCall: endRealCall,
     enterDemoMode: enterDemoMode,
     estimateDataUrlBytes: estimateDataUrlBytes,
@@ -4254,8 +4841,12 @@ try {
     getChat: getChat,
     getShareSupport: getShareSupport,
     goToToday: goToToday,
+    groupOffererFor: groupOffererFor,
+    groupPairId: groupPairId,
+    groupPeerName: groupPeerName,
     importBackup: importBackup,
     insertEmoji: insertEmoji,
+    joinGroupCall: joinGroupCall,
     ksriConfirmYes: ksriConfirmYes,
     lockAllChats: lockAllChats,
     logout: logout,
@@ -4290,9 +4881,11 @@ try {
     primeAudio: primeAudio,
     quickSchedule: quickSchedule,
     reactToMessage: reactToMessage,
+    realGroupMembers: realGroupMembers,
     remindMessage: remindMessage,
     removeMember: removeMember,
     renderChats: renderChats,
+    renderGroupCallScreen: renderGroupCallScreen,
     renderMessages: renderMessages,
     replyToStatus: replyToStatus,
     requestNotificationPermission: requestNotificationPermission,
@@ -4335,6 +4928,7 @@ try {
     setTodoChatFilter: setTodoChatFilter,
     setTodoFilter: setTodoFilter,
     setWallpaper: setWallpaper,
+    showGroupCallScreen: showGroupCallScreen,
     showStep: showStep,
     signInEmailPasswordFlow: signInEmailPasswordFlow,
     signInWithGoogleFlow: signInWithGoogleFlow,
@@ -4345,17 +4939,22 @@ try {
     startCall: startCall,
     startCallPrompt: startCallPrompt,
     startChatCall: startChatCall,
+    startChatGroupCall: startChatGroupCall,
+    startChatGroupCallPrompt: startChatGroupCallPrompt,
     startChatScreenShare: startChatScreenShare,
     startChatWith: startChatWith,
     startDemoScreenShare: startDemoScreenShare,
     startGroupCall: startGroupCall,
+    startIncomingGroupCallListener: startIncomingGroupCallListener,
     startRealCall: startRealCall,
+    startRealGroupCall: startRealGroupCall,
     startRealChatWith: startRealChatWith,
     startRealScreenShare: startRealScreenShare,
     startRingtone: startRingtone,
     startScreenShareCallPrompt: startScreenShareCallPrompt,
     startVoiceNote: startVoiceNote,
     stopScreenShare: stopScreenShare,
+    stopIncomingGroupCallListener: stopIncomingGroupCallListener,
     stopRealScreenShare: stopRealScreenShare,
     stopRingtone: stopRingtone,
     stopVoiceNote: stopVoiceNote,
@@ -4368,6 +4967,8 @@ try {
     toggleAutoSaveAttachments: toggleAutoSaveAttachments,
     toggleCallMute: toggleCallMute,
     toggleCallVideo: toggleCallVideo,
+    toggleGroupCallMute: toggleGroupCallMute,
+    toggleGroupCallVideo: toggleGroupCallVideo,
     toggleEmojiPicker: toggleEmojiPicker,
     toggleFollowChannel: toggleFollowChannel,
     toggleGlobalSearch: toggleGlobalSearch,

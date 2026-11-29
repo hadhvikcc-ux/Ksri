@@ -221,6 +221,12 @@ body.dark .share-demo-tag{color:var(--green)}
 .participant-tile{background:rgba(0,0,0,.35); border-radius:12px; padding:10px; width:96px; display:flex; flex-direction:column; align-items:center; gap:6px; color:#fff}
 .participant-tile .avatar{width:44px; height:44px; font-size:16px}
 .participant-tile.sharing{outline:3px solid var(--green)}
+/* Real group call tiles: remote video fills the tile, name + state
+   sit under it; a declined member's tile is dimmed. */
+.group-tile-video{width:96px; height:96px; border-radius:12px; background:#000; object-fit:cover}
+.group-tile-name{font-size:12px; font-weight:600; text-align:center; word-break:break-word}
+.group-tile-state{font-size:11px; color:#cfe8d8; text-align:center}
+.group-tile-dim{opacity:.55}
 .call-ctrl.active{background:var(--green)}
 /* Calendar + Tasks planner */
 .planner-head{display:flex; justify-content:space-between; align-items:center; padding:14px 14px 0; gap:8px}
