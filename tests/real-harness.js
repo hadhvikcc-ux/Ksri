@@ -667,6 +667,129 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.endRealCall();
   await sleep(10);
 
+  // ---- Native screen sharing (MediaProjection plugin) ----
+  // No plugin on this device: Share must say so plainly and never
+  // pretend to share (the old "unavailable" behaviour, unchanged).
+  delete ctx.navigator.mediaDevices.getDisplayMedia;
+  check('no plugin -> screen sharing unsupported', ctx.getShareSupport().supported === false);
+  ctx.startCall('Friend', 'video');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  ctx.startRealScreenShare();
+  await sleep(10);
+  check('no plugin -> share toasts the plain reason', (els['toast'].textContent || '').indexOf('not available') !== -1);
+  check('no plugin -> call is not sharing', ctx.realCall && ctx.realCall.sharingScreen === false);
+  ctx.endRealCall();
+  await sleep(10);
+  // With the plugin: consent -> frames -> canvas track replaces the
+  // camera track; stopping the track releases the native capture.
+  const canvasDraws = [];
+  const canvasTrack = {
+    kind: 'video', stopped: false,
+    stop() { this.stopped = true; }
+  };
+  const fakeCanvasStream = {
+    getTracks: () => [canvasTrack],
+    getVideoTracks: () => [canvasTrack],
+    requestFrameCalls: 0,
+    requestFrame() { this.requestFrameCalls++; }
+  };
+  const fakeCanvas = {
+    width: 0, height: 0,
+    getContext: () => ({ drawImage: (img, x, y, w, h) => { canvasDraws.push([img, w, h]); } }),
+    captureStream: () => fakeCanvasStream
+  };
+  const origCreateElement = ctx.document.createElement;
+  ctx.document.createElement = (tag) => (tag === 'canvas' ? fakeCanvas : origCreateElement(tag));
+  ctx.Image = function () { this._src = ''; this.onload = null; };
+  Object.defineProperty(ctx.Image.prototype, 'src', {
+    set(v) { this._src = v; const self = this; setTimeout(() => { if (self.onload) self.onload(); }, 0); },
+    get() { return this._src; }
+  });
+  const nativePlugin = {
+    startCaptureCalls: [],
+    stopCaptureCalls: 0,
+    listeners: {},
+    startCapture: (opts) => { nativePlugin.startCaptureCalls.push(opts); return Promise.resolve({ width: 640, height: 360 }); },
+    stopCapture: () => { nativePlugin.stopCaptureCalls++; return Promise.resolve(); },
+    addListener: (event, cb) => {
+      nativePlugin.listeners[event] = nativePlugin.listeners[event] || [];
+      nativePlugin.listeners[event].push(cb);
+      return Promise.resolve({ remove: () => {
+        const arr = nativePlugin.listeners[event] || [];
+        const i = arr.indexOf(cb); if (i !== -1) arr.splice(i, 1);
+      } });
+    }
+  };
+  ctx.Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: {},
+    registerPlugin: (name) => (name === 'KsriScreenShare' ? nativePlugin : null)
+  };
+  // The web picker is back too: the native path must win over it.
+  ctx.navigator.mediaDevices.getDisplayMedia = () => { gdmCalls++; return Promise.resolve(screenStream); };
+  check('plugin present -> screen sharing supported', ctx.getShareSupport().supported === true);
+  check('plugin present -> native support flagged', ctx.getShareSupport().native === true);
+  const gdmBeforeNative = gdmCalls;
+  const replacedBefore = videoSender.replaced.length;
+  ctx.startCall('Friend', 'video');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  // A new call gets a fresh sender carrying the camera track; the
+  // harness reuses one fake sender, and the web section above left
+  // it pointing at the (stopped) shared screen after ending its call
+  // mid-share — reset it, as a real new peer connection would have.
+  videoSender.track = fakeTrack;
+  ctx.toggleRealCallScreenShare();
+  await sleep(10);
+  check('native share asked the plugin (640px, 12fps)', nativePlugin.startCaptureCalls.length === 1 && nativePlugin.startCaptureCalls[0].maxWidth === 640 && nativePlugin.startCaptureCalls[0].fps === 12);
+  check('native share did not use the web picker', gdmCalls === gdmBeforeNative);
+  check('native share replaced the camera track with the canvas track', videoSender.replaced[replacedBefore] === canvasTrack);
+  check('native call marked as sharing', ctx.realCall && ctx.realCall.sharingScreen === true);
+  check('local preview shows the canvas stream', els['local-video'].srcObject === fakeCanvasStream);
+  // A frame from the plugin paints onto the canvas and becomes a
+  // video frame (requestFrame, one per JPEG).
+  nativePlugin.listeners.screenFrame[0]({ data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' });
+  await sleep(10);
+  check('plugin frame painted onto the canvas', canvasDraws.length === 1 && canvasDraws[0][1] === 640 && canvasDraws[0][2] === 360);
+  check('painted frame requested as a video frame', fakeCanvasStream.requestFrameCalls === 1);
+  // Stop: camera comes back AND the native capture is released.
+  ctx.toggleRealCallScreenShare();
+  await sleep(10);
+  check('native stop restored the camera track', videoSender.replaced[replacedBefore + 1] === fakeTrack);
+  check('native stop released the plugin', nativePlugin.stopCaptureCalls === 1);
+  check('native stop unsubscribed the frame listener', (nativePlugin.listeners.screenFrame || []).length === 0);
+  check('native call no longer sharing', ctx.realCall && ctx.realCall.sharingScreen === false);
+  check('local preview back to the camera', els['local-video'].srcObject === fakeStream);
+  // Share again, then end the call: the native capture must stop too.
+  ctx.toggleRealCallScreenShare();
+  await sleep(10);
+  const track2 = videoSender.replaced[videoSender.replaced.length - 1];
+  ctx.endRealCall();
+  await sleep(10);
+  check('ending the call stops the native screen track', track2.stopped === true);
+  check('ending the call released the plugin again', nativePlugin.stopCaptureCalls === 2);
+  check('call ended while sharing', ctx.realCall === null);
+  // Consent declined: a plain "cancelled", no sharing, no service.
+  nativePlugin.startCapture = () => Promise.reject(new Error('Screen capture was cancelled.'));
+  ctx.startCall('Friend', 'video');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  ctx.toggleRealCallScreenShare();
+  await sleep(10);
+  check('cancelled consent says so plainly', (els['toast'].textContent || '').indexOf('Screen sharing was cancelled') !== -1);
+  check('cancelled consent never starts sharing', ctx.realCall && ctx.realCall.sharingScreen === false);
+  ctx.endRealCall();
+  await sleep(10);
+  // Clean up the stubs so later sections see the web as before.
+  delete ctx.Capacitor;
+  ctx.nativeScreenSharePluginCache = null;
+  ctx.document.createElement = origCreateElement;
+  delete ctx.Image;
+
   // ---- Photo compression + attach (item 7) ----
   // Size is measured on the STORED string, not decoded bytes:
   // Firestore's limit counts the base64 string, so a photo that

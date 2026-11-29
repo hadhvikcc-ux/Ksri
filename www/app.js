@@ -233,6 +233,7 @@ if (!state.settings) state.settings = {};
 if (state.settings.screenShare === undefined) state.settings.screenShare = true;
 if (state.settings.ringtone === undefined) state.settings.ringtone = true;
 var screenShare = { active: false, demo: false, stream: null, seconds: 0, timerInt: null, sharer: null, isGroup: false, chatName: null };
+var nativeScreenSharePluginCache = null; /* KsriScreenShare plugin proxy, once looked up */
 var calView = (function () { var n = new Date(); return { y: n.getFullYear(), m: n.getMonth(), selected: null }; })();
 var todoFilter = 'all';
 var todoChatFilter = 'all';
@@ -2499,6 +2500,10 @@ function isNativeApp() {
   return false;
 }
 function getShareSupport() {
+  /* Native plugin first: the installed app CAN capture the screen
+     through MediaProjection (plugins/ksri-screen-share) even though
+     the WebView itself has no getDisplayMedia. */
+  if (nativeScreenShareAvailable()) return { supported: true, reason: '', native: true };
   /* One short, plain reason — never the raw API name alone. Android
      WebView has NO screen capture at all (MDN: getDisplayMedia is
      "No support" on WebView Android — it always fails), so on the
@@ -2511,6 +2516,109 @@ function getShareSupport() {
         : 'Real screen sharing is not available in this browser. Use a desktop browser (Chrome or Edge) for real sharing.' };
   }
   return { supported: true, reason: '' };
+}
+/* ---------- NATIVE SCREEN CAPTURE (installed Android app) ----------
+   The WebView has no getDisplayMedia, so the installed app captures
+   the screen through the local KsriScreenShare Capacitor plugin
+   (plugins/ksri-screen-share): MediaProjection consent dialog +
+   mediaProjection foreground service + VirtualDisplay -> ImageReader
+   JPEG frames. The JS side paints the frames onto an offscreen
+   canvas and returns canvas.captureStream(0)'s track, which goes
+   through the SAME replaceTrack path as the web flow. */
+function getNativeScreenSharePlugin() {
+  /* getCapacitorPlugin registers the native plugin with the bridge
+     (cap sync generates the plugin list from package.json). On the
+     web / preview there is no Capacitor, so this is null and the app
+     behaves exactly as before. An older APK built before the plugin
+     was added also returns null — the "unavailable" message stays. */
+  if (nativeScreenSharePluginCache) return nativeScreenSharePluginCache;
+  var p = getCapacitorPlugin('KsriScreenShare');
+  if (p) nativeScreenSharePluginCache = p;
+  return p;
+}
+function nativeScreenShareAvailable() {
+  /* Detect via the plugin's presence, never by user-agent sniffing. */
+  if (!isNativeApp()) return false;
+  var p = getNativeScreenSharePlugin();
+  return !!(p && p.startCapture && p.stopCapture && p.addListener);
+}
+/* One capture source for both call paths: native plugin on the
+   installed app, getDisplayMedia on desktop browsers. Returns a
+   Promise<MediaStream> whose video track is the shared screen. */
+function getScreenCaptureStream() {
+  if (nativeScreenShareAvailable()) return startNativeScreenCapture();
+  if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
+    return navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  }
+  return Promise.reject(new Error('Screen capture is not available on this device.'));
+}
+function startNativeScreenCapture() {
+  var plugin = getNativeScreenSharePlugin();
+  return plugin.startCapture({ maxWidth: 640, quality: 60, fps: 12 }).then(function (res) {
+    var w = (res && res.width) || 640;
+    var h = (res && res.height) || 360;
+    var canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    var ctx2d = canvas.getContext && canvas.getContext('2d');
+    if (!ctx2d || !canvas.captureStream || typeof Image === 'undefined') {
+      try { plugin.stopCapture(); } catch (e) { /* ignore */ }
+      return Promise.reject(new Error('This WebView cannot make a video track from the shared screen.'));
+    }
+    var stream = canvas.captureStream(0);
+    var track = stream.getVideoTracks && stream.getVideoTracks()[0];
+    if (!track) {
+      try { plugin.stopCapture(); } catch (e) { /* ignore */ }
+      return Promise.reject(new Error('Screen sharing did not return a video track.'));
+    }
+    var alive = true;
+    var frameHandle = null;
+    var stoppedHandle = null;
+    try {
+      frameHandle = plugin.addListener('screenFrame', function (ev) {
+        if (!alive || !ev || !ev.data) return;
+        var img = new Image();
+        img.onload = function () {
+          if (!alive) return;
+          try { ctx2d.drawImage(img, 0, 0, w, h); } catch (e) { /* ignore */ }
+          /* captureStream(0) only produces a frame on requestFrame,
+             so each painted JPEG becomes exactly one video frame. */
+          if (stream.requestFrame) { try { stream.requestFrame(); } catch (e) { /* ignore */ } }
+        };
+        img.src = 'data:image/jpeg;base64,' + ev.data;
+      });
+    } catch (e) { /* frames never arrive — the track stays black; stop below */ }
+    try {
+      stoppedHandle = plugin.addListener('captureStopped', function () {
+        /* The projection ended under us (revoked from the system
+           UI, service stopped): end the track the same way the
+           Stop button would. */
+        try { track.stop(); } catch (e) { /* ignore */ }
+      });
+    } catch (e) { /* ignore */ }
+    /* Stopping the track (Stop button, call end, hang-up) MUST
+       release the native capture: remove the listeners and stop the
+       plugin, which stops the foreground service and the
+       MediaProjection. The call paths stop TRACKS, not the stream,
+       so this override is what releases the native side. */
+    var origStop = track.stop.bind(track);
+    track.stop = function () {
+      if (!alive) { try { origStop(); } catch (e) { /* ignore */ } return; }
+      alive = false;
+      removeNativeListener(frameHandle);
+      removeNativeListener(stoppedHandle);
+      try { plugin.stopCapture(); } catch (e) { /* ignore */ }
+      try { origStop(); } catch (e) { /* ignore */ }
+    };
+    return stream;
+  });
+}
+function removeNativeListener(handle) {
+  if (!handle) return;
+  try {
+    /* Capacitor 8 addListener returns a Promise of the handle. */
+    if (handle.then) { handle.then(function (h) { if (h && h.remove) h.remove(); }).catch(function () { /* ignore */ }); }
+    else if (handle.remove) { handle.remove(); }
+  } catch (e) { /* ignore */ }
 }
 /* The setting is off: a 3.5s toast is too easy to miss (it looked
    exactly like "nothing happens" when Share was tapped). Show a modal
@@ -2535,10 +2643,11 @@ function startScreenShare() {
   }
   var support = getShareSupport();
   if (!support.supported) { offerDemoScreenShare(support.reason); return; }
-  var p = navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  var p = getScreenCaptureStream();
   if (p && p.then) {
     p.then(function (stream) { beginRealScreenShare(stream); }).catch(function (err) {
-      var reason = 'Screen sharing was ' + ((err && err.name === 'NotAllowedError') ? 'cancelled / permission denied' : 'unavailable') + (err && err.message ? ' — ' + err.message : '') + '. You can still try the demo simulated share below.';
+      var cancelled = (err && err.name === 'NotAllowedError') || (err && err.message && /cancel/i.test(err.message));
+      var reason = 'Screen sharing was ' + (cancelled ? 'cancelled / permission denied' : 'unavailable') + (err && err.message ? ' — ' + err.message : '') + '. You can still try the demo simulated share below.';
       offerDemoScreenShare(reason);
     });
   } else { offerDemoScreenShare('getDisplayMedia did not return a stream on this device.'); }
@@ -2964,16 +3073,15 @@ function toggleRealCallVideo(btn) {
   if (btn) { btn.style.background = track.enabled ? '' : '#25D366'; btn.innerHTML = '🎥<small>' + (track.enabled ? 'Video' : 'Video off') + '</small>'; }
   toast(track.enabled ? 'Camera on 🎥' : 'Camera off');
 }
-/* ---------- REAL SCREEN SHARING IN A LIVE 1:1 CALL (web) ----------
-   getDisplayMedia gives a screen track, which REPLACES the camera
-   track on the peer connection's video sender (replaceTrack) — the
-   other phone then sees the shared screen instead of the camera, on
-   the same connection, with no re-negotiation. Stopping restores the
-   camera track. This only works where getDisplayMedia exists (a
-   desktop browser): Android WebView has none (MDN: No support), so
-   the Share button there explains that instead — see the pre-call
-   check in startChatScreenShare / startCall. Voice calls have no
-   video sender to replace, so sharing needs a video call. */
+/* ---------- REAL SCREEN SHARING IN A LIVE 1:1 CALL ----------
+   The screen track REPLACES the camera track on the peer
+   connection's video sender (replaceTrack) — the other phone then
+   sees the shared screen instead of the camera, on the same
+   connection, with no re-negotiation. Stopping restores the camera
+   track. The track comes from getScreenCaptureStream(): the native
+   MediaProjection plugin on the installed app, getDisplayMedia on
+   a desktop browser. Voice calls have no video sender to replace,
+   so sharing needs a video call. */
 function realCallVideoSender(call) {
   if (!call || !call.pc || !call.pc.getSenders) return null;
   var senders = call.pc.getSenders();
@@ -2997,8 +3105,8 @@ function startRealScreenShare() {
   if (!support.supported) { toastError(support.reason); return; }
   var sender = realCallVideoSender(call);
   if (!sender) { toastError('This call has no video track to share from.'); return; }
-  navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }).then(function (stream) {
-    /* The call may have ended while the picker was open. */
+  getScreenCaptureStream().then(function (stream) {
+    /* The call may have ended while the picker / consent dialog was open. */
     if (!realCall || realCall !== call || call.ended) {
       try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ }
       return;
@@ -3015,8 +3123,9 @@ function startRealScreenShare() {
     var btn = $('real-share-btn'); if (btn) { btn.style.background = '#25D366'; btn.innerHTML = '🖥️<small>Sharing</small>'; }
     toast('Sharing your screen — the other side can see it now 🖥️');
   }).catch(function (err) {
-    /* A cancelled picker is not an error — just say so briefly. */
-    if (err && err.name === 'NotAllowedError') { toast('Screen sharing was cancelled.'); return; }
+    /* A cancelled picker / consent dialog is not an error — just say
+       so briefly. (The native plugin rejects with "…cancelled.".) */
+    if ((err && err.name === 'NotAllowedError') || (err && err.message && /cancel/i.test(err.message))) { toast('Screen sharing was cancelled.'); return; }
     toastError('Could not start screen sharing: ' + plainError(err));
   });
 }
@@ -4918,6 +5027,8 @@ try {
     forwardMessage: forwardMessage,
     getCapacitorPlugin: getCapacitorPlugin,
     getChat: getChat,
+    getNativeScreenSharePlugin: getNativeScreenSharePlugin,
+    getScreenCaptureStream: getScreenCaptureStream,
     getShareSupport: getShareSupport,
     goToToday: goToToday,
     groupOffererFor: groupOffererFor,
@@ -4935,6 +5046,7 @@ try {
     nextCompressionQuality: nextCompressionQuality,
     onMsgTap: onMsgTap,
     onTypingInput: onTypingInput,
+    nativeScreenShareAvailable: nativeScreenShareAvailable,
     openAppMenu: openAppMenu,
     openChat: openChat,
     openChatInfo: openChatInfo,
@@ -5028,6 +5140,7 @@ try {
     startRealCall: startRealCall,
     startRealGroupCall: startRealGroupCall,
     startRealChatWith: startRealChatWith,
+    startNativeScreenCapture: startNativeScreenCapture,
     startRealScreenShare: startRealScreenShare,
     startRingtone: startRingtone,
     startScreenShareCallPrompt: startScreenShareCallPrompt,

@@ -103,6 +103,64 @@ test('screen sharing in calls', () => {
   assert.match(css, /group-tiles/);
 });
 
+test('native screen sharing: MediaProjection plugin wired, JS seam prefers it', () => {
+  // The plugin package exists and is a Capacitor Android plugin that
+  // `npx cap sync android` discovers from package.json.
+  const pluginRoot = path.join(root, 'plugins', 'ksri-screen-share');
+  const pluginPkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
+  assert.equal(pluginPkg.capacitor.android.src, 'android');
+  assert.equal(pkg.dependencies['ksri-screen-share'], 'file:plugins/ksri-screen-share');
+  const pluginKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'screenshare', 'KsriScreenSharePlugin.kt'), 'utf8');
+  // The CLI discovers plugin classes with this exact regex — the
+  // annotation must precede the class, the package must precede it.
+  assert.match(pluginKt, /^package com\.hadhvik\.ksri\.screenshare/m);
+  assert.match(pluginKt, /@CapacitorPlugin\(name = "KsriScreenShare"\)[\s\S]+?class KsriScreenSharePlugin/);
+  // Consent dialog via the ActivityCallback pattern (Capacitor 8:
+  // startActivityForResult takes the callback method NAME).
+  assert.match(pluginKt, /startActivityForResult\(call, intent, "handleScreenCaptureResult"\)/);
+  assert.match(pluginKt, /@ActivityCallback[\s\S]+?fun handleScreenCaptureResult/);
+  // Service starts BEFORE getMediaProjection (Android 14+ rule).
+  assert.match(pluginKt, /startForegroundService/);
+  assert.match(pluginKt, /notifyListeners\("screenFrame"/);
+  assert.match(pluginKt, /notifyListeners\("captureStopped"/);
+  const serviceKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'screenshare', 'ScreenShareService.kt'), 'utf8');
+  assert.match(serviceKt, /FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION/);
+  assert.match(serviceKt, /getMediaProjection\(resultCode, data\)/);
+  assert.match(serviceKt, /createVirtualDisplay/);
+  assert.match(serviceKt, /ImageReader\.newInstance/);
+  assert.match(serviceKt, /acquireLatestImage/);
+  assert.match(serviceKt, /onTaskRemoved/);
+  const pluginManifest = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(pluginManifest, /FOREGROUND_SERVICE_MEDIA_PROJECTION/);
+  assert.match(pluginManifest, /foregroundServiceType="mediaProjection"/);
+  assert.match(pluginManifest, /ScreenShareService/);
+  const pluginGradle = fs.readFileSync(path.join(pluginRoot, 'android', 'build.gradle'), 'utf8');
+  assert.match(pluginGradle, /implementation project\(':capacitor-android'\)/);
+  // The CI workflow injects the two permissions and triggers on
+  // plugin changes (it is pasted on GitHub by hand — the file in the
+  // repo is the source of truth for what to paste).
+  const androidYml = fs.readFileSync(path.join(root, '.github', 'workflows', 'android.yml'), 'utf8');
+  assert.match(androidYml, /'android\.permission\.FOREGROUND_SERVICE'/);
+  assert.match(androidYml, /'android\.permission\.FOREGROUND_SERVICE_MEDIA_PROJECTION'/);
+  assert.match(androidYml, /- 'plugins\/\*\*'/);
+  // JS seam: native plugin first, web getDisplayMedia second, never
+  // user-agent sniffing. Both call paths use the one capture source.
+  for (const s of ['getNativeScreenSharePlugin', 'nativeScreenShareAvailable', 'getScreenCaptureStream', 'startNativeScreenCapture', 'removeNativeListener']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(appJs, /if \(nativeScreenShareAvailable\(\)\) return \{ supported: true/);
+  assert.match(appJs, /if \(nativeScreenShareAvailable\(\)\) return startNativeScreenCapture\(\);/);
+  assert.match(appJs, /function startRealScreenShare\(\)[\s\S]{0,1500}?getScreenCaptureStream\(\)\.then\(function \(stream\) \{[\s\S]{0,900}?sender\.replaceTrack\(track\);/);
+  // Stopping the canvas track releases the native capture (every stop
+  // path stops tracks: Stop button, call end, hang-up).
+  assert.match(appJs, /plugin\.stopCapture\(\)/);
+  assert.match(appJs, /track\.stop = function \(\) \{/);
+  // Frames paint onto the canvas and each one becomes a video frame.
+  assert.match(appJs, /canvas\.captureStream\(0\)/);
+  assert.match(appJs, /stream\.requestFrame\(\)/);
+  assert.doesNotMatch(appJs, /navigator\.userAgent/);
+});
+
 test('notes with target date from calendar, 1-day-before reminder', () => {
   for (const s of ['noteDateTime', 'fmtTargetDate', 'isNoteOverdue', 'syncReminderForNote', 'sortedNotes', 'openNotesPanel', 'openNoteCreator', 'upsertNote', 'addNote', 'saveNote', 'editNote', 'deleteNote', 'toggleNote', 'clearNoteTargetDate', 'toggleNoteCalendar', 'renderNoteCalendar', 'changeNoteCalMonth', 'selectNoteCalDay', 'noteCalView', 'targetDate', 'targetTime']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);

@@ -6,11 +6,11 @@
   it): real screen sharing works** in a live 1:1 video call. Tap 🖥️
   Share in the call — the other phone sees your screen; tap again
   (or stop from the browser bar) and your camera comes back.
-- **Installed Android app: real screen sharing is NOT possible yet.**
-  The Android WebView cannot capture the screen at all — this is a
-  platform limit, not a Ksri bug. The app detects this **before** a
-  call starts and says so in one plain sentence, offering the demo
-  preview instead of failing mid-call.
+- **Installed Android app: real screen sharing is built** via the
+  local `KsriScreenShare` Capacitor plugin (MediaProjection) — see
+  "Follow-up" below. It still needs a real phone test: the CI build
+  compiling the Kotlin and live frames reaching the other side are
+  not proven yet.
 - **Demo share (everywhere):** a simulated shared-screen tile on
   this phone only, so the flow can be tried. It never sends the
   screen to the other side, and the app says so.
@@ -67,30 +67,45 @@ the Android WebView cannot capture the screen."* — with two buttons:
 a long technical error) is gone; `startCall` also guards
 `opts.share` the same way as belt-and-braces.
 
-## Follow-up: real sharing on Android (not built yet)
+## Follow-up: real sharing on Android — BUILT (needs a phone test)
 
-The proven design (used by JorKonvo, verified live on a physical
-phone in Sep 2026) is a **custom Capacitor plugin** in the repo:
+The custom Capacitor plugin is built (this repo,
+`plugins/ksri-screen-share/`; JS seam in `www/app.js`:
+`getShareSupport` / `getScreenCaptureStream` /
+`startNativeScreenCapture`):
 
-- Native side (Java/Kotlin): a plugin that raises the system
-  MediaProjection consent dialog, starts a mediaProjection-typed
-  foreground service **before** `getMediaProjection()` (required on
-  Android 14+), renders the capture into a `VirtualDisplay` →
-  `ImageReader`, and pushes downscaled JPEG frames to the page.
-- JS side: a `getDisplayMedia` replacement that paints the frames
-  onto an offscreen canvas and returns
-  `canvas.captureStream(0)`'s track — which then goes through the
-  same `replaceTrack` path as the web flow. Measured there: ~13–15
-  fps at phone resolution, all stop paths working.
-- Manifest (injected by CI like the mic/camera permissions):
-  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`,
-  and the foreground-service declaration.
-
-Why it is not in this pass: it is ~400 lines of native code plus
-manifest/service wiring that **cannot be verified here** (no Android
-SDK/device in this environment), and an uncompilable native plugin
-would break the Android CI build for everyone. It is a real,
-well-understood follow-up — not a fake — and the JS seam is ready:
-any future `getDisplayMedia` replacement only needs to return a
-`MediaStream` with a video track, and the existing `startRealScreenShare`
-consumes it unchanged.
+- Native side (Kotlin): `KsriScreenSharePlugin` raises the system
+  MediaProjection consent dialog, then starts
+  `ScreenShareService` — a mediaProjection-typed foreground service
+  — **before** `getMediaProjection()` (required on Android 14+).
+  The service renders the capture into a `VirtualDisplay` →
+  `ImageReader` and pushes downscaled JPEG frames (~12 fps, 640px
+  wide) to the page as `screenFrame` events.
+- JS side: the frames are painted onto an offscreen canvas and
+  `canvas.captureStream(0)`'s track goes through the same
+  `replaceTrack` path as the web flow (one frame per JPEG via
+  `requestFrame()`). `getShareSupport()` reports `supported: true`
+  on the installed app when the plugin is present, so Share is no
+  longer blocked by the old "WebView cannot capture" message.
+- Stopping the canvas track (Stop button, call end, hang-up)
+  releases the native capture: plugin `stopCapture()` → service
+  stops → MediaProjection released. A revoked projection fires
+  `captureStopped` and the page stops its track. The capture keeps
+  running while the app is backgrounded — that is the point of
+  sharing (leave Ksri to show another app); the foreground service
+  keeps it alive, and swiping the app away stops it.
+- Manifest: the plugin's own `AndroidManifest.xml` declares
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PROJECTION` and
+  the service; `.github/workflows/android.yml` also injects the two
+  permissions (same pattern as CAMERA / RECORD_AUDIO) and triggers
+  on `plugins/**`. **The updated android.yml must be pasted on
+  GitHub by hand** — the assistant cannot push workflow files.
+- 1:1 video calls only. Group calls have no Share button today,
+  so the mesh path is not wired to this plugin.
+- **Not yet proven on a phone:** no Android SDK exists in this
+  environment, so the Kotlin was validated by structure (the CLI's
+  plugin-class discovery regex, API signatures read from the
+  Capacitor 8 sources) and by the JS-side harnesses. The CI build
+  compiling it, the consent dialog appearing, and live frames
+  reaching the other side still need a real phone test — do not
+  claim screen sharing works on the phone until then.

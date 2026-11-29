@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"MediaProjection screen capture for Ksri — feeds live screen frames to the page so the installed Android app can share its real screen in a call","files":["android/src/main/","android/build.gradle","index.js"],"license":"MIT","main":"index.js","name":"ksri-screen-share","version":"1.0.0"}

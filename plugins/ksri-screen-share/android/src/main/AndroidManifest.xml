@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- A mediaProjection-typed foreground service needs these two
+         permissions declared (Android 14+ enforces the second one).
+         The CI workflow (.github/workflows/android.yml) injects the
+         same two into the generated app manifest; the merger dedupes
+         identical entries, so declaring them here as well keeps the
+         plugin self-contained for local builds. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <application>
+        <!-- The capture service. It must declare
+             foregroundServiceType="mediaProjection" so Android 14+
+             lets it call getMediaProjection() — without this the
+             service cannot start the projection at all. -->
+        <service
+            android:name="com.hadhvik.ksri.screenshare.ScreenShareService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+    </application>
+</manifest>
