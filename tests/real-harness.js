@@ -690,6 +690,32 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('diagnostics shows its results on screen', !els['modal']._cls.has('hidden') && (els['modal-card'].innerHTML || '').indexOf('Call connection test') !== -1);
   ctx.closeModal();
   ctx.RTCPeerConnection = SavedPC;
+  // ---- Own relay (Metered) ----
+  // With the app name + API key configured, the app fetches fresh
+  // TURN credentials and uses them first; without them it falls back
+  // to the public relays.
+  check('metered relay off when unconfigured', ctx.meteredTurnConfig() === null);
+  ctx.window.KSRI_METERED_TURN = { app: 'testapp', apiKey: 'key123' };
+  check('metered relay on when configured', ctx.meteredTurnConfig() && ctx.meteredTurnConfig().app === 'testapp');
+  let meteredFetchUrl = null;
+  ctx.fetch = (url) => {
+    meteredFetchUrl = url;
+    return Promise.resolve({ ok: true, json: () => Promise.resolve([{ urls: 'turn:global.relay.metered.ca:443', username: 'mu', credential: 'mp' }, { urls: ['turn:global.relay.metered.ca:80', 'turns:global.relay.metered.ca:443'], username: 'mu', credential: 'mp' }]) });
+  };
+  const meteredServers = await ctx.fetchMeteredIceServers();
+  check('metered fetch returns the relay servers', meteredServers && meteredServers.length === 3 && meteredServers[0].urls === 'turn:global.relay.metered.ca:443');
+  check('metered fetch hits the app subdomain', meteredFetchUrl && meteredFetchUrl.indexOf('testapp.metered.live') !== -1);
+  check('calls use the own relay first', ctx.newPeerConnection().config.iceServers.filter((s) => (s.urls || '').indexOf('turn') === 0)[0].urls === 'turn:global.relay.metered.ca:443');
+  // A failed fetch leaves the public relays in place.
+  ctx.fetch = () => Promise.resolve({ ok: false, json: () => Promise.resolve([]) });
+  ctx.meteredIceServers = null;
+  const meteredFail = await ctx.fetchMeteredIceServers();
+  check('failed metered fetch resolves null', meteredFail === null);
+  check('calls still work with the public relays', ctx.newPeerConnection().config.iceServers.some((s) => s.urls === 'turn:openrelay.metered.ca:80'));
+  delete ctx.fetch;
+  delete ctx.window.KSRI_METERED_TURN;
+  ctx.meteredIceServers = null;
+  ctx.meteredTurnFetched = false;
   // Caller hangs up before we answer: the ringing doc leaves the
   // listener list — prompt dismissed, ring stopped, logged Missed.
   ctx._incomingCb([{ _id: 'call_10', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);

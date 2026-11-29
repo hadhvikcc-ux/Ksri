@@ -1004,6 +1004,22 @@ test('call connection test: ICE diagnostics in Settings, per-relay gathering', (
   assert.ok(g.stun.some((s) => s.urls === 'stun:stun.l.google.com:19302'));
   assert.ok(g.openrelay.some((s) => s.urls === 'turn:openrelay.metered.ca:80'));
   assert.ok(g.matrix.some((s) => s.urls === 'turn:turn.matrix.org:3478'));
+  // Own relay (Metered): config slot exists and is empty by default;
+  // when credentials are cached, calls use them first.
+  assert.equal(typeof ctx.fetchMeteredIceServers, 'function');
+  assert.equal(typeof ctx.maybeFetchMeteredTurn, 'function');
+  assert.equal(typeof ctx.meteredTurnConfig, 'function');
+  assert.equal(ctx.meteredTurnConfig(), null); // nothing configured yet
+  ctx.window.KSRI_METERED_TURN = { app: 'testapp', apiKey: 'key123' };
+  assert.deepEqual(ctx.meteredTurnConfig(), { app: 'testapp', apiKey: 'key123' });
+  ctx.meteredIceServers = [{ urls: 'turn:global.relay.metered.ca:443', username: 'u1', credential: 'p1' }];
+  assert.ok(ctx.iceServerGroups().metered.some((s) => s.urls === 'turn:global.relay.metered.ca:443'));
+  ctx.RTCPeerConnection = function (config) { this.config = config; };
+  const pc2 = ctx.newPeerConnection();
+  const turn2 = pc2.config.iceServers.filter((s) => (s.urls || '').indexOf('turn') === 0);
+  assert.equal(turn2[0].urls, 'turn:global.relay.metered.ca:443');
+  ctx.meteredIceServers = null;
+  delete ctx.window.KSRI_METERED_TURN;
 });
 
 test('camera flip: Flip button on every video call screen, replaceTrack swap, one-camera message', () => {

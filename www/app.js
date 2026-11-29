@@ -666,6 +666,10 @@ function enterApp() {
      call or message arriving later while backgrounded can actually
      notify (see requestNotifPermissionOnEnter). */
   requestNotifPermissionOnEnter();
+  /* Fetch fresh TURN credentials for your own relay, if configured
+     in turn-config.js (fire-and-forget — calls fall back to the
+     public relays until the fetch lands). */
+  maybeFetchMeteredTurn();
 }
 
 /* ---------- TABS & CHAT LIST ---------- */
@@ -2894,6 +2898,51 @@ function endCall(name, type) {
    machinery in a mesh (see REAL GROUP CALLS below); demo groups stay
    simulated. */
 function realCallSupported() { return typeof RTCPeerConnection !== 'undefined'; }
+/* Own TURN relay (Metered, free 20 GB/month) — the public relays
+   are dead from this phone (in-app test 2026-11-29: direct OK, both
+   relays failed), so calls need your own relay. Config lives in
+   turn-config.js: { app, apiKey }. Empty config = disabled. */
+var meteredIceServers = null;
+var meteredTurnFetched = false;
+function meteredTurnConfig() {
+  var cfg = (typeof window !== 'undefined' && window.KSRI_METERED_TURN) || {};
+  if (!cfg.app || !cfg.apiKey) return null;
+  return cfg;
+}
+/* Fetch fresh TURN credentials from Metered's REST API. The
+   credentials are time-limited, so they are fetched on app start
+   (maybeFetchMeteredTurn) and again before a connection test, and
+   cached for the session. A failed or slow fetch resolves null and
+   the app carries on with the public relays. */
+function fetchMeteredIceServers() {
+  var cfg = meteredTurnConfig();
+  if (!cfg || typeof fetch === 'undefined') return Promise.resolve(null);
+  var url = 'https://' + cfg.app + '.metered.live/api/v1/turn/credentials?apiKey=' + encodeURIComponent(cfg.apiKey);
+  var timeout = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 8000); });
+  var req;
+  try {
+    req = fetch(url).then(function (r) {
+      if (!r || !r.ok) return null;
+      return r.json();
+    }).then(function (data) {
+      var list = Array.isArray(data) ? data : [];
+      var out = [];
+      list.forEach(function (s) {
+        if (!s || !s.urls) return;
+        var urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+        urls.forEach(function (u) { out.push({ urls: u, username: s.username, credential: s.credential }); });
+      });
+      return out.length ? out : null;
+    }).catch(function () { return null; });
+  } catch (e) { return Promise.resolve(null); }
+  req.then(function (servers) { if (servers) meteredIceServers = servers; });
+  return Promise.race([req, timeout]);
+}
+function maybeFetchMeteredTurn() {
+  if (meteredTurnFetched) return;
+  meteredTurnFetched = true;
+  fetchMeteredIceServers();
+}
 /* The ICE servers in one place, so real calls and the connection
    test below always use the same relays. */
 function iceServerGroups() {
@@ -2902,6 +2951,7 @@ function iceServerGroups() {
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' }
     ],
+    metered: meteredIceServers || [],
     openrelay: [
       { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
       { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
@@ -2935,7 +2985,9 @@ function newPeerConnection() {
      credentials, so a dead entry is harmless. The solid fix is
      still your own free Metered account (20 GB/month). */
   var g = iceServerGroups();
-  return new RTCPeerConnection({ iceServers: g.stun.concat(g.openrelay, g.matrix) });
+  /* Your own relay first (when configured) — it is the one that
+     works; the public relays are fallbacks. */
+  return new RTCPeerConnection({ iceServers: g.stun.concat(g.metered, g.openrelay, g.matrix) });
 }
 
 /* ---------- CALL CONNECTION TEST ----------
@@ -2983,13 +3035,21 @@ function runIceDiagnostics() {
     return Promise.resolve(null);
   }
   toast('Testing call connection…');
-  var groups = iceServerGroups();
-  return gatherIceOnce(groups.stun, 8000).then(function (stunRes) {
-    return gatherIceOnce(groups.stun.concat(groups.openrelay), 8000).then(function (orRes) {
-      return gatherIceOnce(groups.stun.concat(groups.matrix), 8000).then(function (mxRes) {
-        var res = { host: stunRes.host, direct: stunRes.srflx, openrelay: orRes.relay, matrix: mxRes.relay };
-        showIceDiagnostics(res);
-        return res;
+  /* Fetch fresh Metered credentials first (if configured) so the
+     test reflects the relay list a call would actually use. */
+  return fetchMeteredIceServers().then(function () {
+    var groups = iceServerGroups();
+    return gatherIceOnce(groups.stun, 8000).then(function (stunRes) {
+      return gatherIceOnce(groups.stun.concat(groups.openrelay), 8000).then(function (orRes) {
+        return gatherIceOnce(groups.stun.concat(groups.matrix), 8000).then(function (mxRes) {
+          var res = { host: stunRes.host, direct: stunRes.srflx, openrelay: orRes.relay, matrix: mxRes.relay, metered: false, meteredConfigured: !!meteredTurnConfig() };
+          if (!res.meteredConfigured) { showIceDiagnostics(res); return res; }
+          return gatherIceOnce(groups.stun.concat(groups.metered), 8000).then(function (mtRes) {
+            res.metered = mtRes.relay;
+            showIceDiagnostics(res);
+            return res;
+          });
+        });
       });
     });
   });
@@ -2999,7 +3059,7 @@ function showIceDiagnostics(res) {
     return '<div style="margin:6px 0">' + (ok ? '✅' : '❌') + ' <b>' + label + '</b><br><span style="opacity:.75">' + detail + '</span></div>';
   };
   var verdict;
-  if (res.openrelay || res.matrix) {
+  if (res.openrelay || res.matrix || res.metered) {
     verdict = 'A relay works, so calls should be able to connect. If a call still fails, the other phone may be closed, or its own connection is the problem — run this test on that phone too.';
   } else if (res.direct) {
     verdict = 'Direct connection works, but neither relay does. Calls can only connect when both phones can reach each other directly — on mobile data they usually cannot, so calls fail. The fix is your own free relay (a Metered account).';
@@ -3011,6 +3071,9 @@ function showIceDiagnostics(res) {
     line(res.direct, 'Direct path', res.direct ? 'This phone can be reached directly (works on the same Wi-Fi, rarely on mobile data).' : 'No direct path — the phones cannot reach each other without a relay.') +
     line(res.openrelay, 'OpenRelay relay', res.openrelay ? 'Working — calls can go through this relay.' : 'Not working — no relay address from OpenRelay.') +
     line(res.matrix, 'Matrix relay', res.matrix ? 'Working — calls can go through this relay.' : 'Not working — no relay address from Matrix.') +
+    (res.meteredConfigured
+      ? line(res.metered, 'Own relay (Metered)', res.metered ? 'Working — calls can go through your own relay.' : 'Not working — Metered gave no relay address. Check the app name and API key in turn-config.js.')
+      : '<div style="margin:6px 0">➖ <b>Own relay (Metered)</b><br><span style="opacity:.75">Not set up yet — the public relays above are dead, so this is the fix. Create a free Metered account and add the app name + API key.</span></div>') +
     '<p style="margin-top:10px">' + verdict + '</p>' +
     '<div class="modal-actions"><button class="btn-primary" onclick="closeModal()">Done</button></div>');
 }
@@ -5556,6 +5619,7 @@ try {
     formatFileSize: formatFileSize,
     finishRegistration: finishRegistration,
     forwardMessage: forwardMessage,
+    fetchMeteredIceServers: fetchMeteredIceServers,
     flipDemoCallCamera: flipDemoCallCamera,
     flipGroupCallCamera: flipGroupCallCamera,
     flipRealCallCamera: flipRealCallCamera,
@@ -5578,8 +5642,10 @@ try {
     lockAllChats: lockAllChats,
     logout: logout,
     markRead: markRead,
+    maybeFetchMeteredTurn: maybeFetchMeteredTurn,
     mediaDeniedMessage: mediaDeniedMessage,
     messageHtml: messageHtml,
+    meteredTurnConfig: meteredTurnConfig,
     nextCompressionQuality: nextCompressionQuality,
     notificationsOn: notificationsOn,
     notifyIncomingCall: notifyIncomingCall,
