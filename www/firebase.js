@@ -607,7 +607,7 @@ window.KsriFirebase = (function () {
     if (extra && extra.fileType) data.fileType = extra.fileType;
     if (extra && extra.fileKind) data.fileKind = extra.fileKind;
     if (extra && extra.fileUrl) data.fileUrl = extra.fileUrl;
-    return fs.addDoc(fs.collection(F._db, 'chats', chatId, 'messages'), data).then(function () {
+    return fs.addDoc(fs.collection(F._db, 'chats', chatId, 'messages'), data).then(function (ref) {
       var label = text;
       if (data.type === 'poll') label = '📊 Poll';
       else if (data.type === 'image') label = '📷 Photo';
@@ -616,6 +616,13 @@ window.KsriFirebase = (function () {
       else if (data.type === 'file') label = '📎 ' + (data.fileName || 'File');
       return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
         lastMessage: label,
+        /* Who sent it + which message — the other phones watch the
+           chat list and notify on a NEW lastMessageId from someone
+           else (see maybeNotifyChatMessage in app.js). The chat
+           update rule only guards the participants list, so no
+           rules change is needed for these two fields. */
+        lastMessageBy: F.user.uid,
+        lastMessageId: ref && ref.id ? ref.id : null,
         updatedAt: fs.serverTimestamp()
       });
     });

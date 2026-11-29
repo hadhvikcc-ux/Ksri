@@ -137,7 +137,7 @@ function seed() {
     user: null,
     folder: 'all',
     showArchived: false,
-    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true, ringtone: true },
+    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, notifPermDenied: false, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true, ringtone: true },
     lockPin: null,
     unlocked: false,
     notes: (function () {
@@ -263,6 +263,20 @@ var realChatsUnsub = null;
 var realMsgsUnsub = null;
 var realMsgsChatId = null;
 var realTypingSent = false;
+
+/* ---------- NOTIFICATIONS (messages + calls) ----------
+   Local notifications only: @capacitor/local-notifications on the
+   installed app, the browser Notification API on the web. There is
+   NO push when the app is fully closed — that needs a sender
+   (Cloud Functions on the Blaze plan), which the user declined.
+   chatMsgBaselineDone + lastSeenChatMsg dedupe: the first chat-list
+   snapshot after boot marks every lastMessageId as seen (all old),
+   later snapshots notify only when a chat's lastMessageId CHANGES
+   to a message from someone else. */
+var chatMsgBaselineDone = false;
+var lastSeenChatMsg = {}; /* chatId -> lastMessageId already seen */
+var notifTapListenerOn = false;
+var nextNotifId = 1;
 
 /* ---------- REAL 1:1 CALLS (WebRTC) ---------- */
 var realCall = null;   /* active real call: { callId, chatId, peerUid,
@@ -1768,7 +1782,7 @@ function savePoll() {
 
 /* ---------- MODAL ---------- */
 function openModal(html) { $('modal-card').innerHTML = html; $('modal').classList.remove('hidden'); }
-function closeModal() { $('modal').classList.add('hidden'); $('modal-card').innerHTML = ''; }
+function closeModal() { openInfoChatId = null; $('modal').classList.add('hidden'); $('modal-card').innerHTML = ''; }
 /* In-page confirmation, replacing the native confirm() dialog. A
    sandboxed iframe without allow-modals makes confirm() return false
    immediately, so the button silently does nothing. This opens the
@@ -1890,16 +1904,70 @@ function setDisappearing(id, val) {
 function openChatInfo() { if (currentChatId) openChatInfoFor(currentChatId); }
 function openChatInfoFor(id) {
   var chat = getChat(id); if (!chat) return;
+  openInfoChatId = id;
   var media = chat.messages.filter(function (m) { return m.type === 'image'; }).length;
+  var starred = chat.messages.filter(function (m) { return m.starred; }).length;
+  var counts = '<div class="muted small">📷 ' + media + ' photos shared · ⭐ ' + starred + ' starred</div>';
+  var closeBtn = '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
+  /* REAL 1:1 — the other person's LIVE profile (name, bio, phone /
+     email) from the profile subscription, so the name shown is the
+     name they have right now, not the one from when the chat was
+     first opened. Loading row while the profile arrives; a rename
+     re-renders this modal via refreshOpenProfileView. */
+  if (chat.real && !chat.isGroup && chat.otherUid) {
+    var p = realUserCache[chat.otherUid];
+    if (!p) {
+      subscribeToProfile(chat.otherUid);
+      p = realUserCache[chat.otherUid]; /* the listener may have fired already */
+      if (!p && !profileUnsubs[chat.otherUid] && window.KsriFirebase && window.KsriFirebase.getUserProfile) {
+        window.KsriFirebase.getUserProfile(chat.otherUid).then(function (pp) {
+          if (!pp) return;
+          realUserCache[chat.otherUid] = pp;
+          refreshOpenProfileView(chat.otherUid);
+        }).catch(function () { /* stays on the loading row */ });
+      }
+    }
+    var pname = p ? (p.displayName || p.phone || p.email || chat.name) : chat.name;
+    var pcolor = (p && p.avatarColor) || chat.color;
+    openModal('<h3>' + esc(pname) + '</h3>' +
+      '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + pcolor + '">' + esc(initials(pname)) + '</div>' +
+      '<div><div class="muted small">' + (chat.online ? 'online' : 'last seen recently') + '</div>' + counts + '</div></div>' +
+      (p ?
+        (p.bio ? '<div class="settings-row"><div><div class="lbl">📝 Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
+        (p.phone ? '<div class="settings-row"><div><div class="lbl">📞 Phone</div><div class="val">' + esc(p.phone) + '</div></div></div>' : '') +
+        (p.email ? '<div class="settings-row"><div><div class="lbl">✉️ Email</div><div class="val">' + esc(p.email) + '</div></div></div>' : '') :
+        '<p class="muted small">Loading profile…</p>') +
+      closeBtn);
+    return;
+  }
+  /* REAL GROUP — members are participant uids; show each member's
+     live profile name (never a raw uid). No add/remove here: those
+     buttons push demo names and have no real-group flow behind them. */
+  if (chat.real && chat.isGroup) {
+    var rows = realGroupMembers(chat).map(function (u) {
+      subscribeToProfile(u);
+      var mp = realUserCache[u];
+      var mname = mp ? (mp.displayName || mp.phone || mp.email || groupPeerName(u)) : groupPeerName(u);
+      return '<div class="settings-row"><div><div class="lbl">' + esc(mname) + '</div><div class="val">Member</div></div></div>';
+    }).join('');
+    openModal('<h3>' + esc(chat.name) + '</h3>' +
+      '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + chat.color + '">' + esc(initials(chat.name)) + '</div>' +
+      '<div><div class="muted small">Group · ' + (chat.participants || []).length + ' members</div>' + counts + '</div></div>' +
+      '<h3 style="margin-top:10px">Members</h3>' + rows +
+      '<div class="settings-row"><div><div class="lbl">You</div><div class="val">Member</div></div></div>' +
+      closeBtn);
+    return;
+  }
+  /* Demo chats keep the current view. */
   var html = '<h3>' + esc(chat.name) + '</h3>' +
     '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + chat.color + '">' + esc(initials(chat.name)) + '</div>' +
     '<div><div class="muted small">' + (chat.isGroup ? 'Group · ' + (chat.members || []).length + ' members' : (chat.online ? 'online' : 'last seen recently')) + '</div>' +
-    '<div class="muted small">📷 ' + media + ' photos shared · ⭐ ' + chat.messages.filter(function (m) { return m.starred; }).length + ' starred</div></div></div>' +
+    counts + '</div></div>' +
     (chat.isGroup ? '<h3 style="margin-top:10px">Members</h3>' + (chat.members || []).map(function (m) {
       return '<div class="settings-row"><div><div class="lbl">' + esc(m) + '</div><div class="val">' + (chat.admin === m ? '👑 Group admin' : 'Member') + '</div></div>' +
         (chat.admin === 'me' && m !== 'You' ? '<button class="btn-link" style="width:auto;margin:0" onclick="removeMember(\'' + id + '\',\'' + esc(m).replace(/'/g, "\\'") + '\')">Remove</button>' : '') + '</div>';
     }).join('') + '<button class="btn-outline" onclick="addMember(\'' + id + '\')">＋ Add member</button>' : '') +
-    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
+    closeBtn;
   openModal(html);
 }
 function addMember(id) {
@@ -3194,6 +3262,9 @@ function showIncomingRealCall(doc) {
     '<button class="call-ctrl" style="background:#25D366" onclick="acceptRealCall(\'' + doc._id + '\',\'' + (doc.type || 'voice') + '\')">📞<small>Accept</small></button></div>';
   cs.classList.remove('hidden');
   startRingtone('incoming');
+  /* Backgrounded: the tray notification is the only thing that
+     reaches the user — the prompt is behind the other app. */
+  if (isAppHidden()) notifyIncomingCall(doc._id, name, (doc.type === 'video' ? '🎥 Incoming video call' : '📞 Incoming voice call'));
   /* Unanswered for 45s: stop ringing, dismiss the prompt and log it
      as Missed instead of ringing forever. */
   if (incomingRingTimeout) clearTimeout(incomingRingTimeout);
@@ -3731,6 +3802,9 @@ function showIncomingGroupCall(doc) {
     '<button class="call-ctrl" style="background:#25D366" onclick="acceptGroupCall()">📞<small>Join</small></button></div>';
   cs.classList.remove('hidden');
   startRingtone('incoming');
+  /* Backgrounded: the tray notification is the only thing that
+     reaches the user — the prompt is behind the other app. */
+  if (isAppHidden()) notifyIncomingCall(doc._id, doc.groupName || 'Group', '👥 Incoming group ' + (doc.type === 'video' ? 'video' : 'voice') + ' call from ' + groupPeerName(doc.hostUid));
   /* Unanswered for 45s: stop ringing, mark declined (so the host
      sees it) and log it as Missed instead of ringing forever. */
   if (incomingGroupRingTimeout) clearTimeout(incomingGroupRingTimeout);
@@ -3848,7 +3922,7 @@ function renderSettings() {
     row('🔒 Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
     tog('🌙 Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
     row('🔠 Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
-    tog('🔔 Notifications', s.notifications ? 'Message notifications on' : 'Notifications off', s.notifications, 'toggleNotifications()') +
+    tog('🔔 Notifications', s.notifications ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'Message notifications on') : 'Notifications off', s.notifications, 'toggleNotifications()') +
     tog('📞 Ringtone', ringtoneOn() ? 'Incoming calls ring (with vibration), outgoing calls play a dial tone' : 'Calls are silent — no ringtone, dial tone or vibration', ringtoneOn(), 'toggleRingtone()') +
     tog('💾 Auto-save attachments', autoSaveOn() ? 'Photos, videos and files you receive are saved to Documents/Ksri' : 'Attachments are not saved automatically — use 💾 Save on each file', autoSaveOn(), 'toggleAutoSaveAttachments()') +
     tog('🖥️ Screen sharing', s.screenShare ? 'Screen sharing allowed in calls' : 'Screen sharing off — Share button hidden', s.screenShare, 'toggleScreenShareSetting()') +
@@ -3903,7 +3977,13 @@ function cycleFontSize() {
   state.settings.fontSize = order[(order.indexOf(state.settings.fontSize) + 1) % order.length];
   save(); applyFontSize(); renderSettings(); toast('Font size: ' + state.settings.fontSize);
 }
-function toggleNotifications() { state.settings.notifications = !state.settings.notifications; save(); renderSettings(); toast(state.settings.notifications ? 'Notifications on 🔔' : 'Notifications off 🔕'); }
+function toggleNotifications() {
+  state.settings.notifications = !state.settings.notifications;
+  /* Turning it back on is a fresh opt-in: a past denial may be
+     re-asked once, on the next incoming message or call. */
+  if (state.settings.notifications) state.settings.notifPermDenied = false;
+  save(); renderSettings(); toast(state.settings.notifications ? 'Notifications on 🔔' : 'Notifications off 🔕');
+}
 function toggleRingtone() {
   state.settings.ringtone = !ringtoneOn();
   save(); renderSettings();
@@ -4657,6 +4737,17 @@ function applyProfileUpdate(uid, p) {
     renderMessages();
   }
   renderChats();
+  refreshOpenProfileView(uid);
+}
+/* If the Contact/Group info modal is open for a chat this profile
+   belongs to, re-render it so a rename (or a profile that just
+   loaded) shows live — no reopen needed. Guarded by the subscribe
+   dedup: re-rendering never re-subscribes, so this cannot loop. */
+var openInfoChatId = null; /* chat whose info modal is open, or null */
+function refreshOpenProfileView(uid) {
+  if (!openInfoChatId) return;
+  var c = getChat(openInfoChatId); if (!c) return;
+  if ((!c.isGroup && c.otherUid === uid) || (c.isGroup && (c.participants || []).indexOf(uid) !== -1)) openChatInfoFor(openInfoChatId);
 }
 function unsubscribeStaleProfiles() {
   var keep = {};
@@ -4722,10 +4813,154 @@ function upsertRealChat(doc) {
           $('chat-avatar').style.background = chat.color;
         }
         renderChats();
+        refreshOpenProfileView(otherUid);
       }).catch(function () { /* name stays generic — best effort */ });
     }
   }
+  /* Groups: subscribe to every member's profile too, so the member
+     list in Group info and the sender name on a group notification
+     show live profile names, never a raw uid. */
+  if (chat.isGroup) others.forEach(function (u) { subscribeToProfile(u); });
   return chat;
+}
+/* ---------- NOTIFICATIONS: messages + incoming calls ----------
+   Local notifications only — @capacitor/local-notifications on the
+   installed app, the browser Notification API on the web. There is
+   NO push when the app is fully closed: that needs a sender
+   (Cloud Functions on the Blaze plan), which the user declined, so
+   nothing here wakes a swiped-away app. While the app is alive
+   (foreground or backgrounded) the Firestore listeners keep firing
+   and these notifications fire with them.
+   Permission is asked on FIRST USE only — never at boot, never
+   again after a denial (then it is in-app toasts, and Settings says
+   where to turn it back on). */
+var notifiedCallIds = {}; /* callId -> true (a ringing call notifies once) */
+function notificationsOn() { return !state.settings || state.settings.notifications !== false; }
+function notifPlugin() { return getCapacitorPlugin('LocalNotifications'); }
+function isAppHidden() { try { return !!(typeof document !== 'undefined' && document.hidden); } catch (e) { return false; } }
+function markNotifDenied() {
+  if (!state.settings) state.settings = {};
+  state.settings.notifPermDenied = true;
+  try { save(); } catch (e) { /* ignore */ }
+}
+/* cb(true) = system notifications may be shown; cb(false) = fall
+   back to an in-app toast. Never prompts at boot and never re-asks
+   after a denial — the flag is only cleared when the user flips the
+   Notifications toggle back on in Settings. */
+function ensureNotifPermission(cb) {
+  if (!notificationsOn()) { cb(false); return; }
+  if (state.settings && state.settings.notifPermDenied) { cb(false); return; }
+  var plugin = notifPlugin();
+  if (plugin) {
+    var done = false;
+    var finish = function (ok) { if (!done) { done = true; cb(ok); } };
+    try {
+      var check = plugin.checkPermissions ? plugin.checkPermissions() : Promise.resolve({ display: 'prompt' });
+      Promise.resolve(check).then(function (res) {
+        if (res && res.display === 'granted') { finish(true); return; }
+        if (res && res.display === 'denied') { markNotifDenied(); finish(false); return; }
+        Promise.resolve(plugin.requestPermissions()).then(function (r2) {
+          if (r2 && r2.display === 'granted') finish(true);
+          else { markNotifDenied(); finish(false); }
+        }, function () { markNotifDenied(); finish(false); });
+      }, function () { markNotifDenied(); finish(false); });
+    } catch (e) { finish(false); }
+    return;
+  }
+  if (typeof Notification !== 'undefined' && typeof window !== 'undefined' && 'Notification' in window) {
+    try {
+      if (Notification.permission === 'granted') { cb(true); return; }
+      if (Notification.permission === 'denied') { markNotifDenied(); cb(false); return; }
+      var p = Notification.requestPermission();
+      if (p && p.then) p.then(function (res) { if (res === 'granted') cb(true); else { markNotifDenied(); cb(false); } }, function () { markNotifDenied(); cb(false); });
+      else cb(Notification.permission === 'granted');
+    } catch (e) { cb(false); }
+    return;
+  }
+  cb(false); /* no system notifications here — in-app only */
+}
+/* Show one notification: native local notification when the plugin
+   is there, browser Notification on the web, an in-app toast when
+   neither is available or permission was denied. extra.chatId opens
+   that chat on tap; a call notification just brings the app forward
+   (the incoming prompt is already on screen if still ringing). */
+function deliverNotification(title, body, tag, extra) {
+  ensureNotifPermission(function (ok) {
+    if (!ok) { toast('💬 ' + title + ': ' + String(body).slice(0, 80)); return; }
+    var plugin = notifPlugin();
+    if (plugin) {
+      registerNotifTapListener();
+      var id = nextNotifId++;
+      try {
+        var r = plugin.schedule({ notifications: [{ id: id, title: title, body: body, extra: extra || {} }] });
+        if (r && r.catch) r.catch(function () { /* tray unavailable */ });
+      } catch (e) { /* ignore */ }
+      return;
+    }
+    try {
+      var n = new Notification(title, { body: body, tag: tag });
+      n.onclick = function () {
+        try { if (window.focus) window.focus(); } catch (e) { /* ignore */ }
+        try { n.close(); } catch (e2) { /* ignore */ }
+        if (extra && extra.chatId && state.user) openChat(extra.chatId);
+      };
+    } catch (e) { toast('💬 ' + title + ': ' + String(body).slice(0, 80)); }
+  });
+}
+function registerNotifTapListener() {
+  if (notifTapListenerOn) return;
+  var plugin = notifPlugin(); if (!plugin || !plugin.addListener) return;
+  notifTapListenerOn = true;
+  try {
+    plugin.addListener('localNotificationActionPerformed', function (e) {
+      var x = e && e.notification && e.notification.extra;
+      if (x && x.chatId && state.user) openChat(x.chatId);
+    });
+  } catch (e) { notifTapListenerOn = false; }
+}
+/* A new message in a chat the user is NOT looking at. */
+function notifyMessage(chat, senderName, snippet) {
+  if (!chat || !notificationsOn()) return;
+  var text = String(snippet || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!text) text = 'New message';
+  var title, body;
+  if (chat.isGroup) { title = chat.name || 'Group'; body = senderName + ': ' + text; }
+  else { title = senderName || chat.name || 'Ksri'; body = text; }
+  deliverNotification(title, body, 'msg-' + chat.id, { kind: 'message', chatId: chat.id });
+}
+/* An incoming call while the app is backgrounded — the foreground
+   prompt + ringtone already cover the foreground case. Deduped per
+   call: showIncomingRealCall re-renders when the caller's profile
+   loads, and that must not notify twice. */
+function notifyIncomingCall(callId, title, body) {
+  if (!notificationsOn()) return;
+  if (callId) {
+    if (notifiedCallIds[callId]) return;
+    notifiedCallIds[callId] = true;
+  }
+  deliverNotification(title, body, 'call-' + (callId || Date.now()), { kind: 'call' });
+}
+/* Called for every chat doc in the chat-list snapshot. A message
+   from someone else, in a chat the user is not looking at, that
+   this session has not seen before, gets a notification. The first
+   snapshot after boot is the baseline — everything in it is old. */
+function maybeNotifyChatMessage(doc) {
+  if (!doc || !doc._id || !doc.lastMessageId) return;
+  if (doc.lastMessageBy === myUid()) return;
+  var prev = lastSeenChatMsg[doc._id];
+  lastSeenChatMsg[doc._id] = doc.lastMessageId;
+  if (!chatMsgBaselineDone) return;
+  if (prev === doc.lastMessageId) return;
+  if (currentChatId === doc._id) return;
+  var chat = getChat(doc._id); if (!chat || chat.muted) return;
+  if (!notificationsOn()) return;
+  /* Resolve the sender's name from the live profile cache; fall
+     back to the chat name for a DM (that IS the peer's name). */
+  var senderUid = doc.lastMessageBy;
+  if (senderUid && !realUserCache[senderUid]) subscribeToProfile(senderUid);
+  var senderName = (senderUid && realUserCache[senderUid] && realUserCache[senderUid].displayName) ||
+    (chat.isGroup ? groupPeerName(senderUid) : (chat.name || 'Ksri'));
+  notifyMessage(chat, senderName, doc.lastMessage || '');
 }
 function startRealChats() {
   if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user) return;
@@ -4733,7 +4968,10 @@ function startRealChats() {
   realChatsUnsub = window.KsriFirebase.listenToMyChats(function (docs, err) {
     if (err) { toastError('Could not load real chats: ' + plainError(err)); return; }
     var ids = {};
-    docs.forEach(function (d) { ids[d._id] = true; upsertRealChat(d); });
+    docs.forEach(function (d) { ids[d._id] = true; upsertRealChat(d); maybeNotifyChatMessage(d); });
+    /* First snapshot is the baseline (see maybeNotifyChatMessage):
+       everything in it arrived before this session. */
+    chatMsgBaselineDone = true;
     /* Drop real chats that no longer exist remotely. Demo chats stay in
        state (they are hidden by renderChats in real mode, and come back
        if the app ever returns to demo mode). */
@@ -5044,6 +5282,9 @@ try {
     mediaDeniedMessage: mediaDeniedMessage,
     messageHtml: messageHtml,
     nextCompressionQuality: nextCompressionQuality,
+    notificationsOn: notificationsOn,
+    notifyIncomingCall: notifyIncomingCall,
+    notifyMessage: notifyMessage,
     onMsgTap: onMsgTap,
     onTypingInput: onTypingInput,
     nativeScreenShareAvailable: nativeScreenShareAvailable,
@@ -5168,6 +5409,7 @@ try {
     toggleMute: toggleMute,
     toggleNote: toggleNote,
     toggleNoteCalendar: toggleNoteCalendar,
+    toggleNotifications: toggleNotifications,
     togglePin: togglePin,
     toggleReadReceipts: toggleReadReceipts,
     toggleRealCallMute: toggleRealCallMute,

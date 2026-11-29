@@ -155,6 +155,7 @@ ctx.KsriFirebase = {
   ensureDM: (other) => { calls.push(['ensureDM', other]); return Promise.resolve('dm_u1_u2'); },
   createGroup: (name, members) => Promise.resolve('g1'),
   listenToMyChats: (cb) => {
+    ctx._chatsCb = cb; // tests re-fire this with new lastMessageIds
     cb([{ _id: 'dm_u1_u2', participants: ['u1', 'u2'], type: 'dm', name: '', lastMessage: 'Hey', updatedAt: { toMillis: () => Date.now() }, typing: {} }]);
     return () => {};
   },
@@ -280,6 +281,96 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.sendMessage();
   await sleep(10);
   check('sendMessage used Firestore, not local push', calls.some((c) => c[0] === 'sendChatMessage' && c[2] === 'Hello real friend'));
+
+  // ---- Notifications for messages (local, not push) ----
+  // Fake the @capacitor/local-notifications bridge; the app reaches
+  // it through window.Capacitor exactly as on the installed app.
+  const lnScheduled = [];
+  const lnListeners = {};
+  const fakeLN = {
+    checkPermissions: () => Promise.resolve({ display: 'granted' }),
+    requestPermissions: () => Promise.resolve({ display: 'granted' }),
+    schedule: (opts) => { (opts.notifications || []).forEach((n) => lnScheduled.push(n)); return Promise.resolve(); },
+    addListener: (ev, fn) => { lnListeners[ev] = fn; return Promise.resolve(); }
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { LocalNotifications: fakeLN } };
+  const chatDoc = (lastMessageId, lastMessageBy, lastMessage) => [{ _id: 'dm_u1_u2', participants: ['u1', 'u2'], type: 'dm', name: '', lastMessage, lastMessageBy, lastMessageId, updatedAt: { toMillis: () => Date.now() }, typing: {} }];
+  ctx.closeChat(); // the chat must NOT be open for its messages to notify
+  ctx._chatsCb(chatDoc('m100', 'u2', 'Hello again'));
+  await sleep(20);
+  check('new message in another chat notifies (native)', lnScheduled.length === 1 && lnScheduled[0].title === 'Renamed Friend' && lnScheduled[0].body === 'Hello again' && lnScheduled[0].extra.chatId === 'dm_u1_u2');
+  // Same lastMessageId again: no duplicate notification.
+  ctx._chatsCb(chatDoc('m100', 'u2', 'Hello again'));
+  await sleep(20);
+  check('same message id does not notify twice', lnScheduled.length === 1);
+  // My own message: never notifies.
+  ctx._chatsCb(chatDoc('m101', 'u1', 'My own message'));
+  await sleep(20);
+  check('own message does not notify', lnScheduled.length === 1);
+  // Muted chat: silent.
+  ctx.getChat('dm_u1_u2').muted = true;
+  ctx._chatsCb(chatDoc('m102', 'u2', 'Muted hello'));
+  await sleep(20);
+  check('muted chat does not notify', lnScheduled.length === 1);
+  ctx.getChat('dm_u1_u2').muted = false;
+  // Open chat: no notification (already reading it).
+  ctx.openChat('dm_u1_u2');
+  ctx._chatsCb(chatDoc('m103', 'u2', 'While open'));
+  await sleep(20);
+  check('open chat does not notify', lnScheduled.length === 1);
+  ctx.closeChat();
+  // Notifications setting off: nothing at all.
+  ctx.state.settings.notifications = false;
+  ctx._chatsCb(chatDoc('m104', 'u2', 'Setting off'));
+  await sleep(20);
+  check('notifications setting off silences', lnScheduled.length === 1);
+  ctx.state.settings.notifications = true;
+  // A ringing call id notifies once even if asked twice (the prompt
+  // re-renders when the caller's profile loads).
+  ctx.notifyIncomingCall('dup-call', 'Caller', '📞 Incoming voice call');
+  ctx.notifyIncomingCall('dup-call', 'Caller', '📞 Incoming voice call');
+  await sleep(20);
+  check('same call id notifies once', lnScheduled.filter((n) => n.extra && n.extra.kind === 'call').length === 1);
+  // Tapping the notification opens the chat.
+  lnListeners['localNotificationActionPerformed']({ notification: { extra: { kind: 'message', chatId: 'dm_u1_u2' } } });
+  check('notification tap opens the chat', ctx.currentChatId === 'dm_u1_u2');
+  ctx.closeChat();
+
+  // Web fallback: browser Notification API when the plugin is absent.
+  delete ctx.Capacitor;
+  const webNotifs = [];
+  function FakeNotification(title, opts) { this.title = title; this.body = opts && opts.body; this.tag = opts && opts.tag; webNotifs.push(this); this.onclick = null; this.close = function () {}; }
+  FakeNotification.permission = 'granted';
+  FakeNotification.requestPermission = () => Promise.resolve('granted');
+  ctx.Notification = FakeNotification;
+  ctx._chatsCb(chatDoc('m105', 'u2', 'Web hello'));
+  await sleep(20);
+  check('web fallback shows a browser notification', webNotifs.length === 1 && webNotifs[0].title === 'Renamed Friend' && webNotifs[0].body === 'Web hello');
+  webNotifs[0].onclick();
+  check('web notification click opens the chat', ctx.currentChatId === 'dm_u1_u2');
+  ctx.closeChat();
+  delete ctx.Notification;
+
+  // ---- Profile view: the other person sees the live profile ----
+  ctx.openChatInfoFor('dm_u1_u2');
+  let infoHtml = els['modal-card'].innerHTML || '';
+  check('profile view shows the live name', infoHtml.indexOf('Renamed Friend') !== -1);
+  check('profile view shows the bio', infoHtml.indexOf('>hi<') !== -1);
+  check('profile view shows the phone', infoHtml.indexOf('+918888888888') !== -1);
+  // A rename while the view is open re-renders it live.
+  ctx._profileCb['u2']({ uid: 'u2', displayName: 'Friend Again', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'new bio' });
+  await sleep(10);
+  infoHtml = els['modal-card'].innerHTML || '';
+  check('rename updates the open profile view', infoHtml.indexOf('Friend Again') !== -1 && infoHtml.indexOf('new bio') !== -1);
+  ctx.closeModal();
+  // Real group: members show live profile names, never raw uids.
+  ctx.upsertRealChat({ _id: 'g1', participants: ['u1', 'u2', 'u3'], type: 'group', name: 'Test Group', lastMessage: '', updatedAt: { toMillis: () => Date.now() }, typing: {} });
+  ctx.openChatInfoFor('g1');
+  infoHtml = els['modal-card'].innerHTML || '';
+  check('group members show live profile names', infoHtml.indexOf('Friend Again') !== -1 && infoHtml.indexOf('Third') !== -1);
+  check('group members never show raw uids', infoHtml.indexOf('u2') === -1 && infoHtml.indexOf('u3') === -1);
+  check('real group info has no demo add-member button', infoHtml.indexOf('Add member') === -1);
+  ctx.closeModal();
 
   // New chat: find a real user by phone, start DM.
   ctx.openRealNewChat();
@@ -479,6 +570,32 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.endRealCall();
   await sleep(10);
   check('accepted call ended cleanly', ctx.realCall === null);
+  // ---- Incoming-call notification (backgrounded app only) ----
+  // The fake bridge was deleted for the web-fallback test above, so
+  // install it again; schedule() still records into lnScheduled.
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { LocalNotifications: fakeLN } };
+  ctx.document.hidden = true; // backgrounded
+  ctx._incomingCb([{ _id: 'call_10', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(20);
+  check('backgrounded incoming call notifies', lnScheduled.some((n) => n.title.indexOf('Friend') !== -1 && n.body.indexOf('Incoming voice call') !== -1));
+  // Same ringing call re-delivered: still one notification.
+  const lnBefore = lnScheduled.length;
+  ctx._incomingCb([{ _id: 'call_10', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(20);
+  check('same ringing call does not notify twice', lnScheduled.length === lnBefore);
+  ctx.declineRealCall('call_10');
+  await sleep(10);
+  // Foreground: the prompt + ringtone are the notification — no tray entry.
+  ctx.document.hidden = false;
+  const lnFgBefore = lnScheduled.length;
+  ctx._incomingCb([{ _id: 'call_11', from: 'u2', to: 'u1', type: 'video', status: 'ringing' }]);
+  await sleep(20);
+  check('foreground incoming call does not notify', lnScheduled.length === lnFgBefore);
+  check('foreground incoming call still shows the prompt', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming video call') !== -1);
+  ctx.declineRealCall('call_11');
+  await sleep(10);
+  delete ctx.Capacitor;
+  delete ctx.document.hidden;
   // Outgoing call declined by the other side: ringback stops, call ends.
   ctx.startCall('Friend', 'voice');
   await sleep(20);

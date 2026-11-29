@@ -1920,6 +1920,54 @@ test('real group calls: source, rules, styles and docs', () => {
   assert.ok(indexHtml.includes('startChatGroupCallPrompt'), 'index.html should have the header group-call button');
 });
 
+test('notifications for messages and calls (local, not push)', () => {
+  // The plugin is a Capacitor 8 dependency; its own AndroidManifest
+  // declares POST_NOTIFICATIONS, so no workflow change is needed.
+  // (Deliberately no android.yml assertion here: workflow files are
+  // not pushed by the assistant, so asserting on them would fail CI
+  // until the user pastes the file — that bit the screen-share push.)
+  assert.match(pkg.dependencies['@capacitor/local-notifications'], /8\.3\./);
+  for (const s of ['LocalNotifications', 'localNotificationActionPerformed', 'ensureNotifPermission', 'maybeNotifyChatMessage', 'notifyMessage', 'notifyIncomingCall', 'notificationsOn', 'notifPermDenied', 'lastSeenChatMsg', 'chatMsgBaselineDone', 'isAppHidden', 'deliverNotification']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // The chat list carries who sent the last message + which message,
+  // so the other phones can notify on a NEW lastMessageId.
+  assert.match(firebaseJs, /lastMessageBy: F\.user\.uid/);
+  assert.match(firebaseJs, /lastMessageId: ref && ref\.id \? ref\.id : null/);
+  // Hooked into the chat-list listener and both incoming-call prompts.
+  assert.match(appJs, /maybeNotifyChatMessage\(d\)/);
+  assert.match(appJs, /if \(isAppHidden\(\)\) notifyIncomingCall\(doc\._id, name,/);
+  assert.match(appJs, /if \(isAppHidden\(\)\) notifyIncomingCall\(doc\._id, doc\.groupName/);
+  // Settings toggle exists and is published for inline handlers
+  // (it was missing from KSRI_HANDLERS — the toggle was dead in the
+  // preview); the blocked-permission note names where to re-enable.
+  assert.match(appJs, /toggleNotifications: toggleNotifications/);
+  assert.match(appJs, /Blocked in system settings/);
+  // A ringing call notifies once even when the prompt re-renders.
+  assert.match(appJs, /notifiedCallIds\[callId\]/);
+});
+
+test('profile view: the other person sees the other person live profile', () => {
+  for (const s of ['openInfoChatId', 'refreshOpenProfileView', 'realGroupMembers(chat)']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // Real 1:1 Contact info shows the live profile — name, bio, phone,
+  // email — from the subscription, not just the chat name.
+  assert.match(appJs, /chat\.real && !chat\.isGroup && chat\.otherUid/);
+  assert.match(appJs, /📝 Bio/);
+  assert.match(appJs, /📞 Phone/);
+  assert.match(appJs, /✉️ Email/);
+  assert.match(appJs, /Loading profile…/);
+  // A rename re-renders the open profile view.
+  assert.match(appJs, /refreshOpenProfileView\(uid\)/);
+  // Group members resolve to live profile names via subscription.
+  assert.match(appJs, /if \(chat\.isGroup\) others\.forEach\(function \(u\) \{ subscribeToProfile\(u\); \}\)/);
+  // Tapping the chat header avatar opens the same profile view as
+  // tapping the name.
+  assert.match(indexHtml, /id="chat-avatar"[^>]*onclick="openChatInfo\(\)"/);
+  assert.match(indexHtml, /class="chat-head-info" onclick="openChatInfo\(\)"/);
+});
+
 test('group conference tiles auto-adjust: equal-share grid per member count', () => {
   // The grid fills the call screen (flex:1) — no fixed small tiles.
   assert.match(css, /\.group-tiles\{flex:1; min-height:0; width:100%; max-width:420px; display:grid; gap:10px;/);
