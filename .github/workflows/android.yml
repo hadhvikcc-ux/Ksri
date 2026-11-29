@@ -158,6 +158,12 @@ jobs:
               text = text.replace('    buildTypes {', block + '    buildTypes {', 1)
           if 'signingConfig signingConfigs.debug' not in text:
               text = text.replace('    buildTypes {', '    buildTypes {\n        debug {\n            signingConfig signingConfigs.debug\n        }', 1)
+          # Fail LOUDLY if the template changed and the injection did not
+          # land: silently falling back to the runner's throwaway debug
+          # keystore would ship an APK that can never update the installed
+          # app (signature conflict) — exactly what happened before #18.
+          if 'signingConfigs' not in text or 'signingConfig signingConfigs.debug' not in text:
+              raise SystemExit('signing config injection failed — android/app/build.gradle template changed; refusing to build with the runner default debug keystore')
           p.write_text(text)
           print('debug signing config injected')
           PYEOF
@@ -174,6 +180,25 @@ jobs:
       - name: Build debug APK
         # gradlew lives in android/, not at the repo root — ./gradlew fails with 127
         run: ./android/gradlew -p android assembleDebug
+
+      - name: Verify the APK is signed with the fixed debug keystore
+        # The whole point of the fixed keystore is that a new APK installs
+        # OVER the old one as an update. If a build ever shipped signed
+        # with the runner's throwaway debug key, the phone would refuse it
+        # with "package conflicts with an existing package" and the user
+        # would have to uninstall first — so check the finished APK's
+        # actual signing certificate here and fail the build instead of
+        # publishing a conflicting APK. SHA-1 is the fixed keystore's
+        # (docs/FIREBASE.md); apksigner prints it as lowercase hex.
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | head -1)
+          [ -n "$APKSIGNER" ] || { echo "apksigner not found under \$ANDROID_HOME/build-tools"; exit 1; }
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | head -1)
+          [ -n "$AAPT" ] && "$AAPT" dump badging "$APK" | grep -E "package:.*versionCode|versionName" || true
+          "$APKSIGNER" verify --print-certs "$APK"
+          "$APKSIGNER" verify --print-certs "$APK" | grep -qi "12b652c31b05ec248baf574d1e5a3f68b5fb3e18" || { echo "APK is NOT signed with the fixed debug keystore — refusing to ship an APK that cannot update the installed app"; exit 1; }
+          echo "APK signature verified: fixed debug keystore (SHA-1 12:B6:52:C3:1B:05:EC:24:8B:AF:57:4D:1E:5A:3F:68:B5:FB:3E:18)"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v5
