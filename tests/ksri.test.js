@@ -144,6 +144,13 @@ test('native screen sharing: MediaProjection plugin wired, JS seam prefers it', 
   // APK" with "Unresolved reference" (Android run 46231960028, fd2ff0c).
   assert.match(pluginGradle, /implementation "androidx\.activity:activity:\$androidxActivityVersion"/);
   assert.match(pluginGradle, /implementation "androidx\.core:core:\$androidxCoreVersion"/);
+  // getLaunchIntentForPackage() is @Nullable but
+  // PendingIntent.getActivity() needs a non-null Intent — passing it
+  // straight through is a Kotlin compile error (Android run
+  // 46233056912, 1638e74, still failed at "Build debug APK" after the
+  // androidx fix). The service must null-guard it.
+  assert.doesNotMatch(serviceKt, /PendingIntent\.getActivity\(\s*this, 0, launch,/);
+  assert.match(serviceKt, /launch\?\.let/);
   // The CI workflow injects the two permissions and triggers on
   // plugin changes (it is pasted on GitHub by hand — the file in the
   // repo is the source of truth for what to paste).

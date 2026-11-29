@@ -63,12 +63,14 @@ class KsriScreenSharePlugin : Plugin() {
             )
             return
         }
-        val hostActivity = activity
-        if (hostActivity == null) {
-            call.reject("Screen capture is not available on this device.")
-            return
-        }
-        val mpm = hostActivity.getSystemService(MediaProjectionManager::class.java)
+        // Any Context can fetch the MediaProjectionManager. Using
+        // getContext() (not getActivity()) matters for compilation:
+        // getActivity() returns AppCompatActivity, whose supertype
+        // chain (FragmentActivity, ...) would have to be on this
+        // module's compile classpath — the Capacitor library declares
+        // appcompat/fragment as `implementation`, so they are NOT
+        // visible here. A Context needs none of that.
+        val mpm = context.getSystemService(MediaProjectionManager::class.java)
         if (mpm == null) {
             call.reject("Screen capture is not available on this device.")
             return

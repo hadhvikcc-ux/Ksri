@@ -147,11 +147,17 @@ class ScreenShareService : Service() {
             channel.description = "Shown while Ksri shares your screen in a call"
             nm.createNotificationChannel(channel)
         }
+        // getLaunchIntentForPackage() is @Nullable, and
+        // PendingIntent.getActivity() requires a non-null Intent — a
+        // direct pass is a Kotlin compile error. (In practice the app
+        // always has a launch intent; a null just means no tap action.)
         val launch = packageManager.getLaunchIntentForPackage(packageName)
-        val pi = PendingIntent.getActivity(
-            this, 0, launch,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val pi = launch?.let {
+            PendingIntent.getActivity(
+                this, 0, it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Ksri is sharing your screen")
             .setContentText("Tap to return to the call")
