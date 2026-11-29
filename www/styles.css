@@ -218,15 +218,27 @@ body.dark .share-demo-slide{background:linear-gradient(135deg,#0b3d2e,#123a5c); 
 body.dark .share-demo-tag{color:var(--green)}
 .share-demo-slide h3{margin-bottom:6px}
 .share-demo-line{font-size:14px; padding:5px 0; border-bottom:1px dashed var(--border)}
-.group-tiles{display:flex; flex-wrap:wrap; gap:10px; justify-content:center; margin-top:16px; width:100%; max-width:420px}
-.participant-tile{background:rgba(0,0,0,.35); border-radius:12px; padding:10px; width:96px; display:flex; flex-direction:column; align-items:center; gap:6px; color:#fff}
-.participant-tile .avatar{width:44px; height:44px; font-size:16px}
+/* Group conference tiles: an equal-share grid that fills the call
+   screen. The old layout was fixed 96px tiles in a wrapping flex row,
+   so on a phone every window stayed tiny with empty space around it.
+   The container gets one tiles-N class from the participant count
+   (set in renderGroupCallScreen / updateGroupTiles): 1 fills the
+   screen, 2 is two equal halves, 3-4 is a 2x2 grid, 5 is a 2x3 grid
+   of equal cells (one empty cell — 5 has no equal rectangular grid).
+   Each tile stretches to its cell and its video fills the tile. */
+.group-tiles{flex:1; min-height:0; width:100%; max-width:420px; display:grid; gap:10px; margin-top:16px}
+.group-tiles.tiles-1{grid-template-columns:1fr; grid-template-rows:1fr}
+.group-tiles.tiles-2{grid-template-columns:1fr 1fr; grid-template-rows:1fr}
+.group-tiles.tiles-3, .group-tiles.tiles-4{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr}
+.group-tiles.tiles-5{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr 1fr}
+.participant-tile{background:rgba(0,0,0,.35); border-radius:12px; padding:10px; min-width:0; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:#fff}
+.participant-tile .avatar{width:44px; height:44px; font-size:16px; flex-shrink:0}
 .participant-tile.sharing{outline:3px solid var(--green)}
 /* Real group call tiles: remote video fills the tile, name + state
    sit under it; a declined member's tile is dimmed. */
-.group-tile-video{width:96px; height:96px; border-radius:12px; background:#000; object-fit:cover}
-.group-tile-name{font-size:12px; font-weight:600; text-align:center; word-break:break-word}
-.group-tile-state{font-size:11px; color:#cfe8d8; text-align:center}
+.group-tile-video{width:100%; flex:1 1 0; min-height:0; height:auto; border-radius:12px; background:#000; object-fit:cover}
+.group-tile-name{font-size:12px; font-weight:600; text-align:center; word-break:break-word; flex-shrink:0}
+.group-tile-state{font-size:11px; color:#cfe8d8; text-align:center; flex-shrink:0}
 .group-tile-dim{opacity:.55}
 .call-ctrl.active{background:var(--green)}
 /* Calendar + Tasks planner */

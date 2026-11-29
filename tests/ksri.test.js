@@ -1855,3 +1855,27 @@ test('real group calls: source, rules, styles and docs', () => {
   // Entry point: header 👥 button.
   assert.ok(indexHtml.includes('startChatGroupCallPrompt'), 'index.html should have the header group-call button');
 });
+
+test('group conference tiles auto-adjust: equal-share grid per member count', () => {
+  // The grid fills the call screen (flex:1) — no fixed small tiles.
+  assert.match(css, /\.group-tiles\{flex:1; min-height:0; width:100%; max-width:420px; display:grid; gap:10px;/);
+  assert.match(css, /\.group-tiles\.tiles-1\{grid-template-columns:1fr; grid-template-rows:1fr\}/);
+  assert.match(css, /\.group-tiles\.tiles-2\{grid-template-columns:1fr 1fr; grid-template-rows:1fr\}/);
+  assert.match(css, /\.group-tiles\.tiles-3, \.group-tiles\.tiles-4\{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr\}/);
+  assert.match(css, /\.group-tiles\.tiles-5\{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr 1fr\}/);
+  // Tiles stretch to their cell (no fixed 96px width); video fills
+  // the tile and keeps its aspect with object-fit:cover.
+  assert.doesNotMatch(css, /\.participant-tile\{[^}]*width:96px/);
+  assert.doesNotMatch(css, /\.group-tile-video\{[^}]*width:96px/);
+  assert.match(css, /\.group-tile-video\{width:100%; flex:1 1 0; min-height:0;/);
+  assert.match(css, /object-fit:cover/);
+  // The class is set from the tile count on every re-render.
+  assert.match(appJs, /function layoutGroupTiles\(el, n\)/);
+  assert.match(appJs, /layoutGroupTiles\(tiles, n\)/);
+  assert.match(appJs, /layoutGroupTiles\(gt, /);
+  // Demo group call (5 simulated members) starts on the 5-tile grid.
+  assert.match(appJs, /id="group-tiles" class="group-tiles tiles-5"/);
+  // 1:1 call screen and screen-share tile are untouched by the grid.
+  assert.match(css, /\.call-video-remote\{width:100%; max-width:420px;/);
+  assert.match(css, /\.share-tile\{margin-top:14px; width:100%; max-width:420px;/);
+});

@@ -2442,7 +2442,7 @@ function startCall(name, type, opts) {
     '<div class="call-timer" id="call-timer">Calling…</div>' +
     '<div id="share-banner" class="share-banner hidden"><span>🖥️ <b>You are sharing your screen</b> · <span id="share-banner-timer">00:00</span></span><button class="share-stop" onclick="stopScreenShare()">Stop sharing</button></div>' +
     '<div id="share-tile" class="share-tile hidden"></div>' +
-    (isGroup ? '<div id="group-tiles" class="group-tiles">' + groupTilesHtml(name) + '</div>' : '') +
+    (isGroup ? '<div id="group-tiles" class="group-tiles tiles-5">' + groupTilesHtml(name) + '</div>' : '') +
     (type === 'video' ? '<div style="margin-top:20px;background:rgba(0,0,0,.35);border-radius:12px;padding:40px 60px">📷 Your video preview (demo)</div>' : '') +
     '<div class="call-controls">' +
     '<button class="call-ctrl" onclick="toggleCallMute(this)">🔇<small>Mute</small></button>' +
@@ -2470,7 +2470,9 @@ function groupTilesHtml(name) {
 }
 function updateGroupTiles() {
   var gt = $('group-tiles'); if (!gt) return;
-  gt.innerHTML = groupTilesHtml(screenShare.chatName || '');
+  var html = groupTilesHtml(screenShare.chatName || '');
+  gt.innerHTML = html;
+  layoutGroupTiles(gt, (html.match(/participant-tile/g) || []).length);
 }
 function fmtShareTime(s) { return ('0' + Math.floor(s / 60)).slice(-2) + ':' + ('0' + (s % 60)).slice(-2); }
 function isNativeApp() {
@@ -3476,13 +3478,18 @@ function renderGroupCallScreen() {
   var status = $('call-timer');
   if (status && !call.connected) status.textContent = joined > 1 ? 'Connected' : 'Ringing…';
   var html = groupTileHtml('me', state.user ? state.user.name : 'You', isVideo, 'joined', true);
+  var n = 1; /* local preview tile counts as one member */
   call.participants.forEach(function (uid) {
     if (uid === me) return;
     var st = call.members[uid] || 'ringing';
     if (st === 'left') return; /* their tile disappears when they leave */
     html += groupTileHtml(uid, groupPeerName(uid), isVideo, st, false);
+    n++;
   });
   tiles.innerHTML = html;
+  /* Equal-share layout, re-applied on every re-render so joining or
+     leaving mid-call reflows the grid (see layoutGroupTiles). */
+  layoutGroupTiles(tiles, n);
   /* Rebuilding the tiles destroys the old video/audio elements, so
      every live stream is re-attached (with an explicit play — see
      playRemoteMedia). */
@@ -3496,6 +3503,16 @@ function renderGroupCallScreen() {
     playRemoteMedia($('group-tile-video-' + uid), peer.remoteStream);
     playRemoteMedia($('group-tile-audio-' + uid), peer.remoteStream);
   });
+}
+/* Equal-share tile layout: one grid class per tile count, so every
+   member's window takes the same share of the call screen instead of
+   a fixed 96px box. 1 fills the screen, 2 is two equal halves, 3-4
+   is a 2x2 grid, 5 is a 2x3 grid of equal cells. */
+function layoutGroupTiles(el, n) {
+  if (!el || !el.classList) return;
+  var count = Math.max(1, Math.min(n || 1, 5));
+  ['tiles-1', 'tiles-2', 'tiles-3', 'tiles-4', 'tiles-5'].forEach(function (c) { el.classList.remove(c); });
+  el.classList.add('tiles-' + count);
 }
 function toggleGroupCallMute(btn) {
   var call = realGroupCall; if (!call || !call.localStream) return;

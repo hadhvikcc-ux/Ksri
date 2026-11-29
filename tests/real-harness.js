@@ -859,6 +859,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('group call count shows who is in', (els['group-call-count'].textContent || '') === '1 of 3 in the call');
   check('group call screen shows a tile per member', (els['group-tiles'].innerHTML || '').indexOf('group-tile-name') !== -1);
   check('group tiles name the members', (els['group-tiles'].innerHTML || '').indexOf('Test User') !== -1 && (els['group-tiles'].innerHTML || '').indexOf('Third') !== -1);
+  check('group tiles use 3-member equal grid', els['group-tiles']._cls.has('tiles-3'));
   check('host rings back while waiting', ctx.ringtoneKind === 'ringback');
   check('no peer connections before anyone joins', !!ctx.realGroupCall && Object.keys(ctx.realGroupCall.peers).length === 0);
   // u3 declines: no peer, tile says Declined, the call carries on.
@@ -904,6 +905,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('leaving member peer connection closed', pcU1.closed === true);
   check('leaving member removed from peers', !ctx.realGroupCall.peers['u1']);
   check('leaving member tile disappears', (els['group-tiles'].innerHTML || '').indexOf('group-tile-audio-u1') === -1);
+  check('group tiles reflow to 2-member grid when a member leaves', els['group-tiles']._cls.has('tiles-2') && !els['group-tiles']._cls.has('tiles-3'));
   check('call continues for the rest after a member leaves', ctx.realGroupCall !== null);
   // Host ends: Firestore signalled, screen hidden, history logged.
   const groupHistoryBefore = ctx.state.calls.length;
@@ -927,12 +929,23 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   const pcV = ctx.realGroupCall.peers['u3'].pc;
   check('offer sets the remote description', pcV.remoteDescription && pcV.remoteDescription.sdp === 'fake-offer-3');
   check('video group call shows video tiles', (els['group-tiles'].innerHTML || '').indexOf('group-tile-video-u3') !== -1);
+  check('video group tiles use 3-member equal grid', els['group-tiles']._cls.has('tiles-3') && !els['group-tiles']._cls.has('tiles-2'));
   pcV.ontrack({ streams: [remoteStream] });
   check('video group remote tile attached on track', els['group-tile-video-u3'].srcObject === remoteStream);
   check('video group remote tile plays', els['group-tile-video-u3'].playCalls >= 1);
   check('video group local preview attached', els['group-local-video'].srcObject !== null);
   ctx.endGroupCall();
   await sleep(10);
+
+  // Layout helper: every count maps to its equal-share grid (1 fills
+  // the screen, 2 halves, 3-4 a 2x2 grid, 5 a balanced 2x3 grid).
+  const layoutProbe = ctx.document.createElement('div');
+  [[1, 'tiles-1'], [2, 'tiles-2'], [3, 'tiles-3'], [4, 'tiles-4'], [5, 'tiles-5']].forEach(([n, cls]) => {
+    ctx.layoutGroupTiles(layoutProbe, n);
+    check('layout class ' + cls + ' for ' + n + ' member' + (n > 1 ? 's' : ''), layoutProbe._cls.has(cls));
+  });
+  ctx.layoutGroupTiles(layoutProbe, 9);
+  check('layout class clamps above 5 members', layoutProbe._cls.has('tiles-5'));
 
   // Ringing is not a media failure: nobody joins within 45s (60ms here).
   ctx.KSRI_RING_TIMEOUT_MS = 60;
