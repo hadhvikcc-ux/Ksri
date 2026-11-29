@@ -290,6 +290,13 @@ function setMethod(m) {
   refreshAuthModeUI();
 }
 function showStep(id) {
+  /* A step IS the auth screen: showing one must always leave the auth
+     screen visible. The boot "Signing you in…" wait hides it, and a
+     failed profile lookup used to call showStep('step-profile') while
+     it was still hidden — boot-loading, auth and app all hidden, a
+     blank screen with no buttons at all. */
+  var authEl = $('auth-screen'); if (authEl) authEl.classList.remove('hidden');
+  var appEl = $('app-screen'); if (appEl) appEl.classList.add('hidden');
   ['step-method', 'step-otp', 'step-profile'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
   /* Every step change clears stale auth errors — an error from a
      previous attempt must never sit under the new screen. */
@@ -297,6 +304,10 @@ function showStep(id) {
   if (e1) { e1.textContent = ''; e1.classList.add('hidden'); }
   var e2 = $('otp-error');
   if (e2) { e2.textContent = ''; e2.classList.add('hidden'); }
+  var e3 = $('profile-error');
+  if (e3) { e3.textContent = ''; e3.classList.add('hidden'); }
+  var r = $('profile-retry');
+  if (r) r.classList.add('hidden');
   /* The demo code is fixed, so (re)stamp it on every step — it can never
      be blank or stale, whatever path the user took to get here. */
   var a = $('demo-otp'); if (a) a.textContent = DEMO_OTP;
@@ -483,12 +494,36 @@ function enterAfterSignIn() {
       var n = $('profile-name'); if (n) n.focus();
     }
   }).catch(function () {
-    /* Profile lookup failed (e.g. offline) — go in if we already have
-       this user locally, otherwise fall back to profile setup. */
-    authEnterInFlight = false;
-    if (state.user && state.user.uid === fbUser.uid) enterApp();
-    else showStep('step-profile');
+    /* Profile lookup failed (e.g. offline) — the shared fallback
+       either enters from the saved local user or shows profile setup
+       on a visible screen with a message and a retry. */
+    showProfileAfterFailedLookup(fbUser);
   });
+}
+/* Fallback for a failed profile lookup (offline, or the 10s timeout
+   in getUserProfile): never strand the user on a blank screen. If
+   this user is already saved on this device, enter the app with that
+   local profile. Otherwise show profile setup on the VISIBLE auth
+   screen (showStep un-hides it) with a plain message and a retry
+   button — profile setup still works offline, and "Start chatting"
+   below enters the app. */
+function showProfileAfterFailedLookup(fbUser) {
+  authEnterInFlight = false;
+  if (state.user && state.user.uid === fbUser.uid) { enterApp(); return; }
+  showStep('step-profile');
+  var err = $('profile-error');
+  if (err) { err.textContent = 'Couldn\u2019t load your saved profile — check your connection. You can still set up your profile below and tap Start chatting.'; err.classList.remove('hidden'); }
+  var retry = $('profile-retry');
+  if (retry) retry.classList.remove('hidden');
+  toastError('Couldn\u2019t load your profile — check your connection and try again.');
+}
+function retryProfileLookup() {
+  /* Re-run the profile lookup after a failed one: the Firebase user
+     is still signed in, so enterAfterSignIn re-checks Firestore and
+     either enters the app or shows profile setup again. */
+  var r = $('profile-retry'); if (r) r.classList.add('hidden');
+  var err = $('profile-error'); if (err) { err.textContent = ''; err.classList.add('hidden'); }
+  enterAfterSignIn();
 }
 function verifyOtp() {
   var v = ($('otp-input').value || '').trim().replace(/\D/g, '');
@@ -3936,12 +3971,11 @@ function afterFirebaseAuth() {
       authEnterInFlight = false;
       enterApp();
     }).catch(function () {
-      /* Profile lookup failed (e.g. it timed out): go in if we already
-         have this user saved locally, otherwise profile setup — a
-         failed lookup must never enter the app with no user at all. */
-      authEnterInFlight = false;
-      if (state.user && state.user.uid === fbUser.uid) enterApp();
-      else showStep('step-profile');
+      /* Profile lookup failed (e.g. it timed out): the shared fallback
+         either enters from the saved local user or shows profile setup
+         on a visible screen with a message and a retry — a failed
+         lookup must never leave a blank screen. */
+      showProfileAfterFailedLookup(fbUser);
     });
   } else {
     /* Real mode configured but not signed in — show the real sign-in screen. */
@@ -4160,6 +4194,7 @@ try {
     requestNotificationPermission: requestNotificationPermission,
     requestMedia: requestMedia,
     resendOtp: resendOtp,
+    retryProfileLookup: retryProfileLookup,
     ringtoneOn: ringtoneOn,
     ringtonePattern: ringtonePattern,
     saveChannel: saveChannel,
@@ -4222,6 +4257,7 @@ try {
     stopVoiceNote: stopVoiceNote,
     submitEmailLinkEmail: submitEmailLinkEmail,
     switchTab: switchTab,
+    toast: toast,
     toastError: toastError,
     toggleArchive: toggleArchive,
     toggleArchived: toggleArchived,

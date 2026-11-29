@@ -1196,6 +1196,34 @@ test('stale login errors are cleared when the method or step changes', () => {
   assert.ok(el('otp-error')._cls.has('hidden'), 'otp error cleared on step change');
 });
 
+test('showStep always leaves the auth screen visible; Speaker toast handler is published', () => {
+  // runAppJs wraps app.js in an IIFE, like the hosted preview: only
+  // KSRI_HANDLERS-published functions are window globals, so this is
+  // the test that catches a dead inline onclick handler.
+  const { ctx, el } = runAppJs();
+  // 1. showStep must un-hide the auth screen (the boot "Signing you
+  //    in…" wait hides it) — a step can never be shown on a hidden screen.
+  el('auth-screen').classList.add('hidden');
+  el('app-screen').classList.add('hidden');
+  ctx.showStep('step-profile');
+  assert.ok(!el('auth-screen')._cls.has('hidden'), 'auth screen visible after showStep');
+  assert.ok(el('app-screen')._cls.has('hidden'), 'app screen hidden while on an auth step');
+  assert.ok(!el('step-profile')._cls.has('hidden'), 'profile step shown');
+  assert.ok(el('profile-retry')._cls.has('hidden'), 'retry button hidden on a fresh step change');
+  // 2. The demo call screen's Speaker button calls toast(...) — toast
+  //    must be a published global, or the button throws in the sandbox.
+  assert.equal(typeof ctx.toast, 'function', 'toast is published on window (Speaker button handler)');
+  ctx.startCall('Rahul Sharma', 'voice');
+  assert.match(el('call-screen').innerHTML, /Speaker/, 'demo call screen has a Speaker button');
+  assert.match(el('call-screen').innerHTML, /toast\('Speaker on/, 'Speaker button calls toast');
+  ctx.toast('Speaker on 🔊');
+  assert.equal(el('toast').textContent, 'Speaker on 🔊', 'Speaker toast shows');
+  assert.ok(!el('toast')._cls.has('hidden'), 'toast visible');
+  ctx.endCall('Rahul Sharma', 'voice');
+  // 3. The profile retry button's handler is published too.
+  assert.equal(typeof ctx.retryProfileLookup, 'function', 'retryProfileLookup is published on window');
+});
+
 test('boot waits for Auth; a saved session enters directly without sign-in', async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const savedUser = { name: 'Test User', uid: 'u1', method: 'email', value: 'returning@ksri.app', joinedAt: 1, bio: '', color: '#25D366' };
@@ -1231,6 +1259,55 @@ test('boot waits for Auth; a saved session enters directly without sign-in', asy
   assert.ok(signedOut.el('app-screen')._cls.has('hidden'), 'app not entered without a session');
   assert.ok(signedOut.el('boot-loading')._cls.has('hidden'), 'loading hidden after boot decides');
   signedOut.cleanup();
+});
+
+test('failed profile lookup never leaves a blank screen (boot trap)', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Reproduce the trap: boot hides the auth screen while it waits for
+  // Auth ("Signing you in…"), then the profile lookup fails. Before
+  // the fix, showStep('step-profile') left auth, app and loading all
+  // hidden — a blank screen with no buttons at all.
+  const fakeFb = (user, getProfile) => ({
+    ready: true, user,
+    isEmailLink: () => false,
+    friendlyAuthError: (e) => (e && e.message) || 'error',
+    getUserProfile: getProfile,
+    listenToMyChats: () => () => {},
+    listenForIncomingCalls: () => () => {}
+  });
+  // 1. No local user + lookup rejects: visible profile setup with a
+  //    plain message and a retry button — never a blank screen.
+  const t = runAppJs();
+  t.ctx.KsriFirebase = fakeFb({ uid: 'u1', email: 'returning@ksri.app' }, () => Promise.reject(new Error('offline')));
+  t.ctx.__ksriFirebaseSettled = true;
+  t.dispatch('DOMContentLoaded');
+  // The auth-wait timeout is a no-op here, so fire the auth event to
+  // let boot decide (same as the production wait expiring).
+  t.dispatch('ksri-firebase-auth', { type: 'ksri-firebase-auth' });
+  await sleep(20);
+  assert.ok(t.el('boot-loading')._cls.has('hidden'), 'loading hidden after boot decides');
+  assert.ok(!t.el('auth-screen')._cls.has('hidden'), 'auth screen visible after failed lookup');
+  assert.ok(!t.el('step-profile')._cls.has('hidden'), 'profile setup shown after failed lookup');
+  assert.ok(t.el('app-screen')._cls.has('hidden'), 'app not entered without a profile');
+  assert.ok(!t.el('profile-error')._cls.has('hidden'), 'plain error shown');
+  assert.match(t.el('profile-error').textContent, /Couldn.t load your saved profile/);
+  assert.doesNotMatch(t.el('profile-error').textContent, /auth\//);
+  assert.ok(!t.el('profile-retry')._cls.has('hidden'), 'retry button shown');
+  // Retry with a working lookup enters the app directly.
+  t.ctx.KsriFirebase.getUserProfile = (uid) => Promise.resolve({ uid: 'u1', displayName: 'Test User', phone: '', email: 'returning@ksri.app', avatarColor: '#25D366', bio: '' });
+  t.ctx.retryProfileLookup();
+  await sleep(20);
+  assert.ok(!t.el('app-screen')._cls.has('hidden'), 'retry enters the app once the lookup works');
+  // 2. Matching local user + lookup rejects: enters the app directly.
+  const savedUser = { name: 'Test User', uid: 'u1', method: 'email', value: 'returning@ksri.app', joinedAt: 1, bio: '', color: '#25D366' };
+  const t2 = runAppJs({ ksri_v1: JSON.stringify({ user: savedUser }) });
+  t2.ctx.KsriFirebase = fakeFb({ uid: 'u1', email: 'returning@ksri.app' }, () => Promise.reject(new Error('offline')));
+  t2.ctx.__ksriFirebaseSettled = true;
+  t2.dispatch('DOMContentLoaded');
+  t2.dispatch('ksri-firebase-auth', { type: 'ksri-firebase-auth' });
+  await sleep(20);
+  assert.ok(!t2.el('app-screen')._cls.has('hidden'), 'matching local user enters the app despite a failed lookup');
+  assert.ok(t2.el('auth-screen')._cls.has('hidden'), 'auth screen hidden once inside the app');
 });
 
 test('real calls: Firestore signalling adapter + rules + STUN', async () => {

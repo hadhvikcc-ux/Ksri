@@ -324,6 +324,32 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('saved-email link completes', ctx.KsriFirebase.user && ctx.KsriFirebase.user.uid === 'u1');
   check('saved-email link user enters app', !els['app-screen']._cls.has('hidden'));
 
+  // ---- Failed profile lookup: never a blank screen ----
+  // The boot "Signing you in…" wait hides the auth screen; if the
+  // profile lookup then fails for a user with no local profile, the
+  // app must show profile setup on a VISIBLE screen with a plain
+  // message and a retry — not a blank screen with no buttons.
+  ctx.KsriFirebase.user = { uid: 'uX', email: 'ghost@ksri.app' };
+  const savedGetProfile = ctx.KsriFirebase.getUserProfile;
+  ctx.KsriFirebase.getUserProfile = () => Promise.reject(new Error('offline'));
+  els['auth-screen']._cls.add('hidden');
+  els['app-screen']._cls.add('hidden');
+  ctx.enterAfterSignIn();
+  await sleep(10);
+  check('failed lookup shows auth screen, not blank', !els['auth-screen']._cls.has('hidden'));
+  check('failed lookup shows profile setup', !els['step-profile']._cls.has('hidden'));
+  check('failed lookup shows plain error', !els['profile-error']._cls.has('hidden') && (els['profile-error'].textContent || '').indexOf('load your saved profile') !== -1);
+  check('failed lookup shows retry button', !els['profile-retry']._cls.has('hidden'));
+  // Retry with a working lookup, back as the real user: re-entering
+  // as u1 re-syncs the real chat (otherUid u2, name Friend), so the
+  // call checks below still see the right chat. Retrying as the ghost
+  // uid would re-point the chat at u1 and break them.
+  ctx.KsriFirebase.getUserProfile = savedGetProfile;
+  ctx.KsriFirebase.user = { uid: 'u1', email: 'returning@ksri.app' };
+  ctx.retryProfileLookup();
+  await sleep(10);
+  check('retry after failed lookup enters app', !els['app-screen']._cls.has('hidden'));
+
   // ---- Real 1:1 calls (WebRTC signalling, item 4) ----
   // Fake AudioContext (same shape as tests/ksri.test.js): records every
   // oscillator so the ring patterns can be asserted without real sound.

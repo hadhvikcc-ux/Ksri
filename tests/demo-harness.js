@@ -225,6 +225,17 @@ ctx.simulateIncomingCall();
 ctx.declineCall();
 check('demo decline stops the ring and logs missed', ctx.ringtoneKind === null && ctx.state.calls[0].dir === 'missed');
 
+// Call screen Speaker button: its onclick is toast('Speaker on 🔊'),
+// so toast must be a published global in sandboxed hosting —
+// otherwise the button throws "toast is not defined" and does nothing.
+ctx.startCall('Rahul Sharma', 'voice');
+check('demo call screen has a Speaker button', (els['call-screen'].innerHTML || '').indexOf('Speaker') !== -1);
+check('Speaker button calls toast', (els['call-screen'].innerHTML || '').indexOf("toast('Speaker on") !== -1);
+check('Speaker handler (toast) is callable', typeof ctx.toast === 'function');
+ctx.toast('Speaker on 🔊');
+check('Speaker toast shows', els['toast'] && els['toast'].textContent === 'Speaker on 🔊');
+ctx.endCall('Rahul Sharma', 'voice');
+
 // Ringtone off: the prompt still shows, but nothing rings.
 ctx.toggleRingtone();
 check('ringtone toggle turns off', ctx.state.settings.ringtone === false);
