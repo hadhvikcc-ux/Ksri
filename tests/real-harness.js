@@ -1593,6 +1593,36 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('back during a call does nothing', backCalls.filter(function (c) { return c[0] === 'exitApp'; }).length === exitCount);
   ctx.realCall = null;
 
+  // ---- Floating chat window ----
+  ctx.openFloatingChat('dm_u1_u2');
+  check('floating window opens for a chat', !els['float-window']._cls.has('hidden') && ctx.floatChatId === 'dm_u1_u2');
+  check('floating window shows the chat name', (els['float-title'].textContent || '') === ctx.getChat('dm_u1_u2').name);
+  check('floating window renders the chat messages', (els['float-messages'].innerHTML || '').indexOf('day-chip') !== -1);
+  // Send from the window: a real chat goes through Firestore.
+  els['float-input'].value = 'float hello';
+  ctx.sendFloatMessage();
+  check('sending from the floating window uses Firestore for a real chat', calls.some(function (c) { return c[0] === 'sendChatMessage' && c[1] === 'dm_u1_u2' && c[2] === 'float hello'; }));
+  // A demo chat sends locally and shows in the window.
+  ctx.closeFloatingChat();
+  ctx.openFloatingChat('c-rahul');
+  els['float-input'].value = 'float hello demo';
+  ctx.sendFloatMessage();
+  check('sending from the floating window adds the message (demo)', ctx.getChat('c-rahul').messages.some(function (m) { return m.text === 'float hello demo' && m.from === 'me'; }));
+  check('floating window shows the sent message', (els['float-messages'].innerHTML || '').indexOf('float hello demo') !== -1);
+  // Drag it: pointerdown on the header, then a pointermove.
+  ctx.floatDragStart({ clientX: 300, clientY: 200, preventDefault: function () {} });
+  (listeners['pointermove'] || []).forEach(function (fn) { fn({ clientX: 320, clientY: 230 }); });
+  check('dragging moves the floating window', els['float-window'].style.left === '20px' && els['float-window'].style.top === '30px');
+  (listeners['pointerup'] || []).forEach(function (fn) { fn({}); });
+  // Minimise to a bubble, then restore.
+  ctx.minimizeFloatingChat();
+  check('minimise hides the window and shows a bubble', els['float-window']._cls.has('hidden') && !els['float-bubble']._cls.has('hidden'));
+  ctx.restoreFloatingChat();
+  check('restore brings the window back', !els['float-window']._cls.has('hidden') && els['float-bubble']._cls.has('hidden'));
+  // Back closes the floating window first.
+  ctx.handleBackButton();
+  check('back closes the floating window', els['float-window']._cls.has('hidden') && ctx.floatChatId === null);
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,9 +1,10 @@
-/* Ksri — WhatsApp-style green, mobile-first, light + dark */
+/* Ksri — minimal vector art, poster palette (cream, dark brown, taupe,
+   terracotta, dark teal), mobile-first, light + dark */
 :root{
-  --green:#25D366; --green-dark:#128C7E; --teal:#075E54; --blue:#53bdeb;
-  --bg:#f0f2f5; --card:#ffffff; --text:#111b21; --muted:#667781; --border:#e9edef;
-  --bubble-out:#d9fdd3; --bubble-in:#ffffff; --header:#008069; --nav:#ffffff;
-  --input-bg:#ffffff; --chat-bg:#efeae2; --danger:#d93025; --shadow:0 2px 8px rgba(0,0,0,.12);
+  --green:#BC6C4A; --green-dark:#43302A; --teal:#3E5050; --blue:#8A7B66;
+  --bg:#F1EBDD; --card:#FBF8F0; --text:#2E2822; --muted:#7A7268; --border:#E3DCCB;
+  --bubble-out:#EBC9AF; --bubble-in:#FDFBF6; --header:#43302A; --nav:#FBF8F0;
+  --input-bg:#FFFDF8; --chat-bg:#F1EBDD; --danger:#A4442C; --shadow:0 2px 8px rgba(67,48,42,.12);
 }
 body.dark{
   --bg:#0b141a; --card:#111b21; --text:#e9edef; --muted:#8696a0; --border:#222d34;
@@ -30,17 +31,17 @@ button{font-family:inherit; cursor:pointer; border:none; background:none; color:
    that set position (like .fab's absolute) still win. */
 .btn-primary,.btn-outline,.btn-danger-outline,.btn-google,.fab,.send-btn,.mic-btn,.call-ctrl,.icon-btn,.chip,.method-btn,.nav-btn,.menu-item,.cal-day,.row{position:relative; overflow:hidden; transition:transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease}
 .ripple{position:absolute; border-radius:50%; background:rgba(255,255,255,.45); transform:scale(0); animation:rippleIn .6s ease-out forwards; pointer-events:none}
-.btn-outline .ripple,.btn-danger-outline .ripple,.chip .ripple,.method-btn .ripple,.menu-item .ripple,.cal-day .ripple,.row .ripple{background:rgba(18,140,126,.18)}
+.btn-outline .ripple,.btn-danger-outline .ripple,.chip .ripple,.method-btn .ripple,.menu-item .ripple,.cal-day .ripple,.row .ripple{background:rgba(67,48,42,.18)}
 @keyframes rippleIn{to{transform:scale(1); opacity:0}}
 input,textarea,select{font-family:inherit; font-size:15px; padding:11px 12px; border:1px solid var(--border);
   border-radius:10px; background:var(--input-bg); color:var(--text); width:100%; outline:none}
 input:focus{border-color:var(--green)}
 label{display:block; font-size:13px; color:var(--muted); margin:14px 0 5px}
-.btn-primary{background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-weight:600; padding:12px; border-radius:24px; width:100%; margin-top:16px; font-size:15px; box-shadow:0 4px 14px rgba(37,211,102,.35)}
-.btn-primary:hover{transform:translateY(-1px); box-shadow:0 6px 18px rgba(37,211,102,.45)}
+.btn-primary{background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-weight:600; padding:12px; border-radius:24px; width:100%; margin-top:16px; font-size:15px; box-shadow:0 4px 14px rgba(188,108,74,.35)}
+.btn-primary:hover{transform:translateY(-1px); box-shadow:0 6px 18px rgba(188,108,74,.45)}
 .btn-primary:active{transform:scale(.97)}
 .btn-outline{border:1px solid var(--green); color:var(--green); font-weight:600; padding:10px 14px; border-radius:24px; margin:6px 0}
-.btn-outline:hover{background:rgba(37,211,102,.08)}
+.btn-outline:hover{background:rgba(188,108,74,.08)}
 .btn-outline:active{transform:scale(.97)}
 .btn-link{color:var(--green-dark); font-size:14px; margin-top:10px; display:block; width:100%; text-align:center}
 body.dark .btn-link{color:var(--green)}
@@ -61,9 +62,9 @@ body.dark .btn-google{background:#2a2a2a;color:#fff;border-color:#444}
 .icon-btn:active{transform:scale(.88)}
 
 /* Auth */
-#auth-screen{overflow-y:auto; background:linear-gradient(180deg,var(--teal),var(--green-dark)); color:#fff}
+#auth-screen{overflow-y:auto; background:var(--bg); color:var(--text)}
 .auth-hero{text-align:center; padding:calc(44px + env(safe-area-inset-top)) 20px 18px}
-.logo{width:84px; height:84px; margin:0 auto 12px; border-radius:50%; background:#fff; color:var(--teal);
+.logo{width:84px; height:84px; margin:0 auto 12px; border-radius:50%; background:var(--green-dark); color:#F1EBDD;
   font-size:48px; font-weight:800; display:flex; align-items:center; justify-content:center; box-shadow:var(--shadow)}
 .logo.sm{width:34px; height:34px; font-size:20px; margin:0}
 .auth-hero h1{font-size:34px; letter-spacing:.5px}
@@ -72,20 +73,20 @@ body.dark .btn-google{background:#2a2a2a;color:#fff;border-color:#444}
 .auth-card h2{font-size:20px; margin-bottom:6px}
 .method-row{display:flex; gap:10px; margin:14px 0 4px}
 .method-btn{flex:1; padding:12px; border:2px solid var(--border); border-radius:12px; font-size:15px; font-weight:600}
-.method-btn.active{border-color:var(--green); background:#e7f8ef; color:var(--green-dark); box-shadow:0 2px 10px rgba(37,211,102,.25)}
+.method-btn.active{border-color:var(--green); background:#F3E6D8; color:var(--green-dark); box-shadow:0 2px 10px rgba(188,108,74,.25)}
 .method-btn:active{transform:scale(.97)}
 body.dark .method-btn.active{background:#0b3d2e; color:var(--green)}
 .demo-otp{background:#fff3cd; color:#664d03; border:2px solid #e6a700; border-radius:10px; padding:12px; margin:12px 0; font-size:16px; text-align:center}
 body.dark .demo-otp{background:#3a2f00; color:#ffe08a}
 .demo-otp-big{border-width:3px; padding:16px; font-size:18px; box-shadow:0 2px 8px rgba(0,0,0,.15)}
 .demo-otp-code{font-size:38px; font-weight:800; letter-spacing:6px; display:block; margin:4px 0}
-.info-note{background:#e7f8ef; color:#075e54; border:1px solid #25D366; border-radius:10px; padding:10px 12px; margin:10px 0; font-size:14px}
+.info-note{background:#F3E6D8; color:#43302A; border:1px solid #BC6C4A; border-radius:10px; padding:10px 12px; margin:10px 0; font-size:14px}
 body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 #otp-input{text-align:center; font-size:24px; letter-spacing:8px}
 .profile-preview{display:flex; align-items:center; gap:14px; margin:14px 0 4px}
 .avatar{width:44px; height:44px; border-radius:50%; color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0; position:relative}
 .avatar.lg{width:64px; height:64px; font-size:26px}
-.avatar .dot{position:absolute; right:0; bottom:0; width:12px; height:12px; border-radius:50%; background:#25D366; border:2px solid var(--card)}
+.avatar .dot{position:absolute; right:0; bottom:0; width:12px; height:12px; border-radius:50%; background:#BC6C4A; border:2px solid var(--card)}
 
 /* Header / nav */
 /* The app runs edge-to-edge under the Android status bar
@@ -101,7 +102,7 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 .tab-page{flex:1; overflow-y:auto; position:relative; padding-bottom:8px}
 .folder-chips{display:flex; gap:8px; padding:10px 12px 4px; overflow-x:auto}
 .chip{padding:7px 14px; border-radius:18px; background:var(--card); border:1px solid var(--border); font-size:13.5px; white-space:nowrap; color:var(--text)}
-.chip.active{background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; border-color:var(--green); box-shadow:0 2px 8px rgba(37,211,102,.35)}
+.chip.active{background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; border-color:var(--green); box-shadow:0 2px 8px rgba(188,108,74,.35)}
 .chip:active{transform:scale(.94)}
 #bottom-nav{display:flex; background:var(--nav); border-top:1px solid var(--border); padding:4px 0 calc(6px + env(safe-area-inset-bottom))}
 .nav-btn{flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:18px; color:var(--muted); position:relative; padding:4px 0}
@@ -128,7 +129,7 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 .section-title{padding:16px 14px 6px; font-size:14px; color:var(--green-dark)}
 body.dark .section-title{color:var(--green)}
 .archived-row{padding:12px 16px; color:var(--muted); font-size:14px; cursor:pointer; background:var(--card); border-radius:18px; box-shadow:0 1px 4px rgba(0,0,0,.06); margin:0 12px}
-.fab{position:absolute; right:16px; bottom:18px; width:56px; height:56px; border-radius:50%; background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-size:24px; box-shadow:0 6px 16px rgba(37,211,102,.45)}
+.fab{position:absolute; right:16px; bottom:18px; width:56px; height:56px; border-radius:50%; background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-size:24px; box-shadow:0 6px 16px rgba(188,108,74,.45)}
 .fab:hover{transform:scale(1.06)}
 .fab:active{transform:scale(.94)}
 .status-my{display:flex; gap:12px; padding:14px; align-items:center; background:var(--card); cursor:pointer; position:relative; border-radius:18px; margin:10px 12px 0; box-shadow:0 1px 4px rgba(0,0,0,.06)}
@@ -191,7 +192,7 @@ body.dark .smart-replies button{color:var(--green)}
 #composer{display:flex; gap:4px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--card)}
 #composer .icon-btn{color:var(--muted)}
 #msg-input{flex:1; border-radius:22px; background:var(--bg)}
-.send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-size:18px; flex-shrink:0; box-shadow:0 3px 10px rgba(37,211,102,.4)}
+.send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-size:18px; flex-shrink:0; box-shadow:0 3px 10px rgba(188,108,74,.4)}
 .send-btn:hover,.mic-btn:hover{transform:scale(1.06)}
 .send-btn:active,.mic-btn:active{transform:scale(.9)}
 /* The send button pops in each time it appears (it swaps with the
@@ -229,7 +230,7 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .toast-in{animation:toastIn .25s ease}
 @keyframes toastIn{from{opacity:0; transform:translate(-50%,8px)} to{opacity:1; transform:translate(-50%,0)}}
 /* Boot "Signing you in…" overlay (session restore wait). */
-.boot-loading{position:absolute; inset:0; background:linear-gradient(180deg,var(--teal),var(--green-dark)); color:#fff; z-index:40; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; font-size:16px}
+.boot-loading{position:absolute; inset:0; background:var(--bg); color:var(--text); z-index:40; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; font-size:16px}
 .boot-loading .logo{margin:0}
 /* Real-call video tiles: the other side fills the whole call screen
    (see .video-on below); your video is a floating card above the
@@ -245,7 +246,7 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
    rings (the screen carries .ringing until the call connects). */
 .call-avatar{box-shadow:0 0 0 4px rgba(255,255,255,.18)}
 .call-screen.ringing .call-avatar{animation:ringPulse 1.8s ease-out infinite}
-@keyframes ringPulse{0%{box-shadow:0 0 0 4px rgba(37,211,102,.5)} 70%{box-shadow:0 0 0 20px rgba(37,211,102,0)} 100%{box-shadow:0 0 0 4px rgba(37,211,102,0)}}
+@keyframes ringPulse{0%{box-shadow:0 0 0 4px rgba(188,108,74,.5)} 70%{box-shadow:0 0 0 20px rgba(188,108,74,0)} 100%{box-shadow:0 0 0 4px rgba(188,108,74,0)}}
 .call-timer{font-size:20px; margin-top:14px; opacity:.9}
 /* Controls live in a frosted-glass dock at the bottom. */
 .call-controls{margin-top:auto; display:flex; gap:18px; align-items:center; position:relative; z-index:3; background:rgba(0,0,0,.35); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,.14); border-radius:999px; padding:10px 14px; box-shadow:0 8px 24px rgba(0,0,0,.35)}
@@ -278,7 +279,7 @@ body.dark .share-banner{background:#3a2f00; color:#ffe08a}
 .share-tile{margin-top:14px; width:100%; max-width:420px; border-radius:16px; overflow:hidden; background:#000; box-shadow:var(--shadow)}
 .share-tile video{width:100%; max-height:240px; display:block; background:#000}
 .share-label{padding:8px 12px; font-size:13px; color:#fff; background:rgba(0,0,0,.55)}
-.share-demo-slide{background:linear-gradient(135deg,#e7f8ef,#d0ecff); color:#111b21; padding:18px; text-align:left}
+.share-demo-slide{background:linear-gradient(135deg,#F3E6D8,#d0ecff); color:#111b21; padding:18px; text-align:left}
 body.dark .share-demo-slide{background:linear-gradient(135deg,#0b3d2e,#123a5c); color:#e9edef}
 .share-demo-tag{font-size:11px; font-weight:700; letter-spacing:1px; color:var(--green-dark); margin-bottom:8px}
 body.dark .share-demo-tag{color:var(--green)}
@@ -305,7 +306,7 @@ body.dark .share-demo-tag{color:var(--green)}
    sit under it; a declined member's tile is dimmed. */
 .group-tile-video{width:100%; flex:1 1 0; min-height:0; height:auto; border-radius:12px; background:#000; object-fit:cover}
 .group-tile-name{font-size:12px; font-weight:600; text-align:center; word-break:break-word; flex-shrink:0; background:rgba(0,0,0,.5); padding:3px 10px; border-radius:999px}
-.group-tile-state{font-size:11px; color:#cfe8d8; text-align:center; flex-shrink:0; background:rgba(0,0,0,.4); padding:2px 8px; border-radius:999px}
+.group-tile-state{font-size:11px; color:#E8DCC8; text-align:center; flex-shrink:0; background:rgba(0,0,0,.4); padding:2px 8px; border-radius:999px}
 .group-tile-dim{opacity:.55}
 .call-ctrl.active{background:var(--green)}
 /* Calendar + Tasks planner */
@@ -328,7 +329,7 @@ body.dark .reminder-banner{background:#3a2f00; color:#ffe08a}
 .pri{font-size:11px; font-weight:700; padding:3px 8px; border-radius:10px; flex-shrink:0}
 .pri-high{background:#fde8e8; color:#b3261e}
 .pri-med{background:#fff3cd; color:#664d03}
-.pri-low{background:#e7f8ef; color:#128C7E}
+.pri-low{background:#F3E6D8; color:#43302A}
 body.dark .pri-high{background:#5c1a1a; color:#ffb4a8}
 body.dark .pri-med{background:#3a2f00; color:#ffe08a}
 body.dark .pri-low{background:#0b3d2e; color:#7be0b8}
@@ -354,7 +355,7 @@ body.dark .note-target{color:var(--green)}
 /* ---------- REAL MODE (Firebase) ---------- */
 .mode-badge{display:inline-block;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;margin-top:8px}
 .mode-badge.demo{background:#fff3e0;color:#8d6e00;border:1px solid #ffe0a3}
-.mode-badge.real{background:#e8f5e9;color:#1b5e20;border:1px solid #a5d6a7}
+.mode-badge.real{background:#F3E6D8;color:#43302A;border:1px solid #D8C4A8}
 body.dark .mode-badge.demo{background:#3a2f00;color:#ffe08a}
 body.dark .mode-badge.real{background:#0b3d2e;color:#7be0b8}
 #recaptcha-container{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
@@ -374,3 +375,36 @@ body.dark .mode-badge.real{background:#0b3d2e;color:#7be0b8}
   .call-video-local{width:96px; height:130px; right:12px; bottom:118px}
   .call-top{padding-top:16px}
 }
+
+/* ---------- MINIMAL VECTOR ART (poster motif) ----------
+   The poster's geometric column, drawn in pure CSS: a dot, a circle
+   split dark-brown / taupe, a terracotta half-dome, a small dot.
+   Used on the sign-in screen; no image, no font, nothing to load. */
+.va-art{display:flex; flex-direction:column; align-items:center; gap:10px; margin:8px auto 4px}
+.va-dot{width:12px; height:12px; border-radius:50%; background:var(--green-dark)}
+.va-dot.sm{width:10px; height:10px; background:var(--green)}
+.va-split{width:110px; height:110px; border-radius:50%; background:linear-gradient(90deg,var(--green-dark) 50%,#B3A58F 50%)}
+.va-dome{width:110px; height:55px; background:var(--green); border-radius:0 0 110px 110px}
+/* Poster type: wide letter-spacing on the wordmark, muted tagline. */
+.auth-hero h1{letter-spacing:4px; font-weight:700}
+.tagline{color:var(--muted)}
+/* Chat canvas: a faint geometric dot grid, like the poster's
+   background texture. Wallpapers (inline style) still win. */
+#chat-screen{background-image:radial-gradient(rgba(67,48,42,.08) 1px, transparent 1px); background-size:22px 22px}
+
+/* ---------- FLOATING CHAT WINDOW ----------
+   A chat that floats above the app like a desktop window — drag it
+   by its dark header, minimise it to a round bubble, close it to
+   dismiss. It sits above the modal (z-index 50) and the call
+   screen (60), below the toast (99). */
+#float-window{position:absolute; right:12px; bottom:76px; width:min(340px,86vw); height:min(430px,62vh); background:var(--card); border:1px solid var(--border); border-radius:20px; box-shadow:0 18px 44px rgba(67,48,42,.28); z-index:70; display:flex; flex-direction:column; overflow:hidden; animation:floatIn .3s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes floatIn{from{opacity:0; transform:translateY(14px) scale(.96)} to{opacity:1; transform:translateY(0) scale(1)}}
+#float-header{display:flex; align-items:center; gap:8px; padding:10px 12px; background:var(--green-dark); color:#F1EBDD; cursor:grab; user-select:none; touch-action:none}
+#float-header:active{cursor:grabbing}
+#float-header .avatar{width:32px; height:32px; font-size:14px}
+#float-title{flex:1; font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#float-header .icon-btn{color:#F1EBDD; font-size:18px; padding:4px 6px}
+#float-messages{flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:3px; background:var(--chat-bg)}
+#float-composer{display:flex; gap:6px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--card)}
+#float-input{flex:1; border-radius:22px; background:var(--bg)}
+#float-bubble{position:absolute; right:16px; bottom:76px; width:58px; height:58px; border-radius:50%; background:var(--green-dark); color:#F1EBDD; font-size:22px; font-weight:700; z-index:70; box-shadow:0 10px 24px rgba(67,48,42,.35); display:flex; align-items:center; justify-content:center}

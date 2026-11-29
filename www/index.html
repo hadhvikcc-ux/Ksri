@@ -21,7 +21,7 @@
   <!-- ============ AUTH / ONBOARDING ============ -->
   <div id="auth-screen" class="screen">
     <div class="auth-hero">
-      <div class="logo">K</div>
+      <div class="va-art" aria-hidden="true"><span class="va-dot"></span><span class="va-split"></span><span class="va-dome"></span><span class="va-dot sm"></span></div>
       <h1>Ksri</h1>
       <p class="tagline">Chat, call &amp; share — with your phone <b>or</b> your email.</p>
       <div id="mode-badge" class="mode-badge demo">Demo mode — no backend, chats are simulated</div>
@@ -268,6 +268,25 @@
     </footer>
     <div id="reply-preview" class="reply-preview hidden"></div>
   </div>
+
+  <!-- ============ FLOATING CHAT WINDOW ============ -->
+  <!-- A chat that floats above the app like a desktop window: drag
+       it by the dark header, minimise it to a round bubble, close it
+       to dismiss. Opened from a chat's ⋮ menu. -->
+  <div id="float-window" class="hidden">
+    <div id="float-header" onpointerdown="floatDragStart(event)">
+      <div class="avatar" id="float-avatar">?</div>
+      <div id="float-title">—</div>
+      <button class="icon-btn" title="Minimise" onclick="minimizeFloatingChat()">–</button>
+      <button class="icon-btn" title="Close" onclick="closeFloatingChat()">✕</button>
+    </div>
+    <div id="float-messages"></div>
+    <footer id="float-composer">
+      <input id="float-input" type="text" placeholder="Message" autocomplete="off" onkeydown="if(event.key==='Enter')sendFloatMessage()">
+      <button id="float-send" class="send-btn" onclick="sendFloatMessage()">➤</button>
+    </footer>
+  </div>
+  <button id="float-bubble" class="hidden" onclick="restoreFloatingChat()">?</button>
 
   <!-- ============ OVERLAYS ============ -->
   <div id="modal" class="modal hidden"><div class="modal-card" id="modal-card"></div></div>

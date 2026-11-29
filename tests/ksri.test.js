@@ -590,9 +590,10 @@ test('email link: hidden on file://, rejected by Firebase, asks for email when n
   assert.match(fbDocs, /same browser\/device that\n  requested it/);
 });
 
-test('CSS has dark mode + green brand', () => {
+test('CSS has dark mode + minimal vector art palette', () => {
   assert.ok(css.includes('body.dark'), 'dark mode styles');
-  assert.ok(css.includes('#25D366'), 'WhatsApp green');
+  assert.ok(css.includes('#BC6C4A'), 'terracotta accent');
+  assert.ok(css.includes('#F1EBDD'), 'cream canvas');
 });
 
 test('ensureDM: denied existence check on a new chat still creates it', async () => {
@@ -2220,7 +2221,7 @@ test('video calling look: full-bleed video, glass dock, ringing avatar', () => {
   assert.match(css, /\.call-screen:not\(\.hidden\)\{animation:callScreenIn/);
   assert.match(css, /@keyframes callScreenIn\{from\{opacity:0; transform:scale\(\.97\)\}/);
   assert.match(css, /\.call-screen\.ringing \.call-avatar\{animation:ringPulse/);
-  assert.match(css, /@keyframes ringPulse\{0%\{box-shadow:0 0 0 4px rgba\(37,211,102,\.5\)\}/);
+  assert.match(css, /@keyframes ringPulse\{0%\{box-shadow:0 0 0 4px rgba\(188,108,74,\.5\)\}/);
   // Video: the other side fills the screen, name and timer over a
   // top scrim, your video a floating card above the dock.
   assert.match(css, /\.call-screen\.video-on\{background:#000\}/);
@@ -2339,4 +2340,37 @@ test('android back button: modal, chat, call, double-press exit', () => {
   assert.match(appJs, /now - backPressAt < 2000/);
   assert.match(appJs, /toast\('Press back again to exit'\)/);
   assert.match(pkg.dependencies['@capacitor/app'], /^\^8/);
+});
+
+test('minimal vector art palette + floating chat window', () => {
+  // Poster palette: cream, dark brown, taupe, terracotta, dark teal.
+  assert.match(css, /--green:#BC6C4A/);
+  assert.match(css, /--green-dark:#43302A/);
+  assert.match(css, /--bg:#F1EBDD/);
+  assert.match(css, /--bubble-out:#EBC9AF/);
+  assert.match(css, /--header:#43302A/);
+  // No WhatsApp green left in the light theme.
+  assert.ok(css.indexOf('25D366') === -1 && css.indexOf('37,211,102') === -1);
+  // Vector-art motif: pure CSS shapes, used on the sign-in screen.
+  assert.match(css, /\.va-art/);
+  assert.match(css, /\.va-split/);
+  assert.match(css, /\.va-dome/);
+  assert.match(indexHtml, /class="va-art"/);
+  // Floating window: markup, styles, handlers, menu entry.
+  assert.match(indexHtml, /id="float-window"/);
+  assert.match(indexHtml, /id="float-bubble"/);
+  assert.match(css, /#float-window/);
+  assert.match(css, /#float-bubble/);
+  assert.match(appJs, /function openFloatingChat\(chatId\)/);
+  assert.match(appJs, /function closeFloatingChat\(\)/);
+  assert.match(appJs, /function minimizeFloatingChat\(\)/);
+  assert.match(appJs, /function restoreFloatingChat\(\)/);
+  assert.match(appJs, /function renderFloatMessages\(\)/);
+  assert.match(appJs, /function sendFloatMessage\(\)/);
+  assert.match(appJs, /function floatDragStart\(e\)/);
+  assert.match(appJs, /openFloatingChat\(\\'/);
+  assert.match(appJs, /openFloatingChat: openFloatingChat/);
+  // The live listener feeds the float, and back closes it first.
+  assert.match(appJs, /if \(floatChatId === chatId\) renderFloatMessages\(\);/);
+  assert.match(appJs, /if \(floatChatId\) \{ closeFloatingChat\(\); return; \}/);
 });

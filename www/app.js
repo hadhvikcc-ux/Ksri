@@ -878,6 +878,9 @@ function renderMessages() {
   lastMsgChatId = currentChatId;
   lastMsgShown = shown;
   updateChatStatus(chat);
+  /* A floating window showing any chat stays in sync with the main
+     screen's renders (its own send path renders it directly). */
+  if (floatChatId) renderFloatMessages();
 }
 function messageHtml(chat, m, isNew) {
   var out = m.from === 'me';
@@ -1913,6 +1916,7 @@ function openChatMenuFor(id) {
   var chat = getChat(id); if (!chat) return;
   var html = '<h3>' + esc(chat.name) + '</h3>' +
     '<button class="menu-item" onclick="closeModal();startChatScreenShare()">🖥️ Share screen in call</button>' +
+    '<button class="menu-item" onclick="closeModal();openFloatingChat(\'' + id + '\')">🪟 Open as floating window</button>' +
     '<button class="menu-item" onclick="closeModal();openEventCreator(\'' + id + '\')">📅 Add calendar event</button>' +
     '<button class="menu-item" onclick="closeModal();openTodoCreator(\'' + id + '\')">✅ Add a task for this chat</button>' +
     '<button class="menu-item" onclick="closeModal();switchTab(\'calendar\')">📅 Open calendar</button>' +
@@ -2924,6 +2928,7 @@ var backPressAt = 0;
 function isModalOpen() { var m = $('modal'); return !!(m && !m.classList.contains('hidden')); }
 function handleBackButton() {
   if (isModalOpen()) { closeModal(); return; }
+  if (floatChatId) { closeFloatingChat(); return; }
   if (typeof realCall !== 'undefined' && realCall) return;
   if (typeof realGroupCall !== 'undefined' && realGroupCall) return;
   var cs = $('chat-screen');
@@ -2944,6 +2949,109 @@ function setupBackButton() {
     var r = plugin.addListener('backButton', function () { handleBackButton(); });
     if (r && r.catch) r.catch(function () { /* ignore */ });
   } catch (e) { /* older build without the plugin */ }
+}
+/* ---------- FLOATING CHAT WINDOW ----------
+   A chat that floats above the app like a desktop window — the
+   trending "floating window" pattern. Open it from a chat's ⋮ menu;
+   drag it by its dark header, minimise it to a round bubble, close
+   it to dismiss. It shows the same messages as the chat screen:
+   a real chat starts the live listener while it floats (the open
+   chat screen's listener pauses meanwhile and resumes when the
+   window closes); a demo chat reads the same in-memory messages. */
+var floatChatId = null;
+var floatDrag = null;
+var floatPos = { left: null, top: null };
+function openFloatingChat(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  floatChatId = chatId;
+  $('float-title').textContent = chat.name;
+  var av = $('float-avatar'); av.textContent = (chat.name || '?').charAt(0).toUpperCase(); av.style.background = chat.color || 'var(--green-dark)';
+  var w = $('float-window'); w.classList.remove('hidden'); w.style.left = ''; w.style.top = ''; w.style.right = ''; w.style.bottom = '';
+  floatPos.left = null; floatPos.top = null;
+  $('float-bubble').classList.add('hidden');
+  $('float-input').value = '';
+  renderFloatMessages();
+  if (chat.real && firebaseReady && window.KsriFirebase) startRealMessages(chatId);
+}
+function closeFloatingChat() {
+  if (!floatChatId) return;
+  var chat = getChat(floatChatId); var wasReal = !!(chat && chat.real);
+  floatChatId = null; floatDrag = null;
+  $('float-window').classList.add('hidden'); $('float-bubble').classList.add('hidden');
+  /* Resume the open chat screen's live listener, if one is open. */
+  if (currentChatId) { var c = getChat(currentChatId); if (c && c.real && firebaseReady && window.KsriFirebase) startRealMessages(currentChatId); }
+  else if (wasReal) stopRealMessages();
+}
+function minimizeFloatingChat() {
+  $('float-window').classList.add('hidden');
+  var b = $('float-bubble'); var chat = getChat(floatChatId);
+  b.textContent = chat ? (chat.name || '?').charAt(0).toUpperCase() : '?';
+  b.classList.remove('hidden');
+}
+function restoreFloatingChat() {
+  $('float-bubble').classList.add('hidden');
+  $('float-window').classList.remove('hidden');
+  renderFloatMessages();
+}
+function renderFloatMessages() {
+  var chat = getChat(floatChatId); if (!chat) return;
+  var box = $('float-messages'); if (!box) return;
+  var html = '<div class="day-chip">' + todayLabel(Date.now()) + '</div>';
+  chat.messages.forEach(function (m) { if (m._hiddenForMe) return; html += messageHtml(chat, m, false); });
+  if (chat.typing) html += '<div class="typing"><i></i><i></i><i></i></div>';
+  box.innerHTML = html; box.scrollTop = box.scrollHeight;
+}
+function sendFloatMessage() {
+  var chat = getChat(floatChatId); if (!chat) return;
+  var input = $('float-input'); var text = (input.value || '').trim(); if (!text) return;
+  if (chat.real && firebaseReady && window.KsriFirebase) {
+    input.value = '';
+    window.KsriFirebase.sendChatMessage(chat.id, text, {}).catch(function (e) { toastError('Could not send: ' + plainError(e)); });
+    return;
+  }
+  var m = msg('me', text, 0, { ticks: 1 });
+  pushMessage(chat, m);
+  input.value = ''; save(); renderFloatMessages(); renderChats();
+  setTimeout(function () { m.ticks = 2; save(); if (floatChatId === chat.id) renderFloatMessages(); }, 900);
+  if (chat.isNotes) return;
+  if (chat.isAI) { setTimeout(function () { aiReply(chat, text); if (floatChatId === chat.id) renderFloatMessages(); }, 1200); return; }
+  setTimeout(function () {
+    chat.typing = true; save(); if (floatChatId === chat.id) renderFloatMessages();
+    setTimeout(function () {
+      chat.typing = false;
+      var reply = CANNED[Math.floor(Math.random() * CANNED.length)];
+      pushMessage(chat, msg(chat.isGroup ? (chat.members ? chat.members[0] : chat.name) : chat.id, reply, 0, { ticks: 2 }));
+      save(); if (floatChatId === chat.id) renderFloatMessages(); renderChats();
+    }, 1400 + Math.random() * 800);
+  }, 1200 + Math.random() * 800);
+}
+/* Drag the window by its header (pointer events; works with touch).
+   The offset is measured from the window's real position when the
+   browser gives it (getBoundingClientRect), else from the last
+   dragged position, else from the default corner. */
+function floatDragStart(e) {
+  if (!floatChatId) return;
+  var w = $('float-window'); if (!w) return;
+  var r = (w.getBoundingClientRect) ? w.getBoundingClientRect() : null;
+  var left = r ? r.left : (floatPos.left !== null ? floatPos.left : 0);
+  var top = r ? r.top : (floatPos.top !== null ? floatPos.top : 0);
+  floatDrag = { dx: (e.clientX || 0) - left, dy: (e.clientY || 0) - top };
+  if (e.preventDefault) e.preventDefault();
+  if (document.addEventListener) { document.addEventListener('pointermove', floatDragMove); document.addEventListener('pointerup', floatDragEnd); }
+}
+function floatDragMove(e) {
+  if (!floatDrag) return;
+  var w = $('float-window'); if (!w || !w.style) return;
+  var vw = (typeof window !== 'undefined' && window.innerWidth) || 480;
+  var vh = (typeof window !== 'undefined' && window.innerHeight) || 800;
+  var left = Math.max(0, Math.min((e.clientX || 0) - floatDrag.dx, vw - 120));
+  var top = Math.max(0, Math.min((e.clientY || 0) - floatDrag.dy, vh - 120));
+  floatPos.left = left; floatPos.top = top;
+  w.style.left = left + 'px'; w.style.top = top + 'px'; w.style.right = 'auto'; w.style.bottom = 'auto';
+}
+function floatDragEnd() {
+  floatDrag = null;
+  if (document.removeEventListener) { document.removeEventListener('pointermove', floatDragMove); document.removeEventListener('pointerup', floatDragEnd); }
 }
 function toggleKeepAlive() {
   if (!keepAliveAvailable()) { toast('Keep-alive needs the installed app — it runs as a background service on Android.'); return; }
@@ -5693,6 +5801,7 @@ function startRealMessages(chatId) {
     chat.messages.forEach(function (m) { if (m.senderId && m.senderId !== myUid()) senders[m.senderId] = true; });
     Object.keys(senders).forEach(function (uid) { subscribeToProfile(uid); });
     if (currentChatId === chatId) renderMessages();
+    if (floatChatId === chatId) renderFloatMessages();
     renderChats();
   });
 }
@@ -6194,6 +6303,12 @@ try {
     handleBackButton: handleBackButton,
     setupBackButton: setupBackButton,
     exitKsriApp: exitKsriApp,
+    openFloatingChat: openFloatingChat,
+    closeFloatingChat: closeFloatingChat,
+    minimizeFloatingChat: minimizeFloatingChat,
+    restoreFloatingChat: restoreFloatingChat,
+    renderFloatMessages: renderFloatMessages,
+    sendFloatMessage: sendFloatMessage,
     togglePin: togglePin,
     toggleReadReceipts: toggleReadReceipts,
     toggleRealCallMute: toggleRealCallMute,
