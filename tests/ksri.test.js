@@ -2180,8 +2180,9 @@ test('group conference tiles auto-adjust: equal-share grid per member count', ()
   assert.match(appJs, /layoutGroupTiles\(gt, /);
   // Demo group call (5 simulated members) starts on the 5-tile grid.
   assert.match(appJs, /id="group-tiles" class="group-tiles tiles-5"/);
-  // 1:1 call screen and screen-share tile are untouched by the grid.
-  assert.match(css, /\.call-video-remote\{width:100%; max-width:420px;/);
+  // 1:1 video fills the call screen (not a small box); the
+  // screen-share tile is untouched by the grid.
+  assert.match(css, /\.call-video-remote\{position:absolute; inset:0; width:100%; height:100%; object-fit:cover;/);
   assert.match(css, /\.share-tile\{margin-top:14px; width:100%; max-width:420px;/);
 });
 
@@ -2210,4 +2211,63 @@ test('button look + chat motion: gradients, press, ripple, entrance', () => {
   assert.match(appJs, /t\.classList\.remove\('toast-in'\); void t\.offsetWidth; t\.classList\.add\('toast-in'\)/);
   // Reduced motion is respected.
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)/);
+});
+
+test('video calling look: full-bleed video, glass dock, ringing avatar', () => {
+  // The call screen fades in; the ringing avatar breathes.
+  assert.match(css, /\.call-screen:not\(\.hidden\)\{animation:callScreenIn/);
+  assert.match(css, /@keyframes callScreenIn\{from\{opacity:0; transform:scale\(\.97\)\}/);
+  assert.match(css, /\.call-screen\.ringing \.call-avatar\{animation:ringPulse/);
+  assert.match(css, /@keyframes ringPulse\{0%\{box-shadow:0 0 0 4px rgba\(37,211,102,\.5\)\}/);
+  // Video: the other side fills the screen, name and timer over a
+  // top scrim, your video a floating card above the dock.
+  assert.match(css, /\.call-screen\.video-on\{background:#000\}/);
+  assert.match(css, /\.call-screen\.video-on::before\{content:''; position:absolute;/);
+  assert.match(css, /\.call-top\{position:relative; z-index:3;/);
+  assert.match(css, /\.call-video-local\{position:absolute; right:16px; bottom:134px;/);
+  // Controls live in a frosted-glass dock; End is bigger and glows.
+  assert.match(css, /\.call-controls\{[^}]*backdrop-filter:blur\(12px\)/);
+  assert.match(css, /\.call-ctrl\.end\{width:68px; height:68px; background:#ea4335;/);
+  // Group tiles: rounded, shadowed, name and state as dark pills.
+  assert.match(css, /\.participant-tile\{[^}]*border-radius:16px/);
+  assert.match(css, /\.group-tile-name\{[^}]*background:rgba\(0,0,0,\.5\)/);
+  // Narrow phones: the five-button dock still fits.
+  assert.match(css, /@media \(max-width:480px\)\{[\s\S]*?\.call-ctrl\{width:54px;/);
+  // Wiring: the screen gets video-on/ringing, and the pulse stops
+  // when the call connects.
+  assert.match(appJs, /if \(isVideo\) cs\.classList\.add\('video-on'\); else cs\.classList\.remove\('video-on'\)/);
+  assert.match(appJs, /function stopCallRinging\(\) \{ var cs = \$\('call-screen'\); if \(cs\) cs\.classList\.remove\('ringing'\); \}/);
+  assert.match(appJs, /class="avatar call-avatar"/);
+  assert.match(appJs, /<div class="call-top">/);
+});
+
+test('real group members, presence and bento cards', () => {
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  // Rules: a current participant may change ONLY the participants
+  // list of a GROUP chat; outsiders and 1:1 chats stay locked.
+  assert.match(rules, /resource\.data\.type == 'group'/);
+  assert.match(rules, /affectedKeys\(\)\.hasOnly\(\['participants', 'updatedAt'\]\)/);
+  // Firebase: membership + presence writes.
+  assert.match(firebaseJs, /F\.addGroupMember = function \(chatId, uid\)/);
+  assert.match(firebaseJs, /participants: fs\.arrayUnion\(uid\)/);
+  assert.match(firebaseJs, /F\.removeGroupMember = function \(chatId, uid\)/);
+  assert.match(firebaseJs, /participants: fs\.arrayRemove\(uid\)/);
+  assert.match(firebaseJs, /F\.setPresence = function \(online\)/);
+  assert.match(firebaseJs, /admin: F\.user\.uid/);
+  // App: admin, presence helpers, membership UI, heartbeat, zip errors.
+  assert.match(appJs, /function groupAdminUid\(chat\)/);
+  assert.match(appJs, /function isProfileOnline\(p\)/);
+  assert.match(appJs, /function presenceText\(p\)/);
+  assert.match(appJs, /function chatIsOnline\(c\)/);
+  assert.match(appJs, /function openAddGroupMember\(chatId\)/);
+  assert.match(appJs, /function confirmAddGroupMembers\(chatId\)/);
+  assert.match(appJs, /function removeGroupMember\(chatId, uid, name\)/);
+  assert.match(appJs, /function startPresenceHeartbeat\(\)/);
+  assert.match(appJs, /function storageSetupMessage\(m\)/);
+  assert.match(appJs, /function uploadBigFile\(chat, meta, file\)/);
+  assert.match(appJs, /chatIsOnline\(c\) \? '<span class="dot"><\/span>'/);
+  // Bento: lists are spaced cards.
+  assert.match(css, /\.list\{padding:10px 12px; display:flex; flex-direction:column; gap:10px\}/);
+  assert.match(css, /\.row\{[^}]*border-radius:18px/);
+  assert.match(css, /\.settings-group\{[^}]*border-radius:18px/);
 });

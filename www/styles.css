@@ -97,7 +97,7 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 .brand{display:flex; align-items:center; gap:9px; font-size:21px; font-weight:700}
 .header-actions{display:flex; gap:2px; flex-shrink:0}
 .header-actions .icon-btn{flex:0 0 auto}
-#global-search{display:flex; gap:8px; padding:8px 12px; background:var(--card); border-bottom:1px solid var(--border)}
+#global-search{display:flex; gap:8px; padding:8px 12px; background:var(--card); border:1px solid var(--border); border-radius:999px; margin:10px 12px 0}
 .tab-page{flex:1; overflow-y:auto; position:relative; padding-bottom:8px}
 .folder-chips{display:flex; gap:8px; padding:10px 12px 4px; overflow-x:auto}
 .chip{padding:7px 14px; border-radius:18px; background:var(--card); border:1px solid var(--border); font-size:13.5px; white-space:nowrap; color:var(--text)}
@@ -110,9 +110,11 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 @keyframes navPop{0%{transform:scale(.85)} 100%{transform:scale(1)}}
 .nav-badge{position:absolute; top:2px; right:calc(50% - 22px); background:var(--green); color:#fff; font-size:10px; font-style:normal; min-width:17px; height:17px; border-radius:9px; display:flex; align-items:center; justify-content:center; padding:0 4px}
 
-/* Lists */
-.list{padding:2px 0}
-.row{display:flex; gap:12px; padding:11px 14px; align-items:center; cursor:pointer; background:var(--card)}
+/* Lists — bento: spaced cards on a soft background, not hairline
+   rows. Each row is a rounded card with a soft shadow and a gap
+   between cards; the list itself just stacks them. */
+.list{padding:10px 12px; display:flex; flex-direction:column; gap:10px}
+.row{display:flex; gap:12px; padding:12px 14px; align-items:center; cursor:pointer; background:var(--card); border-radius:18px; box-shadow:0 1px 4px rgba(0,0,0,.06)}
 .row:hover{background:var(--border)}
 .row .body{flex:1; min-width:0}
 .row .top{display:flex; justify-content:space-between; gap:8px}
@@ -125,18 +127,18 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 .pin{font-size:13px} .mute-ico{font-size:13px; color:var(--muted)}
 .section-title{padding:16px 14px 6px; font-size:14px; color:var(--green-dark)}
 body.dark .section-title{color:var(--green)}
-.archived-row{padding:12px 16px; color:var(--muted); font-size:14px; cursor:pointer; background:var(--card)}
+.archived-row{padding:12px 16px; color:var(--muted); font-size:14px; cursor:pointer; background:var(--card); border-radius:18px; box-shadow:0 1px 4px rgba(0,0,0,.06); margin:0 12px}
 .fab{position:absolute; right:16px; bottom:18px; width:56px; height:56px; border-radius:50%; background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-size:24px; box-shadow:0 6px 16px rgba(37,211,102,.45)}
 .fab:hover{transform:scale(1.06)}
 .fab:active{transform:scale(.94)}
-.status-my{display:flex; gap:12px; padding:14px; align-items:center; background:var(--card); cursor:pointer; position:relative}
+.status-my{display:flex; gap:12px; padding:14px; align-items:center; background:var(--card); cursor:pointer; position:relative; border-radius:18px; margin:10px 12px 0; box-shadow:0 1px 4px rgba(0,0,0,.06)}
 .plus-badge{position:absolute; left:44px; bottom:12px; width:20px; height:20px; border-radius:50%; background:var(--green); color:#fff; font-size:14px; display:flex; align-items:center; justify-content:center; border:2px solid var(--card)}
 .status-ring{border:3px solid var(--green); padding:2px; border-radius:50%}
 .status-ring.viewed{border-color:var(--muted)}
 .call-actions{display:flex; flex-wrap:wrap; gap:8px; padding:14px}
 .call-actions .btn-primary{width:auto; margin:0; padding:10px 16px}
-.settings-profile{display:flex; gap:14px; padding:18px 14px; align-items:center; background:var(--card); cursor:pointer}
-.settings-group{background:var(--card); margin-top:10px}
+.settings-profile{display:flex; gap:14px; padding:18px 14px; align-items:center; background:var(--card); cursor:pointer; border-radius:18px; margin:10px 12px 0; box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.settings-group{background:var(--card); margin:10px 12px 0; border-radius:18px; overflow:hidden; box-shadow:0 1px 4px rgba(0,0,0,.06)}
 .settings-row{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:14px; border-bottom:1px solid var(--border); cursor:pointer}
 .settings-row:last-child{border-bottom:none}
 .settings-row .lbl{font-weight:600; font-size:15px}
@@ -229,18 +231,38 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 /* Boot "Signing you in…" overlay (session restore wait). */
 .boot-loading{position:absolute; inset:0; background:linear-gradient(180deg,var(--teal),var(--green-dark)); color:#fff; z-index:40; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; font-size:16px}
 .boot-loading .logo{margin:0}
-/* Real-call video tiles. */
-.call-video-remote{width:100%; max-width:420px; max-height:300px; border-radius:12px; background:#000; margin-top:16px}
-.call-video-local{width:120px; height:160px; border-radius:12px; background:#000; object-fit:cover; margin-top:10px; border:2px solid rgba(255,255,255,.4)}
+/* Real-call video tiles: the other side fills the whole call screen
+   (see .video-on below); your video is a floating card above the
+   controls dock. */
+.call-video-remote{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:0; background:#000; z-index:1}
+.call-video-local{position:absolute; right:16px; bottom:134px; width:112px; height:152px; z-index:3; border-radius:16px; background:#000; object-fit:cover; border:2px solid rgba(255,255,255,.65); box-shadow:0 8px 24px rgba(0,0,0,.5); animation:popIn .3s cubic-bezier(.2,.9,.3,1.4)}
+@keyframes popIn{0%{transform:scale(.6); opacity:0} 100%{transform:scale(1); opacity:1}}
 .call-screen{position:absolute; inset:0; background:linear-gradient(180deg,#0b141a,#075E54); color:#fff; z-index:60; display:flex; flex-direction:column; align-items:center; padding:60px 20px 40px}
+.call-screen:not(.hidden){animation:callScreenIn .3s cubic-bezier(.2,.8,.3,1)}
+@keyframes callScreenIn{from{opacity:0; transform:scale(.97)} to{opacity:1; transform:scale(1)}}
 .call-screen .avatar{width:110px; height:110px; font-size:44px}
+/* Ringing avatar: a soft green ring that breathes while the call
+   rings (the screen carries .ringing until the call connects). */
+.call-avatar{box-shadow:0 0 0 4px rgba(255,255,255,.18)}
+.call-screen.ringing .call-avatar{animation:ringPulse 1.8s ease-out infinite}
+@keyframes ringPulse{0%{box-shadow:0 0 0 4px rgba(37,211,102,.5)} 70%{box-shadow:0 0 0 20px rgba(37,211,102,0)} 100%{box-shadow:0 0 0 4px rgba(37,211,102,0)}}
 .call-timer{font-size:20px; margin-top:14px; opacity:.9}
-.call-controls{margin-top:auto; display:flex; gap:18px}
+/* Controls live in a frosted-glass dock at the bottom. */
+.call-controls{margin-top:auto; display:flex; gap:18px; align-items:center; position:relative; z-index:3; background:rgba(0,0,0,.35); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,.14); border-radius:999px; padding:10px 14px; box-shadow:0 8px 24px rgba(0,0,0,.35)}
 .call-ctrl{width:62px; height:62px; border-radius:50%; background:rgba(255,255,255,.18); font-size:24px; color:#fff; display:flex; align-items:center; justify-content:center; flex-direction:column}
 .call-ctrl:hover{background:rgba(255,255,255,.28)}
 .call-ctrl:active{transform:scale(.92)}
-.call-ctrl.end{background:#ea4335}
+.call-ctrl.end{width:68px; height:68px; background:#ea4335; box-shadow:0 4px 16px rgba(234,67,53,.5)}
 .call-ctrl small{font-size:10px; margin-top:2px}
+/* Video call: name and timer sit over a top scrim, a bottom scrim
+   keeps the dock readable over the video. */
+.call-screen.video-on{background:#000}
+.call-screen.video-on::before{content:''; position:absolute; top:0; left:0; right:0; height:200px; background:linear-gradient(180deg, rgba(0,0,0,.6), transparent); z-index:2; pointer-events:none}
+.call-screen.video-on::after{content:''; position:absolute; bottom:0; left:0; right:0; height:180px; background:linear-gradient(0deg, rgba(0,0,0,.55), transparent); z-index:2; pointer-events:none}
+.call-top{position:relative; z-index:3; display:flex; flex-direction:column; align-items:center; text-align:center; padding-top:26px; width:100%}
+.call-top .avatar{width:64px; height:64px; font-size:26px}
+.call-top h2{font-size:20px; text-shadow:0 1px 8px rgba(0,0,0,.5)}
+.call-top .call-timer{margin-top:6px; background:rgba(0,0,0,.35); padding:4px 12px; border-radius:999px; font-size:14px}
 .status-viewer{position:absolute; inset:0; background:#000; color:#fff; z-index:60; display:flex; flex-direction:column; padding:calc(20px + env(safe-area-inset-top)) 20px 20px}
 .status-viewer .progress{height:4px; background:rgba(255,255,255,.3); border-radius:2px; margin-top:14px}
 .status-viewer .progress i{display:block; height:100%; width:60%; background:#fff; border-radius:2px}
@@ -250,10 +272,10 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .wallpaper-opt{display:inline-block; width:56px; height:56px; border-radius:12px; margin:4px; cursor:pointer; border:3px solid transparent}
 .wallpaper-opt.sel{border-color:var(--green)}
 /* Screen sharing */
-.share-banner{display:flex; gap:10px; align-items:center; justify-content:space-between; background:#fff3cd; color:#664d03; border:1px solid #e6a700; border-radius:12px; padding:10px 12px; margin-top:16px; width:100%; max-width:420px; font-size:14px}
+.share-banner{display:flex; gap:10px; align-items:center; justify-content:space-between; background:#fff3cd; color:#664d03; border:1px solid #e6a700; border-radius:14px; padding:10px 12px; margin-top:16px; width:100%; max-width:420px; font-size:14px; box-shadow:0 4px 14px rgba(0,0,0,.25)}
 body.dark .share-banner{background:#3a2f00; color:#ffe08a}
 .share-stop{background:#ea4335; color:#fff; font-weight:700; padding:8px 12px; border-radius:18px; font-size:13px; flex-shrink:0}
-.share-tile{margin-top:14px; width:100%; max-width:420px; border-radius:12px; overflow:hidden; background:#000; box-shadow:var(--shadow)}
+.share-tile{margin-top:14px; width:100%; max-width:420px; border-radius:16px; overflow:hidden; background:#000; box-shadow:var(--shadow)}
 .share-tile video{width:100%; max-height:240px; display:block; background:#000}
 .share-label{padding:8px 12px; font-size:13px; color:#fff; background:rgba(0,0,0,.55)}
 .share-demo-slide{background:linear-gradient(135deg,#e7f8ef,#d0ecff); color:#111b21; padding:18px; text-align:left}
@@ -275,14 +297,15 @@ body.dark .share-demo-tag{color:var(--green)}
 .group-tiles.tiles-2{grid-template-columns:1fr 1fr; grid-template-rows:1fr}
 .group-tiles.tiles-3, .group-tiles.tiles-4{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr}
 .group-tiles.tiles-5{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr 1fr}
-.participant-tile{background:rgba(0,0,0,.35); border-radius:12px; padding:10px; min-width:0; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:#fff}
+.participant-tile{background:rgba(0,0,0,.35); border-radius:16px; padding:10px; min-width:0; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:#fff; box-shadow:0 4px 16px rgba(0,0,0,.3); animation:tileIn .3s ease}
+@keyframes tileIn{from{opacity:0} to{opacity:1}}
 .participant-tile .avatar{width:44px; height:44px; font-size:16px; flex-shrink:0}
 .participant-tile.sharing{outline:3px solid var(--green)}
 /* Real group call tiles: remote video fills the tile, name + state
    sit under it; a declined member's tile is dimmed. */
 .group-tile-video{width:100%; flex:1 1 0; min-height:0; height:auto; border-radius:12px; background:#000; object-fit:cover}
-.group-tile-name{font-size:12px; font-weight:600; text-align:center; word-break:break-word; flex-shrink:0}
-.group-tile-state{font-size:11px; color:#cfe8d8; text-align:center; flex-shrink:0}
+.group-tile-name{font-size:12px; font-weight:600; text-align:center; word-break:break-word; flex-shrink:0; background:rgba(0,0,0,.5); padding:3px 10px; border-radius:999px}
+.group-tile-state{font-size:11px; color:#cfe8d8; text-align:center; flex-shrink:0; background:rgba(0,0,0,.4); padding:2px 8px; border-radius:999px}
 .group-tile-dim{opacity:.55}
 .call-ctrl.active{background:var(--green)}
 /* Calendar + Tasks planner */
@@ -338,4 +361,16 @@ body.dark .mode-badge.real{background:#0b3d2e;color:#7be0b8}
 /* Respect reduced motion: no animation, no transition. */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important}
+}
+
+/* Narrow phones: five call buttons must fit — smaller dock and
+   buttons, and the floating video card clears the dock. */
+@media (max-width:480px){
+  .call-screen{padding:48px 12px 28px}
+  .call-controls{gap:10px; padding:8px 10px}
+  .call-ctrl{width:54px; height:54px; font-size:22px}
+  .call-ctrl.end{width:60px; height:60px}
+  .call-ctrl small{font-size:9px}
+  .call-video-local{width:96px; height:130px; right:12px; bottom:118px}
+  .call-top{padding-top:16px}
 }

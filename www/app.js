@@ -632,6 +632,9 @@ function logout() {
     /* A signed-out account must not keep listening: stop the
        keep-alive service (its notification goes away too). */
     stopKeepAlive();
+    /* Presence: mark us away and stop the heartbeat. */
+    markPresenceOffline();
+    stopPresenceHeartbeat();
     authEnterInFlight = false;
     if (firebaseReady && window.KsriFirebase) {
       window.KsriFirebase.signOut();
@@ -648,6 +651,24 @@ function logout() {
     updateModeBadge();
   });
 }
+/* ---------- ONLINE PRESENCE (heartbeat) ----------
+   While the app is open, the phone writes online:true + a fresh
+   lastSeen every 45 s; going away writes online:false once. The
+   2-minute freshness window in isProfileOnline covers the cases
+   where the "away" write never lands (swiped away, killed). */
+var presenceTimer = null;
+function startPresenceHeartbeat() {
+  if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.setPresence) return;
+  stopPresenceHeartbeat();
+  window.KsriFirebase.setPresence(true);
+  presenceTimer = setInterval(function () {
+    if (!document.hidden && window.KsriFirebase && window.KsriFirebase.setPresence) window.KsriFirebase.setPresence(true);
+  }, 45000);
+}
+function stopPresenceHeartbeat() { if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; } }
+function markPresenceOffline() {
+  if (firebaseReady && window.KsriFirebase && window.KsriFirebase.setPresence) window.KsriFirebase.setPresence(false);
+}
 function enterApp() {
   $('auth-screen').classList.add('hidden');
   $('chat-screen').classList.add('hidden');
@@ -658,6 +679,8 @@ function enterApp() {
     startRealChats();
     startIncomingCallListener();
     startIncomingGroupCallListener();
+    /* Presence: tell the other phones we are online. */
+    startPresenceHeartbeat();
   }
   applyTheme(); applyFontSize();
   renderAll();
@@ -765,7 +788,7 @@ function chatRow(c) {
   }
   return '<div class="row" onclick="openChat(\'' + c.id + '\')" oncontextmenu="event.preventDefault();openChatMenuFor(\'' + c.id + '\')">' +
     '<div class="avatar" style="background:' + c.color + '">' + esc(initials(c.name)) +
-    (c.online ? '<span class="dot"></span>' : '') + '</div>' +
+    (chatIsOnline(c) ? '<span class="dot"></span>' : '') + '</div>' +
     '<div class="body"><div class="top"><span class="name">' + esc(c.name) + (c.pinned ? ' 📌' : '') + (c.locked ? ' 🔒' : '') + '</span>' +
     '<span class="time">' + (lm ? nowTime(lm.time) : '') + '</span></div>' +
     '<div class="sub">' + ticks + preview + '</div></div>' +
@@ -815,6 +838,9 @@ function updateChatStatus(chat) {
   if (chat.typing) { $('chat-status').textContent = 'typing…'; return; }
   if (chat.isAI) { $('chat-status').textContent = 'AI assistant · always online'; return; }
   if (chat.isNotes) { $('chat-status').textContent = 'Your personal space'; return; }
+  /* Real 1:1 — live presence from the profile listener (online only
+     while the heartbeat is fresh; otherwise last seen). */
+  if (chat.real && !chat.isGroup && chat.otherUid) { $('chat-status').textContent = presenceText(realUserCache[chat.otherUid]); return; }
   $('chat-status').textContent = chat.online ? 'online' : 'last seen ' + nowTime(Date.now() - 3600000);
 }
 function closeChat() {
@@ -1207,28 +1233,43 @@ function attachFile(ev) {
   var meta = { fileName: name, fileSize: file.size, fileType: file.type || '', fileKind: kind };
   if (fitsInline(file.size)) {
     readFileAsDataURL(file, function (dataUrl) {
-      if (!dataUrl || estimateDataUrlBytes(dataUrl) > PHOTO_MAX_BYTES) {
-        toastError('Could not read that file — try again.');
-        return;
-      }
+      if (!dataUrl) { toastError('Could not read that file — try again.'); return; }
+      /* A file from a cloud provider can report size 0 and still read
+         bigger than the budget — send it via Storage instead of
+         blaming the read. */
+      if (estimateDataUrlBytes(dataUrl) > PHOTO_MAX_BYTES) { uploadBigFile(chat, meta, file); return; }
       sendFileMessage(chat, meta, dataUrl, null);
     });
     return;
   }
-  /* Too big to inline: Firebase Storage (real mode only). */
+  uploadBigFile(chat, meta, file);
+}
+/* Too big to inline: Firebase Storage (real mode only). */
+function uploadBigFile(chat, meta, file) {
   if (!(chat.real && firebaseReady && window.KsriFirebase)) {
     toastError('That file is too large for demo mode — file storage needs the real app with internet.');
     return;
   }
-  toast('Uploading ' + name + '…');
+  toast('Uploading ' + meta.fileName + '…');
   var fileId = uid();
   window.KsriFirebase.uploadChatFile(chat.id, file, fileId).then(function (url) {
     sendFileMessage(chat, meta, null, url);
     toast('File sent');
   }).catch(function (e) {
     var m = plainError(e);
+    var plain = storageSetupMessage(m);
+    if (plain) { toastError(plain); return; }
     toastError(m.indexOf('Could not send this file') === 0 ? m : 'Could not send this file: ' + m);
   });
+}
+/* A storage failure means the bucket is not set up (free plan, no
+   Blaze) — say so plainly instead of the raw server error, which
+   reads like gibberish ("storage/unknown", "bucket-not-found"…).
+   Returns the plain sentence, or null when it is not a storage
+   failure and the caller should show the original error. */
+function storageSetupMessage(m) {
+  if (/storage|bucket|not found|unknown error|set up yet/i.test(m || '')) return 'That file is too big to send inline (over ~675 KB) and file storage is not set up yet.';
+  return null;
 }
 function sendFileMessage(chat, meta, dataUrl, fileUrl) {
   var isVideo = meta.fileKind === 'video';
@@ -1961,7 +2002,7 @@ function openChatInfoFor(id) {
     var pcolor = (p && p.avatarColor) || chat.color;
     openModal('<h3>' + esc(pname) + '</h3>' +
       '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + pcolor + '">' + esc(initials(pname)) + '</div>' +
-      '<div><div class="muted small">' + (chat.online ? 'online' : 'last seen recently') + '</div>' + counts + '</div></div>' +
+      '<div><div class="muted small">' + presenceText(realUserCache[chat.otherUid]) + '</div>' + counts + '</div></div>' +
       (p ?
         (p.bio ? '<div class="settings-row"><div><div class="lbl">📝 Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
         (p.phone ? '<div class="settings-row"><div><div class="lbl">📞 Phone</div><div class="val">' + esc(p.phone) + '</div></div></div>' : '') +
@@ -1971,20 +2012,24 @@ function openChatInfoFor(id) {
     return;
   }
   /* REAL GROUP — members are participant uids; show each member's
-     live profile name (never a raw uid). No add/remove here: those
-     buttons push demo names and have no real-group flow behind them. */
+     live profile name (never a raw uid) with their online status.
+     The admin (creator) can add members and remove them; the
+     buttons call the real Firestore flow, not the demo names. */
   if (chat.real && chat.isGroup) {
+    var isAdmin = groupAdminUid(chat) === myUid();
     var rows = realGroupMembers(chat).map(function (u) {
       subscribeToProfile(u);
       var mp = realUserCache[u];
       var mname = mp ? (mp.displayName || mp.phone || mp.email || groupPeerName(u)) : groupPeerName(u);
-      return '<div class="settings-row"><div><div class="lbl">' + esc(mname) + '</div><div class="val">Member</div></div></div>';
+      return '<div class="settings-row"><div><div class="lbl">' + esc(mname) + '</div><div class="val">' + (u === groupAdminUid(chat) ? '👑 Group admin · ' : '') + presenceText(mp) + '</div></div>' +
+        (isAdmin ? '<button class="btn-link" style="width:auto;margin:0" onclick="removeGroupMember(\'' + id + '\',\'' + esc(u).replace(/'/g, "\\'") + '\',\'' + esc(mname).replace(/'/g, "\\'") + '\')">Remove</button>' : '') + '</div>';
     }).join('');
     openModal('<h3>' + esc(chat.name) + '</h3>' +
       '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + chat.color + '">' + esc(initials(chat.name)) + '</div>' +
       '<div><div class="muted small">Group · ' + (chat.participants || []).length + ' members</div>' + counts + '</div></div>' +
       '<h3 style="margin-top:10px">Members</h3>' + rows +
-      '<div class="settings-row"><div><div class="lbl">You</div><div class="val">Member</div></div></div>' +
+      '<div class="settings-row"><div><div class="lbl">You</div><div class="val">' + (isAdmin ? '👑 Group admin' : 'Member') + '</div></div></div>' +
+      (isAdmin ? '<button class="btn-outline" onclick="openAddGroupMember(\'' + id + '\')">＋ Add member</button>' : '') +
       closeBtn);
     return;
   }
@@ -2014,6 +2059,58 @@ function removeMember(id, name) {
   chat.members = (chat.members || []).filter(function (m) { return m !== name; });
   pushMessage(chat, msg('me', 'Removed ' + name + ' from the group', 0, { ticks: 2 }));
   save(); closeModal(); renderMessages(); toast(name + ' removed');
+}
+/* ---------- REAL GROUP MEMBERSHIP ----------
+   Demo add/remove (above) push fake names into a local list. Real
+   groups change the Firestore participants list instead (see
+   F.addGroupMember / F.removeGroupMember) — the chat listener then
+   delivers the new list to every member's phone. */
+function openAddGroupMember(chatId) {
+  var chat = getChat(chatId); if (!chat || !chat.real || !chat.isGroup) return;
+  if (!window.KsriFirebase || !window.KsriFirebase.listUsers) { toast('Sign in to add members.'); return; }
+  openModal('<h3>＋ Add member</h3><p class="muted small">Loading Ksri users…</p>');
+  window.KsriFirebase.listUsers(30).then(function (users) {
+    var me = myUid();
+    var others = users.filter(function (u) { return u.uid !== me && (chat.participants || []).indexOf(u.uid) === -1; });
+    var html = '<h3>＋ Add member</h3>' + (others.length ? others.map(function (u) {
+      return '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" class="add-group-member" value="' + esc(u.uid) + '" style="width:auto"> ' + esc(u.displayName || u.phone || u.email || '') + '</label>';
+    }).join('') + '<button class="btn-primary" onclick="confirmAddGroupMembers(\'' + esc(chatId).replace(/'/g, "\\'") + '\')">Add selected</button>' : '<p class="muted small">Everyone on Ksri is already in this group.</p>') +
+      '<button class="btn-outline" style="width:100%" onclick="openChatInfoFor(\'' + esc(chatId).replace(/'/g, "\\'") + '\')">Back</button>';
+    openModal(html);
+  }).catch(function (e) { toastError('Could not load users: ' + plainError(e)); });
+}
+function confirmAddGroupMembers(chatId) {
+  var chat = getChat(chatId); if (!chat || !window.KsriFirebase || !window.KsriFirebase.addGroupMember) return;
+  var boxes = document.querySelectorAll ? document.querySelectorAll('.add-group-member:checked') : [];
+  var uids = [];
+  for (var i = 0; i < boxes.length; i++) uids.push(boxes[i].value);
+  if (!uids.length) { toast('Pick at least one person'); return; }
+  var ok = 0, settled = 0;
+  uids.forEach(function (uid) {
+    window.KsriFirebase.addGroupMember(chatId, uid).then(function () {
+      var p = realUserCache[uid];
+      var nm = p ? (p.displayName || p.phone || p.email || 'Member') : 'Member';
+      /* Optimistic: the member shows in the list at once; the chat
+         listener confirms it a moment later. */
+      if ((chat.participants || []).indexOf(uid) === -1) chat.participants.push(uid);
+      return window.KsriFirebase.sendChatMessage(chatId, 'Added ' + nm + ' to the group');
+    }).then(function () { ok++; }).catch(function (e) { toastError('Could not add member: ' + plainError(e)); })
+    .then(function () {
+      settled++;
+      if (settled === uids.length && ok > 0) { toast(ok === 1 ? 'Member added' : ok + ' members added'); openChatInfoFor(chatId); }
+    });
+  });
+}
+function removeGroupMember(chatId, uid, name) {
+  var chat = getChat(chatId); if (!chat) return;
+  confirmModal('Remove ' + name + ' from ' + chat.name + '?', function () {
+    if (!window.KsriFirebase || !window.KsriFirebase.removeGroupMember) return;
+    window.KsriFirebase.removeGroupMember(chatId, uid).then(function () {
+      chat.participants = (chat.participants || []).filter(function (u) { return u !== uid; });
+      return window.KsriFirebase.sendChatMessage(chatId, 'Removed ' + name + ' from the group');
+    }).then(function () { toast(name + ' removed'); openChatInfoFor(chatId); })
+    .catch(function (e) { toastError('Could not remove member: ' + plainError(e)); });
+  });
 }
 function openInChatSearch() { $('in-chat-search').classList.remove('hidden'); $('in-chat-search-input').focus(); }
 function closeInChatSearch() { $('in-chat-search').classList.add('hidden'); $('in-chat-search-input').value = ''; renderMessages(); }
@@ -2548,7 +2645,7 @@ function startCall(name, type, opts) {
   screenShare.chatName = name; screenShare.isGroup = isGroup;
   screenShare.sharer = state.user ? state.user.name : 'You';
   var cs = $('call-screen');
-  cs.innerHTML = '<div class="avatar" style="background:' + color + '">' + esc(initials(name)) + '</div>' +
+  cs.innerHTML = '<div class="avatar call-avatar" style="background:' + color + '">' + esc(initials(name)) + '</div>' +
     '<h2 style="margin-top:14px">' + esc(name) + '</h2>' +
     '<div class="muted" style="color:#cfe8d8">' + (type === 'video' ? '🎥 Video call' : '📞 Voice call') + (isGroup ? ' · 👥 Group' : '') + '</div>' +
     '<div class="call-timer" id="call-timer">Calling…</div>' +
@@ -2563,10 +2660,12 @@ function startCall(name, type, opts) {
     (type === 'video' ? '<button class="call-ctrl" onclick="flipDemoCallCamera(this)">🔄<small>Flip</small></button>' : '') +
     (state.settings.screenShare ? '<button class="call-ctrl" id="share-ctrl" onclick="toggleScreenShare()">🖥️<small>Share</small></button>' : '') +
     '<button class="call-ctrl end" onclick="endCall(\'' + esc(name).replace(/'/g, "\\'") + '\',\'' + type + '\')">📞<small>End</small></button></div>';
+  cs.classList.remove('video-on');
+  cs.classList.add('ringing');
   cs.classList.remove('hidden');
   startRingtone('ringback');
   if (opts.share) { if (opts.demo) startDemoScreenShare(); else startScreenShare(); }
-  setTimeout(function () { var t = $('call-timer'); if (t && !cs.classList.contains('hidden')) { t.textContent = '00:00'; stopRingtone(); } }, 1500);
+  setTimeout(function () { var t = $('call-timer'); if (t && !cs.classList.contains('hidden')) { t.textContent = '00:00'; stopRingtone(); stopCallRinging(); } }, 1500);
   callTimerInt = setInterval(function () {
     callSeconds++;
     var t = $('call-timer');
@@ -3289,6 +3388,7 @@ function onRealCallDoc(call, doc) {
     } catch (e) { endRealCall('Call failed — could not connect.'); return; }
     setCallStatus('Connected');
     stopRingtone();
+    stopCallRinging();
     startCallTimer();
     /* Screen share was requested with the call — start it now that
        the peer connection is live. A cancelled picker only toasts;
@@ -3329,10 +3429,15 @@ function showRealCallScreen(call, statusText) {
   callSeconds = 0;
   var isVideo = call.type === 'video';
   var chat = call.chatId ? getChat(call.chatId) : null;
-  cs.innerHTML = '<div class="avatar" style="background:' + (chat ? chat.color : '#25D366') + '">' + esc(initials(call.peerName)) + '</div>' +
+  /* Video: the other side fills the screen (see .video-on), the name
+     and timer sit over a top scrim, your video is a floating card.
+     Voice keeps the centred layout. The screen carries .ringing
+     until the call connects — see stopCallRinging(). */
+  var head = '<div class="avatar call-avatar" style="background:' + (chat ? chat.color : '#25D366') + '">' + esc(initials(call.peerName)) + '</div>' +
     '<h2 style="margin-top:14px">' + esc(call.peerName) + '</h2>' +
     '<div class="muted" style="color:#cfe8d8">' + (isVideo ? '🎥 Video call' : '📞 Voice call') + ' · real call</div>' +
-    '<div class="call-timer" id="call-timer">' + esc(statusText || 'Calling…') + '</div>' +
+    '<div class="call-timer" id="call-timer">' + esc(statusText || 'Calling…') + '</div>';
+  cs.innerHTML = (isVideo ? '<div class="call-top">' + head + '</div>' : head) +
     (isVideo
       ? '<video id="remote-video" class="call-video-remote" autoplay playsinline></video>' +
         '<video id="local-video" class="call-video-local" autoplay muted playsinline></video>'
@@ -3343,6 +3448,8 @@ function showRealCallScreen(call, statusText) {
     (isVideo ? '<button class="call-ctrl" id="real-flip-btn" onclick="flipRealCallCamera()">🔄<small>Flip</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="real-share-btn" onclick="toggleRealCallScreenShare()">🖥️<small>Share</small></button>' : '') +
     '<button class="call-ctrl end" onclick="endRealCall()">📞<small>End</small></button></div>';
+  if (isVideo) cs.classList.add('video-on'); else cs.classList.remove('video-on');
+  if ((statusText || '') === 'Connected') cs.classList.remove('ringing'); else cs.classList.add('ringing');
   cs.classList.remove('hidden');
   var lv = $('local-video');
   if (lv && call.localStream) lv.srcObject = call.localStream;
@@ -3355,6 +3462,10 @@ function showRealCallScreen(call, statusText) {
   }
 }
 function setCallStatus(text) { var t = $('call-timer'); if (t) t.textContent = text; }
+/* The ringing pulse stops when the call connects. The caller side
+   reaches this from onRealCallDoc; the callee side rebuilds the
+   screen with status 'Connected', which clears it at build time. */
+function stopCallRinging() { var cs = $('call-screen'); if (cs) cs.classList.remove('ringing'); }
 function startCallTimer() {
   clearInterval(callTimerInt);
   callSeconds = 0;
@@ -3580,10 +3691,12 @@ function showIncomingRealCall(doc) {
   incomingCallDoc = doc;
   var name = (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Unknown caller';
   var cs = $('call-screen');
-  cs.innerHTML = '<div class="avatar" style="background:#29B6F6">' + esc(initials(name)) + '</div>' +
+  cs.innerHTML = '<div class="avatar call-avatar" style="background:#29B6F6">' + esc(initials(name)) + '</div>' +
     '<h2 style="margin-top:14px">' + esc(name) + '</h2><div style="color:#cfe8d8">' + (doc.type === 'video' ? '🎥 Incoming video call…' : '📞 Incoming voice call…') + '</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineRealCall(\'' + doc._id + '\')">✕<small>Decline</small></button>' +
     '<button class="call-ctrl" style="background:#25D366" onclick="acceptRealCall(\'' + doc._id + '\',\'' + (doc.type || 'voice') + '\')">📞<small>Accept</small></button></div>';
+  cs.classList.remove('video-on');
+  cs.classList.add('ringing');
   cs.classList.remove('hidden');
   startRingtone('incoming');
   /* Backgrounded: the tray notification is the only thing that
@@ -3683,6 +3796,39 @@ function groupPeerName(uid) {
   var p = realUserCache[uid];
   if (p && p.displayName) return p.displayName;
   return uid.length > 10 ? uid.slice(0, 10) : uid;
+}
+/* The group admin is the creator: new groups store `admin`, older
+   ones do not, and the creator is always the first participant. */
+function groupAdminUid(chat) {
+  if (!chat) return null;
+  if (chat.admin) return chat.admin;
+  return (chat.participants || [])[0] || null;
+}
+/* Online presence (real mode): a profile counts as online only when
+   its doc says online AND its lastSeen is fresh — a phone swiped
+   away cannot write online:false, so a stale heartbeat means gone.
+   Demo chats keep their seeded `online` flag instead. */
+var PRESENCE_FRESH_MS = 120000;
+function presenceMillis(v) {
+  if (!v) return 0;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v.seconds === 'number') return v.seconds * 1000;
+  if (typeof v === 'number') return v;
+  return 0;
+}
+function isProfileOnline(p) {
+  if (!p || p.online !== true) return false;
+  return (Date.now() - presenceMillis(p.lastSeen)) < PRESENCE_FRESH_MS;
+}
+function presenceText(p) {
+  if (isProfileOnline(p)) return 'online';
+  var ms = presenceMillis(p && p.lastSeen);
+  return ms ? 'last seen ' + nowTime(ms) : 'last seen recently';
+}
+function chatIsOnline(c) {
+  if (!c) return false;
+  if (c.real && !c.isGroup && c.otherUid) return isProfileOnline(realUserCache[c.otherUid]);
+  return !!c.online;
 }
 function resolveGroupPeerNames(uids) {
   if (!window.KsriFirebase) return;
@@ -3958,6 +4104,8 @@ function showGroupCallScreen() {
     (isVideo ? '<button class="call-ctrl" id="group-video-btn" onclick="toggleGroupCallVideo(this)">🎥<small>Video</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="group-flip-btn" onclick="flipGroupCallCamera()">🔄<small>Flip</small></button>' : '') +
     '<button class="call-ctrl end" onclick="endGroupCall()">📞<small>End</small></button></div>';
+  cs.classList.remove('video-on');
+  cs.classList.remove('ringing');
   cs.classList.remove('hidden');
   renderGroupCallScreen();
 }
@@ -4161,12 +4309,14 @@ function dismissIncomingGroupCall() {
 function showIncomingGroupCall(doc) {
   incomingGroupCallDoc = doc;
   var cs = $('call-screen');
-  cs.innerHTML = '<div class="avatar" style="background:#25D366">👥</div>' +
+  cs.innerHTML = '<div class="avatar call-avatar" style="background:#25D366">👥</div>' +
     '<h2 style="margin-top:14px">' + esc(doc.groupName || 'Group') + '</h2>' +
     '<div style="color:#cfe8d8">👥 Incoming group ' + (doc.type === 'video' ? 'video' : 'voice') + ' call…</div>' +
     '<div class="muted small" style="color:#cfe8d8">from <span id="incoming-group-host">' + esc(groupPeerName(doc.hostUid)) + '</span> · ' + (doc.participants ? doc.participants.length : 0) + ' members</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineGroupCall()">✕<small>Decline</small></button>' +
     '<button class="call-ctrl" style="background:#25D366" onclick="acceptGroupCall()">📞<small>Join</small></button></div>';
+  cs.classList.remove('video-on');
+  cs.classList.add('ringing');
   cs.classList.remove('hidden');
   startRingtone('incoming');
   /* Backgrounded: the tray notification is the only thing that
@@ -4226,10 +4376,12 @@ function joinGroupCall(doc) {
 function simulateIncomingCall() {
   var name = 'Rahul Sharma';
   var cs = $('call-screen');
-  cs.innerHTML = '<div class="avatar" style="background:#29B6F6">RS</div>' +
+  cs.innerHTML = '<div class="avatar call-avatar" style="background:#29B6F6">RS</div>' +
     '<h2 style="margin-top:14px">' + name + '</h2><div style="color:#cfe8d8">📞 Incoming voice call…</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineCall()">✕<small>Decline</small></button>' +
     '<button class="call-ctrl" style="background:#25D366" onclick="acceptCall(\'' + name + '\')">📞<small>Accept</small></button></div>';
+  cs.classList.remove('video-on');
+  cs.classList.add('ringing');
   cs.classList.remove('hidden');
   startRingtone('incoming');
 }
@@ -5102,6 +5254,7 @@ function applyProfileUpdate(uid, p) {
     if (cc && !cc.isGroup && cc.otherUid === uid) {
       var n0 = $('chat-name'); if (n0) n0.textContent = name;
       var a0 = $('chat-avatar'); if (a0) { a0.textContent = initials(name); a0.style.background = cc.color; }
+      updateChatStatus(cc);
     }
     renderMessages();
   }
@@ -5147,6 +5300,7 @@ function upsertRealChat(doc) {
   chat.real = true;
   chat.participants = doc.participants || [];
   chat.isGroup = doc.type === 'group';
+  chat.admin = doc.admin || (doc.participants || [])[0] || null;
   chat.folder = chat.isGroup ? 'groups' : 'personal';
   if (chat.isGroup) chat.name = doc.name || 'Group';
   var typingMap = doc.typing || {};
@@ -5524,6 +5678,12 @@ document.addEventListener('DOMContentLoaded', function () {
     b.appendChild(s);
     setTimeout(function () { if (s.remove) s.remove(); }, 650);
   });
+  /* Presence: going to the background marks us away; coming back
+     marks us online again (the heartbeat covers the rest). */
+  if (document.addEventListener) document.addEventListener('visibilitychange', function () {
+    if (document.hidden) markPresenceOffline();
+    else startPresenceHeartbeat();
+  });
   onTypingInput();
   updateModeBadge();
   var booted = false;
@@ -5626,6 +5786,7 @@ try {
     clearCalDay: clearCalDay,
     clearNoteTargetDate: clearNoteTargetDate,
     closeChat: closeChat,
+    confirmAddGroupMembers: confirmAddGroupMembers,
     closeInChatSearch: closeInChatSearch,
     closeModal: closeModal,
     closeStatusViewer: closeStatusViewer,
@@ -5700,6 +5861,7 @@ try {
     onMsgTap: onMsgTap,
     onTypingInput: onTypingInput,
     nativeScreenShareAvailable: nativeScreenShareAvailable,
+    openAddGroupMember: openAddGroupMember,
     openAppMenu: openAppMenu,
     openChat: openChat,
     openChatInfo: openChatInfo,
@@ -5728,6 +5890,7 @@ try {
     realGroupMembers: realGroupMembers,
     remindMessage: remindMessage,
     removeMember: removeMember,
+    removeGroupMember: removeGroupMember,
     renderChats: renderChats,
     renderGroupCallScreen: renderGroupCallScreen,
     renderMessages: renderMessages,

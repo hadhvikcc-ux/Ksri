@@ -421,8 +421,11 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.openChatInfoFor('g1');
   infoHtml = els['modal-card'].innerHTML || '';
   check('group members show live profile names', infoHtml.indexOf('Friend Again') !== -1 && infoHtml.indexOf('Third') !== -1);
-  check('group members never show raw uids', infoHtml.indexOf('u2') === -1 && infoHtml.indexOf('u3') === -1);
-  check('real group info has no demo add-member button', infoHtml.indexOf('Add member') === -1);
+  check('group members never show raw uids', infoHtml.indexOf('>u2<') === -1 && infoHtml.indexOf('>u3<') === -1);
+  // The admin (creator, first participant) can add and remove members.
+  check('real group info offers Add member to the admin', infoHtml.indexOf('Add member') !== -1);
+  check('real group info offers Remove to the admin', infoHtml.indexOf('Remove') !== -1);
+  check('group members show presence', infoHtml.indexOf('last seen recently') !== -1);
   ctx.closeModal();
 
   // New chat: find a real user by phone, start DM.
@@ -1458,6 +1461,40 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('header group-call button offers voice and video', (els['modal-card'].innerHTML || '').indexOf('Voice conference') !== -1 && (els['modal-card'].innerHTML || '').indexOf('Video conference') !== -1);
   ctx.closeModal();
   delete ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
+
+  // ---- Video call look ----
+  ctx.showRealCallScreen({ type: 'video', peerName: 'Friend', chatId: null, localStream: null, remoteStream: null }, 'Calling…');
+  check('video call screen is full-bleed mode', els['call-screen']._cls.has('video-on'));
+  check('video call rings the avatar', els['call-screen']._cls.has('ringing'));
+  check('video call header sits over the video', (els['call-screen'].innerHTML || '').indexOf('call-top') !== -1);
+  check('video call has floating local video', (els['call-screen'].innerHTML || '').indexOf('call-video-local') !== -1);
+  ctx.showRealCallScreen({ type: 'video', peerName: 'Friend', chatId: null, localStream: null, remoteStream: null }, 'Connected');
+  check('connected call stops the ringing pulse', !els['call-screen']._cls.has('ringing'));
+  ctx.showRealCallScreen({ type: 'voice', peerName: 'Friend', chatId: null, localStream: null, remoteStream: null }, 'Calling…');
+  check('voice call is not full-bleed', !els['call-screen']._cls.has('video-on'));
+  check('voice call has no remote video', (els['call-screen'].innerHTML || '').indexOf('remote-video') === -1);
+  ctx.stopCallRinging();
+  check('stopCallRinging clears the pulse', !els['call-screen']._cls.has('ringing'));
+
+  // ---- Presence ----
+  check('online with a fresh heartbeat', ctx.isProfileOnline({ online: true, lastSeen: Date.now() }) === true);
+  check('stale heartbeat is not online', ctx.isProfileOnline({ online: true, lastSeen: Date.now() - 300000 }) === false);
+  check('online:false is not online', ctx.isProfileOnline({ online: false, lastSeen: Date.now() }) === false);
+  check('presence text says online', ctx.presenceText({ online: true, lastSeen: Date.now() }) === 'online');
+  check('presence text says last seen when stale', ctx.presenceText({ online: true, lastSeen: Date.now() - 3600000 }).indexOf('last seen') === 0);
+  check('presence accepts a Firestore Timestamp', ctx.isProfileOnline({ online: true, lastSeen: { toMillis: function () { return Date.now(); } } }) === true);
+  // ---- Zip / storage errors ----
+  check('storage error maps to a plain sentence', (ctx.storageSetupMessage('storage/unknown') || '').indexOf('file storage is not set up yet') !== -1);
+  check('other errors pass through', ctx.storageSetupMessage('permission denied') === null);
+  // ---- Group membership: non-admin sees no add/remove ----
+  // Sign in as u1; the group's admin is u2 (first participant).
+  ctx.KsriFirebase.user = { uid: 'u1', email: 'returning@ksri.app' };
+  ctx.upsertRealChat({ _id: 'g2', participants: ['u2', 'u1', 'u3'], type: 'group', name: 'Other Group', lastMessage: '', updatedAt: { toMillis: () => Date.now() }, typing: {} });
+  ctx.openChatInfoFor('g2');
+  infoHtml = els['modal-card'].innerHTML || '';
+  check('non-admin group info has no Add member', infoHtml.indexOf('Add member') === -1);
+  check('non-admin group info has no Remove', infoHtml.indexOf('Remove') === -1);
+  ctx.closeModal();
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

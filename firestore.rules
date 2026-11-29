@@ -12,9 +12,10 @@ rules_version = '2';
 // - A chat can only be READ or WRITTEN by its participants. Nobody else
 //   — not even another signed-in user — can see it.
 // - Messages inherit the same rule: only participants of that chat.
-// - A chat may only be created with the creator in `participants`, and
-//   participants may never be changed afterwards (so nobody can add
-//   themselves to someone else's chat).
+// - A chat may only be created with the creator in `participants`.
+//   A participant may change the participants list of a GROUP chat
+//   only (add/remove members) — a 1:1 chat's list stays immutable,
+//   and nobody can add themselves from outside.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -36,9 +37,16 @@ service cloud.firestore {
       }
       allow read: if isParticipant();
       allow create: if creatingAsParticipant();
-      // Participants list is immutable after creation.
+      // Ordinary updates keep the participants list untouched.
+      // Group membership: a current participant may add or remove
+      // members of a GROUP chat, changing only `participants`
+      // (and `updatedAt`). isParticipant() above still requires the
+      // updater to already be in the old list, so nobody can add
+      // themselves to someone else's chat from outside.
       allow update: if isParticipant()
-        && request.resource.data.participants == resource.data.participants;
+        && (request.resource.data.participants == resource.data.participants
+          || (resource.data.type == 'group'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participants', 'updatedAt'])));
       allow delete: if false;
 
       match /messages/{msgId} {

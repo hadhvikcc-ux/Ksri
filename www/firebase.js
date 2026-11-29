@@ -507,11 +507,45 @@ window.KsriFirebase = (function () {
       participants: participants,
       type: 'group',
       name: name,
+      admin: F.user.uid,
       createdAt: fs.serverTimestamp(),
       updatedAt: fs.serverTimestamp(),
       lastMessage: 'Group created 🎉',
       typing: {}
     }).then(function (ref) { return ref.id; });
+  };
+  /* Group membership (real groups): add or remove one participant.
+     The rules allow a CURRENT participant to change ONLY the
+     participants list of a GROUP chat (see firestore.rules) — an
+     outsider can never add themselves, and a 1:1 chat's list stays
+     immutable. The app posts an "Added/Removed …" message after. */
+  F.addGroupMember = function (chatId, uid) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+      participants: fs.arrayUnion(uid),
+      updatedAt: fs.serverTimestamp()
+    });
+  };
+  F.removeGroupMember = function (chatId, uid) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+      participants: fs.arrayRemove(uid),
+      updatedAt: fs.serverTimestamp()
+    });
+  };
+  /* Online presence: the app writes online:true + a fresh lastSeen
+     on a heartbeat while it is open, and online:false when it goes
+     away. Readers treat "online" as true only while lastSeen is
+     fresh (see isProfileOnline in app.js) — a phone swiped away
+     cannot write online:false, so a stale heartbeat means gone. */
+  F.setPresence = function (online) {
+    if (!F.user || !F._fns) return Promise.resolve();
+    var fs = F._fns.fs;
+    return fs.setDoc(fs.doc(F._db, 'users', F.user.uid),
+      { online: !!online, lastSeen: fs.serverTimestamp() },
+      { merge: true }).catch(function () { /* best effort */ });
   };
 
   /* Milliseconds for a Firestore Timestamp (or 0 when missing/pending).
