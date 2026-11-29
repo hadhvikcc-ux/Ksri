@@ -44,7 +44,7 @@ body.dark .btn-google{background:#2a2a2a;color:#fff;border-color:#444}
 
 /* Auth */
 #auth-screen{overflow-y:auto; background:linear-gradient(180deg,var(--teal),var(--green-dark)); color:#fff}
-.auth-hero{text-align:center; padding:44px 20px 18px}
+.auth-hero{text-align:center; padding:calc(44px + env(safe-area-inset-top)) 20px 18px}
 .logo{width:84px; height:84px; margin:0 auto 12px; border-radius:50%; background:#fff; color:var(--teal);
   font-size:48px; font-weight:800; display:flex; align-items:center; justify-content:center; box-shadow:var(--shadow)}
 .logo.sm{width:34px; height:34px; font-size:20px; margin:0}
@@ -69,7 +69,12 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 .avatar .dot{position:absolute; right:0; bottom:0; width:12px; height:12px; border-radius:50%; background:#25D366; border:2px solid var(--card)}
 
 /* Header / nav */
-#app-header{background:var(--header); color:#fff; padding:12px 14px; display:flex; justify-content:space-between; align-items:center}
+/* The app runs edge-to-edge under the Android status bar
+   (viewport-fit=cover), so the headers need the top safe-area inset
+   or the phone's status icons sit on top of the logo/title — exactly
+   what the user's screenshot showed. The bottom nav and composer
+   already used env(safe-area-inset-bottom); the top was missed. */
+#app-header{background:var(--header); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 14px 12px; display:flex; justify-content:space-between; align-items:center}
 .brand{display:flex; align-items:center; gap:9px; font-size:21px; font-weight:700}
 .header-actions{display:flex; gap:2px}
 #global-search{display:flex; gap:8px; padding:8px 12px; background:var(--card); border-bottom:1px solid var(--border)}
@@ -119,7 +124,7 @@ body.dark .section-title{color:var(--green)}
 
 /* Chat view */
 #chat-screen{background:var(--chat-bg)}
-#chat-header{background:var(--header); color:#fff; padding:8px 10px; display:flex; align-items:center; gap:6px}
+#chat-header{background:var(--header); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; display:flex; align-items:center; gap:6px}
 .chat-head-info{flex:1; min-width:0; cursor:pointer}
 .chat-head-info b{display:block; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 #in-chat-search{display:flex; gap:8px; padding:8px 12px; background:var(--card)}
@@ -191,7 +196,7 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .call-ctrl{width:62px; height:62px; border-radius:50%; background:rgba(255,255,255,.18); font-size:24px; color:#fff; display:flex; align-items:center; justify-content:center; flex-direction:column}
 .call-ctrl.end{background:#ea4335}
 .call-ctrl small{font-size:10px; margin-top:2px}
-.status-viewer{position:absolute; inset:0; background:#000; color:#fff; z-index:60; display:flex; flex-direction:column; padding:20px}
+.status-viewer{position:absolute; inset:0; background:#000; color:#fff; z-index:60; display:flex; flex-direction:column; padding:calc(20px + env(safe-area-inset-top)) 20px 20px}
 .status-viewer .progress{height:4px; background:rgba(255,255,255,.3); border-radius:2px; margin-top:14px}
 .status-viewer .progress i{display:block; height:100%; width:60%; background:#fff; border-radius:2px}
 .status-content{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:14px; padding:20px}
