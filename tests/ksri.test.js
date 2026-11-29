@@ -136,6 +136,14 @@ test('native screen sharing: MediaProjection plugin wired, JS seam prefers it', 
   assert.match(pluginManifest, /ScreenShareService/);
   const pluginGradle = fs.readFileSync(path.join(pluginRoot, 'android', 'build.gradle'), 'utf8');
   assert.match(pluginGradle, /implementation project\(':capacitor-android'\)/);
+  // The plugin's Kotlin imports androidx.activity.result.ActivityResult
+  // and androidx.core.app.NotificationCompat, but the Capacitor library
+  // declares those as `implementation` (not `api`), so they are NOT on
+  // this module's compile classpath through capacitor-android alone.
+  // Without its own declarations the CI build fails at "Build debug
+  // APK" with "Unresolved reference" (Android run 46231960028, fd2ff0c).
+  assert.match(pluginGradle, /implementation "androidx\.activity:activity:\$androidxActivityVersion"/);
+  assert.match(pluginGradle, /implementation "androidx\.core:core:\$androidxCoreVersion"/);
   // The CI workflow injects the two permissions and triggers on
   // plugin changes (it is pasted on GitHub by hand — the file in the
   // repo is the source of truth for what to paste).

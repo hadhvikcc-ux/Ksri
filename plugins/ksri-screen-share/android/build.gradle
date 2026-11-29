@@ -17,6 +17,18 @@ buildscript {
     }
 }
 
+// The plugin's Kotlin imports androidx.activity.result.ActivityResult
+// and androidx.core.app.NotificationCompat, but the Capacitor library
+// declares those two as `implementation` (not `api`), so they are NOT
+// on this module's compile classpath through project(':capacitor-android')
+// alone — without its own declarations the Kotlin compile fails with
+// "Unresolved reference". Official plugins declare their own androidx
+// deps the same way (see @capacitor/filesystem, @capacitor/share).
+ext {
+    androidxActivityVersion = project.hasProperty('androidxActivityVersion') ? rootProject.ext.androidxActivityVersion : '1.11.0'
+    androidxCoreVersion = project.hasProperty('androidxCoreVersion') ? rootProject.ext.androidxCoreVersion : '1.17.0'
+}
+
 apply plugin: 'com.android.library'
 if (project.extensions.findByName('kotlin') == null) {
     apply plugin: 'kotlin-android'
@@ -50,4 +62,6 @@ repositories {
 
 dependencies {
     implementation project(':capacitor-android')
+    implementation "androidx.activity:activity:$androidxActivityVersion"
+    implementation "androidx.core:core:$androidxCoreVersion"
 }
