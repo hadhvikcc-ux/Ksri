@@ -884,6 +884,37 @@ test('real calls: TURN relay in the peer connection, remote media explicitly pla
   assert.match(appJs, /No answer\. The other person did not pick up\./);
 });
 
+test('camera flip: Flip button on every video call screen, replaceTrack swap, one-camera message', () => {
+  const ctx = loadAppVm();
+  // The bug: there was NO flip control at all — the call screens only
+  // had Mute / Video / Share / End. All three video call screens
+  // (demo 1:1, real 1:1, real group) now have a Flip button, and the
+  // handlers are published so the inline onclicks resolve.
+  assert.match(appJs, /onclick="flipRealCallCamera\(\)"/);
+  assert.match(appJs, /onclick="flipGroupCallCamera\(\)"/);
+  assert.match(appJs, /onclick="flipDemoCallCamera\(this\)"/);
+  assert.equal(typeof ctx.flipRealCallCamera, 'function');
+  assert.equal(typeof ctx.flipGroupCallCamera, 'function');
+  assert.equal(typeof ctx.flipDemoCallCamera, 'function');
+  assert.equal(typeof ctx.requestCamera, 'function');
+  // The swap uses facingMode exact (front <-> back) and replaceTrack
+  // on the live sender — the same path screen sharing uses — so the
+  // other side sees the new camera with no re-negotiation.
+  assert.match(appJs, /facingMode: \{ exact: facing \}/);
+  assert.match(appJs, /sender\.replaceTrack\(newTrack\)/);
+  // A phone with one camera says so plainly instead of failing
+  // silently; flipping while sharing is refused plainly too.
+  assert.match(appJs, /This phone has only one camera — nothing to flip to\./);
+  assert.match(appJs, /Stop sharing your screen first, then flip the camera\./);
+  // Flipping must not silently turn a switched-off camera back on.
+  assert.match(appJs, /if \(!oldTrack\.enabled\) newTrack\.enabled = false;/);
+  // Group calls swap on every peer's video sender, not just one.
+  assert.match(appJs, /Object\.keys\(call\.peers \|\| \{\}\)\.forEach/);
+  // Demo flip swaps the simulated preview label.
+  assert.match(appJs, /id="demo-video-preview"/);
+  assert.match(appJs, /Back camera preview \(demo\)/);
+});
+
 test('file attachments: sendChatMessage carries file fields + chat preview label', async () => {
   const vm = require('node:vm');
   const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');

@@ -236,6 +236,17 @@ ctx.toast('Speaker on 🔊');
 check('Speaker toast shows', els['toast'] && els['toast'].textContent === 'Speaker on 🔊');
 ctx.endCall('Rahul Sharma', 'voice');
 
+// Demo camera flip: the video call screen has a Flip button, and
+// flipping swaps the simulated preview between front and back.
+ctx.startCall('Rahul Sharma', 'video');
+check('demo video call has a Flip button', (els['call-screen'].innerHTML || '').indexOf('flipDemoCallCamera') !== -1);
+ctx.flipDemoCallCamera();
+check('demo flip shows the back camera preview', els['demo-video-preview'] && (els['demo-video-preview'].textContent || '').indexOf('Back camera preview') !== -1);
+check('demo flip toasts Back camera', els['toast'] && (els['toast'].textContent || '').indexOf('Back camera') !== -1);
+ctx.flipDemoCallCamera();
+check('demo flip back shows the front preview', els['demo-video-preview'] && (els['demo-video-preview'].textContent || '').indexOf('Your video preview') !== -1);
+ctx.endCall('Rahul Sharma', 'video');
+
 // Ringtone off: the prompt still shows, but nothing rings.
 ctx.toggleRingtone();
 check('ringtone toggle turns off', ctx.state.settings.ringtone === false);

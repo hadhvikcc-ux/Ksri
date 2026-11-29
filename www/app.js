@@ -2525,11 +2525,12 @@ function startCall(name, type, opts) {
     '<div id="share-banner" class="share-banner hidden"><span>🖥️ <b>You are sharing your screen</b> · <span id="share-banner-timer">00:00</span></span><button class="share-stop" onclick="stopScreenShare()">Stop sharing</button></div>' +
     '<div id="share-tile" class="share-tile hidden"></div>' +
     (isGroup ? '<div id="group-tiles" class="group-tiles tiles-5">' + groupTilesHtml(name) + '</div>' : '') +
-    (type === 'video' ? '<div style="margin-top:20px;background:rgba(0,0,0,.35);border-radius:12px;padding:40px 60px">📷 Your video preview (demo)</div>' : '') +
+    (type === 'video' ? '<div id="demo-video-preview" style="margin-top:20px;background:rgba(0,0,0,.35);border-radius:12px;padding:40px 60px">📷 Your video preview (demo)</div>' : '') +
     '<div class="call-controls">' +
     '<button class="call-ctrl" onclick="toggleCallMute(this)">🔇<small>Mute</small></button>' +
     '<button class="call-ctrl" onclick="toast(\'Speaker on 🔊\')">🔊<small>Speaker</small></button>' +
     '<button class="call-ctrl" onclick="toggleCallVideo(this)">🎥<small>Video</small></button>' +
+    (type === 'video' ? '<button class="call-ctrl" onclick="flipDemoCallCamera(this)">🔄<small>Flip</small></button>' : '') +
     (state.settings.screenShare ? '<button class="call-ctrl" id="share-ctrl" onclick="toggleScreenShare()">🖥️<small>Share</small></button>' : '') +
     '<button class="call-ctrl end" onclick="endCall(\'' + esc(name).replace(/'/g, "\\'") + '\',\'' + type + '\')">📞<small>End</small></button></div>';
   cs.classList.remove('hidden');
@@ -2792,6 +2793,15 @@ function stopScreenShare(silent) {
 }
 function toggleCallMute(btn) { btn.style.background = btn.style.background === 'rgb(37, 211, 102)' ? '' : '#25D366'; toast('Microphone ' + (btn.style.background ? 'muted 🔇' : 'unmuted')); }
 function toggleCallVideo(btn) { toast('Camera toggled 🎥'); }
+/* Demo calls have no real camera — the preview is a placeholder.
+   Flipping just swaps which camera the simulation pretends to use. */
+var demoFacing = 'user';
+function flipDemoCallCamera(btn) {
+  demoFacing = demoFacing === 'user' ? 'environment' : 'user';
+  var pv = $('demo-video-preview');
+  if (pv) pv.textContent = (demoFacing === 'environment' ? '📷 Back camera preview (demo)' : '📷 Your video preview (demo)');
+  toast(demoFacing === 'environment' ? 'Back camera (demo) 📷' : 'Front camera (demo) 🤳');
+}
 function endCall(name, type) {
   stopRingtone();
   /* A real call always ends through endRealCall (signalling + cleanup). */
@@ -3068,6 +3078,7 @@ function showRealCallScreen(call, statusText) {
     '<div class="call-controls">' +
     '<button class="call-ctrl" id="real-mute-btn" onclick="toggleRealCallMute(this)">🔇<small>Mute</small></button>' +
     (isVideo ? '<button class="call-ctrl" id="real-video-btn" onclick="toggleRealCallVideo(this)">🎥<small>Video</small></button>' : '') +
+    (isVideo ? '<button class="call-ctrl" id="real-flip-btn" onclick="flipRealCallCamera()">🔄<small>Flip</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="real-share-btn" onclick="toggleRealCallScreenShare()">🖥️<small>Share</small></button>' : '') +
     '<button class="call-ctrl end" onclick="endRealCall()">📞<small>End</small></button></div>';
   cs.classList.remove('hidden');
@@ -3140,6 +3151,57 @@ function toggleRealCallVideo(btn) {
   track.enabled = !track.enabled;
   if (btn) { btn.style.background = track.enabled ? '' : '#25D366'; btn.innerHTML = '🎥<small>' + (track.enabled ? 'Video' : 'Video off') + '</small>'; }
   toast(track.enabled ? 'Camera on 🎥' : 'Camera off');
+}
+/* ---------- CAMERA FLIP (front ↔ back) ----------
+   There was no flip control at all: the call screens only had
+   Mute / Video / Share / End, and the camera was whatever
+   getUserMedia picked first (front on most phones) — so "flip
+   not working" meant there was nothing to tap. Flipping stops
+   the old video track, opens the other camera and swaps it in
+   on the live connection with replaceTrack — the same path
+   screen sharing uses — so the other side sees the new camera
+   with no re-negotiation and the call never drops. */
+function requestCamera(facing) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    return Promise.reject(new Error('Camera is not available here — use the installed app.'));
+  return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { exact: facing } } });
+}
+function flipRealCallCamera() {
+  var call = realCall;
+  if (!call || call.type !== 'video' || !call.localStream) return;
+  if (call.flipping) return;
+  if (call.sharingScreen) { toast('Stop sharing your screen first, then flip the camera.'); return; }
+  var oldTrack = call.localStream.getVideoTracks ? call.localStream.getVideoTracks()[0] : null;
+  if (!oldTrack) { toast('This call has no camera to flip.'); return; }
+  var next = (call.facingMode || 'user') === 'user' ? 'environment' : 'user';
+  call.flipping = true;
+  requestCamera(next).then(function (stream) {
+    /* The call may have ended while the camera was opening. */
+    if (!realCall || realCall !== call || call.ended) {
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ }
+      call.flipping = false;
+      return;
+    }
+    var newTrack = stream.getVideoTracks && stream.getVideoTracks()[0];
+    if (!newTrack) { call.flipping = false; toast('The other camera did not return a video track.'); return; }
+    /* Keep video-off state: a flipped camera must not silently
+       turn the camera back on after the user switched it off. */
+    if (!oldTrack.enabled) newTrack.enabled = false;
+    var sender = realCallVideoSender(call);
+    try { if (sender) sender.replaceTrack(newTrack); } catch (e) { /* old WebView */ }
+    try { call.localStream.removeTrack(oldTrack); } catch (e) { /* ignore */ }
+    try { call.localStream.addTrack(newTrack); } catch (e) { /* ignore */ }
+    try { oldTrack.stop(); } catch (e) { /* ignore */ }
+    call.facingMode = next;
+    call.flipping = false;
+    var lv = $('local-video'); if (lv) lv.srcObject = call.localStream;
+    toast(next === 'environment' ? 'Back camera 📷' : 'Front camera 🤳');
+  }).catch(function (err) {
+    call.flipping = false;
+    if (err && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) { toast('This phone has only one camera — nothing to flip to.'); return; }
+    if (err && err.name === 'NotAllowedError') { showMediaDenied('video', mediaDeniedMessage(err, 'video')); return; }
+    toastError('Could not flip the camera: ' + plainError(err));
+  });
 }
 /* ---------- REAL SCREEN SHARING IN A LIVE 1:1 CALL ----------
    The screen track REPLACES the camera track on the peer
@@ -3632,6 +3694,7 @@ function showGroupCallScreen() {
     '<div class="call-controls">' +
     '<button class="call-ctrl" id="group-mute-btn" onclick="toggleGroupCallMute(this)">🔇<small>Mute</small></button>' +
     (isVideo ? '<button class="call-ctrl" id="group-video-btn" onclick="toggleGroupCallVideo(this)">🎥<small>Video</small></button>' : '') +
+    (isVideo ? '<button class="call-ctrl" id="group-flip-btn" onclick="flipGroupCallCamera()">🔄<small>Flip</small></button>' : '') +
     '<button class="call-ctrl end" onclick="endGroupCall()">📞<small>End</small></button></div>';
   cs.classList.remove('hidden');
   renderGroupCallScreen();
@@ -3718,6 +3781,48 @@ function toggleGroupCallVideo(btn) {
   var off = false;
   call.localStream.getVideoTracks().forEach(function (t) { t.enabled = !t.enabled; off = !t.enabled; });
   if (btn) btn.classList.toggle('active', off);
+}
+function flipGroupCallCamera() {
+  var call = realGroupCall;
+  if (!call || call.type !== 'video' || !call.localStream) return;
+  if (call.flipping) return;
+  var oldTrack = call.localStream.getVideoTracks ? call.localStream.getVideoTracks()[0] : null;
+  if (!oldTrack) { toast('This call has no camera to flip.'); return; }
+  var next = (call.facingMode || 'user') === 'user' ? 'environment' : 'user';
+  call.flipping = true;
+  requestCamera(next).then(function (stream) {
+    if (!realGroupCall || realGroupCall !== call || call.ended) {
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ }
+      call.flipping = false;
+      return;
+    }
+    var newTrack = stream.getVideoTracks && stream.getVideoTracks()[0];
+    if (!newTrack) { call.flipping = false; toast('The other camera did not return a video track.'); return; }
+    if (!oldTrack.enabled) newTrack.enabled = false;
+    /* Mesh call: one sender per peer — replace on every peer, so
+       everyone in the conference sees the new camera. */
+    Object.keys(call.peers || {}).forEach(function (uid) {
+      var peer = call.peers[uid];
+      if (!peer || !peer.pc || !peer.pc.getSenders) return;
+      var senders = peer.pc.getSenders();
+      for (var i = 0; i < senders.length; i++) {
+        if (senders[i] && senders[i].track && senders[i].track.kind === 'video') {
+          try { senders[i].replaceTrack(newTrack); } catch (e) { /* ignore */ }
+        }
+      }
+    });
+    try { call.localStream.removeTrack(oldTrack); } catch (e) { /* ignore */ }
+    try { call.localStream.addTrack(newTrack); } catch (e) { /* ignore */ }
+    try { oldTrack.stop(); } catch (e) { /* ignore */ }
+    call.facingMode = next;
+    call.flipping = false;
+    toast(next === 'environment' ? 'Back camera 📷' : 'Front camera 🤳');
+  }).catch(function (err) {
+    call.flipping = false;
+    if (err && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) { toast('This phone has only one camera — nothing to flip to.'); return; }
+    if (err && err.name === 'NotAllowedError') { showMediaDenied('video', mediaDeniedMessage(err, 'video')); return; }
+    toastError('Could not flip the camera: ' + plainError(err));
+  });
 }
 
 /* Host ends for everyone (status 'ended'); a member just leaves
@@ -5263,6 +5368,9 @@ try {
     formatFileSize: formatFileSize,
     finishRegistration: finishRegistration,
     forwardMessage: forwardMessage,
+    flipDemoCallCamera: flipDemoCallCamera,
+    flipGroupCallCamera: flipGroupCallCamera,
+    flipRealCallCamera: flipRealCallCamera,
     getCapacitorPlugin: getCapacitorPlugin,
     getChat: getChat,
     getNativeScreenSharePlugin: getNativeScreenSharePlugin,

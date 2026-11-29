@@ -784,6 +784,52 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.endRealCall();
   await sleep(10);
 
+  // ---- Camera flip in a live 1:1 video call ----
+  // Front -> back: the new camera track replaces the old one on the
+  // peer connection's video sender, the old track stops, and the
+  // call records which camera is live. Then flip back.
+  const backTrack = { kind: 'video', enabled: true, stopped: false, stop() { backTrack.stopped = true; } };
+  const frontTrack2 = { kind: 'video', enabled: true, stopped: false, stop() { frontTrack2.stopped = true; } };
+  let gumCalls = 0;
+  const flipStreams = [
+    { getVideoTracks: () => [backTrack], getTracks: () => [backTrack] },
+    { getVideoTracks: () => [frontTrack2], getTracks: () => [frontTrack2] }
+  ];
+  // The old camera track must record its stop: the shared fakeTrack
+  // has a no-op stop, so arm it here.
+  fakeTrack.stopped = false;
+  fakeTrack.stop = function () { fakeTrack.stopped = true; };
+  ctx.startCall('Friend', 'video');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  check('video call screen has a Flip button', (els['call-screen'].innerHTML || '').indexOf('flipRealCallCamera') !== -1);
+  // Only the FLIP opens a new camera: the call itself starts on the
+  // default getUserMedia (fakeStream / fakeTrack), so install the
+  // flip stub after the call is up.
+  ctx.navigator.mediaDevices.getUserMedia = () => Promise.resolve(flipStreams[gumCalls++]);
+  ctx.flipRealCallCamera();
+  await sleep(10);
+  check('flip replaced the camera track on the sender', videoSender.replaced[videoSender.replaced.length - 1] === backTrack);
+  check('flip stopped the old camera track', fakeTrack.stopped === true);
+  check('flip records the back camera', ctx.realCall && ctx.realCall.facingMode === 'environment');
+  check('flip says Back camera plainly', (els['toast'].textContent || '').indexOf('Back camera') !== -1);
+  ctx.flipRealCallCamera();
+  await sleep(10);
+  check('flip back replaced with the front track', videoSender.replaced[videoSender.replaced.length - 1] === frontTrack2);
+  check('flip back records the front camera', ctx.realCall && ctx.realCall.facingMode === 'user');
+  // One camera only: the exact facingMode request fails and the flip
+  // says so plainly instead of hanging or killing the call.
+  ctx.navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('not found'), { name: 'OverconstrainedError' }));
+  ctx.flipRealCallCamera();
+  await sleep(10);
+  check('one-camera phone says so plainly', (els['toast'].textContent || '').indexOf('only one camera') !== -1);
+  check('failed flip leaves the call up', !!ctx.realCall && ctx.realCall.connected === true);
+  // Restore the default camera stub for the tests below.
+  ctx.navigator.mediaDevices.getUserMedia = () => Promise.resolve(fakeStream);
+  ctx.endRealCall();
+  await sleep(10);
+
   // ---- Native screen sharing (MediaProjection plugin) ----
   // No plugin on this device: Share must say so plainly and never
   // pretend to share (the old "unavailable" behaviour, unchanged).
