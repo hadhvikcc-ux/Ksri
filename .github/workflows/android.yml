@@ -25,6 +25,7 @@ on:
       - 'capacitor.config.json'
       - 'package.json'
       - 'package-lock.json'
+      - 'plugins/**'
       - 'android-debug.keystore'
       - 'config/google-services.json'
       - '.github/workflows/android.yml'
@@ -115,6 +116,13 @@ jobs:
               'android.permission.RECORD_AUDIO',
               'android.permission.MODIFY_AUDIO_SETTINGS',
               'android.permission.READ_MEDIA_IMAGES',
+              # Screen sharing (local KsriScreenShare plugin): the
+              # mediaProjection foreground service needs these two
+              # declared or Android 14+ refuses to start it. The
+              # plugin's own AndroidManifest declares them too; the
+              # merger dedupes identical entries.
+              'android.permission.FOREGROUND_SERVICE',
+              'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION',
           ]
           for perm in perms:
               tag = f'    <uses-permission android:name="{perm}" />\n'
