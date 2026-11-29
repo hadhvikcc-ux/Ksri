@@ -2317,3 +2317,26 @@ test('screen-share disconnect, relogin, profile sync, voice duration', () => {
   assert.match(appJs, /voiceSecs: d\.voiceSecs \|\| null/);
   assert.match(appJs, /fmtDur\(vSecs\)/);
 });
+
+test('android back button: modal, chat, call, double-press exit', () => {
+  // With no handler the system back button finishes the activity and
+  // the app screen just disappears. The App plugin hands it to JS.
+  assert.match(appJs, /getCapacitorPlugin\('App'\)/);
+  assert.match(appJs, /addListener\('backButton'/);
+  assert.match(appJs, /function handleBackButton\(\)/);
+  assert.match(appJs, /function setupBackButton\(\)/);
+  assert.match(appJs, /function exitKsriApp\(\)/);
+  assert.match(appJs, /plugin\.exitApp\(\)/);
+  assert.match(appJs, /setupBackButton\(\);/);
+  assert.match(appJs, /handleBackButton: handleBackButton/);
+  // Modal -> close it; chat -> back to the list; call -> ignored so
+  // back never hangs up by accident.
+  assert.match(appJs, /if \(isModalOpen\(\)\) \{ closeModal\(\); return; \}/);
+  assert.match(appJs, /if \(cs && !cs\.classList\.contains\('hidden'\)\) \{ closeChat\(\); return; \}/);
+  assert.match(appJs, /typeof realCall !== 'undefined' && realCall/);
+  assert.match(appJs, /typeof realGroupCall !== 'undefined' && realGroupCall/);
+  // Main screen: first press warns, second within 2s exits.
+  assert.match(appJs, /now - backPressAt < 2000/);
+  assert.match(appJs, /toast\('Press back again to exit'\)/);
+  assert.match(pkg.dependencies['@capacitor/app'], /^\^8/);
+});

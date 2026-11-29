@@ -1562,6 +1562,37 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('tryRestoreNativeGoogle is a function', typeof ctx.tryRestoreNativeGoogle === 'function');
   check('tryRestoreNativeGoogle resolves false without a native plugin', (await ctx.tryRestoreNativeGoogle()) === false);
 
+  // ---- Android back button ----
+  // With no handler the system back button finishes the activity and
+  // the app screen just disappears. The App plugin hands it to JS.
+  var backCalls = [];
+  ctx.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { App: { addListener: function (ev, fn) { backCalls.push(['addListener', ev]); ctx._backCb = fn; return Promise.resolve({ remove: function () {} }); }, exitApp: function () { backCalls.push(['exitApp']); } } } };
+  ctx.setupBackButton();
+  check('back button listener registered on the App plugin', backCalls.some(function (c) { return c[0] === 'addListener' && c[1] === 'backButton'; }));
+  // Modal open -> back closes it.
+  ctx.openModal('<p>hi</p>');
+  check('modal opens for the back test', !els['modal']._cls.has('hidden'));
+  ctx._backCb();
+  check('back closes an open modal', els['modal']._cls.has('hidden'));
+  // Chat open -> back returns to the chat list.
+  els['chat-screen']._cls.delete('hidden');
+  els['app-screen']._cls.add('hidden');
+  ctx.currentChatId = 'dm_u1_u2';
+  ctx._backCb();
+  check('back from a chat returns to the chat list', els['chat-screen']._cls.has('hidden') && !els['app-screen']._cls.has('hidden') && ctx.currentChatId === null);
+  // Main screen -> first press warns, second press within 2s exits.
+  ctx._backCb();
+  check('first back press on the main screen does not exit', !backCalls.some(function (c) { return c[0] === 'exitApp'; }));
+  check('first back press asks to press again', (els['toast'].textContent || '').indexOf('Press back again to exit') !== -1);
+  ctx._backCb();
+  check('second back press within 2s exits the app', backCalls.some(function (c) { return c[0] === 'exitApp'; }));
+  // A call in progress -> back is ignored, never hangs up by accident.
+  var exitCount = backCalls.filter(function (c) { return c[0] === 'exitApp'; }).length;
+  ctx.realCall = { type: 'voice' };
+  ctx._backCb();
+  check('back during a call does nothing', backCalls.filter(function (c) { return c[0] === 'exitApp'; }).length === exitCount);
+  ctx.realCall = null;
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

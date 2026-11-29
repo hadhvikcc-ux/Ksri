@@ -2906,6 +2906,45 @@ function maybeStartKeepAlive() {
   if (!keepAliveOn()) return;
   startKeepAlive();
 }
+/* ---------- ANDROID BACK BUTTON (installed app) ----------
+   With no handler the system back button does the WebView default:
+   it walks back through history and, with nothing left, finishes
+   the activity — the app screen just disappears, and reopening
+   reloads the page. The Capacitor App plugin hands the button to JS
+   instead, so back behaves like WhatsApp:
+   - a modal open -> close it;
+   - a chat open -> back to the chat list;
+   - a call in progress -> ignored (ending a call by accident is
+     worse than staying; End hangs up);
+   - the main screen -> first press shows "Press back again to
+     exit", a second press within 2s exits the app.
+   No plugin (web, older APK) -> the default behaviour is
+   unchanged. */
+var backPressAt = 0;
+function isModalOpen() { var m = $('modal'); return !!(m && !m.classList.contains('hidden')); }
+function handleBackButton() {
+  if (isModalOpen()) { closeModal(); return; }
+  if (typeof realCall !== 'undefined' && realCall) return;
+  if (typeof realGroupCall !== 'undefined' && realGroupCall) return;
+  var cs = $('chat-screen');
+  if (cs && !cs.classList.contains('hidden')) { closeChat(); return; }
+  var now = Date.now();
+  if (now - backPressAt < 2000) { backPressAt = 0; exitKsriApp(); return; }
+  backPressAt = now;
+  toast('Press back again to exit');
+}
+function exitKsriApp() {
+  var plugin = getCapacitorPlugin('App');
+  if (plugin && plugin.exitApp) { try { plugin.exitApp(); } catch (e) { /* ignore */ } }
+}
+function setupBackButton() {
+  var plugin = getCapacitorPlugin('App');
+  if (!plugin || !plugin.addListener) return;
+  try {
+    var r = plugin.addListener('backButton', function () { handleBackButton(); });
+    if (r && r.catch) r.catch(function () { /* ignore */ });
+  } catch (e) { /* older build without the plugin */ }
+}
 function toggleKeepAlive() {
   if (!keepAliveAvailable()) { toast('Keep-alive needs the installed app — it runs as a background service on Android.'); return; }
   state.settings.keepAlive = !state.settings.keepAlive;
@@ -5808,6 +5847,7 @@ function showBootLoading() {
 function hideBootLoading() { var l = $('boot-loading'); if (l) l.classList.add('hidden'); }
 document.addEventListener('DOMContentLoaded', function () {
   applyTheme(); applyFontSize();
+  setupBackButton();
   /* Warm up audio on the first tap, so a ringtone can play even
      though browsers block sound until the user has interacted with
      the page. An incoming call arrives with no gesture, so
@@ -6151,6 +6191,9 @@ try {
     startKeepAlive: startKeepAlive,
     stopKeepAlive: stopKeepAlive,
     maybeStartKeepAlive: maybeStartKeepAlive,
+    handleBackButton: handleBackButton,
+    setupBackButton: setupBackButton,
+    exitKsriApp: exitKsriApp,
     togglePin: togglePin,
     toggleReadReceipts: toggleReadReceipts,
     toggleRealCallMute: toggleRealCallMute,
