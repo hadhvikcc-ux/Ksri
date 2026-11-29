@@ -1,0 +1,67 @@
+// ksri-keep-alive — local Capacitor plugin (keep-alive foreground
+// service). Modelled on plugins/ksri-screen-share's android/build.gradle:
+// the app's rootProject.ext values win when present, the defaults here
+// keep the module buildable on its own. Kept minimal on purpose (no
+// publishing, no test deps, no coroutines — plain service only) so a
+// problem here cannot break the rest of the Android build.
+buildscript {
+    ext.kotlin_version = project.hasProperty("kotlin_version") ? rootProject.ext.kotlin_version : '2.2.20'
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = "https://plugins.gradle.org/m2/" }
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+    }
+}
+
+// The plugin's Kotlin imports androidx.core.app.NotificationCompat,
+// but the Capacitor library declares androidx.core as `implementation`
+// (not `api`), so it is NOT on this module's compile classpath
+// through project(':capacitor-android') alone — without its own
+// declaration the Kotlin compile fails with "Unresolved reference".
+// Official plugins declare their own androidx deps the same way
+// (see @capacitor/filesystem, @capacitor/share). This exact mistake
+// broke the screen-share build twice (Android runs 46231960028 and
+// 46233056912) — do not remove this block.
+ext {
+    androidxCoreVersion = project.hasProperty('androidxCoreVersion') ? rootProject.ext.androidxCoreVersion : '1.17.0'
+}
+
+apply plugin: 'com.android.library'
+if (project.extensions.findByName('kotlin') == null) {
+    apply plugin: 'kotlin-android'
+}
+
+android {
+    namespace = "com.hadhvik.ksri.keepalive"
+    compileSdk = project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 35
+    defaultConfig {
+        minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 26
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 35
+        versionCode 1
+        versionName "1.0"
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    lintOptions { abortOnError false }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+
+kotlin { jvmToolchain(21) }
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+dependencies {
+    implementation project(':capacitor-android')
+    implementation "androidx.core:core:$androidxCoreVersion"
+}

@@ -176,6 +176,76 @@ test('native screen sharing: MediaProjection plugin wired, JS seam prefers it', 
   assert.doesNotMatch(appJs, /navigator\.userAgent/);
 });
 
+test('keep-alive foreground service: plugin wired, JS seam, setting, auto-start, logout stop', () => {
+  // The plugin package exists and is a Capacitor Android plugin that
+  // `npx cap sync android` discovers from package.json.
+  const pluginRoot = path.join(root, 'plugins', 'ksri-keep-alive');
+  const pluginPkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
+  assert.equal(pluginPkg.capacitor.android.src, 'android');
+  assert.equal(pkg.dependencies['ksri-keep-alive'], 'file:plugins/ksri-keep-alive');
+  const pluginKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KsriKeepAlivePlugin.kt'), 'utf8');
+  // The CLI discovers plugin classes with this exact regex — the
+  // annotation must precede the class, the package must precede it.
+  assert.match(pluginKt, /^package com\.hadhvik\.ksri\.keepalive/m);
+  assert.match(pluginKt, /@CapacitorPlugin\(name = "KsriKeepAlive"\)[\s\S]+?class KsriKeepAlivePlugin/);
+  assert.match(pluginKt, /fun start\(call: PluginCall\)/);
+  assert.match(pluginKt, /fun stop\(call: PluginCall\)/);
+  assert.match(pluginKt, /fun isRunning\(call: PluginCall\)/);
+  // Start uses the foreground-service entry point; the plugin never
+  // touches an Activity (context only — same compile lesson as the
+  // screen-share plugin: appcompat is not on this classpath).
+  assert.match(pluginKt, /startForegroundService/);
+  assert.doesNotMatch(pluginKt, /getActivity\(\)/);
+  const serviceKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KeepAliveService.kt'), 'utf8');
+  assert.match(serviceKt, /FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING/);
+  assert.match(serviceKt, /START_STICKY/);
+  assert.match(serviceKt, /NotificationChannel\(/);
+  assert.match(serviceKt, /"ksri-keep-alive"/);
+  // getLaunchIntentForPackage() is @Nullable but
+  // PendingIntent.getActivity() needs a non-null Intent — the service
+  // must null-guard it (the screen-share service had this exact
+  // compile error in Android run 46233056912).
+  assert.doesNotMatch(serviceKt, /PendingIntent\.getActivity\(\s*this, 0, launch,/);
+  assert.match(serviceKt, /launch\?\.let/);
+  // The service survives a swipe-away (its notification is the way
+  // back in) — onTaskRemoved must NOT stop it. The honest limit is
+  // stated in the service's own comments.
+  assert.match(serviceKt, /swiped away/);
+  assert.doesNotMatch(serviceKt, /onTaskRemoved[\s\S]{0,400}?stopSelf\(\)/);
+  const pluginManifest = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(pluginManifest, /FOREGROUND_SERVICE_REMOTE_MESSAGING/);
+  assert.match(pluginManifest, /foregroundServiceType="remoteMessaging"/);
+  assert.match(pluginManifest, /KeepAliveService/);
+  const pluginGradle = fs.readFileSync(path.join(pluginRoot, 'android', 'build.gradle'), 'utf8');
+  assert.match(pluginGradle, /implementation project\(':capacitor-android'\)/);
+  // The plugin's Kotlin imports androidx.core.app.NotificationCompat,
+  // but Capacitor declares androidx.core as `implementation` (not
+  // `api`), so it is NOT on this module's compile classpath through
+  // capacitor-android alone. Without its own declaration the CI
+  // build fails at "Build debug APK" with "Unresolved reference"
+  // (the screen-share plugin hit this twice: runs 46231960028 and
+  // 46233056912). This plugin needs core only — no activity dep.
+  assert.match(pluginGradle, /implementation "androidx\.core:core:\$androidxCoreVersion"/);
+  assert.doesNotMatch(pluginGradle, /androidx\.activity/);
+  // JS seam: plugin presence only, never user-agent sniffing; the
+  // setting defaults on; the toggle is published for the inline
+  // onclick; entering the app auto-starts it; logout stops it.
+  for (const s of ['getKeepAlivePlugin', 'keepAliveAvailable', 'keepAliveOn', 'startKeepAlive', 'stopKeepAlive', 'maybeStartKeepAlive', 'toggleKeepAlive']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(appJs, /keepAlive: true/);
+  assert.match(appJs, /toggleKeepAlive: toggleKeepAlive/);
+  assert.match(appJs, /Keep Ksri running/);
+  assert.match(appJs, /function enterApp\(\)[\s\S]{0,900}?maybeStartKeepAlive\(\);/);
+  assert.match(appJs, /function logout\(\)[\s\S]{0,900}?stopKeepAlive\(\);/);
+  assert.match(appJs, /getCapacitorPlugin\('KsriKeepAlive'\)/);
+  // NOTE: no assertion on .github/workflows/android.yml here — the
+  // plugin manifest carries the permissions itself, and workflow
+  // files are excluded from pushes, so an android.yml assertion
+  // fails CI until the file is pasted by hand (that exact failure
+  // killed the CI run on 2f9138a).
+});
+
 test('notes with target date from calendar, 1-day-before reminder', () => {
   for (const s of ['noteDateTime', 'fmtTargetDate', 'isNoteOverdue', 'syncReminderForNote', 'sortedNotes', 'openNotesPanel', 'openNoteCreator', 'upsertNote', 'addNote', 'saveNote', 'editNote', 'deleteNote', 'toggleNote', 'clearNoteTargetDate', 'toggleNoteCalendar', 'renderNoteCalendar', 'changeNoteCalMonth', 'selectNoteCalDay', 'noteCalView', 'targetDate', 'targetTime']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);

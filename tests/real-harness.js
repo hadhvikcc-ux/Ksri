@@ -240,6 +240,39 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // NO profile setup screen after sign-in.
   check('returning phone user enters app directly', !els['app-screen']._cls.has('hidden'));
   check('returning phone user skips profile step', els['step-profile']._cls.has('hidden'));
+
+  // ---- Keep-alive foreground service (backgrounded listening) ----
+  // Fake the KsriKeepAlive bridge; the app reaches it through
+  // window.Capacitor exactly as on the installed app.
+  const kaCalls = [];
+  const fakeKA = {
+    start: () => { kaCalls.push('start'); return Promise.resolve({ alreadyRunning: false }); },
+    stop: () => { kaCalls.push('stop'); return Promise.resolve({}); },
+    isRunning: () => Promise.resolve({ running: kaCalls[kaCalls.length - 1] === 'start' })
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriKeepAlive: fakeKA } };
+  // Entering the app auto-starts the service when the setting is on
+  // (default true) — re-entering here drives the same enterApp path
+  // the sign-in just took.
+  ctx.enterApp();
+  await sleep(10);
+  check('entering the app auto-starts keep-alive', kaCalls[0] === 'start');
+  // Toggle off stops the service; toggle on starts it again.
+  ctx.toggleKeepAlive();
+  await sleep(10);
+  check('keep-alive toggle off stops the service', kaCalls[1] === 'stop' && ctx.state.settings.keepAlive === false);
+  ctx.toggleKeepAlive();
+  await sleep(10);
+  check('keep-alive toggle on starts the service', kaCalls[2] === 'start' && ctx.state.settings.keepAlive === true);
+  // No plugin (web/demo): the toggle says so plainly, never calls the
+  // plugin, and leaves the setting untouched.
+  delete ctx.Capacitor;
+  const kaBefore = kaCalls.length;
+  ctx.toggleKeepAlive();
+  await sleep(10);
+  check('no plugin -> keep-alive toggle toasts plainly', (els['toast'].textContent || '').indexOf('installed app') !== -1);
+  check('no plugin -> keep-alive never starts', kaCalls.length === kaBefore);
+  check('no plugin -> keep-alive setting untouched', ctx.state.settings.keepAlive === true);
   // Finish registration -> Firestore profile upsert.
   ctx.document.getElementById('profile-name').value = 'Test User';
   ctx.document.getElementById('profile-bio').value = 'Real user';

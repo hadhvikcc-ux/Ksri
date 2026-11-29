@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- A remoteMessaging-typed foreground service needs these two
+         permissions declared (Android 14+ enforces the second one).
+         The manifest merger carries them into the app manifest — no
+         workflow change is needed, and the workflow already triggers
+         on plugins/**. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <application>
+        <!-- The keep-alive service. It must declare
+             foregroundServiceType="remoteMessaging" so Android 14+
+             lets it run as a foreground service of that type — the
+             type for messaging apps that keep listening while
+             backgrounded. Without this the service cannot start. -->
+        <service
+            android:name="com.hadhvik.ksri.keepalive.KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
+    </application>
+</manifest>

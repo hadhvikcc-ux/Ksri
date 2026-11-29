@@ -137,7 +137,7 @@ function seed() {
     user: null,
     folder: 'all',
     showArchived: false,
-    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, notifPermDenied: false, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true, ringtone: true },
+    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, notifPermDenied: false, keepAlive: true, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true, ringtone: true },
     lockPin: null,
     unlocked: false,
     notes: (function () {
@@ -234,6 +234,8 @@ if (state.settings.screenShare === undefined) state.settings.screenShare = true;
 if (state.settings.ringtone === undefined) state.settings.ringtone = true;
 var screenShare = { active: false, demo: false, stream: null, seconds: 0, timerInt: null, sharer: null, isGroup: false, chatName: null };
 var nativeScreenSharePluginCache = null; /* KsriScreenShare plugin proxy, once looked up */
+var keepAlivePluginCache = null; /* KsriKeepAlive plugin proxy, once looked up */
+var keepAliveStarted = false; /* keep-alive service started for this page load */
 var calView = (function () { var n = new Date(); return { y: n.getFullYear(), m: n.getMonth(), selected: null }; })();
 var todoFilter = 'all';
 var todoChatFilter = 'all';
@@ -625,6 +627,9 @@ function logout() {
     if (realGroupCall) endGroupCall();
     stopIncomingCallListener();
     stopIncomingGroupCallListener();
+    /* A signed-out account must not keep listening: stop the
+       keep-alive service (its notification goes away too). */
+    stopKeepAlive();
     authEnterInFlight = false;
     if (firebaseReady && window.KsriFirebase) {
       window.KsriFirebase.signOut();
@@ -654,6 +659,9 @@ function enterApp() {
   }
   applyTheme(); applyFontSize();
   renderAll();
+  /* Keep listening while backgrounded: start the keep-alive
+     foreground service (installed app only, setting on). */
+  maybeStartKeepAlive();
 }
 
 /* ---------- TABS & CHAT LIST ---------- */
@@ -2689,6 +2697,64 @@ function removeNativeListener(handle) {
     else if (handle.remove) { handle.remove(); }
   } catch (e) { /* ignore */ }
 }
+/* ---------- KEEP-ALIVE FOREGROUND SERVICE (installed Android app) ----------
+   Notifications in Ksri are LOCAL only: they fire while the app
+   process is alive. Backgrounding the app lets Android suspend or
+   kill the process, so calls and messages stop arriving until the
+   app is opened again. The local KsriKeepAlive plugin
+   (plugins/ksri-keep-alive) starts a foreground service that holds
+   the process at foreground priority, so the page's Firestore
+   listeners, local notifications and ringtone keep working while
+   backgrounded — no FCM push, no Blaze plan.
+   HONEST LIMIT (also in the plugin's own comments): swiping the app
+   away destroys the WebView, so the page's listeners stop; the
+   service and its notification survive and tapping it reopens the
+   app. Fully-closed-app calls need FCM push (Blaze) — not this. */
+function getKeepAlivePlugin() {
+  /* getCapacitorPlugin registers the native plugin with the bridge
+     (cap sync generates the plugin list from package.json). On the
+     web / preview there is no Capacitor, so this is null and the app
+     behaves exactly as before. An older APK built before the plugin
+     was added also returns null. */
+  if (keepAlivePluginCache) return keepAlivePluginCache;
+  var p = getCapacitorPlugin('KsriKeepAlive');
+  if (p) keepAlivePluginCache = p;
+  return p;
+}
+function keepAliveAvailable() {
+  /* Detect via the plugin's presence, never by user-agent sniffing. */
+  if (!isNativeApp()) return false;
+  var p = getKeepAlivePlugin();
+  return !!(p && p.start && p.stop);
+}
+function keepAliveOn() { return !state.settings || state.settings.keepAlive !== false; }
+function startKeepAlive() {
+  if (!keepAliveAvailable()) return Promise.resolve(false);
+  /* One start per page load: enterApp runs on every sign-in /
+     session restore, and the service is already up from the first
+     one (the native side also no-ops on alreadyRunning). */
+  if (keepAliveStarted) return Promise.resolve(true);
+  var plugin = getKeepAlivePlugin();
+  var r;
+  try { r = plugin.start(); } catch (e) { return Promise.resolve(false); }
+  return Promise.resolve(r).then(function () { keepAliveStarted = true; return true; }).catch(function () { return false; });
+}
+function stopKeepAlive() {
+  keepAliveStarted = false;
+  if (!keepAliveAvailable()) return;
+  try { var r = getKeepAlivePlugin().stop(); if (r && r.catch) r.catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
+}
+function maybeStartKeepAlive() {
+  if (!keepAliveOn()) return;
+  startKeepAlive();
+}
+function toggleKeepAlive() {
+  if (!keepAliveAvailable()) { toast('Keep-alive needs the installed app — it runs as a background service on Android.'); return; }
+  state.settings.keepAlive = !state.settings.keepAlive;
+  save(); renderSettings();
+  if (state.settings.keepAlive) { startKeepAlive(); toast('Ksri will keep listening in the background 🔋'); }
+  else { stopKeepAlive(); toast('Ksri will not stay running in the background'); }
+}
 /* The setting is off: a 3.5s toast is too easy to miss (it looked
    exactly like "nothing happens" when Share was tapped). Show a modal
    with a button that turns sharing on instead. */
@@ -4028,6 +4094,7 @@ function renderSettings() {
     tog('🌙 Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
     row('🔠 Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
     tog('🔔 Notifications', s.notifications ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'Message notifications on') : 'Notifications off', s.notifications, 'toggleNotifications()') +
+    tog('🔋 Keep Ksri running', keepAliveOn() ? 'Ksri stays listening in the background — calls and messages arrive without opening the app' : 'Ksri stops listening when you leave the app', keepAliveOn(), 'toggleKeepAlive()') +
     tog('📞 Ringtone', ringtoneOn() ? 'Incoming calls ring (with vibration), outgoing calls play a dial tone' : 'Calls are silent — no ringtone, dial tone or vibration', ringtoneOn(), 'toggleRingtone()') +
     tog('💾 Auto-save attachments', autoSaveOn() ? 'Photos, videos and files you receive are saved to Documents/Ksri' : 'Attachments are not saved automatically — use 💾 Save on each file', autoSaveOn(), 'toggleAutoSaveAttachments()') +
     tog('🖥️ Screen sharing', s.screenShare ? 'Screen sharing allowed in calls' : 'Screen sharing off — Share button hidden', s.screenShare, 'toggleScreenShareSetting()') +
@@ -5374,6 +5441,7 @@ try {
     getCapacitorPlugin: getCapacitorPlugin,
     getChat: getChat,
     getNativeScreenSharePlugin: getNativeScreenSharePlugin,
+    getKeepAlivePlugin: getKeepAlivePlugin,
     getScreenCaptureStream: getScreenCaptureStream,
     getShareSupport: getShareSupport,
     goToToday: goToToday,
@@ -5518,6 +5586,12 @@ try {
     toggleNote: toggleNote,
     toggleNoteCalendar: toggleNoteCalendar,
     toggleNotifications: toggleNotifications,
+    toggleKeepAlive: toggleKeepAlive,
+    keepAliveAvailable: keepAliveAvailable,
+    keepAliveOn: keepAliveOn,
+    startKeepAlive: startKeepAlive,
+    stopKeepAlive: stopKeepAlive,
+    maybeStartKeepAlive: maybeStartKeepAlive,
     togglePin: togglePin,
     toggleReadReceipts: toggleReadReceipts,
     toggleRealCallMute: toggleRealCallMute,
