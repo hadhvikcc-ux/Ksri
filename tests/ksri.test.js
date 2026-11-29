@@ -747,6 +747,57 @@ test('ringtones: wired into real + demo call paths and settings', () => {
   assert.match(appJs, /pointerdown.*primeAudio/);
 });
 
+test('real calls: TURN relay in the peer connection, remote media explicitly played, dead-ICE timeout', () => {
+  const ctx = loadAppVm();
+  // Peer connection config: STUN kept, TURN relay added (STUN alone
+  // cannot get through CGNAT / symmetric NAT on mobile networks).
+  ctx.RTCPeerConnection = function (config) { this.config = config; };
+  const pc = ctx.newPeerConnection();
+  assert.ok(pc, 'peer connection created');
+  const servers = pc.config.iceServers;
+  assert.ok(servers.some((s) => s.urls === 'stun:stun.l.google.com:19302'));
+  assert.ok(servers.some((s) => s.urls === 'stun:stun1.l.google.com:19302'));
+  const turn = servers.filter((s) => (s.urls || '').indexOf('turn') === 0);
+  assert.ok(turn.length >= 3, 'turn + turns relays present');
+  assert.ok(turn.every((s) => s.username === 'openrelayproject' && s.credential === 'openrelayproject'));
+  assert.ok(servers.some((s) => s.urls === 'turn:openrelay.metered.ca:80'));
+  assert.ok(servers.some((s) => s.urls === 'turn:openrelay.metered.ca:443'));
+  assert.ok(servers.some((s) => s.urls === 'turns:openrelay.metered.ca:443'));
+  // Without WebRTC support there is no peer connection at all.
+  delete ctx.RTCPeerConnection;
+  assert.equal(ctx.newPeerConnection(), null);
+  // Remote media: volume 1, unmuted, play() called; a rejecting play
+  // (autoplay already started it) is swallowed, and an element with
+  // no play method at all is fine.
+  const stream = { id: 'remote' };
+  let plays = 0;
+  const el = {
+    srcObject: null, volume: 0, muted: true,
+    play: function () { plays++; return Promise.reject(new Error('already playing')); }
+  };
+  ctx.playRemoteMedia(el, stream);
+  assert.equal(el.srcObject, stream);
+  assert.equal(el.volume, 1);
+  assert.equal(el.muted, false);
+  assert.equal(plays, 1);
+  const bareEl = { srcObject: null, volume: 0, muted: true };
+  ctx.playRemoteMedia(bareEl, stream);
+  assert.equal(bareEl.srcObject, stream);
+  assert.equal(bareEl.volume, 1);
+  assert.equal(bareEl.muted, false);
+  ctx.playRemoteMedia(null, stream); // nothing to attach to — no throw
+  // Media timeout: 15s by default, overridable like the ring timeout.
+  assert.equal(ctx.mediaConnectTimeoutMs(), 15000);
+  ctx.window.KSRI_MEDIA_CONNECT_TIMEOUT_MS = 250;
+  assert.equal(ctx.mediaConnectTimeoutMs(), 250);
+  delete ctx.window.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
+  // The media helpers are wired into the call paths.
+  assert.match(appJs, /startMediaConnectTimeout\(call\)/);
+  assert.match(appJs, /call\.mediaConnected = true/);
+  assert.match(appJs, /playRemoteMedia\(\$\('remote-video'\), stream\)/);
+  assert.match(appJs, /playRemoteMedia\(\$\('remote-audio'\), stream\)/);
+});
+
 test('file attachments: sendChatMessage carries file fields + chat preview label', async () => {
   const vm = require('node:vm');
   const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');

@@ -19,6 +19,10 @@ function makeEl(id) {
   return {
     id, value: '', textContent: '', innerHTML: '',
     style: {}, dataset: {},
+    // Media elements: srcObject/volume/muted/play are what the real
+    // call code drives (playRemoteMedia); playCalls records plays.
+    volume: 1, muted: false, srcObject: null, playCalls: 0,
+    play: function () { this.playCalls++; return Promise.resolve(); },
     classList: {
       add: (c) => cls.add(c), remove: (c) => cls.delete(c),
       toggle: (c, f) => { if (f === undefined) { cls.has(c) ? cls.delete(c) : cls.add(c); } else if (f) cls.add(c); else cls.delete(c); },
@@ -388,7 +392,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   const fakeTrack = { enabled: true, kind: 'video', stop() {} };
   const videoSender = { track: fakeTrack, replaced: [], replaceTrack(t) { this.replaced.push(t); this.track = t; return Promise.resolve(); } };
   class FakePC {
-    constructor(config) { this.config = config; this.tracks = []; this.ice = []; this.closed = false; }
+    constructor(config) { this.config = config; this.tracks = []; this.ice = []; this.closed = false; this.connectionState = 'new'; }
     addTrack(t) { this.tracks.push(t); }
     getSenders() { return [videoSender]; }
     createOffer() { return Promise.resolve({ type: 'offer', sdp: 'fake-offer' }); }
@@ -487,6 +491,75 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.declineRealCall('call_13');
   ctx.toggleRingtone();
   check('ringtone toggle turns back on', ctx.state.settings.ringtone === true);
+
+  // ---- Media connection: TURN relay, explicit play, dead-ICE timeout ----
+  // The peer connection must carry a TURN relay: STUN alone cannot get
+  // through CGNAT / symmetric NAT on mobile networks, so ICE never
+  // connects and no media flows while signalling works fine.
+  const iceServers = (ctx.newPeerConnection().config.iceServers || []);
+  check('peer connection keeps the Google STUN servers', iceServers.some((s) => s.urls === 'stun:stun.l.google.com:19302') && iceServers.some((s) => s.urls === 'stun:stun1.l.google.com:19302'));
+  check('peer connection includes an OpenRelay TURN relay', iceServers.some((s) => (s.urls || '').indexOf('turn:openrelay.metered.ca:80') === 0 && s.username === 'openrelayproject' && s.credential === 'openrelayproject'));
+  check('peer connection includes a TLS TURN relay', iceServers.some((s) => (s.urls || '').indexOf('turns:openrelay.metered.ca:443') === 0 && s.username === 'openrelayproject' && s.credential === 'openrelayproject'));
+  // Remote media is explicitly played, not just attached: outgoing
+  // voice call, answer, then the remote track arrives.
+  ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS = 200;
+  const remoteStream = { getTracks: () => [] };
+  ctx.startCall('Friend', 'voice');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  const pcMedia = ctx.realCall.pc;
+  pcMedia.ontrack({ streams: [remoteStream] });
+  check('remote audio attached on track', els['remote-audio'].srcObject === remoteStream);
+  check('remote audio plays at full volume unmuted', els['remote-audio'].volume === 1 && els['remote-audio'].muted === false && els['remote-audio'].playCalls >= 1);
+  check('remote video element also plays on track', els['remote-video'].srcObject === remoteStream && els['remote-video'].playCalls >= 1);
+  // Re-rendering the call screen re-attaches the remote stream with a play.
+  const playBefore = els['remote-audio'].playCalls;
+  ctx.showRealCallScreen(ctx.realCall, 'Connected');
+  check('call screen re-render replays the remote audio', els['remote-audio'].srcObject === remoteStream && els['remote-audio'].playCalls > playBefore);
+  // ICE connects: the call is media-connected and survives past the timeout.
+  pcMedia.connectionState = 'connected';
+  pcMedia.onconnectionstatechange();
+  check('ICE connected marks media-connected', ctx.realCall && ctx.realCall.mediaConnected === true);
+  await sleep(300);
+  check('media-connected call stays up past the timeout', ctx.realCall !== null && !els['call-screen']._cls.has('hidden'));
+  // ICE fails after media flowed: the call ends with a plain message.
+  pcMedia.connectionState = 'failed';
+  pcMedia.onconnectionstatechange();
+  check('ICE failed after connected ends the call', ctx.realCall === null);
+  check('ICE failed after connected says so plainly', (els['toast'].textContent || '').indexOf('Call could not connect') !== -1);
+  // Signalling-connected but ICE never connects: the timeout ends it.
+  ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS = 60;
+  ctx.startCall('Friend', 'voice');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  check('dead-ICE call shows Connected while waiting', ctx.realCall && ctx.realCall.connected === true && !els['call-screen']._cls.has('hidden'));
+  await sleep(150);
+  check('dead-ICE call ends after the media timeout', ctx.realCall === null);
+  check('dead-ICE call says so plainly', (els['toast'].textContent || '').indexOf('Call could not connect') !== -1);
+  // ICE fails before any answer (not yet connected): ends at once, as before.
+  ctx.startCall('Friend', 'voice');
+  await sleep(20);
+  const pcEarly = ctx.realCall.pc;
+  pcEarly.connectionState = 'failed';
+  pcEarly.onconnectionstatechange();
+  check('ICE failed before answer ends the call at once', ctx.realCall === null);
+  // Callee side: accept, answer the offer, ICE connects, media flows.
+  ctx._incomingCb([{ _id: 'call_14', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(10);
+  ctx.acceptRealCall('call_14', 'voice');
+  await sleep(20);
+  ctx._callDocCb({ _id: 'call_14', from: 'u2', to: 'u1', type: 'voice', status: 'ringing', offer: { type: 'offer', sdp: 'fake-offer' } });
+  await sleep(20);
+  check('callee call connected after accepting', ctx.realCall && ctx.realCall.connected === true);
+  const pcCallee = ctx.realCall.pc;
+  pcCallee.connectionState = 'connected';
+  pcCallee.onconnectionstatechange();
+  check('callee ICE connected marks media-connected', ctx.realCall && ctx.realCall.mediaConnected === true);
+  ctx.endRealCall();
+  await sleep(10);
+  delete ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
 
   // ---- Real screen sharing in a live 1:1 video call (Task 2) ----
   // getDisplayMedia returns a screen stream; the screen track must

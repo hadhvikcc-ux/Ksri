@@ -2558,7 +2558,23 @@ function endCall(name, type) {
 function realCallSupported() { return typeof RTCPeerConnection !== 'undefined'; }
 function newPeerConnection() {
   if (!realCallSupported()) return null;
-  return new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
+  /* STUN alone is not enough on mobile networks: behind CGNAT /
+     symmetric NAT (very common on Indian carriers) the direct
+     peer-to-peer path often cannot be established, so ICE never
+     connects and no voice or video flows — while Firestore
+     signalling still works fine and the call sits on "Connected"
+     forever. The free public OpenRelay relay gives the media a path
+     through a relay when the direct path fails. This is a free public
+     demo relay (openrelay.metered.ca, documented demo credentials) —
+     for production, create a free Metered account and swap these
+     entries for your own TURN credentials. */
+  return new RTCPeerConnection({ iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turns:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
+  ] });
 }
 function startRealCall(chat, type, opts) {
   opts = opts || {};
@@ -2582,7 +2598,7 @@ function startRealCall(chat, type, opts) {
       callId: null, chatId: chat.id, peerUid: peerUid, peerName: peerName,
       type: type, pc: pc, localStream: stream, remoteStream: null,
       unsubs: [], seenCandidates: {}, role: 'caller',
-      connected: false, ended: false, remoteEnded: false,
+      connected: false, mediaConnected: false, mediaTimeout: null, ended: false, remoteEnded: false,
       /* Screen share requested with the call (e.g. "Video call +
          share screen"): start it once the call connects. */
       shareOnConnect: !!opts.share,
@@ -2599,6 +2615,10 @@ function startRealCall(chat, type, opts) {
       call.callId = callId;
       showRealCallScreen(call, 'Calling…');
       startRingtone('ringback');
+      /* Bound the wait for media: if ICE never connects, the timeout
+         ends the call with a plain message instead of leaving
+         "Calling…" / "Connected" on screen forever. */
+      startMediaConnectTimeout(call);
       call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
         if (err) { endRealCall('Call failed: ' + plainError(err)); return; }
         onRealCallDoc(call, doc);
@@ -2613,6 +2633,43 @@ function startRealCall(chat, type, opts) {
     showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
   });
 }
+/* ---------- MEDIA CONNECTION (is the call actually carrying media?) ----------
+   Signalling-connected is NOT media-connected: the Firestore answer
+   arriving only means the other side picked up. If ICE never connects
+   (dead NAT path, relay unreachable) the call used to sit on
+   "Connected" forever with no voice or video and no message. So the
+   media path is tracked separately: ICE 'connected' marks the call
+   media-connected; if it never arrives within the timeout the call
+   ends with a plain message. */
+function mediaConnectTimeoutMs() {
+  return (typeof window !== 'undefined' && window.KSRI_MEDIA_CONNECT_TIMEOUT_MS) || 15000;
+}
+function startMediaConnectTimeout(call) {
+  clearMediaConnectTimeout(call);
+  call.mediaTimeout = setTimeout(function () {
+    if (call.ended || realCall !== call || call.mediaConnected) return;
+    endRealCall('Call could not connect. Check your connection and try again.');
+  }, mediaConnectTimeoutMs());
+}
+function clearMediaConnectTimeout(call) {
+  if (call && call.mediaTimeout) { try { clearTimeout(call.mediaTimeout); } catch (e) { /* ignore */ } call.mediaTimeout = null; }
+}
+/* Attaching a remote stream is not enough: some WebViews leave the
+   element paused even with the autoplay attribute, so the other side
+   stays silent / black. Set the volume, unmute, and explicitly play
+   (guarded — autoplay may already have started it). */
+function playRemoteMedia(el, stream) {
+  if (!el) return;
+  el.srcObject = stream;
+  try { el.volume = 1; } catch (e) { /* ignore */ }
+  try { el.muted = false; } catch (e) { /* ignore */ }
+  try {
+    if (typeof el.play === 'function') {
+      var p = el.play();
+      if (p && p.catch) p.catch(function () { /* autoplay already started it */ });
+    }
+  } catch (e) { /* ignore */ }
+}
 function wirePeerConnection(call) {
   var pc = call.pc;
   pc.onicecandidate = function (e) {
@@ -2624,16 +2681,31 @@ function wirePeerConnection(call) {
     var stream = (e && e.streams && e.streams[0]) || null;
     if (!stream) return;
     call.remoteStream = stream;
-    var v = $('remote-video'); if (v) v.srcObject = stream;
-    var a = $('remote-audio'); if (a) a.srcObject = stream;
+    playRemoteMedia($('remote-video'), stream);
+    playRemoteMedia($('remote-audio'), stream);
   };
   pc.onconnectionstatechange = function () {
-    if (!pc) return;
-    if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && !call.connected) {
+    if (!pc || call.ended) return;
+    if (pc.connectionState === 'connected') {
+      /* Media is actually flowing now — the call is really up. */
+      call.mediaConnected = true;
+      clearMediaConnectTimeout(call);
+      return;
+    }
+    if (pc.connectionState === 'failed') {
+      /* ICE gave up — whether before any media flowed or after it
+         died mid-call, this connection cannot carry voice/video. End
+         it plainly instead of leaving a dead "Connected" screen. */
+      endRealCall('Call could not connect. Check your connection and try again.');
+      return;
+    }
+    if (pc.connectionState === 'disconnected' && !call.connected) {
       /* The peer connection died before connecting — say so instead of
          leaving "Calling…" on screen forever. */
       endRealCall('Call could not connect. Check your connection and try again.');
     }
+    /* 'disconnected' after media connected: leave the call up — the
+       network may recover, and ICE moves to 'failed' if it does not. */
   };
 }
 function addRemoteCandidates(call, docs) {
@@ -2658,6 +2730,9 @@ function onRealCallDoc(call, doc) {
   if (call.role === 'callee') { handleCalleeOffer(call, doc); return; }
   if (doc.status === 'connected' && doc.answer && !call.connected) {
     call.connected = true;
+    /* The answer arrived — restart the media timeout so ICE gets a
+       fresh window to connect after signalling. */
+    startMediaConnectTimeout(call);
     try {
       var p = call.pc.setRemoteDescription(doc.answer);
       if (p && p.catch) p.catch(function () { endRealCall('Call failed — could not connect.'); });
@@ -2690,6 +2765,8 @@ function handleCalleeOffer(call, doc) {
     stopRingtone();
     showRealCallScreen(call, 'Connected');
     startCallTimer();
+    /* Bound the wait for media, same as the caller side. */
+    startMediaConnectTimeout(call);
     call.unsubs.push(window.KsriFirebase.listenToIceCandidates(call.callId, function (docs) {
       addRemoteCandidates(call, docs);
     }));
@@ -2718,10 +2795,13 @@ function showRealCallScreen(call, statusText) {
   cs.classList.remove('hidden');
   var lv = $('local-video');
   if (lv && call.localStream) lv.srcObject = call.localStream;
-  var rv = $('remote-video');
-  if (rv && call.remoteStream) rv.srcObject = call.remoteStream;
-  var ra = $('remote-audio');
-  if (ra && call.remoteStream) ra.srcObject = call.remoteStream;
+  /* The remote stream may already have arrived (ontrack fires before
+     the screen re-renders): re-attach it with an explicit play, so
+     the other side is heard/seen instead of sitting paused. */
+  if (call.remoteStream) {
+    playRemoteMedia($('remote-video'), call.remoteStream);
+    playRemoteMedia($('remote-audio'), call.remoteStream);
+  }
 }
 function setCallStatus(text) { var t = $('call-timer'); if (t) t.textContent = text; }
 function startCallTimer() {
@@ -2739,6 +2819,9 @@ function endRealCall(reason) {
      connected, declined, failed, hung up — never left ringing. */
   stopRingtone();
   var call = realCall; realCall = null;
+  /* The media-connect timeout belongs to this call: clear it here so
+     a stale timer can never end a later call. */
+  if (call) clearMediaConnectTimeout(call);
   clearInterval(callTimerInt);
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
   if (call) {
@@ -2937,7 +3020,7 @@ function acceptRealCall(callId, type) {
       callId: callId, chatId: null, peerUid: null, peerName: 'Unknown caller',
       type: type, pc: pc, localStream: stream, remoteStream: null,
       unsubs: [], seenCandidates: {}, role: 'callee',
-      connected: false, ended: false, remoteEnded: false, _offerHandled: false,
+      connected: false, mediaConnected: false, mediaTimeout: null, ended: false, remoteEnded: false, _offerHandled: false,
       shareOnConnect: false, sharingScreen: false, cameraTrack: null, screenStream: null
     };
     realCall = call;
