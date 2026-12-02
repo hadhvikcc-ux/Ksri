@@ -176,6 +176,76 @@ test('native screen sharing: MediaProjection plugin wired, JS seam prefers it', 
   assert.doesNotMatch(appJs, /navigator\.userAgent/);
 });
 
+test('keep-alive: native call watch wakes a closed app (Firestore listener, full-screen call notification, boot restart)', () => {
+  // The page's listeners die with the WebView when the app is swiped
+  // away, so the service watches for incoming calls itself: a native
+  // Firestore listener on `calls` (same query as the page), a
+  // full-screen incoming-call notification that opens the app, and a
+  // boot receiver so it restarts after a reboot. No FCM, no Blaze,
+  // no server — the same free Firebase the app already uses.
+  const pluginRoot = path.join(root, 'plugins', 'ksri-keep-alive');
+  const serviceKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KeepAliveService.kt'), 'utf8');
+  // Auth restores asynchronously after a process restart — the
+  // service waits for the real user via an AuthStateListener, and
+  // detaches the call listener on sign-out.
+  assert.match(serviceKt, /FirebaseAuth\.getInstance\(\)/);
+  assert.match(serviceKt, /AuthStateListener/);
+  assert.match(serviceKt, /addAuthStateListener/);
+  assert.match(serviceKt, /removeAuthStateListener/);
+  // Same query as the page's listenForIncomingCalls: calls addressed
+  // to me that are still ringing. No rules change (from/to may read).
+  assert.match(serviceKt, /FirebaseFirestore\.getInstance\(\)/);
+  assert.match(serviceKt, /\.collection\("calls"\)/);
+  assert.match(serviceKt, /whereEqualTo\("to", uid\)/);
+  assert.match(serviceKt, /whereEqualTo\("status", "ringing"\)/);
+  assert.match(serviceKt, /addSnapshotListener/);
+  // One notification per call id; a doc leaving `ringing` drops out
+  // of the set so a later re-ring can notify again.
+  assert.match(serviceKt, /notifiedCallIds/);
+  assert.match(serviceKt, /retainAll\(liveIds\)/);
+  // Best-effort caller name, plain fallback — the notification must
+  // never depend on the name lookup succeeding.
+  assert.match(serviceKt, /\.collection\("users"\)\.document\(fromUid\)\.get\(\)/);
+  assert.match(serviceKt, /getString\("displayName"\)/);
+  assert.match(serviceKt, /Incoming Ksri call/);
+  // Full-screen call notification (CATEGORY_CALL + full-screen
+  // intent + high importance + ringtone), skipped while the app is
+  // in the foreground — the page already rings there.
+  assert.match(serviceKt, /setFullScreenIntent\(pi, true\)/);
+  assert.match(serviceKt, /CATEGORY_CALL/);
+  assert.match(serviceKt, /IMPORTANCE_HIGH/);
+  assert.match(serviceKt, /isAppInForeground\(\)/);
+  assert.match(serviceKt, /IMPORTANCE_FOREGROUND/);
+  // The launch intent is @Nullable — the call notification needs
+  // the same null-guard as the keep-alive notification.
+  assert.match(serviceKt, /launch\?\.let/);
+  const bootKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'BootReceiver.kt'), 'utf8');
+  assert.match(bootKt, /BOOT_COMPLETED/);
+  assert.match(bootKt, /startForegroundService/);
+  assert.match(bootKt, /isKeepAliveEnabled/);
+  const pluginKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KsriKeepAlivePlugin.kt'), 'utf8');
+  // The setting is mirrored into SharedPreferences so the boot
+  // receiver can decide without the WebView.
+  assert.match(pluginKt, /setKeepAliveEnabled\(context, true\)/);
+  assert.match(pluginKt, /setKeepAliveEnabled\(context, false\)/);
+  const pluginManifest = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(pluginManifest, /USE_FULL_SCREEN_INTENT/);
+  assert.match(pluginManifest, /RECEIVE_BOOT_COMPLETED/);
+  assert.match(pluginManifest, /BootReceiver/);
+  assert.match(pluginManifest, /android:exported="true"/);
+  const pluginGradle = fs.readFileSync(path.join(pluginRoot, 'android', 'build.gradle'), 'utf8');
+  // Firebase versions match the installed
+  // @capacitor-firebase/authentication plugin (firebase-auth
+  // 24.0.1) — both from Firebase BOM 34.1.0.
+  assert.match(pluginGradle, /firebase-auth:\$firebaseAuthVersion/);
+  assert.match(pluginGradle, /firebase-firestore:\$firebaseFirestoreVersion/);
+  assert.match(pluginGradle, /'24\.0\.1'/);
+  assert.match(pluginGradle, /'26\.0\.0'/);
+  // Settings tells the user about the one phone setting this needs
+  // (OnePlus battery optimization kills the service otherwise).
+  assert.match(appJs, /battery optimization off for Ksri/);
+});
+
 test('keep-alive foreground service: plugin wired, JS seam, setting, auto-start, logout stop', () => {
   // The plugin package exists and is a Capacitor Android plugin that
   // `npx cap sync android` discovers from package.json.

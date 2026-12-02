@@ -7,6 +7,12 @@
          on plugins/**. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <!-- The service raises a full-screen incoming-call notification
+         while the app is closed (Android 14+ needs this permission
+         for setFullScreenIntent), and the boot receiver restarts it
+         after a reboot. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application>
         <!-- The keep-alive service. It must declare
              foregroundServiceType="remoteMessaging" so Android 14+
@@ -17,5 +23,16 @@
             android:name="com.hadhvik.ksri.keepalive.KeepAliveService"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
+        <!-- Restarts the service after a reboot (before the app is
+             opened) when "Keep Ksri running" was left on. Exported
+             must be explicit for a receiver with an intent filter
+             (Android 12+); the broadcast comes from the system. -->
+        <receiver
+            android:name="com.hadhvik.ksri.keepalive.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

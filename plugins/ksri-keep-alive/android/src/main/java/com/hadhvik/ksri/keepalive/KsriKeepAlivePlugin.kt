@@ -22,12 +22,19 @@ import com.getcapacitor.annotation.CapacitorPlugin
  * shown (Android requires it for foreground services); tapping it
  * reopens the app.
  *
- * HONEST LIMIT — do not claim otherwise: swiping the app away from
- * recents destroys the WebView, so the page's Firestore listeners
- * stop; the service and its notification survive, and tapping the
- * notification reopens the app (listeners resume). Receiving a call
- * while the app is FULLY closed needs FCM push, which needs the
- * Blaze plan — this plugin deliberately does not do that.
+ * The service ALSO watches for incoming calls itself (native
+ * Firestore listener on `calls`, same query as the page), so a
+ * call arriving while the app is swiped away or closed still
+ * raises a full-screen incoming-call notification that opens the
+ * app — the page's listener takes the call over from there. No
+ * FCM push, no Blaze plan, no server: the same free Firebase the
+ * app already uses.
+ *
+ * HONEST LIMITS — do not claim otherwise: a force-stop kills the
+ * service and Android will not restart it until the app is opened
+ * again; aggressive battery optimization (OnePlus especially) can
+ * kill it too, so the Settings row tells the user to turn battery
+ * optimization off for Ksri.
  *
  * JS API (see www/app.js, maybeStartKeepAlive / toggleKeepAlive):
  *   start() -> Promise<{ alreadyRunning }>
@@ -41,6 +48,10 @@ class KsriKeepAlivePlugin : Plugin() {
 
     @PluginMethod
     fun start(call: PluginCall) {
+        // Mirror the setting for the boot receiver: at boot the
+        // WebView does not exist, so the receiver reads this flag to
+        // decide whether to restart the service.
+        KeepAliveService.setKeepAliveEnabled(context, true)
         if (KeepAliveService.isRunning) {
             call.resolve(JSObject().put("alreadyRunning", true))
             return
@@ -62,6 +73,7 @@ class KsriKeepAlivePlugin : Plugin() {
 
     @PluginMethod
     fun stop(call: PluginCall) {
+        KeepAliveService.setKeepAliveEnabled(context, false)
         try {
             context.stopService(Intent(context, KeepAliveService::class.java))
         } catch (e: Exception) {

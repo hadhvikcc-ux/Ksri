@@ -28,6 +28,13 @@ buildscript {
 // 46233056912) — do not remove this block.
 ext {
     androidxCoreVersion = project.hasProperty('androidxCoreVersion') ? rootProject.ext.androidxCoreVersion : '1.17.0'
+    // Firebase versions MUST match the installed
+    // @capacitor-firebase/authentication plugin (8.6.0), which pins
+    // firebase-auth 24.0.1 — both are from Firebase BOM 34.1.0, so
+    // firebase-firestore 26.0.0 is its matching pair. A mismatched
+    // auth/firestore pair risks duplicate-class or runtime errors.
+    firebaseAuthVersion = project.hasProperty('firebaseAuthVersion') ? rootProject.ext.firebaseAuthVersion : '24.0.1'
+    firebaseFirestoreVersion = project.hasProperty('firebaseFirestoreVersion') ? rootProject.ext.firebaseFirestoreVersion : '26.0.0'
 }
 
 apply plugin: 'com.android.library'
@@ -64,4 +71,12 @@ repositories {
 dependencies {
     implementation project(':capacitor-android')
     implementation "androidx.core:core:$androidxCoreVersion"
+    // The service's own incoming-call watch needs Firebase Auth
+    // (which user to listen for) and Firestore (the `calls`
+    // collection). Declared here, not inherited: Capacitor and the
+    // auth plugin declare them as `implementation`, so they are NOT
+    // on this module's compile classpath without this block — the
+    // same lesson as androidx.core above.
+    implementation "com.google.firebase:firebase-auth:$firebaseAuthVersion"
+    implementation "com.google.firebase:firebase-firestore:$firebaseFirestoreVersion"
 }

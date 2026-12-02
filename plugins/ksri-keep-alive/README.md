@@ -10,6 +10,16 @@ priority, so the page's Firestore listeners, local notifications
 and ringtone keep working while the app is backgrounded — without
 FCM push and without the Blaze plan.
 
+It also watches for incoming calls **itself**: a native Firestore
+listener on the `calls` collection (the same query as the page:
+addressed to me, still ringing) lives in the service process, so
+it survives the WebView being destroyed when the app is swiped
+away or closed. A call arriving then raises a **full-screen
+incoming-call notification** that opens the app, and the page's
+own listener takes the call over from there. The service never
+does WebRTC itself. Still no server, no Blaze, no paid plan — the
+same free Firebase (Spark) the app already uses.
+
 ## How it works, end to end
 
 1. The user signs in (or reopens the app with a saved session).
@@ -23,7 +33,20 @@ FCM push and without the Blaze plan.
 3. While backgrounded, the page's Firestore listeners keep running
    in the live process: a new message or an incoming call raises
    the same local notification / ringtone as in the foreground.
-4. Settings → **"Keep Ksri running"** turns it off (the service
+4. While the app is **closed** (swiped away), the service's own
+   native listener watches `calls` instead: a new ringing call
+   raises a full-screen incoming-call notification (caller's name
+   when their profile can be read, otherwise "Incoming Ksri
+   call"). Tapping it opens the app and the page's listener takes
+   over. No second notification fires while the app is already in
+   the foreground — the page rings there.
+5. After a **reboot**, `BootReceiver` restarts the service before
+   the app is opened — but only if "Keep Ksri running" was left
+   on (the plugin mirrors the setting into SharedPreferences,
+   because the WebView does not exist at boot time). The app must
+   have been opened once since install for the setting to be
+   recorded.
+6. Settings → **"Keep Ksri running"** turns it off (the service
    stops and its notification goes away) or back on. Logging out
    stops the service too — a signed-out account must not keep
    listening.
@@ -51,13 +74,21 @@ FCM push and without the Blaze plan.
 
 ## Limits (honest — do not claim otherwise)
 
+- **A force-stop kills the service and Android will NOT restart
+  it until the app is opened again** (Settings › Apps › Ksri ›
+  Force stop). No code can bypass that — it applies to every app.
+- **Aggressive battery optimization can kill the service.**
+  OnePlus especially: Settings › Battery › Battery optimization ›
+  Ksri › Don't optimize, or calls may not wake the phone. The
+  Settings row in the app says this too.
 - **Swiping the app away destroys the WebView, so the page's
   Firestore listeners stop.** The service and its notification
-  survive, and tapping the notification reopens the app (listening
-  resumes) — but a call that arrives while the app is swiped away
-  will NOT ring until the app is reopened. Receiving a call while
-  the app is **fully closed** needs FCM push, which needs the Blaze
-  plan. This plugin deliberately does not do that.
+  survive, and its native call listener is what rings a call that
+  arrives while closed — tapping the call notification reopens
+  the app and the page takes over. Message notifications while
+  closed are NOT covered by the native listener (it watches calls
+  only); a message arriving while closed shows when the app is
+  reopened.
 - The persistent notification is always visible while the service
   runs — that is Android's rule for foreground services, and the
   price of staying alive.
@@ -76,6 +107,23 @@ FCM push and without the Blaze plan.
    message notification and the incoming-call ring must arrive
    without opening Ksri.
 4. Tap the "Ksri is running" notification — Ksri must open.
-5. Settings → turn "Keep Ksri running" off — the notification
+5. **Closed-app call (the new part):** swipe Ksri away from
+   recents (do NOT force-stop it), wait a few seconds, then call
+   from chandu's phone. The phone must ring with a full-screen
+   incoming-call notification showing the caller's name; tapping
+   it must open Ksri on the incoming-call prompt. Decline or let
+   it ring out, then repeat — the second call must ring too (no
+   one-shot dedupe bug).
+6. **Reboot:** restart the phone without opening Ksri, then call
+   from chandu's phone — it must still ring (the service
+   restarts at boot). This needs "Keep Ksri running" left on and
+   the app opened at least once since install.
+7. Settings → turn "Keep Ksri running" off — the notification
    must disappear; turn it back on — it must return.
-6. Log out — the notification must disappear.
+8. Log out — the notification must disappear.
+
+Phone-test note: if the closed-app call does not ring, check
+battery optimization first (Settings › Battery › Battery
+optimization › Ksri › Don't optimize) — OnePlus kills the
+service otherwise. A force-stop also stops it until the app is
+opened again.
