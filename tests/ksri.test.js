@@ -2342,6 +2342,26 @@ test('android back button: modal, chat, call, double-press exit', () => {
   assert.match(pkg.dependencies['@capacitor/app'], /^\^8/);
 });
 
+test('notification toggles: separate call and message switches', () => {
+  // Two switches in Settings, both on by default; the old master is
+  // only the fallback for saved settings that predate the split.
+  assert.match(appJs, /notifMessages: true, notifCalls: true/);
+  assert.match(appJs, /function notifMessagesOn\(\)/);
+  assert.match(appJs, /function notifCallsOn\(\)/);
+  assert.match(appJs, /function notificationsOn\(\) \{ return notifMessagesOn\(\) \|\| notifCallsOn\(\); \}/);
+  assert.match(appJs, /function toggleNotifMessages\(\)/);
+  assert.match(appJs, /function toggleNotifCalls\(\)/);
+  assert.match(appJs, /Message notifications', notifMessagesOn\(\)/);
+  assert.match(appJs, /Call notifications', notifCallsOn\(\)/);
+  assert.match(appJs, /toggleNotifMessages: toggleNotifMessages/);
+  assert.match(appJs, /toggleNotifCalls: toggleNotifCalls/);
+  // Each kind gates only its own notifications; the permission gate
+  // still uses the combined check.
+  assert.match(appJs, /if \(!chat \|\| !notifMessagesOn\(\)\) return;/);
+  assert.match(appJs, /if \(!notifCallsOn\(\)\) return;/);
+  assert.match(appJs, /if \(!notifMessagesOn\(\)\) return;/);
+});
+
 test('minimal vector art palette + floating chat window', () => {
   // Poster palette: cream, dark brown, taupe, terracotta, dark teal.
   assert.match(css, /--green:#BC6C4A/);

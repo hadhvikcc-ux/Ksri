@@ -139,7 +139,7 @@ function seed() {
     user: null,
     folder: 'all',
     showArchived: false,
-    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, notifPermDenied: false, keepAlive: true, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true, ringtone: true },
+    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, notifMessages: true, notifCalls: true, notifPermDenied: false, keepAlive: true, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true, ringtone: true },
     lockPin: null,
     unlocked: false,
     notes: (function () {
@@ -4688,7 +4688,8 @@ function renderSettings() {
     row('🔒 Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
     tog('🌙 Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
     row('🔠 Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
-    tog('🔔 Notifications', s.notifications ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'Message notifications on') : 'Notifications off', s.notifications, 'toggleNotifications()') +
+    tog('💬 Message notifications', notifMessagesOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'New messages notify') : 'Message notifications off', notifMessagesOn(), 'toggleNotifMessages()') +
+    tog('📞 Call notifications', notifCallsOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'Incoming calls notify') : 'Call notifications off', notifCallsOn(), 'toggleNotifCalls()') +
     tog('🔋 Keep Ksri running', keepAliveOn() ? 'Ksri stays listening in the background — calls and messages arrive without opening the app' : 'Ksri stops listening when you leave the app', keepAliveOn(), 'toggleKeepAlive()') +
     tog('📞 Ringtone', ringtoneOn() ? 'Incoming calls ring (with vibration), outgoing calls play a dial tone' : 'Calls are silent — no ringtone, dial tone or vibration', ringtoneOn(), 'toggleRingtone()') +
     tog('💾 Auto-save attachments', autoSaveOn() ? 'Photos, videos and files you receive are saved to Documents/Ksri' : 'Attachments are not saved automatically — use 💾 Save on each file', autoSaveOn(), 'toggleAutoSaveAttachments()') +
@@ -4744,12 +4745,27 @@ function cycleFontSize() {
   state.settings.fontSize = order[(order.indexOf(state.settings.fontSize) + 1) % order.length];
   save(); applyFontSize(); renderSettings(); toast('Font size: ' + state.settings.fontSize);
 }
-function toggleNotifications() {
-  state.settings.notifications = !state.settings.notifications;
+/* Call and message notifications are separate switches (both on by
+   default). The old single `notifications` master is the fallback
+   for saved settings that predate the split — a user who had turned
+   the master off keeps both off until they flip one on. */
+function toggleNotifMessages() {
+  state.settings.notifMessages = !notifMessagesOn();
   /* Turning it back on is a fresh opt-in: a past denial may be
      re-asked once, on the next incoming message or call. */
-  if (state.settings.notifications) state.settings.notifPermDenied = false;
-  save(); renderSettings(); toast(state.settings.notifications ? 'Notifications on 🔔' : 'Notifications off 🔕');
+  if (state.settings.notifMessages) state.settings.notifPermDenied = false;
+  save(); renderSettings(); toast(state.settings.notifMessages ? 'Message notifications on 🔔' : 'Message notifications off 🔕');
+}
+function toggleNotifCalls() {
+  state.settings.notifCalls = !notifCallsOn();
+  if (state.settings.notifCalls) state.settings.notifPermDenied = false;
+  save(); renderSettings(); toast(state.settings.notifCalls ? 'Call notifications on 🔔' : 'Call notifications off 🔕');
+}
+function toggleNotifications() {
+  var on = !notificationsOn();
+  state.settings.notifMessages = on; state.settings.notifCalls = on;
+  if (on) state.settings.notifPermDenied = false;
+  save(); renderSettings(); toast(on ? 'Notifications on 🔔' : 'Notifications off 🔕');
 }
 function toggleRingtone() {
   state.settings.ringtone = !ringtoneOn();
@@ -5615,7 +5631,20 @@ function upsertRealChat(doc) {
    again after a denial (then it is in-app toasts, and Settings says
    where to turn it back on). */
 var notifiedCallIds = {}; /* callId -> true (a ringing call notifies once) */
-function notificationsOn() { return !state.settings || state.settings.notifications !== false; }
+function notifMessagesOn() {
+  if (!state.settings) return true;
+  if (typeof state.settings.notifMessages !== 'undefined') return state.settings.notifMessages !== false;
+  return state.settings.notifications !== false; /* legacy master */
+}
+function notifCallsOn() {
+  if (!state.settings) return true;
+  if (typeof state.settings.notifCalls !== 'undefined') return state.settings.notifCalls !== false;
+  return state.settings.notifications !== false; /* legacy master */
+}
+/* Any notifications on — the permission gate (asked on entering the
+   app) uses this: the system permission is one switch, so it is
+   asked when either kind is on. */
+function notificationsOn() { return notifMessagesOn() || notifCallsOn(); }
 function notifPlugin() { return getCapacitorPlugin('LocalNotifications'); }
 function isAppHidden() { try { return !!(typeof document !== 'undefined' && document.hidden); } catch (e) { return false; } }
 function markNotifDenied() {
@@ -5715,7 +5744,7 @@ function registerNotifTapListener() {
 }
 /* A new message in a chat the user is NOT looking at. */
 function notifyMessage(chat, senderName, snippet) {
-  if (!chat || !notificationsOn()) return;
+  if (!chat || !notifMessagesOn()) return;
   var text = String(snippet || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!text) text = 'New message';
   var title, body;
@@ -5728,7 +5757,7 @@ function notifyMessage(chat, senderName, snippet) {
    call: showIncomingRealCall re-renders when the caller's profile
    loads, and that must not notify twice. */
 function notifyIncomingCall(callId, title, body) {
-  if (!notificationsOn()) return;
+  if (!notifCallsOn()) return;
   if (callId) {
     if (notifiedCallIds[callId]) return;
     notifiedCallIds[callId] = true;
@@ -5748,7 +5777,7 @@ function maybeNotifyChatMessage(doc) {
   if (prev === doc.lastMessageId) return;
   if (currentChatId === doc._id) return;
   var chat = getChat(doc._id); if (!chat || chat.muted) return;
-  if (!notificationsOn()) return;
+  if (!notifMessagesOn()) return;
   /* Resolve the sender's name from the live profile cache; fall
      back to the chat name for a DM (that IS the peer's name). */
   var senderUid = doc.lastMessageBy;
@@ -6163,6 +6192,8 @@ try {
     meteredTurnStaticServers: meteredTurnStaticServers,
     nextCompressionQuality: nextCompressionQuality,
     notificationsOn: notificationsOn,
+    notifMessagesOn: notifMessagesOn,
+    notifCallsOn: notifCallsOn,
     notifyIncomingCall: notifyIncomingCall,
     notifyMessage: notifyMessage,
     onMsgTap: onMsgTap,
@@ -6294,6 +6325,8 @@ try {
     toggleNote: toggleNote,
     toggleNoteCalendar: toggleNoteCalendar,
     toggleNotifications: toggleNotifications,
+    toggleNotifMessages: toggleNotifMessages,
+    toggleNotifCalls: toggleNotifCalls,
     toggleKeepAlive: toggleKeepAlive,
     keepAliveAvailable: keepAliveAvailable,
     keepAliveOn: keepAliveOn,

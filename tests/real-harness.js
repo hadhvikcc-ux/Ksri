@@ -374,18 +374,52 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(20);
   check('open chat does not notify', lnScheduled.length === 1);
   ctx.closeChat();
-  // Notifications setting off: nothing at all.
-  ctx.state.settings.notifications = false;
-  ctx._chatsCb(chatDoc('m104', 'u2', 'Setting off'));
+  // Message notifications off: messages stay silent, calls still ring.
+  ctx.state.settings.notifMessages = false;
+  ctx._chatsCb(chatDoc('m104', 'u2', 'Messages off'));
   await sleep(20);
-  check('notifications setting off silences', lnScheduled.length === 1);
+  check('message notifications off silences messages', lnScheduled.length === 1);
+  ctx.notifyIncomingCall('call-msg-off', 'Caller', '📞 Incoming voice call');
+  await sleep(20);
+  check('message notifications off still lets calls notify', lnScheduled.filter((n) => n.extra && n.extra.kind === 'call').length === 1);
+  ctx.state.settings.notifMessages = true;
+  // Call notifications off: calls stay silent, messages still notify.
+  ctx.state.settings.notifCalls = false;
+  ctx.notifyIncomingCall('call-off', 'Caller', '📞 Incoming voice call');
+  await sleep(20);
+  check('call notifications off silences calls', lnScheduled.filter((n) => n.extra && n.extra.kind === 'call').length === 1);
+  ctx._chatsCb(chatDoc('m105', 'u2', 'Calls off'));
+  await sleep(20);
+  check('call notifications off still lets messages notify', lnScheduled.length === 3);
+  ctx.state.settings.notifCalls = true;
+  // Legacy master: saved settings that predate the split have no
+  // split fields, so the old master still decides.
+  delete ctx.state.settings.notifMessages; delete ctx.state.settings.notifCalls;
+  ctx.state.settings.notifications = false;
+  ctx._chatsCb(chatDoc('m106', 'u2', 'Legacy off'));
+  await sleep(20);
+  check('legacy master off silences messages', lnScheduled.length === 3);
+  ctx.notifyIncomingCall('call-legacy-off', 'Caller', '📞 Incoming voice call');
+  await sleep(20);
+  check('legacy master off silences calls', lnScheduled.filter((n) => n.extra && n.extra.kind === 'call').length === 1);
   ctx.state.settings.notifications = true;
+  ctx.state.settings.notifMessages = true; ctx.state.settings.notifCalls = true;
+  // The Settings toggles flip their own switch only.
+  ctx.toggleNotifMessages();
+  check('message toggle turns messages off', ctx.state.settings.notifMessages === false && ctx.state.settings.notifCalls === true);
+  ctx.toggleNotifMessages();
+  check('message toggle turns messages back on', ctx.state.settings.notifMessages === true);
+  ctx.toggleNotifCalls();
+  check('call toggle turns calls off', ctx.state.settings.notifCalls === false && ctx.state.settings.notifMessages === true);
+  ctx.toggleNotifCalls();
+  check('call toggle turns calls back on', ctx.state.settings.notifCalls === true);
   // A ringing call id notifies once even if asked twice (the prompt
   // re-renders when the caller's profile loads).
+  const callNotifsBefore = lnScheduled.filter((n) => n.extra && n.extra.kind === 'call').length;
   ctx.notifyIncomingCall('dup-call', 'Caller', '📞 Incoming voice call');
   ctx.notifyIncomingCall('dup-call', 'Caller', '📞 Incoming voice call');
   await sleep(20);
-  check('same call id notifies once', lnScheduled.filter((n) => n.extra && n.extra.kind === 'call').length === 1);
+  check('same call id notifies once', lnScheduled.filter((n) => n.extra && n.extra.kind === 'call').length === callNotifsBefore + 1);
   // Tapping the notification opens the chat.
   lnListeners['localNotificationActionPerformed']({ notification: { extra: { kind: 'message', chatId: 'dm_u1_u2' } } });
   check('notification tap opens the chat', ctx.currentChatId === 'dm_u1_u2');
