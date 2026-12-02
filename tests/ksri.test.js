@@ -980,6 +980,28 @@ test('real calls: TURN relay in the peer connection, remote media explicitly pla
   assert.match(appJs, /No answer\. The other person did not pick up\./);
 });
 
+test('call dialling: by chat id, real chats win a name clash, a real chat never gets a fake call', () => {
+  const ctx = loadAppVm();
+  // Calls used to find the chat BY NAME, so two chats sharing a name
+  // could dial the wrong one — and a real chat whose real path failed
+  // fell through to the simulated "Calling…" screen, which runs its
+  // timer forever with no call behind it while the other phone sees
+  // nothing at all. Both are fixed here.
+  assert.match(appJs, /opts\.chatId && getChat\(opts\.chatId\)/);
+  assert.match(appJs, /c\.name === name && c\.real/);
+  assert.match(appJs, /startCall\(chat\.name, isVideo \? 'video' : 'voice', \{ chatId: chat\.id \}\)/);
+  assert.match(appJs, /not linked to a contact yet/);
+  assert.match(appJs, /You are offline — sign in again to call\./);
+  // Incoming-call listener: an error used to kill incoming calls
+  // silently for the whole session. It now retries a few times.
+  assert.match(appJs, /incomingCallRetries < 5/);
+  assert.match(appJs, /incomingRetryMs\(\)/);
+  assert.equal(ctx.incomingRetryMs(), 5000);
+  ctx.window.KSRI_INCOMING_RETRY_MS = 250;
+  assert.equal(ctx.incomingRetryMs(), 250);
+  delete ctx.window.KSRI_INCOMING_RETRY_MS;
+});
+
 test('call connection test: ICE diagnostics in Settings, per-relay gathering', () => {
   const ctx = loadAppVm();
   // "Call could not connect" within seconds means the phones never

@@ -668,6 +668,26 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('call screen hidden after end', els['call-screen']._cls.has('hidden'));
   check('call history entry added', ctx.state.calls.length === callsBefore + 1 && ctx.state.calls[0].name === 'Friend');
   check('peer connection closed', pcOut.closed === true && ctx.realCall === null);
+  // Two chats share one name, demo copy first: the call must still
+  // reach the REAL contact, never the demo copy's fake screen.
+  ctx.state.chats.unshift({ id: 'demo-friend', name: 'Friend', color: '#999', real: false, isGroup: false, messages: [] });
+  const u2CallsBefore = calls.filter((c) => c[0] === 'createCall' && c[1] === 'u2').length;
+  ctx.startCall('Friend', 'voice');
+  await sleep(20);
+  check('same-name demo copy does not swallow a real call', calls.filter((c) => c[0] === 'createCall' && c[1] === 'u2').length === u2CallsBefore + 1);
+  ctx.state.chats = ctx.state.chats.filter((c) => c.id !== 'demo-friend');
+  ctx.endRealCall();
+  await sleep(10);
+  // A real chat with no linked contact says so plainly — no fake
+  // "Calling…" timer that runs forever while the other phone sees nothing.
+  const friendChat = ctx.getChat('dm_u1_u2');
+  const savedOtherUid = friendChat.otherUid;
+  friendChat.otherUid = null;
+  ctx.startCall('Friend', 'voice');
+  await sleep(10);
+  check('real chat with no contact says so plainly', (els['toast'].textContent || '').indexOf('not linked to a contact') !== -1);
+  check('real chat with no contact shows no fake call screen', els['call-screen']._cls.has('hidden'));
+  friendChat.otherUid = savedOtherUid;
   // Incoming: prompt, accept (answers the offer), decline.
   const incOscsBefore = oscCount();
   ctx._incomingCb([{ _id: 'call_9', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
@@ -709,6 +729,19 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('foreground incoming call does not notify', lnScheduled.length === lnFgBefore);
   check('foreground incoming call still shows the prompt', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming video call') !== -1);
   ctx.declineRealCall('call_11');
+  await sleep(10);
+  // A listener error used to kill incoming calls silently for the
+  // whole session. It now resubscribes, and the new listener works.
+  ctx.KSRI_INCOMING_RETRY_MS = 10;
+  const incomingCbBefore = ctx._incomingCb;
+  ctx._incomingCb(null, new Error('unavailable'));
+  await sleep(40);
+  check('incoming listener resubscribes after an error', ctx._incomingCb && ctx._incomingCb !== incomingCbBefore);
+  delete ctx.KSRI_INCOMING_RETRY_MS;
+  ctx._incomingCb([{ _id: 'call_12', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(20);
+  check('resubscribed listener still delivers calls', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming voice call') !== -1);
+  ctx.declineRealCall('call_12');
   await sleep(10);
   delete ctx.Capacitor;
   delete ctx.document.hidden;

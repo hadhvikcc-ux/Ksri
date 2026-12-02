@@ -290,6 +290,8 @@ var realCall = null;   /* active real call: { callId, chatId, peerUid,
 var incomingCallUnsub = null;
 var incomingCallShown = null; /* callId of the incoming prompt on screen */
 var incomingCallDoc = null; /* the ringing doc, for the caller's name */
+var incomingCallRetryTimer = null; /* resubscribe timer after a listener error */
+var incomingCallRetries = 0; /* capped so a dead listener does not spin forever */
 
 /* ---------- REAL GROUP CALLS (mesh WebRTC) ---------- */
 var realGroupCall = null; /* active real group call: { groupCallId,
@@ -2639,7 +2641,7 @@ function startScreenShareCallPrompt() {
 }
 function startChatCall(isVideo) {
   var chat = getChat(currentChatId); if (!chat) return;
-  startCall(chat.name, isVideo ? 'video' : 'voice');
+  startCall(chat.name, isVideo ? 'video' : 'voice', { chatId: chat.id });
 }
 /* Group-call button in the chat header: offers a voice or video
    conference for the open group. On a 1:1 chat it just starts a
@@ -2659,11 +2661,19 @@ function startChatScreenShare() {
   var support = getShareSupport();
   if (!support.supported) { offerDemoScreenShare(support.reason); return; }
   var chat = getChat(currentChatId); if (!chat) return;
-  startCall(chat.name, 'video', { share: true });
+  startCall(chat.name, 'video', { share: true, chatId: chat.id });
 }
 function startCall(name, type, opts) {
   opts = opts || {};
-  var chat = state.chats.find(function (c) { return c.name === name; });
+  /* Resolve by chat id when the caller knows it (the chat-header
+     buttons do) — two chats can share a name, and a name lookup can
+     dial the wrong one. Otherwise prefer a REAL chat with that name:
+     a demo copy must never swallow a call meant for the real contact
+     (that showed a fake "Calling…" screen that never connected and
+     never reached the other phone). */
+  var chat = (opts.chatId && getChat(opts.chatId)) ||
+    state.chats.find(function (c) { return c.name === name && c.real; }) ||
+    state.chats.find(function (c) { return c.name === name; });
   /* Screen share was requested but this device cannot capture the
      screen: say so BEFORE the call starts (unless this IS the demo
      preview, which never needs real capture). */
@@ -2678,6 +2688,14 @@ function startCall(name, type, opts) {
   if (firebaseReady && realMode && chat && chat.real && chat.otherUid && !chat.isGroup && !opts.group && !opts.demo) {
     startRealCall(chat, type, opts);
     return;
+  }
+  /* A REAL 1:1 chat that cannot go real must NEVER fall through to
+     the simulated screen below: it shows a "Calling…" timer that runs
+     forever with no call behind it, and the other phone sees nothing
+     at all. Say plainly why instead, so the problem can be fixed. */
+  if (chat && chat.real && !chat.isGroup && !opts.group && !opts.demo) {
+    if (!firebaseReady || !realMode) { toast('You are offline — sign in again to call.'); return; }
+    if (!chat.otherUid) { toast('This chat is not linked to a contact yet — start a new chat with them from the Chats tab.'); return; }
   }
   /* REAL MODE: a real group chat with real members gets a REAL mesh
      group call (one peer connection per pair, see REAL GROUP CALLS).
@@ -3896,12 +3914,33 @@ function stopRealScreenShare() {
   toast('Screen sharing stopped — camera is back 🎥');
 }
 /* ---------- INCOMING REAL CALLS ---------- */
+function incomingRetryMs() {
+  return (typeof window !== 'undefined' && window.KSRI_INCOMING_RETRY_MS) || 5000;
+}
 function startIncomingCallListener() {
   if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user) return;
   stopIncomingCallListener();
   try {
     incomingCallUnsub = window.KsriFirebase.listenForIncomingCalls(function (docs, err) {
-      if (err || !docs) return;
+      /* A listener error used to kill incoming calls silently for the
+         whole session (no ring, no screen, no Missed entry). Retry a
+         few times instead — the profile listener already retries this
+         way. A good snapshot resets the count. */
+      if (err || !docs) {
+        incomingCallUnsub = null;
+        if (incomingCallRetries < 5) {
+          incomingCallRetries++;
+          if (incomingCallRetryTimer) { try { clearTimeout(incomingCallRetryTimer); } catch (e) { /* ignore */ } }
+          incomingCallRetryTimer = setTimeout(function () {
+            incomingCallRetryTimer = null;
+            var n = incomingCallRetries; /* stop() inside start resets the count — keep it */
+            startIncomingCallListener();
+            incomingCallRetries = n;
+          }, incomingRetryMs());
+        }
+        return;
+      }
+      incomingCallRetries = 0;
       /* The caller hung up before we answered: the ringing doc left
          the delivered list while its prompt was still on screen.
          Dismiss it, stop the ring and log it as Missed. */
@@ -3919,6 +3958,8 @@ function startIncomingCallListener() {
   } catch (e) { /* best effort */ }
 }
 function stopIncomingCallListener() {
+  if (incomingCallRetryTimer) { try { clearTimeout(incomingCallRetryTimer); } catch (e) { /* ignore */ } incomingCallRetryTimer = null; }
+  incomingCallRetries = 0;
   if (incomingCallUnsub) { try { incomingCallUnsub(); } catch (e) { /* ignore */ } incomingCallUnsub = null; }
   stopRingtone();
   incomingCallShown = null;
