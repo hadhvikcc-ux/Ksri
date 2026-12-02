@@ -442,7 +442,13 @@ window.KsriFirebase = (function () {
   F.updateLastSeen = function () {
     if (!F.user || !F._fns) return;
     var fs = F._fns.fs;
-    fs.setDoc(fs.doc(F._db, 'users', F.user.uid), { lastSeen: fs.serverTimestamp() }, { merge: true }).catch(function () { /* best effort */ });
+    /* updateDoc, NOT setDoc-merge: a lastSeen touch must never CREATE
+       the profile doc. setDoc here used to mint an identity-less doc
+       the moment auth reported a user — before profile setup ran —
+       and that empty doc then counted as "profile done", so setup
+       never showed and the name stayed generic forever. updateDoc
+       fails silently when there is no doc yet; setup writes it. */
+    fs.updateDoc(fs.doc(F._db, 'users', F.user.uid), { lastSeen: fs.serverTimestamp() }).catch(function () { /* no doc yet — setup writes it */ });
   };
   /* Find a real user by exact phone (+digits) or email. */
   F.findUserByContact = function (value) {
@@ -543,9 +549,10 @@ window.KsriFirebase = (function () {
   F.setPresence = function (online) {
     if (!F.user || !F._fns) return Promise.resolve();
     var fs = F._fns.fs;
-    return fs.setDoc(fs.doc(F._db, 'users', F.user.uid),
-      { online: !!online, lastSeen: fs.serverTimestamp() },
-      { merge: true }).catch(function () { /* best effort */ });
+    /* updateDoc, NOT setDoc-merge — same reason as updateLastSeen:
+       the heartbeat must not mint an identity-less profile doc. */
+    return fs.updateDoc(fs.doc(F._db, 'users', F.user.uid),
+      { online: !!online, lastSeen: fs.serverTimestamp() }).catch(function () { /* no doc yet — setup writes it */ });
   };
 
   /* Milliseconds for a Firestore Timestamp (or 0 when missing/pending).

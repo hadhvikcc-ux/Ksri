@@ -2300,12 +2300,14 @@ test('screen-share disconnect, relogin, profile sync, voice duration', () => {
   assert.match(appJs, /tryRestoreNativeGoogle\(\)\.then\(function \(restored\)/);
   // Fix 3 — profile sync: a dead listener is dropped so it retries,
   // a missing doc is shown honestly, and my own missing doc is
-  // written on boot so others can see my name.
+  // written on boot so others can see my name. The repair also
+  // covers a doc with no identity (minted by a lastSeen touch
+  // before setup ran) — see the identity-less-doc test below.
   assert.match(appJs, /var profileSeen = \{\};/);
   assert.match(appJs, /profileSeen\[uid\] = true;/);
   assert.match(appJs, /delete profileUnsubs\[uid\];/);
   assert.match(appJs, /has not set up their profile yet/);
-  assert.match(appJs, /if \(!p && state\.user && window\.KsriFirebase\.upsertUserProfile\)/);
+  assert.match(appJs, /if \(\(!p \|\| !hasIdentity\) && state\.user && window\.KsriFirebase\.upsertUserProfile\)/);
   // Fix 4 — voice duration: a live timer while recording, the length
   // stored with the note, and the stored length shown on playback
   // (the player's own duration reads 00:00 for a webm).
@@ -2425,4 +2427,26 @@ test('flat vector glossy finish', () => {
   // The palette itself is unchanged.
   assert.match(css, /--green:#BC6C4A/);
   assert.match(css, /--bg:#F1EBDD/);
+});
+
+test('profile sync: an identity-less doc is not a finished profile', () => {
+  // Root cause of "Chat" with an empty profile modal: a lastSeen /
+  // presence touch minted users/{uid} with no identity fields, and
+  // that empty doc then counted as "profile done" — setup never
+  // showed, the boot repair never ran, and other phones fell back
+  // to a generic name with no details to show.
+  // 1. A lastSeen/presence touch must never CREATE the doc.
+  assert.match(firebaseJs, /F\.updateLastSeen = function \(\) \{[\s\S]*?fs\.updateDoc\(fs\.doc\(F\._db, 'users', F\.user\.uid\), \{ lastSeen:/);
+  assert.match(firebaseJs, /F\.setPresence = function \(online\) \{[\s\S]*?return fs\.updateDoc\(fs\.doc\(F\._db, 'users', F\.user\.uid\),/);
+  assert.ok(!/F\.updateLastSeen = function \(\) \{[\s\S]*?fs\.setDoc\(fs\.doc\(F\._db, 'users', F\.user\.uid\), \{ lastSeen:/.test(firebaseJs), 'updateLastSeen must not setDoc');
+  // 2. Setup and the boot repair gate on IDENTITY, not existence.
+  assert.match(appJs, /if \(p && \(p\.displayName \|\| p\.phone \|\| p\.email\)\) \{/);
+  assert.match(appJs, /var hasIdentity = !!\(p && \(p\.displayName \|\| p\.phone \|\| p\.email\)\);/);
+  assert.match(appJs, /if \(\(!p \|\| !hasIdentity\) && state\.user && window\.KsriFirebase\.upsertUserProfile\) \{/);
+  // 3. The profile modal says plainly when there is no identity.
+  assert.match(appJs, /var hasIdentity = !!\(p && \(p\.displayName \|\| p\.phone \|\| p\.email \|\| p\.bio\)\);/);
+  assert.match(appJs, /\(hasIdentity \?/);
+  // 4. A person with no known name is "Ksri user", never "Chat".
+  assert.match(appJs, /var name = p\.displayName \|\| p\.phone \|\| p\.email \|\| 'Ksri user';/);
+  assert.ok(appJs.indexOf("|| 'Chat'") === -1, 'no Chat fallback for a person');
 });

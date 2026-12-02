@@ -494,16 +494,18 @@ function enterDemoMode() {
 }
 function enterAfterSignIn() {
   /* After a successful sign-in: RETURNING users (a Firestore profile
-     already exists for this uid) go straight into the app — they must
-     NOT see profile setup again. Only FIRST-TIME users (no profile yet)
-     see the profile screen. This was the "email login always asks for
-     creating account after logout" bug: both sign-in paths used to go
-     to step-profile unconditionally. */
+     WITH AN IDENTITY — a display name, phone or email — already
+     exists for this uid) go straight into the app — they must NOT
+     see profile setup again. Only FIRST-TIME users (no profile, or a
+     doc with no identity — e.g. one minted by a lastSeen touch before
+     setup ran) see the profile screen. This was the "email login
+     always asks for creating account after logout" bug: both sign-in
+     paths used to go to step-profile unconditionally. */
   var fbUser = window.KsriFirebase && window.KsriFirebase.user;
   if (!fbUser) { showStep('step-method'); return; }
   if (authEnterInFlight) return; authEnterInFlight = true;
   window.KsriFirebase.getUserProfile(fbUser.uid).then(function (p) {
-    if (p) {
+    if (p && (p.displayName || p.phone || p.email)) {
       state.user = {
         name: p.displayName || 'Ksri user', bio: p.bio || '',
         color: p.avatarColor || '#25D366',
@@ -2037,10 +2039,14 @@ function openChatInfoFor(id) {
     }
     var pname = p ? (p.displayName || p.phone || p.email || chat.name) : (profileSeen[chat.otherUid] ? 'Ksri user' : chat.name);
     var pcolor = (p && p.avatarColor) || chat.color;
+    /* A doc with no identity fields (no name, phone, email or bio)
+       is the same as no profile for display: show the plain
+       "not set up yet" message instead of an empty modal. */
+    var hasIdentity = !!(p && (p.displayName || p.phone || p.email || p.bio));
     openModal('<h3>' + esc(pname) + '</h3>' +
       '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + pcolor + '">' + esc(initials(pname)) + '</div>' +
       '<div><div class="muted small">' + presenceText(realUserCache[chat.otherUid]) + '</div>' + counts + '</div></div>' +
-      (p ?
+      (hasIdentity ?
         (p.bio ? '<div class="settings-row"><div><div class="lbl">📝 Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
         (p.phone ? '<div class="settings-row"><div><div class="lbl">📞 Phone</div><div class="val">' + esc(p.phone) + '</div></div></div>' : '') +
         (p.email ? '<div class="settings-row"><div><div class="lbl">✉️ Email</div><div class="val">' + esc(p.email) + '</div></div></div>' : '') :
@@ -5471,7 +5477,7 @@ function signInWithGoogleFlow() {
 function mapRealMessage(d) {
   var me = myUid();
   var t = (d.createdAt && d.createdAt.toMillis) ? d.createdAt.toMillis() : (d.createdAt || Date.now());
-  var senderName = d.senderId === me ? 'me' : (realUserCache[d.senderId] ? (realUserCache[d.senderId].displayName || 'Chat') : '…');
+  var senderName = d.senderId === me ? 'me' : (realUserCache[d.senderId] ? (realUserCache[d.senderId].displayName || 'Ksri user') : '…');
   var m = {
     id: d._id, from: senderName, senderId: d.senderId,
     text: d.deleted ? '' : (d.text || ''), time: t, type: d.type || 'text',
@@ -5513,7 +5519,7 @@ function subscribeToProfile(uid) {
 }
 function applyProfileUpdate(uid, p) {
   realUserCache[uid] = p;
-  var name = p.displayName || p.phone || p.email || 'Chat';
+  var name = p.displayName || p.phone || p.email || 'Ksri user';
   state.chats.forEach(function (c) {
     if (!c.real) return;
     if (!c.isGroup && c.otherUid === uid) {
@@ -5561,7 +5567,7 @@ function upsertRealChat(doc) {
   var chat = getChat(doc._id);
   if (!chat) {
     chat = {
-      id: doc._id, name: doc.name || 'Chat', color: realAvatarColor(doc._id),
+      id: doc._id, name: doc.name || 'Ksri user', color: realAvatarColor(doc._id),
       folder: doc.type === 'group' ? 'groups' : 'personal',
       pinned: false, muted: false, archived: false, locked: false,
       online: false, typing: false, unread: 0, disappearing: 'off',
@@ -5593,7 +5599,7 @@ function upsertRealChat(doc) {
     chat.otherUid = otherUid;
     var cached = realUserCache[otherUid];
     if (cached) {
-      chat.name = cached.displayName || cached.phone || cached.email || 'Chat';
+      chat.name = cached.displayName || cached.phone || cached.email || 'Ksri user';
       chat.color = cached.avatarColor || chat.color;
     }
     subscribeToProfile(otherUid);
@@ -5601,7 +5607,7 @@ function upsertRealChat(doc) {
       window.KsriFirebase.getUserProfile(otherUid).then(function (p) {
         if (!p) return;
         realUserCache[otherUid] = p;
-        chat.name = p.displayName || p.phone || p.email || 'Chat';
+        chat.name = p.displayName || p.phone || p.email || 'Ksri user';
         chat.color = p.avatarColor || chat.color;
         if (currentChatId === chat.id) {
           $('chat-name').textContent = chat.name;
@@ -5887,11 +5893,24 @@ function afterFirebaseAuth() {
     realMode = true;
     var fbUser = window.KsriFirebase.user;
     window.KsriFirebase.getUserProfile(fbUser.uid).then(function (p) {
-      if (p) {
+      var hasIdentity = !!(p && (p.displayName || p.phone || p.email));
+      if (p && hasIdentity) {
         state.user = {
-          name: p.displayName || 'Ksri user', bio: p.bio || '',
+          name: p.displayName || p.phone || p.email, bio: p.bio || '',
           color: p.avatarColor || '#25D366',
           method: p.phone ? 'phone' : 'email', value: p.phone || p.email || '',
+          uid: fbUser.uid, joinedAt: (state.user && state.user.joinedAt) || Date.now()
+        };
+      } else if (p) {
+        /* The doc exists but carries no identity — it was minted by a
+           lastSeen/presence touch before profile setup ever ran.
+           Fall back to the auth user's own contact so the name is
+           real, and repair the doc below instead of living with a
+           generic label. */
+        state.user = {
+          name: fbUser.phoneNumber || fbUser.email || 'Ksri user', bio: p.bio || '',
+          color: p.avatarColor || '#25D366',
+          method: fbUser.phoneNumber ? 'phone' : 'email', value: fbUser.phoneNumber || fbUser.email || '',
           uid: fbUser.uid, joinedAt: (state.user && state.user.joinedAt) || Date.now()
         };
       } else if (!state.user) {
@@ -5906,11 +5925,12 @@ function afterFirebaseAuth() {
         state.user.uid = fbUser.uid;
       }
       /* No profile doc yet for this account (e.g. an older sign-in
-         that never saved one, or a fresh install): write it now from
-         the local profile, so OTHER people see this person's name
-         instead of a generic label. Without this, a missing doc
-         stays missing forever and nobody's phone can sync the name. */
-      if (!p && state.user && window.KsriFirebase.upsertUserProfile) {
+         that never saved one, or a fresh install) — or one with no
+         identity (see above): write it now from the local profile,
+         so OTHER people see this person's name instead of a generic
+         label. Without this, a missing doc stays missing forever and
+         nobody's phone can sync the name. */
+      if ((!p || !hasIdentity) && state.user && window.KsriFirebase.upsertUserProfile) {
         var v = state.user.value || '';
         window.KsriFirebase.upsertUserProfile({
           displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,

@@ -311,6 +311,23 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('rename updates sender name on messages', ctx.getChat('dm_u1_u2').messages.some((m) => m.from === 'Renamed Friend'));
   check('rename shows in chat list', (els['chat-list'].innerHTML || '').indexOf('Renamed Friend') !== -1);
 
+  // An identity-less profile doc (minted by a lastSeen touch before
+  // setup ran) is NOT a finished profile: the chat shows a person
+  // label, never "Chat", and the profile view says plainly that
+  // this person has not set up their profile yet.
+  ctx._profileCb['u2']({ uid: 'u2', online: true, lastSeen: { toMillis: function () { return Date.now(); } } });
+  await sleep(10);
+  check('identity-less profile does not name the chat Chat', ctx.getChat('dm_u1_u2').name === 'Ksri user');
+  ctx.openChatInfoFor('dm_u1_u2');
+  check('identity-less profile view says not set up yet', (els['modal-card'].innerHTML || '').indexOf('has not set up their profile yet') !== -1);
+  check('identity-less profile view shows a person label', (els['modal-card'].innerHTML || '').indexOf('<h3>Ksri user</h3>') !== -1);
+  // A proper profile after that restores the real name — and the
+  // rename is put back so the notification tests below still see it.
+  ctx._profileCb['u2']({ uid: 'u2', displayName: 'Renamed Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi' });
+  await sleep(10);
+  check('real profile after an empty one restores the name', ctx.getChat('dm_u1_u2').name === 'Renamed Friend');
+  ctx.closeModal();
+
   // Send a real message (no simulated reply).
   els['msg-input'].value = 'Hello real friend';
   ctx.sendMessage();
