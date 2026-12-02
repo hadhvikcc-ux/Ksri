@@ -247,8 +247,8 @@ test('keep-alive: native call watch wakes a closed app (Firestore listener, full
   // The toggle is hidden on purpose: keep-alive is always on, so
   // Settings shows an info row (no switch) and entering the app
   // forces a saved off-setting back on.
-  assert.doesNotMatch(appJs, /tog\('🔋 Keep Ksri running'/);
-  assert.match(appJs, /row\('🔋 Keep Ksri running'/);
+  assert.doesNotMatch(appJs, /tog\(ic\('zap'\) \+ ' Keep Ksri running'/);
+  assert.match(appJs, /row\(ic\('zap'\) \+ ' Keep Ksri running'/);
   assert.match(appJs, /state\.settings\.keepAlive = true/);
 });
 
@@ -884,7 +884,7 @@ test('file attachments: messageHtml renders a file card, a video player, never a
   }));
   assert.match(fileHtml, /report\.pdf/);
   assert.match(fileHtml, /2 KB/);
-  assert.match(fileHtml, /📕/);
+  assert.match(fileHtml, /i-file-text/);
   assert.match(fileHtml, /Open \/ download/);
   assert.match(fileHtml, /Save file/);
   const videoHtml = ctx.messageHtml(chat, Object.assign({}, base, {
@@ -2248,9 +2248,9 @@ test('profile view: the other person sees the other person live profile', () => 
   // Real 1:1 Contact info shows the live profile — name, bio, phone,
   // email — from the subscription, not just the chat name.
   assert.match(appJs, /chat\.real && !chat\.isGroup && chat\.otherUid/);
-  assert.match(appJs, /📝 Bio/);
-  assert.match(appJs, /📞 Phone/);
-  assert.match(appJs, /✉️ Email/);
+  assert.match(appJs, /ic\('note'\) \+ ' Bio/);
+  assert.match(appJs, /ic\('phone'\) \+ ' Phone/);
+  assert.match(appJs, /ic\('mail'\) \+ ' Email/);
   assert.match(appJs, /Loading profile…/);
   // A rename re-renders the open profile view.
   assert.match(appJs, /refreshOpenProfileView\(uid\)/);
@@ -2369,8 +2369,8 @@ test('real group members, presence and bento cards', () => {
   assert.match(appJs, /chatIsOnline\(c\) \? '<span class="dot"><\/span>'/);
   // Bento: lists are spaced cards.
   assert.match(css, /\.list\{padding:10px 12px; display:flex; flex-direction:column; gap:10px\}/);
-  assert.match(css, /\.row\{[^}]*border-radius:18px/);
-  assert.match(css, /\.settings-group\{[^}]*border-radius:18px/);
+  assert.match(css, /\.row\{[^}]*border-radius:16px/);
+  assert.match(css, /\.settings-group\{[^}]*border-radius:16px/);
 });
 
 test('screen-share disconnect, relogin, profile sync, voice duration', () => {
@@ -2495,31 +2495,39 @@ test('minimal vector art palette + floating chat window', () => {
   assert.match(appJs, /if \(floatChatId\) \{ closeFloatingChat\(\); return; \}/);
 });
 
-test('flat vector glossy finish', () => {
-  // Same poster palette, but every surface is top-lit: a light
-  // gradient (lighter stop at the top) + an inset white highlight,
-  // so buttons, cards, headers and bubbles look glossy, not matte.
+test('liquid glass finish: specular glass everywhere, one accent, one soft shadow', () => {
+  // Same poster palette, but every surface is liquid glass: a
+  // specular top light fading out + a translucent fill + a rim
+  // light, instead of the old flat glossy gradient.
   assert.match(css, /--bubble-out-hi:#F2D3B8/);
   assert.match(css, /--bubble-in-hi:#FFFFFF/);
   assert.match(css, /--header-hi:#54402F/);
   assert.match(css, /--card-hi:#FFFDF8/);
-  // Dark mode has its own lighter top stops.
-  assert.match(css, /--bubble-out-hi:#0B6B58/);
+  // Specular + shadow tokens.
+  assert.match(css, /--spec:rgba\(255,255,255,\.55\)/);
+  assert.match(css, /--shadow:0 12px 32px rgba\(67,48,42,\.18\)/);
+  // Dark mode bubbles are deep terracotta-brown, not WhatsApp green.
+  assert.match(css, /--bubble-out:#6E3B28/);
+  assert.match(css, /--bubble-out-hi:#8A4A33/);
   assert.match(css, /--card-hi:#1A2630/);
   // Buttons: terracotta gradient, light on top, inset highlight.
   assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\);[^}]*inset 0 1px 0 rgba\(255,255,255,\.35\)/);
   assert.match(css, /\.fab\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
   assert.match(css, /\.send-btn,\.mic-btn\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
-  // Cards and headers: light gradient + inset top light — now the
-  // translucent glass gradient, same top-lit finish.
-  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg,var\(--glass-hi\),var\(--glass\)\)/);
-  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg,var\(--glass-hi\),var\(--glass\)\)/);
+  // Cards and headers: specular light over translucent glass.
+  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
+  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
   assert.match(css, /#app-header\{background:linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
   assert.match(css, /#chat-header\{background:linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
-  // Chat bubbles: lighter top stop, inset highlight — now the
-  // translucent glass gradient, same top-lit finish.
-  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg,var\(--bubble-out-top\),var\(--bubble-out-glass\)\)/);
-  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg,var\(--bubble-in-top\),var\(--bubble-in-glass\)\)/);
+  // Chat bubbles: specular light over the bubble glass.
+  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--bubble-out-glass\)/);
+  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--bubble-in-glass\)/);
+  // Badges and toggles are solid terracotta, no gradient.
+  assert.match(css, /\.unread-badge\{background:var\(--green\)/);
+  assert.match(css, /\.chip\.active\{background:var\(--green\)/);
+  assert.match(css, /\.toggle\.on\{background:var\(--green\)/);
+  // No WhatsApp green anywhere in the theme.
+  assert.ok(!/#005c4b|#0b6b58|#075e54|#0b3d2e/i.test(css), 'no WhatsApp green left in the theme');
   // The vector motif itself is glossy: a diagonal sheen on the
   // split circle, a top-lit dome.
   assert.match(css, /\.va-split\{[^}]*linear-gradient\(135deg,rgba\(255,255,255,\.28\)/);
@@ -2573,11 +2581,11 @@ test('transparent glass UI: semi-transparent surfaces, backdrop blur, thin borde
   assert.match(css, /\.modal-card\{[^}]*backdrop-filter:blur\(16px\) saturate\(1\.3\)/);
   assert.match(css, /#float-window\{[^}]*backdrop-filter:blur\(16px\) saturate\(1\.3\)/);
   // Cards and bubbles are translucent with a thin light edge, no blur.
-  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg,var\(--glass-hi\),var\(--glass\)\)/);
+  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
   assert.match(css, /\.row\{[^}]*border:1px solid var\(--glass-border\)/);
-  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg,var\(--glass-hi\),var\(--glass\)\)/);
-  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg,var\(--bubble-out-top\),var\(--bubble-out-glass\)\)/);
-  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg,var\(--bubble-in-top\),var\(--bubble-in-glass\)\)/);
+  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
+  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--bubble-out-glass\)/);
+  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--bubble-in-glass\)/);
   assert.ok(!/\.msg\.(out|in)\{[^}]*backdrop-filter/.test(css), 'bubbles carry no backdrop blur');
   // Reduced transparency: glass turns solid, blur switches off.
   assert.match(css, /@media \(prefers-reduced-transparency:reduce\)/);
@@ -2586,4 +2594,56 @@ test('transparent glass UI: semi-transparent surfaces, backdrop blur, thin borde
   assert.match(css, /--green:#BC6C4A/);
   assert.match(css, /--bg:#F1EBDD/);
   assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
+});
+
+test('one icon set: ic() helper returns SVG, every icon used has a sprite symbol', () => {
+  // One stroke icon set: app.js builds icons with ic(name), which
+  // references the <symbol> sprite in index.html. If a name has no
+  // symbol the button renders empty, so the test pins the mapping.
+  assert.match(appJs, /function ic\(name, cls\) \{ return '<svg class="ic'/);
+  const used = new Set([...appJs.matchAll(/ic\('([a-z-]+)'/g)].map(m => m[1]));
+  for (const m of appJs.matchAll(/ic\([^)]*\?'([a-z-]+)' : '([a-z-]+)'\)/g)) { used.add(m[1]); used.add(m[2]); }
+  assert.ok(used.size > 20, 'ic() is used across the app, found ' + used.size);
+  for (const name of used) {
+    assert.ok(indexHtml.includes('<symbol id="i-' + name + '"'), 'sprite is missing i-' + name);
+  }
+  // The sprite itself is one stroke, currentColor, 20px by default.
+  assert.match(css, /\.ic\{[^}]*stroke:currentColor/);
+  assert.match(css, /\.ic\{[^}]*stroke-width:1\.75/);
+});
+
+test('one icon set: no emoji pictographs in the static chrome', () => {
+  // The emoji picker and reactions are JS-rendered content, but the
+  // static markup (nav, headers, composer, auth) must carry no emoji
+  // icons at all — arrows (→) and the retry glyph (↻) are text, not
+  // emoji, and are allowed.
+  assert.ok(!/[\u{1F000}-\u{1FAFF}\u2600-\u27BF]/u.test(indexHtml), 'index.html has no emoji pictographs');
+  assert.ok(indexHtml.includes('<symbol id="i-chat"'), 'sprite has the chat icon');
+  assert.ok(indexHtml.includes('<symbol id="i-settings"'), 'sprite has the settings icon');
+  assert.ok(indexHtml.includes('<symbol id="i-send"'), 'sprite has the send icon');
+});
+
+test('type scale: tokens present, scattered sizes gone', () => {
+  // One scale: 12 / 13 / 15 / 17 / 20 / 28 / 34, weights 400/600/700.
+  for (const s of ['--fs-12:12px', '--fs-13:13px', '--fs-15:15px', '--fs-17:17px', '--fs-20:20px', '--fs-28:28px', '--fs-34:34px']) {
+    assert.ok(css.includes(s), 'missing type token ' + s);
+  }
+  assert.ok(!/15\.5px|13\.5px|12\.5px/.test(css), 'scattered sizes (15.5/13.5/12.5px) are gone');
+  assert.ok(!/font-weight:800/.test(css), 'no 800 weights — 400/600/700 only');
+  // Chat list polish, explicit spec: name 16px/600, preview 14px, time 12px.
+  assert.match(css, /\.row \.name\{[^}]*font-size:16px/);
+  assert.match(css, /\.row \.name\{[^}]*font-weight:600/);
+  assert.match(css, /\.row \.sub\{[^}]*font-size:14px/);
+  assert.match(css, /\.row \.time\{[^}]*font-size:12px/);
+  // Avatars are 48px.
+  assert.match(css, /\.avatar\{width:48px; height:48px/);
+});
+
+test('one accent, both themes: dark mode is terracotta, not WhatsApp green', () => {
+  // Dark bubbles, the call-screen gradient and every dark glass
+  // token are terracotta-family; the old WhatsApp greens are gone.
+  assert.match(css, /body\.dark\{[^}]*--bubble-out:#6E3B28/);
+  assert.match(css, /\.call-screen\{[^}]*linear-gradient\(180deg,#1B130E,#3A241A\)/);
+  assert.ok(!/#005c4b|#075e54|#0b3d2e|#00a884/i.test(css), 'no WhatsApp green left anywhere');
+  assert.ok(css.indexOf('#25D366') === -1, 'no WhatsApp green hex in CSS');
 });

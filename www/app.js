@@ -16,7 +16,7 @@ var KEY = 'ksri_v1';
 var DEMO_OTP = '123456';
 var DEMO_PHONE = '+91 98765 43210';
 var DEMO_EMAIL = 'demo@ksri.app';
-var AVATAR_COLORS = ['#25D366', '#128C7E', '#7C4DFF', '#FF7043', '#29B6F6', '#EC407A', '#FFA000', '#00ACC1'];
+var AVATAR_COLORS = ['#BC6C4A', '#8A7B66', '#7C4DFF', '#FF7043', '#29B6F6', '#EC407A', '#FFA000', '#00ACC1'];
 var EMOJIS = ['😀','😂','❤️','👍','🙏','😮','😢','😡','🎉','🔥','👏','😊','😍','🤔','👀','🥳','💯','🙌','😴','🤝','🌹','☕','🎂','✈️','⚽','🎵','📷','💡','👋','😎'];
 var REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 var CANNED = [
@@ -52,6 +52,16 @@ var WALLPAPERS = [
 /* ---------- helpers ---------- */
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+/* ---------- ICONS: one line-icon set (liquid glass) ----------
+   Every UI button uses the same inline-SVG line icons (1.75px
+   stroke, currentColor) from a single <svg> sprite in index.html —
+   no emoji icons anywhere in the chrome. Emoji stay only where they
+   ARE content: the emoji picker, reactions, and message text.
+   ic(name) returns the <svg><use> string for app.js-generated HTML;
+   static buttons embed the same <svg> in index.html. The optional
+   second argument adds a class (e.g. 'ic-end' rotates the phone
+   icon for the End button). */
+function ic(name, cls) { return '<svg class="ic' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>'; }
 /* Media URLs from OTHER users arrive via Firestore and are interpolated
    into <img>/<audio src="..."> — an unvalidated value is a stored-XSS
    hole (e.g. src="x" onerror="..."). Only accept base64 data URLs of
@@ -182,7 +192,7 @@ function seed() {
         messages: [msg('me', 'Can you review my PR when you get a chance?', 1500), msg('c-arjun', 'On it. Left a few comments — mostly looks good 👍', 1440), msg('me', 'Thanks! Addressed them all', 1400, { ticks: 2 })] },
       { id: 'c-sneha', name: 'Sneha Reddy', color: '#EC407A', folder: 'work', pinned: false, muted: false, archived: false, locked: false, online: false, typing: false, unread: 0, disappearing: 'off', wallpaper: 'ocean', members: null, admin: null,
         messages: [msg('c-sneha', 'The design mockups are ready for review 🎨', 3000), msg('me', 'Love the new colour scheme!', 2900, { ticks: 2 })] },
-      { id: 'c-ai', name: 'Ksri AI ✨', color: '#25D366', folder: 'personal', pinned: true, muted: false, archived: false, locked: false, online: true, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isAI: true, members: null, admin: null,
+      { id: 'c-ai', name: 'Ksri AI ✨', color: '#BC6C4A', folder: 'personal', pinned: true, muted: false, archived: false, locked: false, online: true, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isAI: true, members: null, admin: null,
         messages: [msg('c-ai', 'Hi! I\'m Ksri AI 🤖 Ask me anything — I can draft messages, translate text, or help plan your day. Try "tell me a joke"!', 60)] },
       { id: 'c-notes', name: 'Notes to Self 📝', color: '#667781', folder: 'personal', pinned: false, muted: false, archived: false, locked: false, online: false, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isNotes: true, members: null, admin: null,
         messages: [msg('me', 'Idea: plan a weekend trip to Coorg 🏔️', 4000), msg('me', 'Reminder: renew gym membership this week', 2000)] },
@@ -202,7 +212,7 @@ function seed() {
     ],
     channels: [
       { id: 'ch-tech', name: 'Tech Daily', color: '#29B6F6', followers: '2.4M', followed: true, posts: [{ text: 'AI phones are here — 5 things to know 📱', time: t - 3600000 }, { text: 'The best budget earbuds of 2026 🎧', time: t - 86400000 }] },
-      { id: 'ch-cricket', name: 'Cricket Central', color: '#25D366', followers: '8.1M', followed: true, posts: [{ text: 'India wins by 6 wickets! 🏏🎉', time: t - 7200000 }] },
+      { id: 'ch-cricket', name: 'Cricket Central', color: '#BC6C4A', followers: '8.1M', followed: true, posts: [{ text: 'India wins by 6 wickets! 🏏🎉', time: t - 7200000 }] },
       { id: 'ch-food', name: 'Foodie Finds', color: '#FF7043', followers: '1.2M', followed: false, posts: [{ text: '10-minute biryani recipe 🍛', time: t - 5000000 }] },
       { id: 'ch-news', name: 'Morning Brief', color: '#7C4DFF', followers: '5.6M', followed: false, posts: [{ text: 'Top headlines this morning 📰', time: t - 2000000 }] }
     ],
@@ -510,7 +520,7 @@ function enterAfterSignIn() {
     if (p && (p.displayName || p.phone || p.email)) {
       state.user = {
         name: p.displayName || 'Ksri user', bio: p.bio || '',
-        color: p.avatarColor || '#25D366',
+        color: p.avatarColor || '#BC6C4A',
         method: p.phone ? 'phone' : 'email', value: p.phone || p.email || '',
         uid: fbUser.uid, joinedAt: (state.user && state.user.joinedAt) || Date.now()
       };
@@ -754,11 +764,11 @@ function renderChats() {
 
   var ls = $('locked-section');
   if (locked.length && !state.unlocked) {
-    ls.innerHTML = '<div class="row" onclick="unlockLockedChats()"><div class="avatar" style="background:#667781">🔒</div>' +
+    ls.innerHTML = '<div class="row" onclick="unlockLockedChats()"><div class="avatar" style="background:#667781">' + ic('lock') + '</div>' +
       '<div class="body"><div class="top"><span class="name">Locked chats</span></div>' +
       '<div class="sub">' + locked.length + ' locked chat' + (locked.length > 1 ? 's' : '') + ' · tap to unlock with PIN</div></div></div>';
   } else if (locked.length && state.unlocked) {
-    ls.innerHTML = '<div class="row" onclick="lockAllChats()"><div class="avatar" style="background:#667781">🔓</div>' +
+    ls.innerHTML = '<div class="row" onclick="lockAllChats()"><div class="avatar" style="background:#667781">' + ic('unlock') + '</div>' +
       '<div class="body"><div class="top"><span class="name">Locked chats (unlocked)</span></div>' +
       '<div class="sub">Tap to lock again</div></div></div>';
   } else ls.innerHTML = '';
@@ -768,7 +778,7 @@ function renderChats() {
 
   var arch = state.chats.filter(function (c) { return c.archived; });
   if (realMode) arch = arch.filter(function (c) { return c.real || c.isAI || c.isNotes; });
-  $('archived-row').textContent = arch.length ? ('📦 Archived (' + arch.length + ')' + (state.showArchived ? ' ▾' : ' ▸')) : '';
+  $('archived-row').innerHTML = arch.length ? (ic('archive') + ' Archived (' + arch.length + ')' + (state.showArchived ? ' ▾' : ' ▸')) : '';
   $('archived-list').classList.toggle('hidden', !state.showArchived);
   $('archived-list').innerHTML = arch.map(chatRow).join('');
 
@@ -781,10 +791,10 @@ function chatRow(c) {
   var lm = lastMsg(c);
   var preview = '';
   if (lm) {
-    if (lm.deleted) preview = '🚫 This message was deleted';
-    else if (lm.type === 'image') preview = '📷 Photo';
-    else if (lm.type === 'voice') preview = '🎙️ Voice message';
-    else if (lm.type === 'poll') preview = '📊 ' + esc(lm.poll.question);
+    if (lm.deleted) preview = ic('x-circle') + ' This message was deleted';
+    else if (lm.type === 'image') preview = ic('image') + ' Photo';
+    else if (lm.type === 'voice') preview = ic('mic') + ' Voice message';
+    else if (lm.type === 'poll') preview = ic('chart') + ' ' + esc(lm.poll.question);
     else preview = (c.isGroup && lm.from !== 'me' ? esc(lm.from) + ': ' : '') + esc(lm.text);
   }
   var ticks = '';
@@ -794,11 +804,11 @@ function chatRow(c) {
   return '<div class="row" onclick="openChat(\'' + c.id + '\')" oncontextmenu="event.preventDefault();openChatMenuFor(\'' + c.id + '\')">' +
     '<div class="avatar" style="background:' + c.color + '">' + esc(initials(c.name)) +
     (chatIsOnline(c) ? '<span class="dot"></span>' : '') + '</div>' +
-    '<div class="body"><div class="top"><span class="name">' + esc(c.name) + (c.pinned ? ' 📌' : '') + (c.locked ? ' 🔒' : '') + '</span>' +
+    '<div class="body"><div class="top"><span class="name">' + esc(c.name) + (c.pinned ? ' ' + ic('bookmark') : '') + (c.locked ? ' ' + ic('lock') : '') + '</span>' +
     '<span class="time">' + (lm ? nowTime(lm.time) : '') + '</span></div>' +
     '<div class="sub">' + ticks + preview + '</div></div>' +
     '<div class="meta">' + (c.unread > 0 ? '<span class="unread-badge">' + c.unread + '</span>' : '') +
-    (c.muted ? '<span class="mute-ico">🔇</span>' : '') + '</div></div>';
+    (c.muted ? '<span class="mute-ico">' + ic('bell-off') + '</span>' : '') + '</div></div>';
 }
 function renderAll() { renderChats(); renderStatus(); renderCalls(); renderChannels(); renderCalendar(); renderTodos(); renderSettings(); updateMyAvatar(); updatePlannerBadges(); }
 function updateMyAvatar() {
@@ -807,7 +817,7 @@ function updateMyAvatar() {
   ['my-status-avatar', 'settings-avatar'].forEach(function (id) { var el = $(id); if (el) { el.textContent = ini; el.style.background = state.user.color; } });
   $('settings-name').textContent = state.user.name;
   $('settings-bio').textContent = state.user.bio;
-  $('settings-id').textContent = (state.user.method === 'phone' ? '📱 ' : '✉️ ') + state.user.value;
+  $('settings-id').textContent = state.user.value;
 }
 
 /* ---------- OPEN / CLOSE CHAT ---------- */
@@ -866,7 +876,7 @@ function renderMessages() {
   if (!chat) return;
   var q = ($('in-chat-search-input') ? $('in-chat-search-input').value.trim().toLowerCase() : '');
   var box = $('messages');
-  var html = '<div class="day-chip">🔒 Messages are end-to-end encrypted' + ((firebaseReady && realMode) ? '' : ' (demo)') + ' · ' + todayLabel(Date.now()) + '</div>';
+  var html = '<div class="day-chip">' + ic('lock') + ' Messages are end-to-end encrypted' + ((firebaseReady && realMode) ? '' : ' (demo)') + ' · ' + todayLabel(Date.now()) + '</div>';
   var shown = 0;
   var prevShown = (currentChatId === lastMsgChatId) ? lastMsgShown : -1;
   chat.messages.forEach(function (m) {
@@ -890,30 +900,30 @@ function messageHtml(chat, m, isNew) {
   var out = m.from === 'me';
   var cls = 'msg ' + (out ? 'out' : 'in') + (m.deleted ? ' deleted' : '') + (isNew ? ' msg-new' : '');
   var sender = '';
-  if (!out && chat.isGroup && m.from !== 'Ksri AI') sender = '<div class="sender" style="color:' + (chat.color || '#128C7E') + '">' + esc(m.from) + '</div>';
+  if (!out && chat.isGroup && m.from !== 'Ksri AI') sender = '<div class="sender" style="color:' + (chat.color || '#8A7B66') + '">' + esc(m.from) + '</div>';
   var reply = '';
   if (m.replyTo) {
     var orig = chat.messages.find(function (x) { return x.id === m.replyTo; });
     if (orig) reply = '<div class="reply-box">↩ ' + esc(orig.from === 'me' ? 'You' : orig.from) + ': ' + esc(orig.text || '[media]').slice(0, 60) + '</div>';
   }
   var body = '';
-  if (m.deleted) body = '🚫 This message was deleted';
+  if (m.deleted) body = ic('x-circle') + ' This message was deleted';
   else if (m.type === 'image') {
     var imgSrc = safeMediaSrc(m.dataUrl, 'image');
     body = imgSrc
       ? '<img class="attached" src="' + imgSrc + '" alt="photo">' + esc(m.text || '') +
-        '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedPhoto(\'' + m.id + '\')">💾 Save photo</button>'
-      : '📷 Photo unavailable' + esc(m.text || '');
+        '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedPhoto(\'' + m.id + '\')">' + ic('download') + ' Save photo</button>'
+      : ic('image') + ' Photo unavailable' + esc(m.text || '');
   }
   else if (m.type === 'video') {
     var videoSrc = safeMediaSrc(m.dataUrl, 'video') || safeFileUrl(m.fileUrl);
     body = videoSrc
       ? '<video class="attached-video" controls preload="metadata" src="' + videoSrc + '"></video>' + esc(m.text || '') +
-        '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">💾 Save video</button>'
-      : '🎥 Video unavailable' + esc(m.text || '');
+        '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">' + ic('download') + ' Save video</button>'
+      : ic('video') + ' Video unavailable' + esc(m.text || '');
   }
   else if (m.type === 'file') {
-    var icon = FILE_ICONS[m.fileKind] || '📎';
+    var icon = FILE_ICONS[m.fileKind] || ic('file');
     var fname = esc(m.fileName || 'File');
     var fsize = m.fileSize ? formatFileSize(m.fileSize) : '';
     var open = '';
@@ -925,32 +935,32 @@ function messageHtml(chat, m, isNew) {
       if (fVid) open = '<video class="attached-video" controls preload="metadata" src="' + fVid + '"></video>';
     } else if (m.fileUrl) {
       var fUrl = safeFileUrl(m.fileUrl);
-      if (fUrl) open = '<a class="btn-link" style="display:block;margin:2px 0" href="' + fUrl + '" target="_blank" rel="noopener">⬇️ Open / download</a>';
+      if (fUrl) open = '<a class="btn-link" style="display:block;margin:2px 0" href="' + fUrl + '" target="_blank" rel="noopener">' + ic('download') + ' Open / download</a>';
     } else if (m.dataUrl) {
       open = ''; /* small inline file — the Save button below downloads it */
     }
     if (!open && !m.dataUrl && !m.fileUrl) open = '<span class="muted tiny">File unavailable</span>';
-    body = '<div class="file-card"><span style="font-size:22px">' + icon + '</span> <b>' + fname + '</b> <span class="muted tiny">' + esc(fsize) + '</span>' + open +
-      '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">💾 Save file</button>' +
+    body = '<div class="file-card"><span class="file-ic">' + icon + '</span> <b>' + fname + '</b> <span class="muted tiny">' + esc(fsize) + '</span>' + open +
+      '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">' + ic('download') + ' Save file</button>' +
       (m._autoSaved ? '<span class="tiny muted"> ✓ Saved to Ksri folder</span>' : '') + '</div>' + esc(m.text || '');
   }
   else if (m.type === 'voice') {
     var audioSrc = safeMediaSrc(m.dataUrl, 'audio');
     var vSecs = voiceSecsOf(m);
     body = audioSrc
-      ? '<div class="voice-note">🎙️ <audio controls src="' + audioSrc + '"></audio>' +
+      ? '<div class="voice-note">' + ic('mic') + ' <audio controls src="' + audioSrc + '"></audio>' +
         /* The native player's own duration reads 00:00 for a
            MediaRecorder webm (no duration metadata) — show the
            length the sender stored instead, so the note's real
            duration is visible at a glance. */
         (vSecs != null ? '<span class="muted tiny" style="margin-left:6px">' + fmtDur(vSecs) + '</span>' : '') + '</div>' +
-        '<button class="btn-link" style="text-align:left;margin:4px 0 0" onclick="transcribeVoice(\'' + m.id + '\')">📝 Transcribe</button>' +
+        '<button class="btn-link" style="text-align:left;margin:4px 0 0" onclick="transcribeVoice(\'' + m.id + '\')">' + ic('note') + ' Transcribe</button>' +
         (m.transcript ? '<div class="translated">“' + esc(m.transcript) + '”</div>' : '')
-      : '🎙️ Voice message unavailable';
+      : ic('mic') + ' Voice message unavailable';
   }
   else if (m.type === 'poll') body = pollHtml(chat, m);
   else body = esc(m.text);
-  if (m.translated) body += '<div class="translated">🌐 ' + esc(LANG_NAMES[m.translated.lang]) + ': ' + esc(m.translated.text) + '</div>';
+  if (m.translated) body += '<div class="translated">' + ic('globe') + ' ' + esc(LANG_NAMES[m.translated.lang]) + ': ' + esc(m.translated.text) + '</div>';
   if (m.edited && !m.deleted) body += ' <span class="muted tiny">(edited)</span>';
   var reacts = '';
   var keys = Object.keys(m.reactions || {});
@@ -964,7 +974,7 @@ function messageHtml(chat, m, isNew) {
 }
 function pollHtml(chat, m) {
   var total = m.poll.options.reduce(function (s, o) { return s + o.votes; }, 0) || 1;
-  var html = '<b>📊 ' + esc(m.poll.question) + '</b>';
+  var html = '<b>' + ic('chart') + ' ' + esc(m.poll.question) + '</b>';
   m.poll.options.forEach(function (o, i) {
     var pct = Math.round(o.votes / total * 100);
     html += '<div class="poll-opt' + (m.poll.voted === i ? ' voted' : '') + '" onclick="event.stopPropagation();votePoll(\'' + m.id + '\',' + i + ')">' +
@@ -997,7 +1007,7 @@ function renderSmartReplies() {
   var chat = getChat(currentChatId);
   var bar = $('smart-replies');
   if (!chat || chat.isNotes) { bar.innerHTML = ''; return; }
-  bar.innerHTML = '<span class="tiny muted" style="align-self:center">✨ AI:</span>' +
+  bar.innerHTML = '<span class="tiny muted" style="align-self:center">' + ic('sparkle') + ' AI:</span>' +
     SMART_REPLIES.slice(0, 4).map(function (r) { return '<button onclick="sendSmartReply(\'' + esc(r).replace(/'/g, "\\'") + '\')">' + esc(r) + '</button>'; }).join('');
 }
 function sendSmartReply(text) { $('msg-input').value = text; sendMessage(); }
@@ -1172,14 +1182,14 @@ function sendPhoto(chat, dataUrl) {
   /* REAL MODE: photos go into the Firestore message (compressed above
      so they fit the ~1 MB document limit). */
   if (chat.real && firebaseReady && window.KsriFirebase) {
-    window.KsriFirebase.sendChatMessage(chat.id, '📷 Photo', { type: 'image', dataUrl: dataUrl }).catch(function (e) {
+    window.KsriFirebase.sendChatMessage(chat.id, 'Photo', { type: 'image', dataUrl: dataUrl }).catch(function (e) {
       toastError('Could not send photo: ' + plainError(e));
     });
     save(); renderChats();
     toast('Photo sent');
     return;
   }
-  pushMessage(chat, msg('me', '📷 Photo', 0, { type: 'image', dataUrl: dataUrl, ticks: 1 }));
+  pushMessage(chat, msg('me', 'Photo', 0, { type: 'image', dataUrl: dataUrl, ticks: 1 }));
   save(); renderMessages(); renderChats();
   toast('Photo sent');
 }
@@ -1194,7 +1204,7 @@ function sendPhoto(chat, dataUrl) {
    - Demo mode has no Storage: a big file is refused with one plain
      sentence instead of a faked upload. */
 var FILE_MAX_BYTES = 25 * 1024 * 1024; /* Storage rules cap: 25 MB */
-var FILE_ICONS = { image: '📷', video: '🎥', pdf: '📕', doc: '📝', sheet: '📊', slide: '📽️', zip: '🗜️', text: '📄', audio: '🎵', other: '📎' };
+var FILE_ICONS = { image: ic('image'), video: ic('video'), pdf: ic('file-text'), doc: ic('file-text'), sheet: ic('chart'), slide: ic('file'), zip: ic('archive'), text: ic('file-text'), audio: ic('music'), other: ic('file') };
 function fileKindFor(name, mime) {
   var n = String(name || '').toLowerCase();
   var t = String(mime || '').toLowerCase();
@@ -1287,7 +1297,7 @@ function storageSetupMessage(m) {
 }
 function sendFileMessage(chat, meta, dataUrl, fileUrl) {
   var isVideo = meta.fileKind === 'video';
-  var label = isVideo ? '🎥 Video' : '📎 ' + meta.fileName;
+  var label = isVideo ? 'Video' : meta.fileName;
   var extra = {
     type: isVideo ? 'video' : 'file',
     fileName: meta.fileName, fileSize: meta.fileSize,
@@ -1344,7 +1354,7 @@ function showMediaDenied(kind, friendlyMessage) {
   /* A denial needs the full guidance (which setting to open) — a
      short toast cannot carry it. Show it once, in a modal. */
   var title = kind === 'video' ? 'Camera permission needed' : kind === 'audio' ? 'Microphone permission needed' : 'Camera and microphone permission needed';
-  openModal('<h3>🎙️ ' + title + '</h3><p>' + esc(friendlyMessage) + '</p>' +
+  openModal('<h3>' + ic('mic') + ' ' + title + '</h3><p>' + esc(friendlyMessage) + '</p>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">OK</button>');
 }
 /* Voice-note duration: MediaRecorder's webm has no usable duration
@@ -1373,10 +1383,10 @@ function startVoiceNote(ev) {
        nothing at all until the message arrived. */
     clearInterval(voiceTimer);
     var mb = $('mic-btn');
-    if (mb) mb.textContent = '⏺ 0:00';
+    if (mb) mb.innerHTML = '<span style="font-size:13px">● 0:00</span>';
     voiceTimer = setInterval(function () {
       var b = $('mic-btn');
-      if (b) b.textContent = '⏺ ' + fmtDur((Date.now() - voiceStart) / 1000);
+      if (b) b.innerHTML = '<span style="font-size:13px">● ' + fmtDur((Date.now() - voiceStart) / 1000) + '</span>';
     }, 500);
     $('mic-btn').classList.add('recording');
     toast('Recording… release to send');
@@ -1388,7 +1398,7 @@ function stopVoiceNote(ev) {
   if (ev) ev.preventDefault();
   if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
   clearInterval(voiceTimer); voiceTimer = null;
-  var mb = $('mic-btn'); if (mb) mb.textContent = '🎙️';
+  var mb = $('mic-btn'); if (mb) mb.innerHTML = ic('mic');
   var chat = getChat(currentChatId);
   var secs = Math.max(0, Math.round((Date.now() - voiceStart) / 1000));
   mediaRecorder.onstop = function () {
@@ -1399,13 +1409,13 @@ function stopVoiceNote(ev) {
         /* REAL MODE: voice note as a Firestore message (same ~1 MB guard). */
         if (chat.real && firebaseReady && window.KsriFirebase) {
           if (String(reader.result).length > 700000) { toast('Voice note too long for a real chat message. Keep it short.'); return; }
-          window.KsriFirebase.sendChatMessage(chat.id, '🎙️ Voice message (' + secs + 's)', { type: 'voice', dataUrl: reader.result, voiceSecs: secs }).catch(function (e) {
+          window.KsriFirebase.sendChatMessage(chat.id, 'Voice message (' + secs + 's)', { type: 'voice', dataUrl: reader.result, voiceSecs: secs }).catch(function (e) {
             toastError('Could not send voice note: ' + plainError(e));
           });
           save(); renderChats();
           return;
         }
-        pushMessage(chat, msg('me', '🎙️ Voice message (' + secs + 's)', 0, { type: 'voice', dataUrl: reader.result, voiceSecs: secs, ticks: 1 })); save(); renderMessages(); renderChats();
+        pushMessage(chat, msg('me', 'Voice message (' + secs + 's)', 0, { type: 'voice', dataUrl: reader.result, voiceSecs: secs, ticks: 1 })); save(); renderMessages(); renderChats();
       }
     };
     reader.readAsDataURL(blob);
@@ -1431,16 +1441,16 @@ function openMessageMenu(mid) {
   var html = '<h3>Message options</h3><div style="font-size:26px;display:flex;gap:12px;justify-content:center;padding:8px 0">' +
     REACTIONS.map(function (r) { return '<button onclick="reactToMessage(\'' + mid + '\',\'' + r + '\')">' + r + '</button>'; }).join('') + '</div>' +
     '<button class="menu-item" onclick="setReply(\'' + mid + '\')">↩ Reply</button>' +
-    '<button class="menu-item" onclick="copyMessage(\'' + mid + '\')">📋 Copy text</button>' +
-    (m.type === 'image' && m.dataUrl ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\')">💾 Save photo</button>' : '') +
-    ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\')">💾 Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
-    '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + (m.starred ? '☆ Unstar message' : '⭐ Star message') + '</button>' +
-    '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">🌐 Translate…</button>' +
-    '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">⏰ Remind me about this</button>' +
-    '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\')">➡️ Forward…</button>' +
-    (own && !m.deleted ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\')">✏️ Edit message</button>' : '') +
-    (own && !m.deleted ? '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',true)">🗑️ Delete for everyone</button>' : '') +
-    '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',false)">🗑️ Delete for me</button>' +
+    '<button class="menu-item" onclick="copyMessage(\'' + mid + '\">' + ic('copy') + ' Copy text</button>' +
+    (m.type === 'image' && m.dataUrl ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\">' + ic('download') + ' Save photo</button>' : '') +
+    ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\">' + ic('download') + ' Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
+    '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + ic('star') + ' ' + (m.starred ? 'Unstar message' : 'Star message') + '</button>' +
+    '<button class="menu-item" onclick="translateMessage(\'' + mid + '\">' + ic('globe') + ' Translate…</button>' +
+    '<button class="menu-item" onclick="remindMessage(\'' + mid + '\">' + ic('bell') + ' Remind me about this</button>' +
+    '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\">' + ic('forward') + ' Forward…</button>' +
+    (own && !m.deleted ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\">' + ic('edit') + ' Edit message</button>' : '') +
+    (own && !m.deleted ? '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',true)">' + ic('trash') + ' Delete for everyone</button>' : '') +
+    '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',false)">' + ic('trash') + ' Delete for me</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
 }
@@ -1695,7 +1705,7 @@ function translateMessage(mid) {
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   var html = '<h3>Translate message</h3><p class="muted small">"' + esc((m.text || '').slice(0, 80)) + '"</p>' +
     Object.keys(LANG_NAMES).map(function (lang) {
-      return '<button class="menu-item" onclick="doTranslate(\'' + mid + '\',\'' + lang + '\')">🌐 ' + LANG_NAMES[lang] + '</button>';
+      return '<button class="menu-item" onclick="doTranslate(\'' + mid + '\',\'' + lang + '\')">' + ic('globe') + ' ' + LANG_NAMES[lang] + '</button>';
     }).join('') +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
@@ -1720,7 +1730,7 @@ function remindMessage(mid) {
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   var html = '<h3>Remind me about this</h3><p class="muted small">"' + esc((m.text || '').slice(0, 80)) + '"</p>' +
     [[5, 'In 5 minutes'], [30, 'In 30 minutes'], [60, 'In 1 hour'], [1440, 'Tomorrow']].map(function (r) {
-      return '<button class="menu-item" onclick="setReminder(\'' + mid + '\',' + r[0] + ')">⏰ ' + r[1] + '</button>';
+      return '<button class="menu-item" onclick="setReminder(\'' + mid + '\',' + r[0] + ')">' + ic('bell') + ' ' + r[1] + '</button>';
     }).join('') + '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
 }
@@ -1802,7 +1812,7 @@ function deleteMessage(mid, forEveryone) {
 /* ---------- SCHEDULED MESSAGES & POLLS ---------- */
 function openSchedulePicker() {
   var chat = getChat(currentChatId); if (!chat) return;
-  var html = '<h3>🕒 Schedule a message</h3><p class="muted small">To ' + esc(chat.name) + ' — it will send automatically at the chosen time, even if you close the app (checked on next open).</p>' +
+  var html = '<h3>' + ic('clock') + ' Schedule a message</h3><p class="muted small">To ' + esc(chat.name) + ' — it will send automatically at the chosen time, even if you close the app (checked on next open).</p>' +
     '<label>Message</label><input id="sched-text" type="text" placeholder="Type your message…">' +
     '<label>Send at</label><input id="sched-time" type="datetime-local">' +
     '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
@@ -1818,7 +1828,7 @@ function scheduledListHtml() {
   if (!state.scheduled.length) return '<p class="muted small">None scheduled yet.</p>';
   return state.scheduled.map(function (s) {
     var c = getChat(s.chatId);
-    return '<div class="settings-row"><div><div class="lbl">🕒 ' + esc(s.text) + '</div><div class="val">To ' + esc(c ? c.name : '?') + ' · ' + new Date(s.at).toLocaleString() + '</div></div>' +
+    return '<div class="settings-row"><div><div class="lbl">' + ic('clock') + ' ' + esc(s.text) + '</div><div class="val">To ' + esc(c ? c.name : '?') + ' · ' + new Date(s.at).toLocaleString() + '</div></div>' +
       '<button class="btn-link" style="width:auto;margin:0" onclick="cancelScheduled(\'' + s.id + '\')">Cancel</button></div>';
   }).join('');
 }
@@ -1860,7 +1870,7 @@ function checkScheduled() {
 }
 function openPollCreator() {
   var chat = getChat(currentChatId); if (!chat) return;
-  var html = '<h3>📊 Create a poll</h3><label>Question</label><input id="poll-q" type="text" placeholder="e.g. Where should we meet?">' +
+  var html = '<h3>' + ic('chart') + ' Create a poll</h3><label>Question</label><input id="poll-q" type="text" placeholder="e.g. Where should we meet?">' +
     '<label>Option 1</label><input class="poll-opt-input" type="text" placeholder="Option 1">' +
     '<label>Option 2</label><input class="poll-opt-input" type="text" placeholder="Option 2">' +
     '<label>Option 3 (optional)</label><input class="poll-opt-input" type="text" placeholder="Option 3">' +
@@ -1919,22 +1929,22 @@ function openChatMenu() { if (currentChatId) openChatMenuFor(currentChatId); }
 function openChatMenuFor(id) {
   var chat = getChat(id); if (!chat) return;
   var html = '<h3>' + esc(chat.name) + '</h3>' +
-    '<button class="menu-item" onclick="closeModal();startChatScreenShare()">🖥️ Share screen in call</button>' +
-    '<button class="menu-item" onclick="closeModal();openFloatingChat(\'' + id + '\')">🪟 Open as floating window</button>' +
-    '<button class="menu-item" onclick="closeModal();openEventCreator(\'' + id + '\')">📅 Add calendar event</button>' +
-    '<button class="menu-item" onclick="closeModal();openTodoCreator(\'' + id + '\')">✅ Add a task for this chat</button>' +
-    '<button class="menu-item" onclick="closeModal();switchTab(\'calendar\')">📅 Open calendar</button>' +
-    '<button class="menu-item" onclick="closeModal();switchTab(\'tasks\')">✅ Open to-do list</button>' +
-    '<button class="menu-item" onclick="togglePin(\'' + id + '\')">' + (chat.pinned ? '📌 Unpin chat' : '📌 Pin chat') + '</button>' +
-    '<button class="menu-item" onclick="toggleMute(\'' + id + '\')">' + (chat.muted ? '🔔 Unmute notifications' : '🔇 Mute notifications') + '</button>' +
-    '<button class="menu-item" onclick="toggleArchive(\'' + id + '\')">' + (chat.archived ? '📤 Unarchive chat' : '📦 Archive chat') + '</button>' +
-    '<button class="menu-item" onclick="toggleLock(\'' + id + '\')">' + (chat.locked ? '🔓 Unlock chat' : '🔒 Lock chat (PIN)') + '</button>' +
+    '<button class="menu-item" onclick="closeModal();startChatScreenShare()">' + ic('screen') + ' Share screen in call</button>' +
+    '<button class="menu-item" onclick="closeModal();openFloatingChat(\'' + id + '\')">' + ic('window') + ' Open as floating window</button>' +
+    '<button class="menu-item" onclick="closeModal();openEventCreator(\'' + id + '\')">' + ic('calendar') + ' Add calendar event</button>' +
+    '<button class="menu-item" onclick="closeModal();openTodoCreator(\'' + id + '\')">' + ic('check-square') + ' Add a task for this chat</button>' +
+    '<button class="menu-item" onclick="closeModal();switchTab(\'calendar\')">' + ic('calendar') + ' Open calendar</button>' +
+    '<button class="menu-item" onclick="closeModal();switchTab(\'tasks\')">' + ic('check-square') + ' Open to-do list</button>' +
+    '<button class="menu-item" onclick="togglePin(\'' + id + '\')">' + ic('bookmark') + ' ' + (chat.pinned ? 'Unpin chat' : 'Pin chat') + '</button>' +
+    '<button class="menu-item" onclick="toggleMute(\'' + id + '\')">' + (chat.muted ? ic('bell') + ' Unmute notifications' : ic('bell-off') + ' Mute notifications') + '</button>' +
+    '<button class="menu-item" onclick="toggleArchive(\'' + id + '\')">' + (chat.archived ? ic('upload') + ' Unarchive chat' : ic('archive') + ' Archive chat') + '</button>' +
+    '<button class="menu-item" onclick="toggleLock(\'' + id + '\')">' + (chat.locked ? ic('unlock') + ' Unlock chat' : ic('lock') + ' Lock chat (PIN)') + '</button>' +
     '<button class="menu-item" onclick="markRead(\'' + id + '\')">✓✓ Mark as read</button>' +
-    '<button class="menu-item" onclick="openWallpaperPicker(\'' + id + '\')">🎨 Chat wallpaper &amp; theme</button>' +
-    '<button class="menu-item" onclick="openDisappearing(\'' + id + '\')">⏳ Disappearing messages: ' + (chat.disappearing === 'off' ? 'Off' : chat.disappearing) + '</button>' +
-    '<button class="menu-item" onclick="openChatInfoFor(\'' + id + '\')">ℹ️ ' + (chat.isGroup ? 'Group info' : 'Contact info') + '</button>' +
-    '<button class="menu-item" onclick="viewStarred()">⭐ View starred messages</button>' +
-    '<button class="menu-item danger" onclick="deleteChat(\'' + id + '\')">🗑️ Delete chat</button>' +
+    '<button class="menu-item" onclick="openWallpaperPicker(\'' + id + '\')">' + ic('image') + ' Chat wallpaper &amp; theme</button>' +
+    '<button class="menu-item" onclick="openDisappearing(\'' + id + '\')">' + ic('hourglass') + ' Disappearing messages: ' + (chat.disappearing === 'off' ? 'Off' : chat.disappearing) + '</button>' +
+    '<button class="menu-item" onclick="openChatInfoFor(\'' + id + '\')">' + ic('info') + ' ' + (chat.isGroup ? 'Group info' : 'Contact info') + '</button>' +
+    '<button class="menu-item" onclick="viewStarred()">' + ic('star') + ' View starred messages</button>' +
+    '<button class="menu-item danger" onclick="deleteChat(\'' + id + '\')">' + ic('trash') + ' Delete chat</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
 }
@@ -1974,7 +1984,7 @@ function setLockPin(id) {
   save(); closeModal(); renderChats(); toast('PIN set — chat locked 🔒');
 }
 function unlockLockedChats() {
-  openModal('<h3>🔒 Locked chats</h3><p class="muted small">Enter your 4-digit Chat Lock PIN.</p>' +
+  openModal('<h3>' + ic('lock') + ' Locked chats</h3><p class="muted small">Enter your 4-digit Chat Lock PIN.</p>' +
     '<input id="unlock-pin" type="password" inputmode="numeric" maxlength="4" placeholder="PIN">' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="checkUnlockPin()">Unlock</button></div>');
@@ -1987,7 +1997,7 @@ function checkUnlockPin() {
 function lockAllChats() { state.unlocked = false; save(); renderChats(); toast('Locked chats hidden 🔒'); }
 function openWallpaperPicker(id) {
   var chat = getChat(id); if (!chat) return;
-  var html = '<h3>🎨 Chat wallpaper</h3><p class="muted small">Applies to ' + esc(chat.name) + ' only.</p><div>' +
+  var html = '<h3>' + ic('image') + ' Chat wallpaper</h3><p class="muted small">Applies to ' + esc(chat.name) + ' only.</p><div>' +
     WALLPAPERS.map(function (w) {
       return '<div class="wallpaper-opt' + (chat.wallpaper === w.id ? ' sel' : '') + '" style="background:' + w.css + '" title="' + w.label + '" onclick="setWallpaper(\'' + id + '\',\'' + w.id + '\')"></div>';
     }).join('') + '</div><p class="muted small" style="margin-top:8px">Tip: also change the whole app theme in Settings → Appearance.</p>' +
@@ -2002,7 +2012,7 @@ function setWallpaper(id, wpId) {
 }
 function openDisappearing(id) {
   var chat = getChat(id); if (!chat) return;
-  var html = '<h3>⏳ Disappearing messages</h3><p class="muted small">New messages in this chat disappear after the chosen time.</p>' +
+  var html = '<h3>' + ic('hourglass') + ' Disappearing messages</h3><p class="muted small">New messages in this chat disappear after the chosen time.</p>' +
     [['off', 'Off'], ['24h', '24 hours'], ['7d', '7 days']].map(function (o) {
       return '<button class="menu-item" onclick="setDisappearing(\'' + id + '\',\'' + o[0] + '\')">' + (chat.disappearing === o[0] ? '✓ ' : '') + o[1] + '</button>';
     }).join('') + '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
@@ -2019,7 +2029,7 @@ function openChatInfoFor(id) {
   openInfoChatId = id;
   var media = chat.messages.filter(function (m) { return m.type === 'image'; }).length;
   var starred = chat.messages.filter(function (m) { return m.starred; }).length;
-  var counts = '<div class="muted small">📷 ' + media + ' photos shared · ⭐ ' + starred + ' starred</div>';
+  var counts = '<div class="muted small">' + ic('image') + ' ' + media + ' photos shared · ' + ic('star') + ' ' + starred + ' starred</div>';
   var closeBtn = '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
   /* REAL 1:1 — the other person's LIVE profile (name, bio, phone /
      email) from the profile subscription, so the name shown is the
@@ -2049,9 +2059,9 @@ function openChatInfoFor(id) {
       '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + pcolor + '">' + esc(initials(pname)) + '</div>' +
       '<div><div class="muted small">' + presenceText(realUserCache[chat.otherUid]) + '</div>' + counts + '</div></div>' +
       (hasIdentity ?
-        (p.bio ? '<div class="settings-row"><div><div class="lbl">📝 Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
-        (p.phone ? '<div class="settings-row"><div><div class="lbl">📞 Phone</div><div class="val">' + esc(p.phone) + '</div></div></div>' : '') +
-        (p.email ? '<div class="settings-row"><div><div class="lbl">✉️ Email</div><div class="val">' + esc(p.email) + '</div></div></div>' : '') :
+        (p.bio ? '<div class="settings-row"><div><div class="lbl">' + ic('note') + ' Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
+        (p.phone ? '<div class="settings-row"><div><div class="lbl">' + ic('phone') + ' Phone</div><div class="val">' + esc(p.phone) + '</div></div></div>' : '') +
+        (p.email ? '<div class="settings-row"><div><div class="lbl">' + ic('mail') + ' Email</div><div class="val">' + esc(p.email) + '</div></div></div>' : '') :
         /* The listener fired but there is no profile doc: this person
            has not finished setting up their profile, so say so
            plainly instead of spinning on "Loading profile…" forever.
@@ -2070,15 +2080,15 @@ function openChatInfoFor(id) {
       subscribeToProfile(u);
       var mp = realUserCache[u];
       var mname = mp ? (mp.displayName || mp.phone || mp.email || groupPeerName(u)) : groupPeerName(u);
-      return '<div class="settings-row"><div><div class="lbl">' + esc(mname) + '</div><div class="val">' + (u === groupAdminUid(chat) ? '👑 Group admin · ' : '') + presenceText(mp) + '</div></div>' +
+      return '<div class="settings-row"><div><div class="lbl">' + esc(mname) + '</div><div class="val">' + (u === groupAdminUid(chat) ? ic('crown') + ' Group admin · ' : '') + presenceText(mp) + '</div></div>' +
         (isAdmin ? '<button class="btn-link" style="width:auto;margin:0" onclick="removeGroupMember(\'' + id + '\',\'' + esc(u).replace(/'/g, "\\'") + '\',\'' + esc(mname).replace(/'/g, "\\'") + '\')">Remove</button>' : '') + '</div>';
     }).join('');
     openModal('<h3>' + esc(chat.name) + '</h3>' +
       '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + chat.color + '">' + esc(initials(chat.name)) + '</div>' +
       '<div><div class="muted small">Group · ' + (chat.participants || []).length + ' members</div>' + counts + '</div></div>' +
       '<h3 style="margin-top:10px">Members</h3>' + rows +
-      '<div class="settings-row"><div><div class="lbl">You</div><div class="val">' + (isAdmin ? '👑 Group admin' : 'Member') + '</div></div></div>' +
-      (isAdmin ? '<button class="btn-outline" onclick="openAddGroupMember(\'' + id + '\')">＋ Add member</button>' : '') +
+      '<div class="settings-row"><div><div class="lbl">You</div><div class="val">' + (isAdmin ? ic('crown') + ' Group admin' : 'Member') + '</div></div></div>' +
+      (isAdmin ? '<button class="btn-outline" onclick="openAddGroupMember(\'' + id + '\')">' + ic('plus') + ' Add member</button>' : '') +
       closeBtn);
     return;
   }
@@ -2088,9 +2098,9 @@ function openChatInfoFor(id) {
     '<div><div class="muted small">' + (chat.isGroup ? 'Group · ' + (chat.members || []).length + ' members' : (chat.online ? 'online' : 'last seen recently')) + '</div>' +
     counts + '</div></div>' +
     (chat.isGroup ? '<h3 style="margin-top:10px">Members</h3>' + (chat.members || []).map(function (m) {
-      return '<div class="settings-row"><div><div class="lbl">' + esc(m) + '</div><div class="val">' + (chat.admin === m ? '👑 Group admin' : 'Member') + '</div></div>' +
+      return '<div class="settings-row"><div><div class="lbl">' + esc(m) + '</div><div class="val">' + (chat.admin === m ? ic('crown') + ' Group admin' : 'Member') + '</div></div>' +
         (chat.admin === 'me' && m !== 'You' ? '<button class="btn-link" style="width:auto;margin:0" onclick="removeMember(\'' + id + '\',\'' + esc(m).replace(/'/g, "\\'") + '\')">Remove</button>' : '') + '</div>';
-    }).join('') + '<button class="btn-outline" onclick="addMember(\'' + id + '\')">＋ Add member</button>' : '') +
+    }).join('') + '<button class="btn-outline" onclick="addMember(\'' + id + '\')">' + ic('plus') + ' Add member</button>' : '') +
     closeBtn;
   openModal(html);
 }
@@ -2173,9 +2183,9 @@ function openNewChat() {
     existing.map(function (n) {
       return '<button class="menu-item" onclick="startChatWith(\'' + esc(n).replace(/'/g, "\\'") + '\')">' + esc(n) + '</button>';
     }).join('') +
-    '<button class="menu-item" onclick="createGroupFlow()">👥 New group</button>' +
-    '<button class="menu-item" onclick="createBroadcastFlow()">📣 New broadcast list</button>' +
-    '<button class="menu-item" onclick="openNotesChat()">📝 Notes to Self</button>' +
+    '<button class="menu-item" onclick="createGroupFlow()">' + ic('users') + ' New group</button>' +
+    '<button class="menu-item" onclick="createBroadcastFlow()">' + ic('megaphone') + ' New broadcast list</button>' +
+    '<button class="menu-item" onclick="openNotesChat()">' + ic('note') + ' Notes to Self</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
 }
@@ -2191,10 +2201,10 @@ function openNotesChat() { closeModal(); var n = state.chats.find(function (c) {
 function createGroupFlow() {
   /* REAL MODE: pick members from real Ksri users, not the demo list. */
   if (firebaseReady && realMode) {
-    openModal('<h3>👥 Create group</h3><p class="muted small">Loading Ksri users…</p>');
+    openModal('<h3>' + ic('users') + ' Create group</h3><p class="muted small">Loading Ksri users…</p>');
     window.KsriFirebase.listUsers(30).then(function (users) {
       var others = users.filter(function (u) { return u.uid !== myUid(); });
-      var html = '<h3>👥 Create group</h3><label>Group name</label><input id="group-name" type="text" placeholder="e.g. Weekend Trip">' +
+      var html = '<h3>' + ic('users') + ' Create group</h3><label>Group name</label><input id="group-name" type="text" placeholder="e.g. Weekend Trip">' +
         '<label>Pick members</label>' + (others.length ? others.map(function (u) {
           return '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" class="group-member" value="' + esc(u.uid) + '" style="width:auto"> ' + esc(u.displayName || u.phone || u.email || '') + '</label>';
         }).join('') : '<p class="muted small">No other Ksri users found yet — invite someone to sign up first.</p>') +
@@ -2202,12 +2212,12 @@ function createGroupFlow() {
         '<button class="btn-primary" onclick="saveGroup()">Create group</button></div>';
       openModal(html);
     }).catch(function (e) {
-      openModal('<h3>👥 Create group</h3><p class="error">Could not load users: ' + esc(plainError(e)) + '</p><button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+      openModal('<h3>' + ic('users') + ' Create group</h3><p class="error">Could not load users: ' + esc(plainError(e)) + '</p><button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
     });
     return;
   }
   var people = ['Rahul Sharma', 'Priya Nair', 'Arjun Mehta', 'Sneha Reddy', 'Vikram', 'Divya'];
-  var html = '<h3>👥 Create group</h3><label>Group name</label><input id="group-name" type="text" placeholder="e.g. Weekend Trip">' +
+  var html = '<h3>' + ic('users') + ' Create group</h3><label>Group name</label><input id="group-name" type="text" placeholder="e.g. Weekend Trip">' +
     '<label>Pick members</label>' + people.map(function (p) {
       return '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" class="group-member" value="' + esc(p) + '" style="width:auto"> ' + esc(p) + '</label>';
     }).join('') +
@@ -2248,11 +2258,11 @@ function createBroadcastFlow() {
 }
 function openAppMenu() {
   var html = '<h3>Ksri</h3>' +
-    '<button class="menu-item" onclick="closeModal();createGroupFlow()">👥 New group</button>' +
-    '<button class="menu-item" onclick="closeModal();createBroadcastFlow()">📣 New broadcast</button>' +
-    '<button class="menu-item" onclick="closeModal();viewStarred()">⭐ Starred messages</button>' +
-    '<button class="menu-item" onclick="closeModal();openNotesPanel()">📝 Notes &amp; reminders</button>' +
-    '<button class="menu-item" onclick="closeModal();switchTab(\'settings\')">⚙️ Settings</button>' +
+    '<button class="menu-item" onclick="closeModal();createGroupFlow()">' + ic('users') + ' New group</button>' +
+    '<button class="menu-item" onclick="closeModal();createBroadcastFlow()">' + ic('megaphone') + ' New broadcast</button>' +
+    '<button class="menu-item" onclick="closeModal();viewStarred()">' + ic('star') + ' Starred messages</button>' +
+    '<button class="menu-item" onclick="closeModal();openNotesPanel()">' + ic('note') + ' Notes &amp; reminders</button>' +
+    '<button class="menu-item" onclick="closeModal();switchTab(\'settings\')">' + ic('settings') + ' Settings</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
 }
@@ -2260,7 +2270,7 @@ function viewStarred() {
   closeModal();
   var items = [];
   state.chats.forEach(function (c) { c.messages.forEach(function (m) { if (m.starred) items.push({ chat: c.name, m: m }); }); });
-  var html = '<h3>⭐ Starred messages</h3>' + (items.length ? items.map(function (it) {
+  var html = '<h3>' + ic('star') + ' Starred messages</h3>' + (items.length ? items.map(function (it) {
     return '<div class="settings-row"><div><div class="lbl">' + esc(it.chat) + '</div><div class="val">' + esc(it.m.text || '[media]') + ' · ' + nowTime(it.m.time) + '</div></div></div>';
   }).join('') : '<p class="muted">No starred messages yet. Long-press any message → Star.</p>') +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
@@ -2279,33 +2289,33 @@ function sortedNotes() {
   });
 }
 function openNotesPanel() {
-  var html = '<h3>📝 Notes &amp; reminders</h3>' +
+  var html = '<h3>' + ic('note') + ' Notes &amp; reminders</h3>' +
     '<p class="muted small">Give a note a target date and Ksri reminds you <b>1 day before</b> it.</p>' +
     sortedNotes().map(function (n) {
       var overdue = isNoteOverdue(n);
       var targetLine = n.targetDate
-        ? '<div class="val note-target">🎯 ' + esc(fmtTargetDate(n)) + (overdue ? ' · <b style="color:var(--danger)">Overdue</b>' : '') + '</div>' +
-          (n.done ? '' : '<div class="val">🔔 Reminds 1 day before · ' + new Date(noteDateTime(n).getTime() - 24 * 3600000).toLocaleString() + '</div>')
+        ? '<div class="val note-target">' + ic('target') + ' ' + esc(fmtTargetDate(n)) + (overdue ? ' · <b style="color:var(--danger)">Overdue</b>' : '') + '</div>' +
+          (n.done ? '' : '<div class="val">' + ic('bell') + ' Reminds 1 day before · ' + new Date(noteDateTime(n).getTime() - 24 * 3600000).toLocaleString() + '</div>')
         : '<div class="val">No target date — tap Edit to add one from the calendar</div>';
       return '<div class="settings-row"><div><div class="lbl" style="' + (n.done ? 'text-decoration:line-through;opacity:.6' : '') + '">' + esc(n.text) + '</div>' +
         '<div class="val">' + todayLabel(n.time) + '</div>' + targetLine + '</div>' +
         '<div style="display:flex;flex-direction:column;gap:2px;flex-shrink:0">' +
         '<button class="btn-link" style="width:auto;margin:0" onclick="toggleNote(\'' + n.id + '\')">' + (n.done ? '↩ Undo' : '✓ Done') + '</button>' +
-        '<button class="btn-link" style="width:auto;margin:0" onclick="openNoteCreator(\'' + n.id + '\')">✏️ Edit</button>' +
+        '<button class="btn-link" style="width:auto;margin:0" onclick="openNoteCreator(\'' + n.id + '\')">' + ic('edit') + ' Edit</button>' +
         '<button class="btn-link" style="width:auto;margin:0;color:var(--danger)" onclick="deleteNote(\'' + n.id + '\')">Delete</button></div></div>';
     }).join('') +
     '<label>Add a note</label><input id="note-input" type="text" placeholder="Type a note…">' +
     '<label>Target date (optional) — pick it from the calendar</label>' +
     '<div class="note-date-row"><input id="note-target-date" type="date" value="">' +
     '<input id="note-target-time" type="time" value="09:00"></div>' +
-    '<button class="btn-outline" style="width:100%" onclick="toggleNoteCalendar(\'note-target-date\',\'note-cal-wrap\',\'note-cal-grid\',\'note-cal-label\')">📅 Pick from calendar</button>' +
+    '<button class="btn-outline" style="width:100%" onclick="toggleNoteCalendar(\'note-target-date\',\'note-cal-wrap\',\'note-cal-grid\',\'note-cal-label\')">' + ic('calendar') + ' Pick from calendar</button>' +
     '<div id="note-cal-wrap" class="mini-cal-wrap hidden"><div class="cal-nav"><button class="cal-nav-btn" onclick="changeNoteCalMonth(-1)">‹</button><b id="note-cal-label"></b><button class="cal-nav-btn" onclick="changeNoteCalMonth(1)">›</button></div><div id="note-cal-grid" class="cal-grid"></div></div>' +
-    '<p class="muted small">🔔 With a target date, Ksri reminds you 1 day before — in-app banner + notification. Without one, no reminder.</p>' +
+    '<p class="muted small">' + ic('bell') + ' With a target date, Ksri reminds you 1 day before — in-app banner + notification. Without one, no reminder.</p>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Close</button>' +
     '<button class="btn-primary" onclick="addNote()">Add note</button></div>' +
-    '<h3 style="margin-top:16px">⏰ Reminders</h3>' +
+    '<h3 style="margin-top:16px">' + ic('bell') + ' Reminders</h3>' +
     (state.reminders.length ? state.reminders.map(function (r) {
-      return '<div class="settings-row"><div><div class="lbl">⏰ ' + esc(r.text) + '</div><div class="val">' + new Date(r.at).toLocaleString() + (r.fired ? ' · ✅ fired' : '') + '</div></div></div>';
+      return '<div class="settings-row"><div><div class="lbl">' + ic('bell') + ' ' + esc(r.text) + '</div><div class="val">' + new Date(r.at).toLocaleString() + (r.fired ? ' · ' + ic('check') + ' fired' : '') + '</div></div></div>';
     }).join('') : '<p class="muted small">No reminders. Long-press a message → Remind me.</p>');
   openModal(html);
 }
@@ -2333,14 +2343,14 @@ function addNote() {
 }
 function openNoteCreator(editId) {
   var n = editId ? state.notes.find(function (x) { return x.id === editId; }) : null;
-  var html = '<h3>📝 ' + (n ? 'Edit note' : 'Add a note') + '</h3>' +
+  var html = '<h3>' + ic('note') + ' ' + (n ? 'Edit note' : 'Add a note') + '</h3>' +
     '<p class="muted small">Pick a target date from the calendar and Ksri reminds you <b>1 day before</b> it.</p>' +
     (n ? '<input id="note-edit-id" type="hidden" value="' + n.id + '">' : '') +
     '<label>Note</label><input id="note-edit-text" type="text" placeholder="Type a note…" value="' + (n ? esc(n.text) : '') + '">' +
     '<label>Target date (optional)</label>' +
     '<div class="note-date-row"><input id="note-target-date" type="date" value="' + (n ? esc(n.targetDate || '') : '') + '">' +
     '<input id="note-target-time" type="time" value="' + (n ? esc(n.targetTime || '09:00') : '09:00') + '"></div>' +
-    '<button class="btn-outline" style="width:100%" onclick="toggleNoteCalendar(\'note-target-date\',\'note-cal-wrap\',\'note-cal-grid\',\'note-cal-label\')">📅 Pick from calendar</button>' +
+    '<button class="btn-outline" style="width:100%" onclick="toggleNoteCalendar(\'note-target-date\',\'note-cal-wrap\',\'note-cal-grid\',\'note-cal-label\')">' + ic('calendar') + ' Pick from calendar</button>' +
     '<div id="note-cal-wrap" class="mini-cal-wrap hidden"><div class="cal-nav"><button class="cal-nav-btn" onclick="changeNoteCalMonth(-1)">‹</button><b id="note-cal-label"></b><button class="cal-nav-btn" onclick="changeNoteCalMonth(1)">›</button></div><div id="note-cal-grid" class="cal-grid"></div></div>' +
     '<button class="btn-link" onclick="clearNoteTargetDate()">Clear target date (no reminder)</button>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal();openNotesPanel()">Cancel</button>' +
@@ -2434,7 +2444,7 @@ function renderStatus() {
   var row = function (s) {
     return '<div class="row" onclick="viewStatus(\'' + s.id + '\')"><div class="avatar status-ring' + (s.viewed ? ' viewed' : '') + '" style="background:' + s.color + '">' + esc(initials(s.user)) + '</div>' +
       '<div class="body"><div class="top"><span class="name">' + esc(s.user) + '</span><span class="time">' + nowTime(s.time) + '</span></div>' +
-      '<div class="sub">' + esc(s.text || '📷 Photo') + '</div></div></div>';
+      '<div class="sub">' + esc(s.text || 'Photo') + '</div></div></div>';
   };
   $('status-list').innerHTML = recent.map(row).join('') || '<p class="muted center" style="padding:16px">No new updates</p>';
   $('status-viewed-list').innerHTML = viewed.map(row).join('') || '<p class="muted center" style="padding:16px">Nothing viewed yet</p>';
@@ -2451,7 +2461,7 @@ function saveMyStatus() {
   var text = $('status-text').value.trim();
   var file = $('status-photo').files[0];
   var done = function (dataUrl) {
-    state.statuses.unshift({ id: uid(), user: state.user ? state.user.name : 'You', color: state.user ? state.user.color : '#25D366', text: text || (dataUrl ? '📷 Photo status' : ''), image: dataUrl || null, time: Date.now(), viewed: false, mine: true });
+    state.statuses.unshift({ id: uid(), user: state.user ? state.user.name : 'You', color: state.user ? state.user.color : '#BC6C4A', text: text || (dataUrl ? '📷 Photo status' : ''), image: dataUrl || null, time: Date.now(), viewed: false, mine: true });
     save(); closeModal(); renderStatus(); toast('Status posted ⭕ (expires in 24h)');
   };
   if (!text && !file) { toast('Write something or pick a photo'); return; }
@@ -2469,7 +2479,7 @@ function viewStatus(id) {
     '<div class="progress"><i></i></div>' +
     '<div class="status-content">' + (statusImg ? '<img src="' + statusImg + '" alt="status">' : '') + '<div class="big">' + esc(s.text || '') + '</div></div>' +
     '<div style="display:flex;gap:8px"><input id="status-reply-input" type="text" placeholder="Reply to ' + esc(s.user.split(' ')[0]) + '…" style="flex:1">' +
-    '<button class="send-btn" onclick="replyToStatus(\'' + s.id + '\')">➤</button></div>';
+    '<button class="send-btn" onclick="replyToStatus(\'' + s.id + '\')">' + ic('send') + '</button></div>';
   v.classList.remove('hidden');
 }
 function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('status-viewer').innerHTML = ''; }
@@ -2485,13 +2495,13 @@ function replyToStatus(id) {
 /* ---------- CALLS ---------- */
 function renderCalls() {
   $('call-list').innerHTML = state.calls.map(function (c) {
-    var icon = c.dir === 'missed' ? '📵' : c.dir === 'incoming' ? '↙' : '↗';
+    var icon = c.dir === 'missed' ? ic('phone-off') : c.dir === 'incoming' ? '↙' : '↗';
     var col = c.dir === 'missed' ? 'style="color:var(--danger)"' : '';
     return '<div class="row" onclick="startCall(\'' + esc(c.name).replace(/'/g, "\\'") + '\',\'' + c.type + '\')">' +
       '<div class="avatar" style="background:' + c.color + '">' + esc(initials(c.name)) + '</div>' +
       '<div class="body"><div class="top"><span class="name" ' + col + '>' + icon + ' ' + esc(c.name) + '</span></div>' +
       '<div class="sub">' + todayLabel(c.time) + ' ' + nowTime(c.time) + ' · ' + esc(c.duration) + ' · ' + c.type + '</div></div>' +
-      '<button class="icon-btn" style="color:var(--green)">' + (c.type === 'video' ? '🎥' : '📞') + '</button></div>';
+      '<button class="icon-btn" style="color:var(--green)">' + (c.type === 'video' ? ic('video') : ic('phone')) + '</button></div>';
   }).join('') || '<p class="muted center" style="padding:20px">No calls yet</p>';
 }
 /* ---------- RINGTONES (Web Audio, no sound file) ----------
@@ -2607,12 +2617,12 @@ function stopRingtone() {
 function startCallPrompt(isVideo) {
   var names = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes && !c.isAI; }).map(function (c) { return c.name; });
   var realGroups = state.chats.filter(function (c) { return c.real && c.isGroup && realGroupMembers(c).length >= 1; });
-  var html = '<h3>' + (isVideo ? '🎥 Video call' : '📞 Voice call') + '</h3><p class="muted small">Pick a contact:</p>' +
+  var html = '<h3>' + (isVideo ? ic('video') + ' Video call' : ic('phone') + ' Voice call') + '</h3><p class="muted small">Pick a contact:</p>' +
     names.map(function (n) { return '<button class="menu-item" onclick="closeModal();startCall(\'' + esc(n).replace(/'/g, "\\'") + '\',\'' + (isVideo ? 'video' : 'voice') + '\')">' + esc(n) + '</button>'; }).join('') +
     (realGroups.length ? '<p class="muted small" style="margin-top:10px">Groups — real conference call:</p>' +
-      realGroups.map(function (g) { return '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(g.id).replace(/'/g, "\\'") + '\',\'' + (isVideo ? 'video' : 'voice') + '\')">👥 ' + esc(g.name) + '</button>'; }).join('') : '') +
-    '<button class="menu-item" onclick="closeModal();startGroupCall()">👥 Group call (Project Team)</button>' +
-    '<button class="menu-item" onclick="closeModal();startScreenShareCallPrompt()">🖥️ Video call + share screen</button>' +
+      realGroups.map(function (g) { return '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(g.id).replace(/'/g, "\\'") + '\',\'' + (isVideo ? 'video' : 'voice') + '\')">' + ic('users') + ' ' + esc(g.name) + '</button>'; }).join('') : '') +
+    '<button class="menu-item" onclick="closeModal();startGroupCall()">' + ic('users') + ' Group call (Project Team)</button>' +
+    '<button class="menu-item" onclick="closeModal();startScreenShareCallPrompt()">' + ic('screen') + ' Video call + share screen</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
 }
@@ -2633,9 +2643,9 @@ function startScreenShareCallPrompt() {
   var support = getShareSupport();
   if (!support.supported) { offerDemoScreenShare(support.reason); return; }
   var names = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes && !c.isAI; }).map(function (c) { return c.name; });
-  var html = '<h3>🖥️ Share screen in a call</h3><p class="muted small">Pick who to call — the call starts as video with screen sharing on.</p>' +
+  var html = '<h3>' + ic('screen') + ' Share screen in a call</h3><p class="muted small">Pick who to call — the call starts as video with screen sharing on.</p>' +
     names.map(function (n) { return '<button class="menu-item" onclick="closeModal();startCall(\'' + esc(n).replace(/'/g, "\\'") + '\',\'video\',{share:true})">' + esc(n) + '</button>'; }).join('') +
-    '<button class="menu-item" onclick="closeModal();startGroupCall(true)">👥 Group call + share screen</button>' +
+    '<button class="menu-item" onclick="closeModal();startGroupCall(true)">' + ic('users') + ' Group call + share screen</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
 }
@@ -2649,9 +2659,9 @@ function startChatCall(isVideo) {
 function startChatGroupCallPrompt() {
   var chat = getChat(currentChatId); if (!chat) return;
   if (!chat.isGroup) { startChatCall(false); return; }
-  openModal('<h3>👥 Group call — ' + esc(chat.name) + '</h3><p class="muted small">Real conference call with the group members:</p>' +
-    '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(chat.id).replace(/'/g, "\\'") + '\',\'voice\')">📞 Voice conference</button>' +
-    '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(chat.id).replace(/'/g, "\\'") + '\',\'video\')">🎥 Video conference</button>' +
+  openModal('<h3>' + ic('users') + ' Group call — ' + esc(chat.name) + '</h3><p class="muted small">Real conference call with the group members:</p>' +
+    '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(chat.id).replace(/'/g, "\\'") + '\',\'voice\')">' + ic('phone') + ' Voice conference</button>' +
+    '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(chat.id).replace(/'/g, "\\'") + '\',\'video\')">' + ic('video') + ' Video conference</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>');
 }
 function startChatScreenShare() {
@@ -2703,7 +2713,7 @@ function startCall(name, type, opts) {
   if (firebaseReady && realMode && chat && chat.real && chat.isGroup && !opts.demo) {
     if (realGroupMembers(chat).length >= 1) { startRealGroupCall(chat, type); return; }
   }
-  var color = chat ? chat.color : '#25D366';
+  var color = chat ? chat.color : '#BC6C4A';
   var isGroup = !!(chat && chat.isGroup) || name.indexOf('Project Team') !== -1 || opts.group;
   callSeconds = 0;
   stopScreenShare(true);
@@ -2712,19 +2722,19 @@ function startCall(name, type, opts) {
   var cs = $('call-screen');
   cs.innerHTML = '<div class="avatar call-avatar" style="background:' + color + '">' + esc(initials(name)) + '</div>' +
     '<h2 style="margin-top:14px">' + esc(name) + '</h2>' +
-    '<div class="muted" style="color:#cfe8d8">' + (type === 'video' ? '🎥 Video call' : '📞 Voice call') + (isGroup ? ' · 👥 Group' : '') + '</div>' +
+    '<div class="muted" style="color:#F2D3B8">' + (type === 'video' ? ic('video') + ' Video call' : ic('phone') + ' Voice call') + (isGroup ? ' · ' + ic('users') + ' Group' : '') + '</div>' +
     '<div class="call-timer" id="call-timer">Calling…</div>' +
-    '<div id="share-banner" class="share-banner hidden"><span>🖥️ <b>You are sharing your screen</b> · <span id="share-banner-timer">00:00</span></span><button class="share-stop" onclick="stopScreenShare()">Stop sharing</button></div>' +
+    '<div id="share-banner" class="share-banner hidden"><span>' + ic('screen') + ' <b>You are sharing your screen</b> · <span id="share-banner-timer">00:00</span></span><button class="share-stop" onclick="stopScreenShare()">Stop sharing</button></div>' +
     '<div id="share-tile" class="share-tile hidden"></div>' +
     (isGroup ? '<div id="group-tiles" class="group-tiles tiles-5">' + groupTilesHtml(name) + '</div>' : '') +
-    (type === 'video' ? '<div id="demo-video-preview" style="margin-top:20px;background:rgba(0,0,0,.35);border-radius:12px;padding:40px 60px">📷 Your video preview (demo)</div>' : '') +
+    (type === 'video' ? '<div id="demo-video-preview" style="margin-top:20px;background:rgba(0,0,0,.35);border-radius:12px;padding:40px 60px">' + ic('camera') + ' Your video preview (demo)</div>' : '') +
     '<div class="call-controls">' +
-    '<button class="call-ctrl" onclick="toggleCallMute(this)">🔇<small>Mute</small></button>' +
-    '<button class="call-ctrl" onclick="toast(\'Speaker on 🔊\')">🔊<small>Speaker</small></button>' +
-    '<button class="call-ctrl" onclick="toggleCallVideo(this)">🎥<small>Video</small></button>' +
-    (type === 'video' ? '<button class="call-ctrl" onclick="flipDemoCallCamera(this)">🔄<small>Flip</small></button>' : '') +
-    (state.settings.screenShare ? '<button class="call-ctrl" id="share-ctrl" onclick="toggleScreenShare()">🖥️<small>Share</small></button>' : '') +
-    '<button class="call-ctrl end" onclick="endCall(\'' + esc(name).replace(/'/g, "\\'") + '\',\'' + type + '\')">📞<small>End</small></button></div>';
+    '<button class="call-ctrl" onclick="toggleCallMute(this)">' + ic('mic-off') + '<small>Mute</small></button>' +
+    '<button class="call-ctrl" onclick="toast(\'Speaker on 🔊\')">' + ic('volume') + '<small>Speaker</small></button>' +
+    '<button class="call-ctrl" onclick="toggleCallVideo(this)">' + ic('video') + '<small>Video</small></button>' +
+    (type === 'video' ? '<button class="call-ctrl" onclick="flipDemoCallCamera(this)">' + ic('flip') + '<small>Flip</small></button>' : '') +
+    (state.settings.screenShare ? '<button class="call-ctrl" id="share-ctrl" onclick="toggleScreenShare()">' + ic('screen') + '<small>Share</small></button>' : '') +
+    '<button class="call-ctrl end" onclick="endCall(\'' + esc(name).replace(/'/g, "\\'") + '\',\'' + type + '\')">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.add('ringing');
   cs.classList.remove('hidden');
@@ -2742,7 +2752,7 @@ function groupTilesHtml(name) {
   return members.map(function (m, i) {
     return '<div class="participant-tile' + (screenShare.active && m === screenShare.sharer ? ' sharing' : '') + '" id="tile-' + i + '">' +
       '<div class="avatar" style="background:' + AVATAR_COLORS[i % AVATAR_COLORS.length] + '">' + esc(initials(m)) + '</div>' +
-      '<div class="small">' + esc(m) + (screenShare.active && m === screenShare.sharer ? ' · 🖥️ sharing screen' : '') + '</div></div>';
+      '<div class="small">' + esc(m) + (screenShare.active && m === screenShare.sharer ? ' · ' + ic('screen') + ' sharing screen' : '') + '</div></div>';
   }).join('');
 }
 function updateGroupTiles() {
@@ -3091,7 +3101,7 @@ function toggleKeepAlive() {
    exactly like "nothing happens" when Share was tapped). Show a modal
    with a button that turns sharing on instead. */
 function offerEnableScreenShare() {
-  openModal('<h3>🖥️ Screen sharing is off</h3><p>Turn it on to share your screen in calls.</p>' +
+  openModal('<h3>' + ic('screen') + ' Screen sharing is off</h3><p>Turn it on to share your screen in calls.</p>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="closeModal();toggleScreenShareSetting()">Turn sharing on</button></div>');
 }
@@ -3123,7 +3133,7 @@ function offerDemoScreenShare(reason) {
   /* The demo share is only a preview — a fake tile on THIS phone so
      the flow can be tried. It never sends the screen to the other
      side; the modal must say that plainly. */
-  openModal('<h3>🖥️ Screen sharing unavailable</h3><p>' + esc(reason) + '</p>' +
+  openModal('<h3>' + ic('screen') + ' Screen sharing unavailable</h3><p>' + esc(reason) + '</p>' +
     '<p class="muted small">The demo share below is only a preview — it shows a fake shared-screen tile on this phone. The other side does not see your screen.</p>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="closeModal();startDemoScreenShare()">▶ Try demo share</button></div>');
@@ -3133,7 +3143,7 @@ function beginRealScreenShare(stream) {
   screenShare.sharer = state.user ? state.user.name : 'You';
   var tile = $('share-tile');
   if (tile) {
-    tile.innerHTML = '<video id="share-video" autoplay muted playsinline></video><div class="share-label">🖥️ ' + esc(screenShare.sharer) + ' — sharing screen · <span id="share-timer">00:00</span></div>';
+    tile.innerHTML = '<video id="share-video" autoplay muted playsinline></video><div class="share-label">' + ic('screen') + ' ' + esc(screenShare.sharer) + ' — sharing screen · <span id="share-timer">00:00</span></div>';
     tile.classList.remove('hidden');
     var v = $('share-video'); if (v) v.srcObject = stream;
   }
@@ -3156,9 +3166,9 @@ function startDemoScreenShare() {
   var tile = $('share-tile');
   if (tile) {
     tile.innerHTML = '<div class="share-demo-slide"><div class="share-demo-tag">DEMO SHARE — simulated screen</div>' +
-      '<h3>📊 ' + esc(screenShare.chatName || 'Ksri') + '</h3><p class="muted small">What the other side would see — a shared screen preview.</p>' +
+      '<h3>' + ic('chart') + ' ' + esc(screenShare.chatName || 'Ksri') + '</h3><p class="muted small">What the other side would see — a shared screen preview.</p>' +
       (lastMsgs.length ? lastMsgs.map(function (m) { return '<div class="share-demo-line">• ' + esc(m.text || '[media]') + '</div>'; }).join('') : '<div class="share-demo-line">• Welcome to Ksri — chat, call &amp; share</div><div class="share-demo-line">• Photos, notes and plans, all in one place</div>') +
-      '<div class="share-label" style="position:static;margin-top:10px">🖥️ ' + esc(screenShare.sharer) + ' — sharing screen (demo) · <span id="share-timer">00:00</span></div></div>';
+      '<div class="share-label" style="position:static;margin-top:10px">' + ic('screen') + ' ' + esc(screenShare.sharer) + ' — sharing screen (demo) · <span id="share-timer">00:00</span></div></div>';
     tile.classList.remove('hidden');
   }
   showShareBanner();
@@ -3168,7 +3178,7 @@ function startDemoScreenShare() {
 }
 function showShareBanner() {
   var b = $('share-banner'); if (b) b.classList.remove('hidden');
-  var btn = $('share-ctrl'); if (btn) { btn.style.background = '#25D366'; btn.innerHTML = '🖥️<small>Sharing</small>'; }
+  var btn = $('share-ctrl'); if (btn) { btn.style.background = '#BC6C4A'; btn.innerHTML = ic('screen') + '<small>Sharing</small>'; }
 }
 function startShareTimer() {
   clearInterval(screenShare.timerInt);
@@ -3185,11 +3195,11 @@ function stopScreenShare(silent) {
   screenShare.active = false; screenShare.demo = false; screenShare.seconds = 0;
   var tile = $('share-tile'); if (tile) { tile.classList.add('hidden'); tile.innerHTML = ''; }
   var b = $('share-banner'); if (b) b.classList.add('hidden');
-  var btn = $('share-ctrl'); if (btn) { btn.style.background = ''; btn.innerHTML = '🖥️<small>Share</small>'; }
+  var btn = $('share-ctrl'); if (btn) { btn.style.background = ''; btn.innerHTML = ic('screen') + '<small>Share</small>'; }
   updateGroupTiles();
   if (!silent) toast('Screen sharing stopped');
 }
-function toggleCallMute(btn) { btn.style.background = btn.style.background === 'rgb(37, 211, 102)' ? '' : '#25D366'; toast('Microphone ' + (btn.style.background ? 'muted 🔇' : 'unmuted')); }
+function toggleCallMute(btn) { btn.style.background = btn.style.background === 'rgb(188, 108, 74)' ? '' : '#BC6C4A'; toast('Microphone ' + (btn.style.background ? 'muted 🔇' : 'unmuted')); }
 function toggleCallVideo(btn) { toast('Camera toggled 🎥'); }
 /* Demo calls have no real camera — the preview is a placeholder.
    Flipping just swaps which camera the simulation pretends to use. */
@@ -3197,7 +3207,7 @@ var demoFacing = 'user';
 function flipDemoCallCamera(btn) {
   demoFacing = demoFacing === 'user' ? 'environment' : 'user';
   var pv = $('demo-video-preview');
-  if (pv) pv.textContent = (demoFacing === 'environment' ? '📷 Back camera preview (demo)' : '📷 Your video preview (demo)');
+  if (pv) pv.innerHTML = ic('camera') + (demoFacing === 'environment' ? ' Back camera preview (demo)' : ' Your video preview (demo)');
   toast(demoFacing === 'environment' ? 'Back camera (demo) 📷' : 'Front camera (demo) 🤳');
 }
 function endCall(name, type) {
@@ -3211,7 +3221,7 @@ function endCall(name, type) {
   $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = '';
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
   var chat = state.chats.find(function (c) { return c.name === name; });
-  state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#25D366', type: type, dir: 'outgoing', time: Date.now(), duration: callSeconds > 2 ? dur : 'Missed' });
+  state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#BC6C4A', type: type, dir: 'outgoing', time: Date.now(), duration: callSeconds > 2 ? dur : 'Missed' });
   save(); renderCalls();
   toast('Call ended · ' + dur);
 }
@@ -3395,7 +3405,7 @@ function runIceDiagnostics() {
 }
 function showIceDiagnostics(res) {
   var line = function (ok, label, detail) {
-    return '<div style="margin:6px 0">' + (ok ? '✅' : '❌') + ' <b>' + label + '</b><br><span style="opacity:.75">' + detail + '</span></div>';
+    return '<div style="margin:6px 0"><span style="color:' + (ok ? 'var(--green)' : 'var(--danger)') + '">' + ic(ok ? 'check' : 'x-circle') + '</span> <b>' + label + '</b><br><span style="opacity:.75">' + detail + '</span></div>';
   };
   var verdict;
   if (res.openrelay || res.matrix || res.metered) {
@@ -3412,7 +3422,7 @@ function showIceDiagnostics(res) {
     line(res.matrix, 'Matrix relay', res.matrix ? 'Working — calls can go through this relay.' : 'Not working — no relay address from Matrix.') +
     (res.meteredConfigured
       ? line(res.metered, 'Own relay (Metered)', res.metered ? 'Working — calls can go through your own relay.' : 'Not working — Metered gave no relay address. Check the app name and API key in turn-config.js.')
-      : '<div style="margin:6px 0">➖ <b>Own relay (Metered)</b><br><span style="opacity:.75">Not set up yet — the public relays above are dead, so this is the fix. Create a free Metered account and add the app name + API key.</span></div>') +
+      : '<div style="margin:6px 0">' + ic('minus') + ' <b>Own relay (Metered)</b><br><span style="opacity:.75">Not set up yet — the public relays above are dead, so this is the fix. Create a free Metered account and add the app name + API key.</span></div>') +
     '<p style="margin-top:10px">' + verdict + '</p>' +
     '<div class="modal-actions"><button class="btn-primary" onclick="closeModal()">Done</button></div>');
 }
@@ -3704,9 +3714,9 @@ function showRealCallScreen(call, statusText) {
      and timer sit over a top scrim, your video is a floating card.
      Voice keeps the centred layout. The screen carries .ringing
      until the call connects — see stopCallRinging(). */
-  var head = '<div class="avatar call-avatar" style="background:' + (chat ? chat.color : '#25D366') + '">' + esc(initials(call.peerName)) + '</div>' +
+  var head = '<div class="avatar call-avatar" style="background:' + (chat ? chat.color : '#BC6C4A') + '">' + esc(initials(call.peerName)) + '</div>' +
     '<h2 style="margin-top:14px">' + esc(call.peerName) + '</h2>' +
-    '<div class="muted" style="color:#cfe8d8">' + (isVideo ? '🎥 Video call' : '📞 Voice call') + ' · real call</div>' +
+    '<div class="muted" style="color:#F2D3B8">' + (isVideo ? ic('video') + ' Video call' : ic('phone') + ' Voice call') + ' · real call</div>' +
     '<div class="call-timer" id="call-timer">' + esc(statusText || 'Calling…') + '</div>';
   cs.innerHTML = (isVideo ? '<div class="call-top">' + head + '</div>' : head) +
     (isVideo
@@ -3714,11 +3724,11 @@ function showRealCallScreen(call, statusText) {
         '<video id="local-video" class="call-video-local" autoplay muted playsinline></video>'
       : '<audio id="remote-audio" autoplay></audio>') +
     '<div class="call-controls">' +
-    '<button class="call-ctrl" id="real-mute-btn" onclick="toggleRealCallMute(this)">🔇<small>Mute</small></button>' +
-    (isVideo ? '<button class="call-ctrl" id="real-video-btn" onclick="toggleRealCallVideo(this)">🎥<small>Video</small></button>' : '') +
-    (isVideo ? '<button class="call-ctrl" id="real-flip-btn" onclick="flipRealCallCamera()">🔄<small>Flip</small></button>' : '') +
-    (isVideo ? '<button class="call-ctrl" id="real-share-btn" onclick="toggleRealCallScreenShare()">🖥️<small>Share</small></button>' : '') +
-    '<button class="call-ctrl end" onclick="endRealCall()">📞<small>End</small></button></div>';
+    '<button class="call-ctrl" id="real-mute-btn" onclick="toggleRealCallMute(this)">' + ic('mic-off') + '<small>Mute</small></button>' +
+    (isVideo ? '<button class="call-ctrl" id="real-video-btn" onclick="toggleRealCallVideo(this)">' + ic('video') + '<small>Video</small></button>' : '') +
+    (isVideo ? '<button class="call-ctrl" id="real-flip-btn" onclick="flipRealCallCamera()">' + ic('flip') + '<small>Flip</small></button>' : '') +
+    (isVideo ? '<button class="call-ctrl" id="real-share-btn" onclick="toggleRealCallScreenShare()">' + ic('screen') + '<small>Share</small></button>' : '') +
+    '<button class="call-ctrl end" onclick="endRealCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   if (isVideo) cs.classList.add('video-on'); else cs.classList.remove('video-on');
   if ((statusText || '') === 'Connected') cs.classList.remove('ringing'); else cs.classList.add('ringing');
   cs.classList.remove('hidden');
@@ -3774,7 +3784,7 @@ function endRealCall(reason) {
       window.KsriFirebase.endCall(call.callId).catch(function () { /* best effort */ });
     }
     var chat = call.chatId ? getChat(call.chatId) : null;
-    state.calls.unshift({ id: uid(), name: call.peerName, color: chat ? chat.color : '#25D366', type: call.type, dir: call.role === 'callee' ? 'incoming' : 'outgoing', time: Date.now(), duration: call.connected && callSeconds > 2 ? dur : 'Missed' });
+    state.calls.unshift({ id: uid(), name: call.peerName, color: chat ? chat.color : '#BC6C4A', type: call.type, dir: call.role === 'callee' ? 'incoming' : 'outgoing', time: Date.now(), duration: call.connected && callSeconds > 2 ? dur : 'Missed' });
     save(); renderCalls();
   }
   var cs = $('call-screen');
@@ -3787,7 +3797,7 @@ function toggleRealCallMute(btn) {
   var track = realCall.localStream.getAudioTracks ? realCall.localStream.getAudioTracks()[0] : null;
   if (!track) return;
   track.enabled = !track.enabled;
-  if (btn) { btn.style.background = track.enabled ? '' : '#25D366'; btn.innerHTML = '🔇<small>' + (track.enabled ? 'Mute' : 'Muted') + '</small>'; }
+  if (btn) { btn.style.background = track.enabled ? '' : '#BC6C4A'; btn.innerHTML = ic(track.enabled ? 'mic' : 'mic-off') + '<small>' + (track.enabled ? 'Mute' : 'Muted') + '</small>'; }
   toast(track.enabled ? 'Microphone unmuted' : 'Microphone muted 🔇');
 }
 function toggleRealCallVideo(btn) {
@@ -3795,7 +3805,7 @@ function toggleRealCallVideo(btn) {
   var track = realCall.localStream.getVideoTracks ? realCall.localStream.getVideoTracks()[0] : null;
   if (!track) return;
   track.enabled = !track.enabled;
-  if (btn) { btn.style.background = track.enabled ? '' : '#25D366'; btn.innerHTML = '🎥<small>' + (track.enabled ? 'Video' : 'Video off') + '</small>'; }
+  if (btn) { btn.style.background = track.enabled ? '' : '#BC6C4A'; btn.innerHTML = ic(track.enabled ? 'video' : 'video-off') + '<small>' + (track.enabled ? 'Video' : 'Video off') + '</small>'; }
   toast(track.enabled ? 'Camera on 🎥' : 'Camera off');
 }
 /* ---------- CAMERA FLIP (front ↔ back) ----------
@@ -3896,7 +3906,7 @@ function startRealScreenShare() {
     /* The user can also stop from the browser's own sharing bar. */
     track.onended = function () { stopRealScreenShare(); };
     var lv = $('local-video'); if (lv) lv.srcObject = stream;
-    var btn = $('real-share-btn'); if (btn) { btn.style.background = '#25D366'; btn.innerHTML = '🖥️<small>Sharing</small>'; }
+    var btn = $('real-share-btn'); if (btn) { btn.style.background = '#BC6C4A'; btn.innerHTML = ic('screen') + '<small>Sharing</small>'; }
     toast('Sharing your screen — the other side can see it now 🖥️');
   }).catch(function (err) {
     /* A cancelled picker / consent dialog is not an error — just say
@@ -3913,7 +3923,7 @@ function stopRealScreenShare() {
   if (call.screenStream) { try { call.screenStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
   call.screenStream = null; call.cameraTrack = null; call.sharingScreen = false;
   var lv = $('local-video'); if (lv && call.localStream) lv.srcObject = call.localStream;
-  var btn = $('real-share-btn'); if (btn) { btn.style.background = ''; btn.innerHTML = '🖥️<small>Share</small>'; }
+  var btn = $('real-share-btn'); if (btn) { btn.style.background = ''; btn.innerHTML = ic('screen') + '<small>Share</small>'; }
   toast('Screen sharing stopped — camera is back 🎥');
 }
 /* ---------- INCOMING REAL CALLS ---------- */
@@ -3988,16 +3998,16 @@ function showIncomingRealCall(doc) {
   var name = (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Unknown caller';
   var cs = $('call-screen');
   cs.innerHTML = '<div class="avatar call-avatar" style="background:#29B6F6">' + esc(initials(name)) + '</div>' +
-    '<h2 style="margin-top:14px">' + esc(name) + '</h2><div style="color:#cfe8d8">' + (doc.type === 'video' ? '🎥 Incoming video call…' : '📞 Incoming voice call…') + '</div>' +
+    '<h2 style="margin-top:14px">' + esc(name) + '</h2><div style="color:#F2D3B8">' + (doc.type === 'video' ? ic('video') + ' Incoming video call…' : ic('phone') + ' Incoming voice call…') + '</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineRealCall(\'' + doc._id + '\')">✕<small>Decline</small></button>' +
-    '<button class="call-ctrl" style="background:#25D366" onclick="acceptRealCall(\'' + doc._id + '\',\'' + (doc.type || 'voice') + '\')">📞<small>Accept</small></button></div>';
+    '<button class="call-ctrl" style="background:#BC6C4A" onclick="acceptRealCall(\'' + doc._id + '\',\'' + (doc.type || 'voice') + '\">' + ic('phone') + '<small>Accept</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.add('ringing');
   cs.classList.remove('hidden');
   startRingtone('incoming');
   /* Backgrounded: the tray notification is the only thing that
      reaches the user — the prompt is behind the other app. */
-  if (isAppHidden()) notifyIncomingCall(doc._id, name, (doc.type === 'video' ? '🎥 Incoming video call' : '📞 Incoming voice call'));
+  if (isAppHidden()) notifyIncomingCall(doc._id, name, (doc.type === 'video' ? 'Incoming video call' : 'Incoming voice call'));
   /* Unanswered for 45s: stop ringing, dismiss the prompt and log it
      as Missed instead of ringing forever. */
   if (incomingRingTimeout) clearTimeout(incomingRingTimeout);
@@ -4142,7 +4152,7 @@ function logGroupCallHistory(name, type, dir, durSeconds) {
   var dur = durSeconds > 2
     ? ('0' + Math.floor(durSeconds / 60)).slice(-2) + ':' + ('0' + (durSeconds % 60)).slice(-2)
     : 'Missed';
-  state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#25D366', type: type, dir: dir, time: Date.now(), duration: dir === 'missed' ? 'Missed' : dur });
+  state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#BC6C4A', type: type, dir: dir, time: Date.now(), duration: dir === 'missed' ? 'Missed' : dur });
   save(); renderCalls();
 }
 
@@ -4390,16 +4400,16 @@ function showGroupCallScreen() {
   var cs = $('call-screen');
   callSeconds = 0;
   var isVideo = call.type === 'video';
-  cs.innerHTML = '<h2 style="margin-top:6px">👥 ' + esc(call.groupName) + '</h2>' +
-    '<div class="muted" style="color:#cfe8d8">' + (isVideo ? '🎥 Video conference' : '📞 Voice conference') + ' · real group call</div>' +
+  cs.innerHTML = '<h2 style="margin-top:6px">' + ic('users') + ' ' + esc(call.groupName) + '</h2>' +
+    '<div class="muted" style="color:#F2D3B8">' + (isVideo ? ic('video') + ' Video conference' : ic('phone') + ' Voice conference') + ' · real group call</div>' +
     '<div class="call-timer" id="call-timer">Ringing…</div>' +
-    '<div id="group-call-count" class="muted" style="color:#cfe8d8"></div>' +
+    '<div id="group-call-count" class="muted" style="color:#F2D3B8"></div>' +
     '<div class="group-tiles" id="group-tiles"></div>' +
     '<div class="call-controls">' +
-    '<button class="call-ctrl" id="group-mute-btn" onclick="toggleGroupCallMute(this)">🔇<small>Mute</small></button>' +
-    (isVideo ? '<button class="call-ctrl" id="group-video-btn" onclick="toggleGroupCallVideo(this)">🎥<small>Video</small></button>' : '') +
-    (isVideo ? '<button class="call-ctrl" id="group-flip-btn" onclick="flipGroupCallCamera()">🔄<small>Flip</small></button>' : '') +
-    '<button class="call-ctrl end" onclick="endGroupCall()">📞<small>End</small></button></div>';
+    '<button class="call-ctrl" id="group-mute-btn" onclick="toggleGroupCallMute(this)">' + ic('mic-off') + '<small>Mute</small></button>' +
+    (isVideo ? '<button class="call-ctrl" id="group-video-btn" onclick="toggleGroupCallVideo(this)">' + ic('video') + '<small>Video</small></button>' : '') +
+    (isVideo ? '<button class="call-ctrl" id="group-flip-btn" onclick="flipGroupCallCamera()">' + ic('flip') + '<small>Flip</small></button>' : '') +
+    '<button class="call-ctrl end" onclick="endGroupCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.remove('ringing');
   cs.classList.remove('hidden');
@@ -4423,7 +4433,7 @@ function groupTileHtml(uid, name, isVideo, memberState, isLocal) {
   }
   var showAvatar = !(isVideo && memberState === 'joined');
   return '<div class="participant-tile' + (memberState === 'declined' ? ' group-tile-dim' : '') + '">' +
-    (showAvatar ? '<div class="avatar" style="background:' + (isLocal ? '#25D366' : '#29B6F6') + '">' + esc(initials(name)) + '</div>' : '') +
+    (showAvatar ? '<div class="avatar" style="background:' + (isLocal ? '#BC6C4A' : '#29B6F6') + '">' + esc(initials(name)) + '</div>' : '') +
     media +
     '<div class="group-tile-name">' + esc(name) + (isLocal ? ' (you)' : '') + '</div>' +
     (stateText ? '<div class="group-tile-state">' + esc(stateText) + '</div>' : '') +
@@ -4605,19 +4615,19 @@ function dismissIncomingGroupCall() {
 function showIncomingGroupCall(doc) {
   incomingGroupCallDoc = doc;
   var cs = $('call-screen');
-  cs.innerHTML = '<div class="avatar call-avatar" style="background:#25D366">👥</div>' +
+  cs.innerHTML = '<div class="avatar call-avatar" style="background:#BC6C4A">' + ic('users') + '</div>' +
     '<h2 style="margin-top:14px">' + esc(doc.groupName || 'Group') + '</h2>' +
-    '<div style="color:#cfe8d8">👥 Incoming group ' + (doc.type === 'video' ? 'video' : 'voice') + ' call…</div>' +
-    '<div class="muted small" style="color:#cfe8d8">from <span id="incoming-group-host">' + esc(groupPeerName(doc.hostUid)) + '</span> · ' + (doc.participants ? doc.participants.length : 0) + ' members</div>' +
+    '<div style="color:#F2D3B8">' + ic('users') + ' Incoming group ' + (doc.type === 'video' ? 'video' : 'voice') + ' call…</div>' +
+    '<div class="muted small" style="color:#F2D3B8">from <span id="incoming-group-host">' + esc(groupPeerName(doc.hostUid)) + '</span> · ' + (doc.participants ? doc.participants.length : 0) + ' members</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineGroupCall()">✕<small>Decline</small></button>' +
-    '<button class="call-ctrl" style="background:#25D366" onclick="acceptGroupCall()">📞<small>Join</small></button></div>';
+    '<button class="call-ctrl" style="background:#BC6C4A" onclick="acceptGroupCall()">' + ic('phone') + '<small>Join</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.add('ringing');
   cs.classList.remove('hidden');
   startRingtone('incoming');
   /* Backgrounded: the tray notification is the only thing that
      reaches the user — the prompt is behind the other app. */
-  if (isAppHidden()) notifyIncomingCall(doc._id, doc.groupName || 'Group', '👥 Incoming group ' + (doc.type === 'video' ? 'video' : 'voice') + ' call from ' + groupPeerName(doc.hostUid));
+  if (isAppHidden()) notifyIncomingCall(doc._id, doc.groupName || 'Group', 'Incoming group ' + (doc.type === 'video' ? 'video' : 'voice') + ' call from ' + groupPeerName(doc.hostUid));
   /* Unanswered for 45s: stop ringing, mark declined (so the host
      sees it) and log it as Missed instead of ringing forever. */
   if (incomingGroupRingTimeout) clearTimeout(incomingGroupRingTimeout);
@@ -4673,9 +4683,9 @@ function simulateIncomingCall() {
   var name = 'Rahul Sharma';
   var cs = $('call-screen');
   cs.innerHTML = '<div class="avatar call-avatar" style="background:#29B6F6">RS</div>' +
-    '<h2 style="margin-top:14px">' + name + '</h2><div style="color:#cfe8d8">📞 Incoming voice call…</div>' +
+    '<h2 style="margin-top:14px">' + name + '</h2><div style="color:#F2D3B8">' + ic('phone') + ' Incoming voice call…</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineCall()">✕<small>Decline</small></button>' +
-    '<button class="call-ctrl" style="background:#25D366" onclick="acceptCall(\'' + name + '\')">📞<small>Accept</small></button></div>';
+    '<button class="call-ctrl" style="background:#BC6C4A" onclick="acceptCall(\'' + name + '\">' + ic('phone') + '<small>Accept</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.add('ringing');
   cs.classList.remove('hidden');
@@ -4710,7 +4720,7 @@ function toggleFollowChannel(id) {
   toast(ch.followed ? 'Following ' + ch.name + ' 📢' : 'Unfollowed ' + ch.name);
 }
 function createChannel() {
-  var html = '<h3>📢 Create a channel</h3><p class="muted small">Channels broadcast updates to followers. Only admins can post.</p>' +
+  var html = '<h3>' + ic('megaphone') + ' Create a channel</h3><p class="muted small">Channels broadcast updates to followers. Only admins can post.</p>' +
     '<label>Channel name</label><input id="channel-name" type="text" placeholder="e.g. My Updates">' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="saveChannel()">Create</button></div>';
@@ -4732,25 +4742,25 @@ function renderSettings() {
     return '<div class="settings-row"><div><div class="lbl">' + label + '</div><div class="val">' + val + '</div></div><div class="toggle' + (on ? ' on' : '') + '" onclick="' + onclick + '"></div></div>';
   };
   $('settings-list').innerHTML =
-    row('🔌 Connection', firebaseReady ? 'Real mode — Firebase connected' + (state.user && state.user.value ? ' · ' + esc(state.user.value) : '') : 'Demo mode — no backend, chats are simulated', 'openModeInfo()') +
-    row('📶 Test call connection', 'Checks if this phone can reach the other phone — direct, OpenRelay and Matrix', 'runIceDiagnostics()') +
-    row('👤 Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
-    row('🔒 Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
-    tog('🌙 Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
-    row('🔠 Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
-    tog('💬 Message notifications', notifMessagesOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'New messages notify') : 'Message notifications off', notifMessagesOn(), 'toggleNotifMessages()') +
-    tog('📞 Call notifications', notifCallsOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'Incoming calls notify') : 'Call notifications off', notifCallsOn(), 'toggleNotifCalls()') +
-    row('🔋 Keep Ksri running', 'Ksri stays listening in the background — calls can ring even when the app is closed. On OnePlus, also turn battery optimization off for Ksri (Settings › Battery › Battery optimization), or the service may be killed and calls will not wake the phone', "toast('Ksri keeps listening in the background — turn battery optimization off for Ksri so calls can wake the phone')") +
-    tog('📞 Ringtone', ringtoneOn() ? 'Incoming calls ring (with vibration), outgoing calls play a dial tone' : 'Calls are silent — no ringtone, dial tone or vibration', ringtoneOn(), 'toggleRingtone()') +
-    tog('💾 Auto-save attachments', autoSaveOn() ? 'Photos, videos and files you receive are saved to Documents/Ksri' : 'Attachments are not saved automatically — use 💾 Save on each file', autoSaveOn(), 'toggleAutoSaveAttachments()') +
-    tog('🖥️ Screen sharing', s.screenShare ? 'Screen sharing allowed in calls' : 'Screen sharing off — Share button hidden', s.screenShare, 'toggleScreenShareSetting()') +
-    row('🖥️ Screen sharing help', 'How sharing works on this device', 'openScreenShareSettings()') +
-    row('⭐ Starred messages', 'Your saved messages', 'viewStarred()') +
-    row('📝 Notes & reminders', state.notes.filter(function (n) { return !n.done; }).length + ' open notes · ' + state.reminders.length + ' reminders', 'openNotesPanel()') +
-    row('🕒 Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
-    row('📅 Calendar & ✅ Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
-    row('💾 Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
-    row('ℹ️ About Ksri', 'Version 1.0.0 · Offline-first demo', 'openAbout()');
+    row(ic('wifi') + ' Connection', firebaseReady ? 'Real mode — Firebase connected' + (state.user && state.user.value ? ' · ' + esc(state.user.value) : '') : 'Demo mode — no backend, chats are simulated', 'openModeInfo()') +
+    row(ic('phone') + ' Test call connection', 'Checks if this phone can reach the other phone — direct, OpenRelay and Matrix', 'runIceDiagnostics()') +
+    row(ic('user') + ' Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
+    row(ic('shield') + ' Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
+    tog(ic('moon') + ' Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
+    row(ic('type') + ' Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
+    tog(ic('chat') + ' Message notifications', notifMessagesOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'New messages notify') : 'Message notifications off', notifMessagesOn(), 'toggleNotifMessages()') +
+    tog(ic('phone') + ' Call notifications', notifCallsOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'Incoming calls notify') : 'Call notifications off', notifCallsOn(), 'toggleNotifCalls()') +
+    row(ic('zap') + ' Keep Ksri running', 'Ksri stays listening in the background — calls can ring even when the app is closed. On OnePlus, also turn battery optimization off for Ksri (Settings › Battery › Battery optimization), or the service may be killed and calls will not wake the phone', "toast('Ksri keeps listening in the background — turn battery optimization off for Ksri so calls can wake the phone')") +
+    tog(ic('bell') + ' Ringtone', ringtoneOn() ? 'Incoming calls ring (with vibration), outgoing calls play a dial tone' : 'Calls are silent — no ringtone, dial tone or vibration', ringtoneOn(), 'toggleRingtone()') +
+    tog(ic('download') + ' Auto-save attachments', autoSaveOn() ? 'Photos, videos and files you receive are saved to Documents/Ksri' : 'Attachments are not saved automatically — use Save on each file', autoSaveOn(), 'toggleAutoSaveAttachments()') +
+    tog(ic('screen') + ' Screen sharing', s.screenShare ? 'Screen sharing allowed in calls' : 'Screen sharing off — Share button hidden', s.screenShare, 'toggleScreenShareSetting()') +
+    row(ic('info') + ' Screen sharing help', 'How sharing works on this device', 'openScreenShareSettings()') +
+    row(ic('star') + ' Starred messages', 'Your saved messages', 'viewStarred()') +
+    row(ic('note') + ' Notes & reminders', state.notes.filter(function (n) { return !n.done; }).length + ' open notes · ' + state.reminders.length + ' reminders', 'openNotesPanel()') +
+    row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
+    row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
+    row(ic('database') + ' Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
+    row(ic('info') + ' About Ksri', 'Version 1.0.0 · Offline-first demo', 'openAbout()');
 }
 function editMyProfile() {
   if (!state.user) return;
@@ -4771,7 +4781,7 @@ function saveMyProfile() {
 }
 function openPrivacy() {
   var s = state.settings;
-  var html = '<h3>🔒 Privacy</h3>' +
+  var html = '<h3>' + ic('shield') + ' Privacy</h3>' +
     '<label>Last seen</label><select id="privacy-lastseen"><option' + (s.lastSeen === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.lastSeen === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.lastSeen === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
     '<label>Profile photo</label><select id="privacy-photo"><option' + (s.profilePhoto === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.profilePhoto === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.profilePhoto === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
     '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Read receipts</div><div class="val">Show blue ticks when you read messages</div></div><div class="toggle' + (s.readReceipts ? ' on' : '') + '" onclick="toggleReadReceipts()"></div></div>' +
@@ -4831,8 +4841,8 @@ function toggleAutoSaveAttachments() {
 function toggleScreenShareSetting() { state.settings.screenShare = !state.settings.screenShare; save(); renderSettings(); toast(state.settings.screenShare ? 'Screen sharing on 🖥️' : 'Screen sharing off — Share button hidden'); }
 function openScreenShareSettings() {
   var supported = navigator.mediaDevices && !!navigator.mediaDevices.getDisplayMedia;
-  var html = '<h3>🖥️ Screen sharing</h3>' +
-    '<p class="muted small">Share your screen in a voice or video call. Tap 🖥️ Share in a call, or 🖥️ in a chat header to start a video call with sharing on.</p>' +
+  var html = '<h3>' + ic('screen') + ' Screen sharing</h3>' +
+    '<p class="muted small">Share your screen in a voice or video call. Tap Share in a call, or the screen icon in a chat header to start a video call with sharing on.</p>' +
     '<p class="small">On this device: <b>' + (supported ? 'Real screen sharing is available — your browser / WebView will ask which screen or window to share.' : 'Real screen sharing is NOT available here — Ksri will offer a demo simulated share so you can still try the flow.') + '</b></p>' +
     '<p class="muted small">Real sharing works in a desktop browser. On Android, the WebView cannot capture the screen, so this app cannot share for real there yet — a native MediaProjection plugin would be needed (see docs/SCREEN_SHARING.md). Nothing you share is recorded or saved by Ksri — sharing stops automatically when the call ends.</p>' +
     '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Allow screen sharing</div><div class="val">Show the Share button in calls</div></div><div class="toggle' + (state.settings.screenShare ? ' on' : '') + '" onclick="toggleScreenShareSetting();closeModal();openScreenShareSettings()"></div></div>' +
@@ -4841,15 +4851,15 @@ function openScreenShareSettings() {
   openModal(html);
 }
 function openScheduledList() {
-  var html = '<h3>🕒 Scheduled messages</h3><div>' + scheduledListHtml() + '</div>' +
+  var html = '<h3>' + ic('clock') + ' Scheduled messages</h3><div>' + scheduledListHtml() + '</div>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
   openModal(html);
 }
 function openPlannerFromSettings() { closeModal(); switchTab('calendar'); }
 function openBackup() {
   var total = state.chats.reduce(function (s, c) { return s + c.messages.length; }, 0);
-  var html = '<h3>💾 Storage &amp; backup</h3><p class="muted small">' + state.chats.length + ' chats · ' + total + ' messages · stored on this device only.</p>' +
-    '<button class="btn-primary" onclick="exportBackup()">⬇️ Export backup (JSON)</button>' +
+  var html = '<h3>' + ic('database') + ' Storage &amp; backup</h3><p class="muted small">' + state.chats.length + ' chats · ' + total + ' messages · stored on this device only.</p>' +
+    '<button class="btn-primary" onclick="exportBackup()">' + ic('download') + ' Export backup (JSON)</button>' +
     '<label style="margin-top:14px">Import backup</label><input id="import-file" type="file" accept=".json,application/json" onchange="importBackup(event)">' +
     '<button class="btn-danger-outline" onclick="clearAllData()">Erase all Ksri data</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
@@ -4962,7 +4972,7 @@ function renderCalendar() {
   var today = fmtDateStr(new Date());
   var byDate = {};
   state.events.forEach(function (e) { (byDate[e.date] = byDate[e.date] || []).push(e); });
-  state.notes.forEach(function (n) { if (n.targetDate && !n.done) (byDate[n.targetDate] = byDate[n.targetDate] || []).push({ title: '📝 ' + n.text }); });
+  state.notes.forEach(function (n) { if (n.targetDate && !n.done) (byDate[n.targetDate] = byDate[n.targetDate] || []).push({ title: 'Note: ' + n.text }); });
   var html = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(function (d) { return '<div class="cal-weekday">' + d + '</div>'; }).join('');
   for (var i = 0; i < first; i++) html += '<div class="cal-day empty"></div>';
   for (var d = 1; d <= days; d++) {
@@ -4977,10 +4987,10 @@ function renderCalendar() {
   $('event-list').innerHTML = (calView.selected ? '<p class="muted small" style="padding:4px 14px">Showing events for <b>' + esc(calView.selected) + '</b> · <a href="#" onclick="clearCalDay();return false">Show all upcoming</a></p>' : '') +
     (list.length ? list.map(function (ev) {
       var c = getChat(ev.chatId);
-      return '<div class="row"><div class="avatar" style="background:' + (c ? c.color : '#25D366') + '">📅</div>' +
+      return '<div class="row"><div class="avatar" style="background:' + (c ? c.color : '#BC6C4A') + '">' + ic('calendar') + '</div>' +
         '<div class="body"><div class="top"><span class="name">' + esc(ev.title) + '</span><span class="time">' + esc(ev.date) + ' · ' + esc(ev.time || '') + '</span></div>' +
-        '<div class="sub">💬 ' + esc(chatNameOf(ev.chatId)) + (ev.notes ? ' · ' + esc(ev.notes) : '') + '</div>' +
-        '<div class="sub">🔔 Reminds 1 day before · ' + new Date(eventDateTime(ev).getTime() - 24 * 3600000).toLocaleString() + '</div></div>' +
+        '<div class="sub">' + ic('chat') + ' ' + esc(chatNameOf(ev.chatId)) + (ev.notes ? ' · ' + esc(ev.notes) : '') + '</div>' +
+        '<div class="sub">' + ic('bell') + ' Reminds 1 day before · ' + new Date(eventDateTime(ev).getTime() - 24 * 3600000).toLocaleString() + '</div></div>' +
         '<div class="meta"><button class="btn-link" style="width:auto;margin:0" onclick="openChat(\'' + ev.chatId + '\')">Open chat</button>' +
         '<button class="btn-link" style="width:auto;margin:0" onclick="openEventCreator(\'' + ev.chatId + '\',null,\'' + ev.id + '\')">Edit</button>' +
         '<button class="btn-link" style="width:auto;margin:0;color:var(--danger)" onclick="deleteEvent(\'' + ev.id + '\')">Delete</button></div></div>';
@@ -5001,8 +5011,8 @@ function openEventCreator(chatId, presetDate, editId) {
   var ev = editId ? state.events.find(function (e) { return e.id === editId; }) : null;
   var selChat = ev ? ev.chatId : (chatId || (state.chats[0] ? state.chats[0].id : ''));
   var dateVal = ev ? ev.date : (presetDate || calView.selected || dateStrOff(1));
-  var html = '<h3>📅 ' + (ev ? 'Edit event' : 'Add calendar event') + '</h3>' +
-    '<p class="muted small">Linked to a chat — the event shows on the calendar and in that chat\'s menu. <b>🔔 Reminds 1 day before.</b></p>' +
+  var html = '<h3>' + ic('calendar') + ' ' + (ev ? 'Edit event' : 'Add calendar event') + '</h3>' +
+    '<p class="muted small">Linked to a chat — the event shows on the calendar and in that chat\'s menu. <b>' + ic('bell') + ' Reminds 1 day before.</b></p>' +
     (ev ? '<input id="ev-id" type="hidden" value="' + ev.id + '">' : '') +
     '<label>Linked chat</label><select id="ev-chat">' + chatOptionsHtml(selChat) + '</select>' +
     '<label>Event title</label><input id="ev-title" type="text" placeholder="e.g. Sprint review" value="' + (ev ? esc(ev.title) : '') + '">' +
@@ -5062,12 +5072,12 @@ function renderTodos() {
     return '<div class="row"><input type="checkbox" style="width:22px;height:22px;flex-shrink:0" ' + (td.done ? 'checked' : '') + ' onchange="toggleTodo(\'' + td.id + '\')">' +
       '<div class="body"><div class="top"><span class="name" style="' + (td.done ? 'text-decoration:line-through;opacity:.6' : '') + '">' + esc(td.title) + '</span>' +
       '<span class="pri ' + priCls + '">' + esc(td.priority) + '</span></div>' +
-      '<div class="sub">💬 ' + esc(chatNameOf(td.chatId)) + (td.notes ? ' · ' + esc(td.notes) : '') + '</div>' +
-      '<div class="sub">' + (td.due ? '📅 Due ' + esc(td.due) + (overdue ? ' · <b style="color:var(--danger)">Overdue</b>' : '') + ' · 🔔 Reminds 1 day before' : 'No due date') + '</div></div>' +
+      '<div class="sub">' + ic('chat') + ' ' + esc(chatNameOf(td.chatId)) + (td.notes ? ' · ' + esc(td.notes) : '') + '</div>' +
+      '<div class="sub">' + (td.due ? ic('calendar') + ' Due ' + esc(td.due) + (overdue ? ' · <b style="color:var(--danger)">Overdue</b>' : '') + ' · ' + ic('bell') + ' Reminds 1 day before' : 'No due date') + '</div></div>' +
       '<div class="meta"><button class="btn-link" style="width:auto;margin:0" onclick="openChat(\'' + td.chatId + '\')">Open chat</button>' +
       '<button class="btn-link" style="width:auto;margin:0" onclick="openTodoCreator(\'' + td.chatId + '\',\'' + td.id + '\')">Edit</button>' +
       '<button class="btn-link" style="width:auto;margin:0;color:var(--danger)" onclick="deleteTodo(\'' + td.id + '\')">Delete</button></div></div>';
-  }).join('') : '<p class="muted center" style="padding:20px">No tasks here yet.<br>Tap ＋ Add a task, or use ✅ in any chat.</p>';
+  }).join('') : '<p class="muted center" style="padding:20px">No tasks here yet.<br>Tap + Add a task to create one.</p>';
   updatePlannerBadges();
 }
 function setTodoFilter(f) {
@@ -5079,8 +5089,8 @@ function setTodoChatFilter(chatId) { todoChatFilter = chatId; renderTodos(); }
 function openTodoCreator(chatId, editId) {
   var td = editId ? state.todos.find(function (t) { return t.id === editId; }) : null;
   var selChat = td ? td.chatId : (chatId || (state.chats[0] ? state.chats[0].id : ''));
-  var html = '<h3>✅ ' + (td ? 'Edit task' : 'Add a task') + '</h3>' +
-    '<p class="muted small">Linked to a chat — tick it off when done. <b>🔔 Reminds 1 day before the due date.</b></p>' +
+  var html = '<h3>' + ic('check-square') + ' ' + (td ? 'Edit task' : 'Add a task') + '</h3>' +
+    '<p class="muted small">Linked to a chat — tick it off when done. <b>' + ic('bell') + ' Reminds 1 day before the due date.</b></p>' +
     (td ? '<input id="td-id" type="hidden" value="' + td.id + '">' : '') +
     '<label>Linked chat</label><select id="td-chat">' + chatOptionsHtml(selChat) + '</select>' +
     '<label>Task</label><input id="td-title" type="text" placeholder="e.g. Send the slides" value="' + (td ? esc(td.title) : '') + '">' +
@@ -5134,8 +5144,8 @@ function renderReminderList() {
     .slice().sort(function (a, b) { return a.at - b.at; });
   el.innerHTML = list.length ? list.map(function (r) {
     var due = r.at <= now;
-    var when = due ? (r.fired ? '🔔 Due — reminder shown' : '🔔 Due now') : 'in ' + Math.max(1, Math.round((r.at - now) / 3600000)) + 'h';
-    return '<div class="settings-row"><div><div class="lbl">⏰ ' + esc(r.text) + '</div>' +
+    var when = due ? (r.fired ? ic('bell') + ' Due — reminder shown' : ic('bell') + ' Due now') : 'in ' + Math.max(1, Math.round((r.at - now) / 3600000)) + 'h';
+    return '<div class="settings-row"><div><div class="lbl">' + ic('bell') + ' ' + esc(r.text) + '</div>' +
       '<div class="val">Reminds 1 day before · fires ' + new Date(r.at).toLocaleString() + ' · ' + when + '</div></div>' +
       '<div style="display:flex;gap:4px"><button class="btn-link" style="width:auto;margin:0" onclick="snoozeReminder(\'' + r.id + '\',60)">Snooze 1h</button>' +
       '<button class="btn-link" style="width:auto;margin:0" onclick="dismissReminder(\'' + r.id + '\')">Dismiss</button></div></div>';
@@ -5291,12 +5301,12 @@ function refreshAuthModeUI() {
 }
 function openModeInfo() {
   var html = firebaseReady
-    ? '<h3>🔌 Real mode — Firebase connected</h3>' +
+    ? '<h3>' + ic('wifi') + ' Real mode — Firebase connected</h3>' +
       '<p>Your account and chats are real: messages are stored in Cloud Firestore and reach other signed-in phones live.</p>' +
       '<p class="muted small">Signed in as <b>' + esc(state.user ? state.user.value : '') + '</b> · ' +
       'Chats sync live · Works offline and syncs later · Only chat participants can read a chat (see firestore.rules).</p>' +
       '<p class="muted small">Still demo-only in real mode: AI replies, translations, voice transcripts, status and channels use the built-in demo data. 1:1 voice/video calls are real (WebRTC); group calls are still simulated.</p>'
-    : '<h3>🔌 Demo mode</h3>' +
+    : '<h3>' + ic('wifi') + ' Demo mode</h3>' +
       '<p>No Firebase config is set up yet, so Ksri runs fully offline: the OTP is always <b>123456</b> and chats are simulated on this device only.</p>' +
       '<p class="muted small">To go real: follow <b>docs/FIREBASE.md</b> — create a free Firebase project, paste the config into www/firebase-config.js, rebuild. No code changes needed beyond the config.</p>';
   html += '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
@@ -5328,7 +5338,7 @@ function sendEmailLinkFlow() {
   }
   try {
     window.KsriFirebase.sendEmailLink(v).then(function () {
-      openModal('<h3>Check your inbox ✉️</h3><p>We sent a sign-in link to <b>' + esc(v) + '</b>. Tap the link to finish signing in, then set up your profile.</p><p class="muted small">On Android the link opens in a browser — if it does not bring you back into the app, use the password option instead. Firebase does not send 6-digit codes by email.</p><button class="btn-outline" style="width:100%" onclick="closeModal()">OK</button>');
+      openModal('<h3>' + ic('mail') + ' Check your inbox</h3><p>We sent a sign-in link to <b>' + esc(v) + '</b>. Tap the link to finish signing in, then set up your profile.</p><p class="muted small">On Android the link opens in a browser — if it does not bring you back into the app, use the password option instead. Firebase does not send 6-digit codes by email.</p><button class="btn-outline" style="width:100%" onclick="closeModal()">OK</button>');
       toast('Sign-in link sent');
     }).catch(function (e) {
       if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(e); err.classList.remove('hidden'); }
@@ -5343,7 +5353,7 @@ function sendEmailLinkFlow() {
    instead of failing outright — that was the "link clicked, not
    registering" dead end. */
 function promptForEmailLinkEmail() {
-  var html = '<h3>Almost there ✉️</h3>' +
+  var html = '<h3>' + ic('mail') + ' Almost there</h3>' +
     '<p>That sign-in link is valid, but this device doesn\'t know which email it was sent to. Type the email address you used:</p>' +
     '<label for="email-link-email">Email address</label>' +
     '<input id="email-link-email" type="email" placeholder="you@example.com" autocomplete="off">' +
@@ -5456,7 +5466,7 @@ function signInWithGoogleFlow() {
   /* Demo mode: no Firebase, no Google account to sign in with — say
      so plainly instead of faking a Google user. */
   if (!firebaseReady || !window.KsriFirebase) {
-    openModal('<h3>🔐 Continue with Google</h3><p>Google sign-in needs the real app with internet — this is demo mode, so there is no Google account to sign in with.</p><p class="muted small">Install the Ksri APK (real mode) and tap "Continue with Google" there, or continue with a demo account below.</p><div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button><button class="btn-primary" onclick="closeModal();continueDemoAccount()">Continue with demo account</button></div>');
+    openModal('<h3>' + ic('lock') + ' Continue with Google</h3><p>Google sign-in needs the real app with internet — this is demo mode, so there is no Google account to sign in with.</p><p class="muted small">Install the Ksri APK (real mode) and tap "Continue with Google" there, or continue with a demo account below.</p><div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button><button class="btn-primary" onclick="closeModal();continueDemoAccount()">Continue with demo account</button></div>');
     return;
   }
   pendingMethod = 'google';
@@ -5896,8 +5906,8 @@ function openRealNewChat() {
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="searchRealUser()">Search</button></div>' +
     '<div id="real-search-results"></div>' +
-    '<button class="menu-item" onclick="closeModal();createGroupFlow()">👥 New group</button>' +
-    '<button class="menu-item" onclick="closeModal();openNotesChat()">📝 Notes to Self</button>';
+    '<button class="menu-item" onclick="closeModal();createGroupFlow()">' + ic('users') + ' New group</button>' +
+    '<button class="menu-item" onclick="closeModal();openNotesChat()">' + ic('note') + ' Notes to Self</button>';
   openModal(html);
 }
 function searchRealUser() {
@@ -5915,7 +5925,7 @@ function searchRealUser() {
     }
     box.innerHTML = users.map(function (u) {
       if (u.uid === myUid()) return '<p class="muted small">That is you 🙂</p>';
-      return '<button class="menu-item" onclick="startRealChatWith(\'' + esc(u.uid) + '\',\'' + esc(u.displayName || u.phone || u.email || '').replace(/\'/g, "\\'") + '\')">👤 ' + esc(u.displayName || u.phone || u.email || '') + ' <span class="muted small">' + esc(u.phone || u.email || '') + '</span></button>';
+      return '<button class="menu-item" onclick="startRealChatWith(\'' + esc(u.uid) + '\',\'' + esc(u.displayName || u.phone || u.email || '').replace(/\'/g, "\\'") + '\')">' + ic('user') + ' ' + esc(u.displayName || u.phone || u.email || '') + ' <span class="muted small">' + esc(u.phone || u.email || '') + '</span></button>';
     }).join('');
   }).catch(function (e) {
     box.innerHTML = '<p class="error">Search failed: ' + esc(plainError(e)) + '</p>';
@@ -5941,7 +5951,7 @@ function afterFirebaseAuth() {
       if (p && hasIdentity) {
         state.user = {
           name: p.displayName || p.phone || p.email, bio: p.bio || '',
-          color: p.avatarColor || '#25D366',
+          color: p.avatarColor || '#BC6C4A',
           method: p.phone ? 'phone' : 'email', value: p.phone || p.email || '',
           uid: fbUser.uid, joinedAt: (state.user && state.user.joinedAt) || Date.now()
         };
@@ -5953,14 +5963,14 @@ function afterFirebaseAuth() {
            generic label. */
         state.user = {
           name: fbUser.phoneNumber || fbUser.email || 'Ksri user', bio: p.bio || '',
-          color: p.avatarColor || '#25D366',
+          color: p.avatarColor || '#BC6C4A',
           method: fbUser.phoneNumber ? 'phone' : 'email', value: fbUser.phoneNumber || fbUser.email || '',
           uid: fbUser.uid, joinedAt: (state.user && state.user.joinedAt) || Date.now()
         };
       } else if (!state.user) {
         state.user = {
           name: fbUser.phoneNumber || fbUser.email || 'Ksri user',
-          bio: "Hey there! I'm using Ksri.", color: '#25D366',
+          bio: "Hey there! I'm using Ksri.", color: '#BC6C4A',
           method: fbUser.phoneNumber ? 'phone' : 'email',
           value: fbUser.phoneNumber || fbUser.email || '',
           uid: fbUser.uid, joinedAt: Date.now()

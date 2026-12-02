@@ -9,6 +9,77 @@
 <body>
 <div id="phone">
 
+  <!-- One line-icon set for the whole UI: inline-SVG symbols (1.75px
+       stroke, currentColor, 24x24). Static buttons use
+       <svg class="ic"><use href="#i-…"/></svg>; JS-generated
+       HTML uses ic(name). No emoji icons anywhere in the chrome. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></symbol>
+    <symbol id="i-status" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+    <symbol id="i-phone-off" viewBox="0 0 24 24"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></symbol>
+    <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M3 11l18-5v12L3 13v-2z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></symbol>
+    <symbol id="i-check-square" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></symbol>
+    <symbol id="i-video-off" viewBox="0 0 24 24"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></symbol>
+    <symbol id="i-attach" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+    <symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.9 5.7L20 10.5l-6.1 1.8L12 18l-1.9-5.7L4 10.5l6.1-1.8L12 3z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="M2.5 7.5L7 11l5-6.5L17 11l4.5-3.5L19.5 18h-15L2.5 7.5z"/></symbol>
+    <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="20"/></symbol>
+    <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M18 2H6M18 22H6M8 2v3l4 4 4-4V2M8 22v-3l4-4 4 4v3"/></symbol>
+  </defs></svg>
   <!-- Shown while boot waits for Firebase Auth to restore a saved
        session, so a returning user never sees the sign-in screen
        flash up first (that looked like an auto log-off). -->
@@ -34,8 +105,8 @@
       <h2>Create your account</h2>
       <p class="muted">Unlike other messengers, Ksri lets you register with a phone number <b>or</b> an email address.</p>
       <div class="method-row">
-        <button class="method-btn active" data-method="phone" onclick="setMethod('phone')">📱 Phone</button>
-        <button class="method-btn" data-method="email" onclick="setMethod('email')">✉️ Email</button>
+        <button class="method-btn active" data-method="phone" onclick="setMethod('phone')"><svg class="ic"><use href="#i-phone"/></svg> Phone</button>
+        <button class="method-btn" data-method="email" onclick="setMethod('email')"><svg class="ic"><use href="#i-mail"/></svg> Email</button>
       </div>
       <label id="id-label" for="id-input">Phone number</label>
       <input id="id-input" type="tel" placeholder="+91 98765 43210" autocomplete="off">
@@ -44,7 +115,7 @@
         <label for="email-password">Password (email sign-in)</label>
         <input id="email-password" type="password" placeholder="At least 6 characters" autocomplete="off">
         <p class="tiny muted">Email has no SMS code — sign in with a link sent to your inbox, or with a password.</p>
-        <button class="btn-primary" id="email-link-btn" onclick="sendEmailLinkFlow()">✉️ Email me a sign-in link</button>
+        <button class="btn-primary" id="email-link-btn" onclick="sendEmailLinkFlow()"><svg class="ic"><use href="#i-mail"/></svg> Email me a sign-in link</button>
         <p id="email-link-note" class="tiny muted hidden">Sign-in links don't work inside the installed app — use your password below.</p>
         <button class="btn-outline" onclick="signInEmailPasswordFlow()">Sign in / Create account with password</button>
       </div>
@@ -74,7 +145,7 @@
       <button class="btn-link" onclick="resendOtp()">Resend code</button>
       <button class="btn-link demo-only" onclick="continueDemoAccount()">Skip OTP (demo) →</button>
       <button class="btn-outline demo-escape" onclick="enterDemoMode()">Continue in demo mode →</button>
-      <button class="btn-link" onclick="backToMethod()">← Change number / email</button>
+      <button class="btn-link" onclick="backToMethod()"><svg class="ic"><use href="#i-back"/></svg> Change number / email</button>
     </div>
 
     <!-- Step 3: profile -->
@@ -82,7 +153,7 @@
       <h2>Your profile</h2>
       <p class="muted">This is how people will see you on Ksri.</p>
       <div class="profile-preview">
-        <div id="profile-avatar" class="avatar lg" style="background:#25D366">K</div>
+        <div id="profile-avatar" class="avatar lg" style="background:#BC6C4A">K</div>
         <button class="btn-link" onclick="cycleAvatarColor()">Change colour</button>
       </div>
       <label for="profile-name">Display name</label>
@@ -100,15 +171,15 @@
     <header id="app-header">
       <div class="brand"><span class="logo sm">K</span><span class="brand-name">Ksri</span></div>
       <div class="header-actions">
-        <button class="icon-btn" title="Calendar" onclick="switchTab('calendar')">📅</button>
-        <button class="icon-btn" title="Tasks" onclick="switchTab('tasks')">✅</button>
-        <button class="icon-btn" title="New chat" onclick="openNewChat()">＋</button>
-        <button class="icon-btn" title="Search" onclick="toggleGlobalSearch()">🔍</button>
-        <button class="icon-btn" title="Menu" onclick="openAppMenu()">⋮</button>
+        <button class="icon-btn" title="Calendar" onclick="switchTab('calendar')"><svg class="ic"><use href="#i-calendar"/></svg></button>
+        <button class="icon-btn" title="Tasks" onclick="switchTab('tasks')"><svg class="ic"><use href="#i-check-square"/></svg></button>
+        <button class="icon-btn" title="New chat" onclick="openNewChat()"><svg class="ic"><use href="#i-plus"/></svg></button>
+        <button class="icon-btn" title="Search" onclick="toggleGlobalSearch()"><svg class="ic"><use href="#i-search"/></svg></button>
+        <button class="icon-btn" title="Menu" onclick="openAppMenu()"><svg class="ic"><use href="#i-dots"/></svg></button>
       </div>
     </header>
     <div id="reminder-banner" class="reminder-banner hidden">
-      <div class="body"><b id="reminder-banner-title">⏰ Reminder</b><div class="small" id="reminder-banner-text"></div></div>
+      <div class="body"><b id="reminder-banner-title"><svg class="ic"><use href="#i-bell"/></svg> Reminder</b><div class="small" id="reminder-banner-text"></div></div>
       <button class="btn-outline" style="margin:0;padding:6px 10px" onclick="snoozeReminder(activeReminderId,10)">Snooze 10m</button>
       <button class="btn-primary" style="width:auto;margin:0;padding:6px 12px" onclick="dismissReminder(activeReminderId)">Dismiss</button>
     </div>
@@ -130,15 +201,15 @@
       <div id="chat-list" class="list"></div>
       <div id="archived-row" class="archived-row" onclick="toggleArchived()"></div>
       <div id="archived-list" class="list hidden"></div>
-      <button class="fab" title="New chat" onclick="openNewChat()">💬</button>
+      <button class="fab" title="New chat" onclick="openNewChat()"><svg class="ic"><use href="#i-chat"/></svg></button>
     </main>
 
     <!-- Status -->
     <main id="tab-status" class="tab-page hidden">
       <div class="status-my" onclick="openMyStatus()">
-        <div class="avatar" id="my-status-avatar" style="background:#25D366">K</div>
+        <div class="avatar" id="my-status-avatar" style="background:#BC6C4A">K</div>
         <div><b>My status</b><div class="muted small" id="my-status-sub">Tap to add a status update</div></div>
-        <span class="plus-badge">＋</span>
+        <span class="plus-badge"><svg class="ic"><use href="#i-plus"/></svg></span>
       </div>
       <h3 class="section-title">Recent updates</h3>
       <div id="status-list" class="list"></div>
@@ -149,9 +220,9 @@
     <!-- Calls -->
     <main id="tab-calls" class="tab-page hidden">
       <div class="call-actions">
-        <button class="btn-primary" onclick="startCallPrompt(false)">📞 Voice call</button>
-        <button class="btn-primary" onclick="startCallPrompt(true)">🎥 Video call</button>
-        <button class="btn-primary" onclick="startScreenShareCallPrompt()">🖥️ Share screen</button>
+        <button class="btn-primary" onclick="startCallPrompt(false)"><svg class="ic"><use href="#i-phone"/></svg> Voice call</button>
+        <button class="btn-primary" onclick="startCallPrompt(true)"><svg class="ic"><use href="#i-video"/></svg> Video call</button>
+        <button class="btn-primary" onclick="startScreenShareCallPrompt()"><svg class="ic"><use href="#i-screen"/></svg> Share screen</button>
         <button class="btn-outline" onclick="simulateIncomingCall()">Simulate incoming call</button>
       </div>
       <h3 class="section-title">Recent</h3>
@@ -161,8 +232,8 @@
     <!-- Calendar -->
     <main id="tab-calendar" class="tab-page hidden">
       <div class="planner-head">
-        <h3 class="section-title" style="padding:0">📅 Calendar</h3>
-        <button class="btn-outline" style="margin:0" onclick="requestNotificationPermission()">🔔 Reminders on</button>
+        <h3 class="section-title" style="padding:0"><svg class="ic"><use href="#i-calendar"/></svg> Calendar</h3>
+        <button class="btn-outline" style="margin:0" onclick="requestNotificationPermission()"><svg class="ic"><use href="#i-bell"/></svg> Reminders on</button>
       </div>
       <p class="muted small" style="padding:6px 14px 0">Events linked to your chats. Tap a day to see its events — every event reminds you <b>1 day before</b>.</p>
       <div class="cal-nav">
@@ -172,18 +243,18 @@
         <button class="chip" onclick="goToToday()">Today</button>
       </div>
       <div id="cal-grid" class="cal-grid"></div>
-      <div style="padding:0 14px"><button class="btn-primary" onclick="openEventCreator(null)">＋ Add event</button></div>
+      <div style="padding:0 14px"><button class="btn-primary" onclick="openEventCreator(null)"><svg class="ic"><use href="#i-plus"/></svg> Add event</button></div>
       <h3 class="section-title">Upcoming events</h3>
       <div id="event-list" class="list"></div>
-      <h3 class="section-title">⏰ Reminders (1 day before)</h3>
+      <h3 class="section-title"><svg class="ic"><use href="#i-bell"/></svg> Reminders (1 day before)</h3>
       <div id="reminder-list" class="list"></div>
     </main>
 
     <!-- Tasks / Todo -->
     <main id="tab-tasks" class="tab-page hidden">
       <div class="planner-head">
-        <h3 class="section-title" style="padding:0">✅ To-do list</h3>
-        <button class="btn-outline" style="margin:0" onclick="requestNotificationPermission()">🔔 Reminders on</button>
+        <h3 class="section-title" style="padding:0"><svg class="ic"><use href="#i-check-square"/></svg> To-do list</h3>
+        <button class="btn-outline" style="margin:0" onclick="requestNotificationPermission()"><svg class="ic"><use href="#i-bell"/></svg> Reminders on</button>
       </div>
       <p class="muted small" style="padding:6px 14px 0">Tasks linked to your chats. Every task with a due date reminds you <b>1 day before</b> it's due.</p>
       <div class="folder-chips" id="todo-chips">
@@ -193,7 +264,7 @@
         <button class="chip" data-todo-filter="today" onclick="setTodoFilter('today')">Due today</button>
       </div>
       <div style="padding:0 14px 8px"><label style="margin-top:0">Filter by chat</label><select id="todo-chat-filter" onchange="setTodoChatFilter(this.value)"></select></div>
-      <div style="padding:0 14px"><button class="btn-primary" onclick="openTodoCreator(null)">＋ Add a task</button></div>
+      <div style="padding:0 14px"><button class="btn-primary" onclick="openTodoCreator(null)"><svg class="ic"><use href="#i-plus"/></svg> Add a task</button></div>
       <div id="todo-list" class="list" style="margin-top:8px"></div>
     </main>
 
@@ -203,13 +274,13 @@
       <div id="channel-list" class="list"></div>
       <h3 class="section-title">Discover channels</h3>
       <div id="channel-discover" class="list"></div>
-      <button class="btn-outline" onclick="createChannel()">＋ Create a channel</button>
+      <button class="btn-outline" onclick="createChannel()"><svg class="ic"><use href="#i-plus"/></svg> Create a channel</button>
     </main>
 
     <!-- Settings -->
     <main id="tab-settings" class="tab-page hidden">
       <div class="settings-profile" onclick="editMyProfile()">
-        <div class="avatar lg" id="settings-avatar" style="background:#25D366">K</div>
+        <div class="avatar lg" id="settings-avatar" style="background:#BC6C4A">K</div>
         <div><b id="settings-name">—</b><div class="muted small" id="settings-bio">—</div><div class="muted tiny" id="settings-id">—</div></div>
       </div>
       <div class="settings-group" id="settings-list"></div>
@@ -219,37 +290,37 @@
     </main>
 
     <nav id="bottom-nav">
-      <button class="nav-btn active" data-tab="chats" onclick="switchTab('chats')">💬<span>Chats</span><i class="nav-badge hidden" id="nav-unread"></i></button>
-      <button class="nav-btn" data-tab="status" onclick="switchTab('status')">⭕<span>Status</span></button>
-      <button class="nav-btn" data-tab="calls" onclick="switchTab('calls')">📞<span>Calls</span></button>
-      <button class="nav-btn" data-tab="channels" onclick="switchTab('channels')">📢<span>Channels</span></button>
-      <button class="nav-btn" data-tab="calendar" onclick="switchTab('calendar')">📅<span>Calendar</span><i class="nav-badge hidden" id="nav-events"></i></button>
-      <button class="nav-btn" data-tab="tasks" onclick="switchTab('tasks')">✅<span>Tasks</span><i class="nav-badge hidden" id="nav-tasks"></i></button>
-      <button class="nav-btn" data-tab="settings" onclick="switchTab('settings')">⚙️<span>Settings</span></button>
+      <button class="nav-btn active" data-tab="chats" onclick="switchTab('chats')"><svg class="ic"><use href="#i-chat"/></svg><span>Chats</span><i class="nav-badge hidden" id="nav-unread"></i></button>
+      <button class="nav-btn" data-tab="status" onclick="switchTab('status')"><svg class="ic"><use href="#i-status"/></svg><span>Status</span></button>
+      <button class="nav-btn" data-tab="calls" onclick="switchTab('calls')"><svg class="ic"><use href="#i-phone"/></svg><span>Calls</span></button>
+      <button class="nav-btn" data-tab="channels" onclick="switchTab('channels')"><svg class="ic"><use href="#i-megaphone"/></svg><span>Channels</span></button>
+      <button class="nav-btn" data-tab="calendar" onclick="switchTab('calendar')"><svg class="ic"><use href="#i-calendar"/></svg><span>Calendar</span><i class="nav-badge hidden" id="nav-events"></i></button>
+      <button class="nav-btn" data-tab="tasks" onclick="switchTab('tasks')"><svg class="ic"><use href="#i-check-square"/></svg><span>Tasks</span><i class="nav-badge hidden" id="nav-tasks"></i></button>
+      <button class="nav-btn" data-tab="settings" onclick="switchTab('settings')"><svg class="ic"><use href="#i-settings"/></svg><span>Settings</span></button>
     </nav>
   </div>
 
   <!-- ============ CHAT VIEW ============ -->
   <div id="chat-screen" class="screen hidden">
     <header id="chat-header">
-      <button class="icon-btn" onclick="closeChat()">←</button>
+      <button class="icon-btn" onclick="closeChat()"><svg class="ic"><use href="#i-back"/></svg></button>
       <div class="avatar" id="chat-avatar" style="cursor:pointer" onclick="openChatInfo()">?</div>
       <div class="chat-head-info" onclick="openChatInfo()">
         <b id="chat-name">—</b>
         <span class="muted small" id="chat-status">online</span>
       </div>
       <div class="header-actions">
-        <button class="icon-btn" title="Search in chat" onclick="openInChatSearch()">🔍</button>
-        <button class="icon-btn" title="Voice call" onclick="startChatCall(false)">📞</button>
-        <button class="icon-btn" title="Video call" onclick="startChatCall(true)">🎥</button>
-        <button class="icon-btn" title="Group call" onclick="startChatGroupCallPrompt()">👥</button>
-        <button class="icon-btn" title="Share screen in call" onclick="startChatScreenShare()">🖥️</button>
-        <button class="icon-btn" title="Chat menu" onclick="openChatMenu()">⋮</button>
+        <button class="icon-btn" title="Search in chat" onclick="openInChatSearch()"><svg class="ic"><use href="#i-search"/></svg></button>
+        <button class="icon-btn" title="Voice call" onclick="startChatCall(false)"><svg class="ic"><use href="#i-phone"/></svg></button>
+        <button class="icon-btn" title="Video call" onclick="startChatCall(true)"><svg class="ic"><use href="#i-video"/></svg></button>
+        <button class="icon-btn" title="Group call" onclick="startChatGroupCallPrompt()"><svg class="ic"><use href="#i-users"/></svg></button>
+        <button class="icon-btn" title="Share screen in call" onclick="startChatScreenShare()"><svg class="ic"><use href="#i-screen"/></svg></button>
+        <button class="icon-btn" title="Chat menu" onclick="openChatMenu()"><svg class="ic"><use href="#i-dots"/></svg></button>
       </div>
     </header>
     <div id="in-chat-search" class="hidden">
       <input id="in-chat-search-input" type="text" placeholder="Search in this chat…" oninput="renderMessages()">
-      <button class="btn-link" onclick="closeInChatSearch()">✕</button>
+      <button class="btn-link" onclick="closeInChatSearch()"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div id="chat-wallpaper-note" class="wallpaper-note hidden"></div>
     <div id="messages" class="messages"></div>
@@ -257,14 +328,14 @@
     <div id="emoji-picker" class="emoji-picker hidden"></div>
     <div id="reaction-bar" class="reaction-bar hidden"></div>
     <footer id="composer">
-      <button class="icon-btn" title="Emoji" onclick="toggleEmojiPicker()">😊</button>
+      <button class="icon-btn" title="Emoji" onclick="toggleEmojiPicker()"><svg class="ic"><use href="#i-smile"/></svg></button>
       <input id="msg-input" type="text" placeholder="Message" autocomplete="off" oninput="onTypingInput()" onkeydown="if(event.key==='Enter')sendMessage()">
-      <button class="icon-btn" title="Attach" onclick="document.getElementById('attach-input').click()">📎</button>
+      <button class="icon-btn" title="Attach" onclick="document.getElementById('attach-input').click()"><svg class="ic"><use href="#i-attach"/></svg></button>
       <input id="attach-input" type="file" class="hidden" onchange="attachFile(event)">
-      <button class="icon-btn" title="Schedule message" onclick="openSchedulePicker()">🕒</button>
-      <button class="icon-btn" title="Poll" onclick="openPollCreator()">📊</button>
-      <button id="send-btn" class="send-btn" onclick="sendMessage()">➤</button>
-      <button id="mic-btn" class="mic-btn" title="Hold to record voice note" onmousedown="startVoiceNote(event)" onmouseup="stopVoiceNote(event)" ontouchstart="startVoiceNote(event)" ontouchend="stopVoiceNote(event)">🎙️</button>
+      <button class="icon-btn" title="Schedule message" onclick="openSchedulePicker()"><svg class="ic"><use href="#i-clock"/></svg></button>
+      <button class="icon-btn" title="Poll" onclick="openPollCreator()"><svg class="ic"><use href="#i-chart"/></svg></button>
+      <button id="send-btn" class="send-btn" onclick="sendMessage()"><svg class="ic"><use href="#i-send"/></svg></button>
+      <button id="mic-btn" class="mic-btn" title="Hold to record voice note" onmousedown="startVoiceNote(event)" onmouseup="stopVoiceNote(event)" ontouchstart="startVoiceNote(event)" ontouchend="stopVoiceNote(event)"><svg class="ic"><use href="#i-mic"/></svg></button>
     </footer>
     <div id="reply-preview" class="reply-preview hidden"></div>
   </div>
@@ -277,16 +348,16 @@
     <div id="float-header" onpointerdown="floatDragStart(event)">
       <div class="avatar" id="float-avatar">?</div>
       <div id="float-title">—</div>
-      <button class="icon-btn" title="Minimise" onclick="minimizeFloatingChat()">–</button>
-      <button class="icon-btn" title="Close" onclick="closeFloatingChat()">✕</button>
+      <button class="icon-btn" title="Minimise" onclick="minimizeFloatingChat()"><svg class="ic"><use href="#i-minus"/></svg></button>
+      <button class="icon-btn" title="Close" onclick="closeFloatingChat()"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div id="float-messages"></div>
     <footer id="float-composer">
       <input id="float-input" type="text" placeholder="Message" autocomplete="off" onkeydown="if(event.key==='Enter')sendFloatMessage()">
-      <button id="float-send" class="send-btn" onclick="sendFloatMessage()">➤</button>
+      <button id="float-send" class="send-btn" onclick="sendFloatMessage()"><svg class="ic"><use href="#i-send"/></svg></button>
     </footer>
   </div>
-  <button id="float-bubble" class="hidden" onclick="restoreFloatingChat()">?</button>
+  <button id="float-bubble" class="hidden" onclick="restoreFloatingChat()"><svg class="ic"><use href="#i-chat"/></svg></button>
 
   <!-- ============ OVERLAYS ============ -->
   <div id="modal" class="modal hidden"><div class="modal-card" id="modal-card"></div></div>
