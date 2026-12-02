@@ -2931,7 +2931,10 @@ function stopKeepAlive() {
   try { var r = getKeepAlivePlugin().stop(); if (r && r.catch) r.catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
 }
 function maybeStartKeepAlive() {
-  if (!keepAliveOn()) return;
+  /* The Settings toggle is hidden on purpose: keep-alive is always
+     on, so a saved off-setting from before the toggle was hidden
+     must not stick — force it on every time the app is entered. */
+  if (state.settings && state.settings.keepAlive === false) { state.settings.keepAlive = true; save(); }
   startKeepAlive();
 }
 /* ---------- ANDROID BACK BUTTON (installed app) ----------
@@ -4737,7 +4740,7 @@ function renderSettings() {
     row('🔠 Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
     tog('💬 Message notifications', notifMessagesOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'New messages notify') : 'Message notifications off', notifMessagesOn(), 'toggleNotifMessages()') +
     tog('📞 Call notifications', notifCallsOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'Incoming calls notify') : 'Call notifications off', notifCallsOn(), 'toggleNotifCalls()') +
-    tog('🔋 Keep Ksri running', keepAliveOn() ? 'Ksri stays listening in the background — calls can ring even when the app is closed. On OnePlus, also turn battery optimization off for Ksri (Settings › Battery › Battery optimization), or the service may be killed and calls will not wake the phone' : 'Ksri stops listening when you leave the app', keepAliveOn(), 'toggleKeepAlive()') +
+    row('🔋 Keep Ksri running', 'Ksri stays listening in the background — calls can ring even when the app is closed. On OnePlus, also turn battery optimization off for Ksri (Settings › Battery › Battery optimization), or the service may be killed and calls will not wake the phone', "toast('Ksri keeps listening in the background — turn battery optimization off for Ksri so calls can wake the phone')") +
     tog('📞 Ringtone', ringtoneOn() ? 'Incoming calls ring (with vibration), outgoing calls play a dial tone' : 'Calls are silent — no ringtone, dial tone or vibration', ringtoneOn(), 'toggleRingtone()') +
     tog('💾 Auto-save attachments', autoSaveOn() ? 'Photos, videos and files you receive are saved to Documents/Ksri' : 'Attachments are not saved automatically — use 💾 Save on each file', autoSaveOn(), 'toggleAutoSaveAttachments()') +
     tog('🖥️ Screen sharing', s.screenShare ? 'Screen sharing allowed in calls' : 'Screen sharing off — Share button hidden', s.screenShare, 'toggleScreenShareSetting()') +

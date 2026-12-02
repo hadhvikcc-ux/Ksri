@@ -244,6 +244,12 @@ test('keep-alive: native call watch wakes a closed app (Firestore listener, full
   // Settings tells the user about the one phone setting this needs
   // (OnePlus battery optimization kills the service otherwise).
   assert.match(appJs, /battery optimization off for Ksri/);
+  // The toggle is hidden on purpose: keep-alive is always on, so
+  // Settings shows an info row (no switch) and entering the app
+  // forces a saved off-setting back on.
+  assert.doesNotMatch(appJs, /tog\('🔋 Keep Ksri running'/);
+  assert.match(appJs, /row\('🔋 Keep Ksri running'/);
+  assert.match(appJs, /state\.settings\.keepAlive = true/);
 });
 
 test('keep-alive foreground service: plugin wired, JS seam, setting, auto-start, logout stop', () => {

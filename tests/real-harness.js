@@ -275,6 +275,21 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('no plugin -> keep-alive toggle toasts plainly', (els['toast'].textContent || '').indexOf('installed app') !== -1);
   check('no plugin -> keep-alive never starts', kaCalls.length === kaBefore);
   check('no plugin -> keep-alive setting untouched', ctx.state.settings.keepAlive === true);
+  // The Settings toggle is hidden on purpose: keep-alive is always
+  // on. Settings shows an info row instead of a switch, and entering
+  // with a saved off-setting forces it back on and starts the service.
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriKeepAlive: fakeKA } };
+  ctx.renderSettings();
+  check('settings has no keep-alive toggle', (els['settings-list'].innerHTML || '').indexOf('toggleKeepAlive()') === -1);
+  check('settings keeps the keep-alive info row', (els['settings-list'].innerHTML || '').indexOf('calls can ring even when the app is closed') !== -1);
+  ctx.state.settings.keepAlive = false;
+  ctx.keepAliveStarted = false;
+  const kaBeforeForce = kaCalls.length;
+  ctx.enterApp();
+  await sleep(10);
+  check('saved keep-alive off is forced back on at enter', ctx.state.settings.keepAlive === true);
+  check('forced keep-alive starts the service', kaCalls.length === kaBeforeForce + 1 && kaCalls[kaCalls.length - 1] === 'start');
+  delete ctx.Capacitor;
   // Finish registration -> Firestore profile upsert.
   ctx.document.getElementById('profile-name').value = 'Test User';
   ctx.document.getElementById('profile-bio').value = 'Real user';
