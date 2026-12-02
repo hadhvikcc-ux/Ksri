@@ -1,14 +1,15 @@
-/* Ksri — minimal vector art, poster palette (cream, dark brown, taupe,
-   terracotta, dark teal), mobile-first, light + dark */
+/* Ksri — flat vector glossy: minimal vector art, poster palette
+   (cream, dark brown, taupe, terracotta, dark teal), top-lit surfaces
+   with a soft gloss highlight, mobile-first, light + dark */
 :root{
   --green:#BC6C4A; --green-dark:#43302A; --teal:#3E5050; --blue:#8A7B66;
   --bg:#F1EBDD; --card:#FBF8F0; --text:#2E2822; --muted:#7A7268; --border:#E3DCCB;
-  --bubble-out:#EBC9AF; --bubble-in:#FDFBF6; --header:#43302A; --nav:#FBF8F0;
+  --bubble-out:#EBC9AF; --bubble-in:#FDFBF6; --bubble-out-hi:#F2D3B8; --bubble-in-hi:#FFFFFF; --header:#43302A; --header-hi:#54402F; --card-hi:#FFFDF8; --nav:#FBF8F0;
   --input-bg:#FFFDF8; --chat-bg:#F1EBDD; --danger:#A4442C; --shadow:0 2px 8px rgba(67,48,42,.12);
 }
 body.dark{
   --bg:#0b141a; --card:#111b21; --text:#e9edef; --muted:#8696a0; --border:#222d34;
-  --bubble-out:#005c4b; --bubble-in:#202c33; --header:#1f2c34; --nav:#111b21;
+  --bubble-out:#005c4b; --bubble-in:#202c33; --bubble-out-hi:#0B6B58; --bubble-in-hi:#2A3B44; --header:#1f2c34; --header-hi:#2A3B44; --card-hi:#1A2630; --nav:#111b21;
   --input-bg:#202c33; --chat-bg:#0b141a; --shadow:0 2px 8px rgba(0,0,0,.4);
 }
 *{box-sizing:border-box; margin:0; padding:0}
@@ -37,8 +38,8 @@ input,textarea,select{font-family:inherit; font-size:15px; padding:11px 12px; bo
   border-radius:10px; background:var(--input-bg); color:var(--text); width:100%; outline:none}
 input:focus{border-color:var(--green)}
 label{display:block; font-size:13px; color:var(--muted); margin:14px 0 5px}
-.btn-primary{background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-weight:600; padding:12px; border-radius:24px; width:100%; margin-top:16px; font-size:15px; box-shadow:0 4px 14px rgba(188,108,74,.35)}
-.btn-primary:hover{transform:translateY(-1px); box-shadow:0 6px 18px rgba(188,108,74,.45)}
+.btn-primary{background:linear-gradient(180deg,#D07A58,var(--green) 55%,#A85A3C); color:#fff; font-weight:600; padding:12px; border-radius:24px; width:100%; margin-top:16px; font-size:15px; box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 14px rgba(188,108,74,.35)}
+.btn-primary:hover{transform:translateY(-1px); box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 18px rgba(188,108,74,.45)}
 .btn-primary:active{transform:scale(.97)}
 .btn-outline{border:1px solid var(--green); color:var(--green); font-weight:600; padding:10px 14px; border-radius:24px; margin:6px 0}
 .btn-outline:hover{background:rgba(188,108,74,.08)}
@@ -52,11 +53,11 @@ body.dark .btn-link{color:var(--green)}
    sign-in button. Works in both themes. */
 .auth-divider{display:flex;align-items:center;gap:10px;margin:18px 0 4px;color:var(--muted);font-size:13px}
 .auth-divider:before,.auth-divider:after{content:'';flex:1;height:1px;background:var(--border)}
-.btn-google{background:#fff;color:#1f1f1f;border:1px solid #dadce0;font-weight:600;padding:12px;border-radius:24px;width:100%;margin-top:10px;font-size:15px;display:flex;align-items:center;justify-content:center;gap:10px; box-shadow:0 2px 8px rgba(0,0,0,.08)}
-.btn-google:hover{transform:translateY(-1px); box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.btn-google{background:linear-gradient(180deg,#fff,#F1F3F4);color:#1f1f1f;border:1px solid #dadce0;font-weight:600;padding:12px;border-radius:24px;width:100%;margin-top:10px;font-size:15px;display:flex;align-items:center;justify-content:center;gap:10px; box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 8px rgba(0,0,0,.08)}
+.btn-google:hover{transform:translateY(-1px); box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 14px rgba(0,0,0,.12)}
 .btn-google:active{transform:scale(.97)}
 .google-g{font-weight:800;font-size:18px;color:#4285F4}
-body.dark .btn-google{background:#2a2a2a;color:#fff;border-color:#444}
+body.dark .btn-google{background:linear-gradient(180deg,#333,#2a2a2a);color:#fff;border-color:#444}
 .icon-btn{font-size:20px; padding:6px 8px; border-radius:50%; color:#fff}
 .icon-btn:hover{background:rgba(255,255,255,.15)}
 .icon-btn:active{transform:scale(.88)}
@@ -64,12 +65,12 @@ body.dark .btn-google{background:#2a2a2a;color:#fff;border-color:#444}
 /* Auth */
 #auth-screen{overflow-y:auto; background:var(--bg); color:var(--text)}
 .auth-hero{text-align:center; padding:calc(44px + env(safe-area-inset-top)) 20px 18px}
-.logo{width:84px; height:84px; margin:0 auto 12px; border-radius:50%; background:var(--green-dark); color:#F1EBDD;
-  font-size:48px; font-weight:800; display:flex; align-items:center; justify-content:center; box-shadow:var(--shadow)}
+.logo{width:84px; height:84px; margin:0 auto 12px; border-radius:50%; background:linear-gradient(180deg,#54402F,var(--green-dark)); color:#F1EBDD;
+  font-size:48px; font-weight:800; display:flex; align-items:center; justify-content:center; box-shadow:inset 0 1px 0 rgba(255,255,255,.25),var(--shadow)}
 .logo.sm{width:34px; height:34px; font-size:20px; margin:0}
 .auth-hero h1{font-size:34px; letter-spacing:.5px}
 .tagline{opacity:.9; margin-top:6px; font-size:14px}
-.auth-card{background:var(--card); color:var(--text); margin:10px 16px 30px; padding:22px; border-radius:18px; box-shadow:var(--shadow)}
+.auth-card{background:linear-gradient(180deg,var(--card-hi),var(--card)); color:var(--text); margin:10px 16px 30px; padding:22px; border-radius:18px; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),var(--shadow)}
 .auth-card h2{font-size:20px; margin-bottom:6px}
 .method-row{display:flex; gap:10px; margin:14px 0 4px}
 .method-btn{flex:1; padding:12px; border:2px solid var(--border); border-radius:12px; font-size:15px; font-weight:600}
@@ -94,28 +95,28 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
    or the phone's status icons sit on top of the logo/title — exactly
    what the user's screenshot showed. The bottom nav and composer
    already used env(safe-area-inset-bottom); the top was missed. */
-#app-header{background:var(--header); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 14px 12px; display:flex; justify-content:space-between; align-items:center}
+#app-header{background:linear-gradient(180deg,var(--header-hi),var(--header)); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 14px 12px; display:flex; justify-content:space-between; align-items:center; box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 .brand{display:flex; align-items:center; gap:9px; font-size:21px; font-weight:700}
 .header-actions{display:flex; gap:2px; flex-shrink:0}
 .header-actions .icon-btn{flex:0 0 auto}
-#global-search{display:flex; gap:8px; padding:8px 12px; background:var(--card); border:1px solid var(--border); border-radius:999px; margin:10px 12px 0}
+#global-search{display:flex; gap:8px; padding:8px 12px; background:linear-gradient(180deg,var(--card-hi),var(--card)); border:1px solid var(--border); border-radius:999px; margin:10px 12px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
 .tab-page{flex:1; overflow-y:auto; position:relative; padding-bottom:8px}
 .folder-chips{display:flex; gap:8px; padding:10px 12px 4px; overflow-x:auto}
 .chip{padding:7px 14px; border-radius:18px; background:var(--card); border:1px solid var(--border); font-size:13.5px; white-space:nowrap; color:var(--text)}
-.chip.active{background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; border-color:var(--green); box-shadow:0 2px 8px rgba(188,108,74,.35)}
+.chip.active{background:linear-gradient(180deg,#D07A58,var(--green) 55%,#A85A3C); color:#fff; border-color:var(--green); box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 8px rgba(188,108,74,.35)}
 .chip:active{transform:scale(.94)}
-#bottom-nav{display:flex; background:var(--nav); border-top:1px solid var(--border); padding:4px 0 calc(6px + env(safe-area-inset-bottom))}
+#bottom-nav{display:flex; background:var(--nav); border-top:1px solid var(--border); padding:4px 0 calc(6px + env(safe-area-inset-bottom)); box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
 .nav-btn{flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:18px; color:var(--muted); position:relative; padding:4px 0}
 .nav-btn span{font-size:11px}
 .nav-btn.active{color:var(--green); animation:navPop .25s ease}
 @keyframes navPop{0%{transform:scale(.85)} 100%{transform:scale(1)}}
-.nav-badge{position:absolute; top:2px; right:calc(50% - 22px); background:var(--green); color:#fff; font-size:10px; font-style:normal; min-width:17px; height:17px; border-radius:9px; display:flex; align-items:center; justify-content:center; padding:0 4px}
+.nav-badge{position:absolute; top:2px; right:calc(50% - 22px); background:linear-gradient(180deg,#D07A58,var(--green)); color:#fff; font-size:10px; font-style:normal; min-width:17px; height:17px; border-radius:9px; display:flex; align-items:center; justify-content:center; padding:0 4px; box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
 
 /* Lists — bento: spaced cards on a soft background, not hairline
    rows. Each row is a rounded card with a soft shadow and a gap
    between cards; the list itself just stacks them. */
 .list{padding:10px 12px; display:flex; flex-direction:column; gap:10px}
-.row{display:flex; gap:12px; padding:12px 14px; align-items:center; cursor:pointer; background:var(--card); border-radius:18px; box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.row{display:flex; gap:12px; padding:12px 14px; align-items:center; cursor:pointer; background:linear-gradient(180deg,var(--card-hi),var(--card)); border-radius:18px; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
 .row:hover{background:var(--border)}
 .row .body{flex:1; min-width:0}
 .row .top{display:flex; justify-content:space-between; gap:8px}
@@ -123,29 +124,29 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 .row .time{font-size:12px; color:var(--muted); flex-shrink:0}
 .row .sub{font-size:13.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px}
 .row .sub .ticks{color:var(--blue); margin-right:3px}
-.unread-badge{background:var(--green); color:#fff; font-size:11px; font-weight:700; min-width:20px; height:20px; border-radius:10px; display:inline-flex; align-items:center; justify-content:center; padding:0 6px; flex-shrink:0}
+.unread-badge{background:linear-gradient(180deg,#D07A58,var(--green)); color:#fff; font-size:11px; font-weight:700; min-width:20px; height:20px; border-radius:10px; display:inline-flex; align-items:center; justify-content:center; padding:0 6px; flex-shrink:0; box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
 .row .meta{display:flex; flex-direction:column; align-items:flex-end; gap:4px}
 .pin{font-size:13px} .mute-ico{font-size:13px; color:var(--muted)}
 .section-title{padding:16px 14px 6px; font-size:14px; color:var(--green-dark)}
 body.dark .section-title{color:var(--green)}
-.archived-row{padding:12px 16px; color:var(--muted); font-size:14px; cursor:pointer; background:var(--card); border-radius:18px; box-shadow:0 1px 4px rgba(0,0,0,.06); margin:0 12px}
-.fab{position:absolute; right:16px; bottom:18px; width:56px; height:56px; border-radius:50%; background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-size:24px; box-shadow:0 6px 16px rgba(188,108,74,.45)}
+.archived-row{padding:12px 16px; color:var(--muted); font-size:14px; cursor:pointer; background:linear-gradient(180deg,var(--card-hi),var(--card)); border-radius:18px; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06); margin:0 12px}
+.fab{position:absolute; right:16px; bottom:18px; width:56px; height:56px; border-radius:50%; background:linear-gradient(180deg,#D07A58,var(--green) 55%,#A85A3C); color:#fff; font-size:24px; box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 16px rgba(188,108,74,.45)}
 .fab:hover{transform:scale(1.06)}
 .fab:active{transform:scale(.94)}
-.status-my{display:flex; gap:12px; padding:14px; align-items:center; background:var(--card); cursor:pointer; position:relative; border-radius:18px; margin:10px 12px 0; box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.status-my{display:flex; gap:12px; padding:14px; align-items:center; background:linear-gradient(180deg,var(--card-hi),var(--card)); cursor:pointer; position:relative; border-radius:18px; margin:10px 12px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
 .plus-badge{position:absolute; left:44px; bottom:12px; width:20px; height:20px; border-radius:50%; background:var(--green); color:#fff; font-size:14px; display:flex; align-items:center; justify-content:center; border:2px solid var(--card)}
 .status-ring{border:3px solid var(--green); padding:2px; border-radius:50%}
 .status-ring.viewed{border-color:var(--muted)}
 .call-actions{display:flex; flex-wrap:wrap; gap:8px; padding:14px}
 .call-actions .btn-primary{width:auto; margin:0; padding:10px 16px}
-.settings-profile{display:flex; gap:14px; padding:18px 14px; align-items:center; background:var(--card); cursor:pointer; border-radius:18px; margin:10px 12px 0; box-shadow:0 1px 4px rgba(0,0,0,.06)}
-.settings-group{background:var(--card); margin:10px 12px 0; border-radius:18px; overflow:hidden; box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.settings-profile{display:flex; gap:14px; padding:18px 14px; align-items:center; background:linear-gradient(180deg,var(--card-hi),var(--card)); cursor:pointer; border-radius:18px; margin:10px 12px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
+.settings-group{background:linear-gradient(180deg,var(--card-hi),var(--card)); margin:10px 12px 0; border-radius:18px; overflow:hidden; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
 .settings-row{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:14px; border-bottom:1px solid var(--border); cursor:pointer}
 .settings-row:last-child{border-bottom:none}
 .settings-row .lbl{font-weight:600; font-size:15px}
 .settings-row .val{font-size:13px; color:var(--muted); margin-top:2px}
-.toggle{width:48px; height:28px; border-radius:14px; background:#ccc; position:relative; flex-shrink:0; transition:.2s}
-.toggle.on{background:var(--green)}
+.toggle{width:48px; height:28px; border-radius:14px; background:linear-gradient(180deg,#D8D8D8,#C4C4C4); position:relative; flex-shrink:0; transition:.2s; box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+.toggle.on{background:linear-gradient(180deg,#D07A58,var(--green)); box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
 .toggle::after{content:""; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; transition:.2s}
 .toggle.on::after{left:23px}
 
@@ -153,13 +154,13 @@ body.dark .section-title{color:var(--green)}
 #chat-screen{background:var(--chat-bg)}
 #chat-screen:not(.hidden){animation:chatIn .28s cubic-bezier(.2,.8,.3,1)}
 @keyframes chatIn{from{transform:translateX(40px); opacity:0} to{transform:translateX(0); opacity:1}}
-#chat-header{background:var(--header); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; display:flex; align-items:center; gap:6px}
+#chat-header{background:linear-gradient(180deg,var(--header-hi),var(--header)); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; display:flex; align-items:center; gap:6px; box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 .chat-head-info{flex:1; min-width:0; cursor:pointer}
 .chat-head-info b{display:block; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-#in-chat-search{display:flex; gap:8px; padding:8px 12px; background:var(--card)}
+#in-chat-search{display:flex; gap:8px; padding:8px 12px; background:linear-gradient(180deg,var(--card-hi),var(--card))}
 .wallpaper-note{text-align:center; font-size:12px; color:var(--muted); padding:6px; background:var(--card)}
 .messages{flex:1; overflow-y:auto; padding:14px 12px 8px; display:flex; flex-direction:column; gap:3px}
-.day-chip{align-self:center; background:var(--card); color:var(--muted); font-size:12px; padding:5px 12px; border-radius:8px; margin:8px 0; box-shadow:var(--shadow); animation:fadeIn .3s ease}
+.day-chip{align-self:center; background:linear-gradient(180deg,var(--card-hi),var(--card)); color:var(--muted); font-size:12px; padding:5px 12px; border-radius:8px; margin:8px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),var(--shadow); animation:fadeIn .3s ease}
 @keyframes fadeIn{from{opacity:0} to{opacity:1}}
 .msg{max-width:78%; padding:7px 10px 5px; border-radius:10px; position:relative; box-shadow:0 1px 1px rgba(0,0,0,.08); font-size:15px; line-height:1.35; word-break:break-word; cursor:pointer}
 /* A message that just arrived slides up into place. Only messages
@@ -167,8 +168,8 @@ body.dark .section-title{color:var(--green)}
    re-rendering the whole list on a tick update must NOT replay it. */
 .msg-new{animation:msgIn .3s cubic-bezier(.2,.9,.3,1.15)}
 @keyframes msgIn{from{opacity:0; transform:translateY(10px) scale(.96)} to{opacity:1; transform:translateY(0) scale(1)}}
-.msg.out{align-self:flex-end; background:var(--bubble-out); border-top-right-radius:2px}
-.msg.in{align-self:flex-start; background:var(--bubble-in); border-top-left-radius:2px}
+.msg.out{align-self:flex-end; background:linear-gradient(180deg,var(--bubble-out-hi),var(--bubble-out)); border-top-right-radius:2px; box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 1px 1px rgba(0,0,0,.08)}
+.msg.in{align-self:flex-start; background:linear-gradient(180deg,var(--bubble-in-hi),var(--bubble-in)); border-top-left-radius:2px; box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 1px 1px rgba(0,0,0,.08)}
 .msg .sender{font-size:12.5px; font-weight:700; margin-bottom:2px}
 .msg .meta{float:right; font-size:11px; color:var(--muted); margin:6px 0 0 8px}
 .msg .ticks{color:var(--blue)}
@@ -192,7 +193,7 @@ body.dark .smart-replies button{color:var(--green)}
 #composer{display:flex; gap:4px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--card)}
 #composer .icon-btn{color:var(--muted)}
 #msg-input{flex:1; border-radius:22px; background:var(--bg)}
-.send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:linear-gradient(135deg,var(--green),var(--green-dark)); color:#fff; font-size:18px; flex-shrink:0; box-shadow:0 3px 10px rgba(188,108,74,.4)}
+.send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:linear-gradient(180deg,#D07A58,var(--green) 55%,#A85A3C); color:#fff; font-size:18px; flex-shrink:0; box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 3px 10px rgba(188,108,74,.4)}
 .send-btn:hover,.mic-btn:hover{transform:scale(1.06)}
 .send-btn:active,.mic-btn:active{transform:scale(.9)}
 /* The send button pops in each time it appears (it swaps with the
@@ -381,10 +382,10 @@ body.dark .mode-badge.real{background:#0b3d2e;color:#7be0b8}
    split dark-brown / taupe, a terracotta half-dome, a small dot.
    Used on the sign-in screen; no image, no font, nothing to load. */
 .va-art{display:flex; flex-direction:column; align-items:center; gap:10px; margin:8px auto 4px}
-.va-dot{width:12px; height:12px; border-radius:50%; background:var(--green-dark)}
+.va-dot{width:12px; height:12px; border-radius:50%; background:var(--green-dark); box-shadow:inset 0 1px 1px rgba(255,255,255,.4)}
 .va-dot.sm{width:10px; height:10px; background:var(--green)}
-.va-split{width:110px; height:110px; border-radius:50%; background:linear-gradient(90deg,var(--green-dark) 50%,#B3A58F 50%)}
-.va-dome{width:110px; height:55px; background:var(--green); border-radius:0 0 110px 110px}
+.va-split{width:110px; height:110px; border-radius:50%; background:linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,0) 45%),linear-gradient(90deg,var(--green-dark) 50%,#B3A58F 50%); box-shadow:inset 0 2px 2px rgba(255,255,255,.2)}
+.va-dome{width:110px; height:55px; background:linear-gradient(180deg,#D07A58,var(--green)); border-radius:0 0 110px 110px; box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
 /* Poster type: wide letter-spacing on the wordmark, muted tagline. */
 .auth-hero h1{letter-spacing:4px; font-weight:700}
 .tagline{color:var(--muted)}
@@ -397,14 +398,14 @@ body.dark .mode-badge.real{background:#0b3d2e;color:#7be0b8}
    by its dark header, minimise it to a round bubble, close it to
    dismiss. It sits above the modal (z-index 50) and the call
    screen (60), below the toast (99). */
-#float-window{position:absolute; right:12px; bottom:76px; width:min(340px,86vw); height:min(430px,62vh); background:var(--card); border:1px solid var(--border); border-radius:20px; box-shadow:0 18px 44px rgba(67,48,42,.28); z-index:70; display:flex; flex-direction:column; overflow:hidden; animation:floatIn .3s cubic-bezier(.2,.9,.3,1.15)}
+#float-window{position:absolute; right:12px; bottom:76px; width:min(340px,86vw); height:min(430px,62vh); background:linear-gradient(180deg,var(--card-hi),var(--card)); border:1px solid var(--border); border-radius:20px; box-shadow:0 18px 44px rgba(67,48,42,.28); z-index:70; display:flex; flex-direction:column; overflow:hidden; animation:floatIn .3s cubic-bezier(.2,.9,.3,1.15)}
 @keyframes floatIn{from{opacity:0; transform:translateY(14px) scale(.96)} to{opacity:1; transform:translateY(0) scale(1)}}
-#float-header{display:flex; align-items:center; gap:8px; padding:10px 12px; background:var(--green-dark); color:#F1EBDD; cursor:grab; user-select:none; touch-action:none}
+#float-header{display:flex; align-items:center; gap:8px; padding:10px 12px; background:linear-gradient(180deg,var(--header-hi),var(--green-dark)); color:#F1EBDD; cursor:grab; user-select:none; touch-action:none; box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 #float-header:active{cursor:grabbing}
 #float-header .avatar{width:32px; height:32px; font-size:14px}
 #float-title{flex:1; font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 #float-header .icon-btn{color:#F1EBDD; font-size:18px; padding:4px 6px}
 #float-messages{flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:3px; background:var(--chat-bg)}
-#float-composer{display:flex; gap:6px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--card)}
+#float-composer{display:flex; gap:6px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:linear-gradient(180deg,var(--card-hi),var(--card))}
 #float-input{flex:1; border-radius:22px; background:var(--bg)}
-#float-bubble{position:absolute; right:16px; bottom:76px; width:58px; height:58px; border-radius:50%; background:var(--green-dark); color:#F1EBDD; font-size:22px; font-weight:700; z-index:70; box-shadow:0 10px 24px rgba(67,48,42,.35); display:flex; align-items:center; justify-content:center}
+#float-bubble{position:absolute; right:16px; bottom:76px; width:58px; height:58px; border-radius:50%; background:linear-gradient(180deg,var(--header-hi),var(--green-dark)); color:#F1EBDD; font-size:22px; font-weight:700; z-index:70; box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 10px 24px rgba(67,48,42,.35); display:flex; align-items:center; justify-content:center}

@@ -2190,8 +2190,8 @@ test('group conference tiles auto-adjust: equal-share grid per member count', ()
 });
 
 test('button look + chat motion: gradients, press, ripple, entrance', () => {
-  // Buttons: gradient primary, hover lift, press scale, tap ripple.
-  assert.match(css, /\.btn-primary\{background:linear-gradient\(135deg,var\(--green\),var\(--green-dark\)\)/);
+  // Buttons: glossy terracotta gradient, hover lift, press scale, tap ripple.
+  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\);[^}]*inset 0 1px 0 rgba\(255,255,255,\.35\)/);
   assert.match(css, /\.btn-primary:hover\{transform:translateY\(-1px\)/);
   assert.match(css, /\.btn-primary:active\{transform:scale\(\.97\)\}/);
   assert.match(css, /\.ripple\{position:absolute; border-radius:50%;/);
@@ -2393,4 +2393,36 @@ test('minimal vector art palette + floating chat window', () => {
   // The live listener feeds the float, and back closes it first.
   assert.match(appJs, /if \(floatChatId === chatId\) renderFloatMessages\(\);/);
   assert.match(appJs, /if \(floatChatId\) \{ closeFloatingChat\(\); return; \}/);
+});
+
+test('flat vector glossy finish', () => {
+  // Same poster palette, but every surface is top-lit: a light
+  // gradient (lighter stop at the top) + an inset white highlight,
+  // so buttons, cards, headers and bubbles look glossy, not matte.
+  assert.match(css, /--bubble-out-hi:#F2D3B8/);
+  assert.match(css, /--bubble-in-hi:#FFFFFF/);
+  assert.match(css, /--header-hi:#54402F/);
+  assert.match(css, /--card-hi:#FFFDF8/);
+  // Dark mode has its own lighter top stops.
+  assert.match(css, /--bubble-out-hi:#0B6B58/);
+  assert.match(css, /--card-hi:#1A2630/);
+  // Buttons: terracotta gradient, light on top, inset highlight.
+  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\);[^}]*inset 0 1px 0 rgba\(255,255,255,\.35\)/);
+  assert.match(css, /\.fab\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
+  assert.match(css, /\.send-btn,\.mic-btn\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
+  // Cards and headers: light gradient + inset top light.
+  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg,var\(--card-hi\),var\(--card\)\)/);
+  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg,var\(--card-hi\),var\(--card\)\)/);
+  assert.match(css, /#app-header\{background:linear-gradient\(180deg,var\(--header-hi\),var\(--header\)\)/);
+  assert.match(css, /#chat-header\{background:linear-gradient\(180deg,var\(--header-hi\),var\(--header\)\)/);
+  // Chat bubbles: lighter top stop, inset highlight.
+  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg,var\(--bubble-out-hi\),var\(--bubble-out\)\)/);
+  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg,var\(--bubble-in-hi\),var\(--bubble-in\)\)/);
+  // The vector motif itself is glossy: a diagonal sheen on the
+  // split circle, a top-lit dome.
+  assert.match(css, /\.va-split\{[^}]*linear-gradient\(135deg,rgba\(255,255,255,\.28\)/);
+  assert.match(css, /\.va-dome\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\)\)/);
+  // The palette itself is unchanged.
+  assert.match(css, /--green:#BC6C4A/);
+  assert.match(css, /--bg:#F1EBDD/);
 });
