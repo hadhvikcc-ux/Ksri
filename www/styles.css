@@ -1,22 +1,24 @@
-/* Ksri — flat vector glossy: minimal vector art, poster palette
+/* Ksri — flat vector glossy + transparent glass: minimal vector art, poster palette
    (cream, dark brown, taupe, terracotta, dark teal), top-lit surfaces
-   with a soft gloss highlight, mobile-first, light + dark */
+   with a soft gloss highlight, and frosted-glass surfaces
+   (semi-transparent + backdrop blur), mobile-first, light + dark */
 :root{
   --green:#BC6C4A; --green-dark:#43302A; --teal:#3E5050; --blue:#8A7B66;
   --bg:#F1EBDD; --card:#FBF8F0; --text:#2E2822; --muted:#7A7268; --border:#E3DCCB;
-  --bubble-out:#EBC9AF; --bubble-in:#FDFBF6; --bubble-out-hi:#F2D3B8; --bubble-in-hi:#FFFFFF; --header:#43302A; --header-hi:#54402F; --card-hi:#FFFDF8; --nav:#FBF8F0;
+  --bubble-out:#EBC9AF; --bubble-in:#FDFBF6; --bubble-out-hi:#F2D3B8; --bubble-in-hi:#FFFFFF; --header:#43302A; --header-hi:#54402F; --card-hi:#FFFDF8; --nav:#FBF8F0; --glass:rgba(251,248,240,.72); --glass-hi:rgba(255,253,248,.85); --glass-border:rgba(67,48,42,.12); --header-glass:rgba(67,48,42,.82); --nav-glass:rgba(251,248,240,.78); --bubble-out-glass:rgba(235,201,175,.85); --bubble-in-glass:rgba(253,251,246,.85); --bubble-out-top:rgba(242,211,184,.88); --bubble-in-top:rgba(255,255,255,.9);
   --input-bg:#FFFDF8; --chat-bg:#F1EBDD; --danger:#A4442C; --shadow:0 2px 8px rgba(67,48,42,.12);
 }
 body.dark{
   --bg:#0b141a; --card:#111b21; --text:#e9edef; --muted:#8696a0; --border:#222d34;
-  --bubble-out:#005c4b; --bubble-in:#202c33; --bubble-out-hi:#0B6B58; --bubble-in-hi:#2A3B44; --header:#1f2c34; --header-hi:#2A3B44; --card-hi:#1A2630; --nav:#111b21;
+  --bubble-out:#005c4b; --bubble-in:#202c33; --bubble-out-hi:#0B6B58; --bubble-in-hi:#2A3B44; --header:#1f2c34; --header-hi:#2A3B44; --card-hi:#1A2630; --nav:#111b21; --glass:rgba(17,27,33,.72); --glass-hi:rgba(26,38,48,.85); --glass-border:rgba(255,255,255,.1); --header-glass:rgba(31,44,52,.82); --nav-glass:rgba(17,27,33,.78); --bubble-out-glass:rgba(0,92,75,.85); --bubble-in-glass:rgba(32,44,51,.85); --bubble-out-top:rgba(11,107,88,.88); --bubble-in-top:rgba(42,59,68,.9);
   --input-bg:#202c33; --chat-bg:#0b141a; --shadow:0 2px 8px rgba(0,0,0,.4);
 }
 *{box-sizing:border-box; margin:0; padding:0}
 html,body{height:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   background:#111; color:var(--text); display:flex; justify-content:center}
-#phone{width:100%; max-width:480px; height:100dvh; background:var(--bg); position:relative; overflow:hidden; display:flex; flex-direction:column}
+#phone{width:100%; max-width:480px; height:100dvh; background:radial-gradient(120% 90% at 50% 0%, #F6F0E1 0%, var(--bg) 55%); position:relative; overflow:hidden; display:flex; flex-direction:column}
+body.dark #phone{background:radial-gradient(120% 90% at 50% 0%, #12222B 0%, var(--bg) 55%)}
 .screen{flex:1; display:flex; flex-direction:column; overflow:hidden}
 .hidden{display:none !important}
 .muted{color:var(--muted)} .small{font-size:13px} .tiny{font-size:12px} .center{text-align:center}
@@ -41,7 +43,7 @@ label{display:block; font-size:13px; color:var(--muted); margin:14px 0 5px}
 .btn-primary{background:linear-gradient(180deg,#D07A58,var(--green) 55%,#A85A3C); color:#fff; font-weight:600; padding:12px; border-radius:24px; width:100%; margin-top:16px; font-size:15px; box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 14px rgba(188,108,74,.35)}
 .btn-primary:hover{transform:translateY(-1px); box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 18px rgba(188,108,74,.45)}
 .btn-primary:active{transform:scale(.97)}
-.btn-outline{border:1px solid var(--green); color:var(--green); font-weight:600; padding:10px 14px; border-radius:24px; margin:6px 0}
+.btn-outline{border:1px solid var(--green); color:var(--green); background:rgba(251,248,240,.5); font-weight:600; padding:10px 14px; border-radius:24px; margin:6px 0}
 .btn-outline:hover{background:rgba(188,108,74,.08)}
 .btn-outline:active{transform:scale(.97)}
 .btn-link{color:var(--green-dark); font-size:14px; margin-top:10px; display:block; width:100%; text-align:center}
@@ -70,7 +72,7 @@ body.dark .btn-google{background:linear-gradient(180deg,#333,#2a2a2a);color:#fff
 .logo.sm{width:34px; height:34px; font-size:20px; margin:0}
 .auth-hero h1{font-size:34px; letter-spacing:.5px}
 .tagline{opacity:.9; margin-top:6px; font-size:14px}
-.auth-card{background:linear-gradient(180deg,var(--card-hi),var(--card)); color:var(--text); margin:10px 16px 30px; padding:22px; border-radius:18px; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),var(--shadow)}
+.auth-card{background:linear-gradient(180deg,var(--glass-hi),var(--glass)); color:var(--text); margin:10px 16px 30px; padding:22px; border-radius:18px; border:1px solid var(--glass-border); box-shadow:inset 0 1px 0 rgba(255,255,255,.7),var(--shadow)}
 .auth-card h2{font-size:20px; margin-bottom:6px}
 .method-row{display:flex; gap:10px; margin:14px 0 4px}
 .method-btn{flex:1; padding:12px; border:2px solid var(--border); border-radius:12px; font-size:15px; font-weight:600}
@@ -95,17 +97,17 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
    or the phone's status icons sit on top of the logo/title — exactly
    what the user's screenshot showed. The bottom nav and composer
    already used env(safe-area-inset-bottom); the top was missed. */
-#app-header{background:linear-gradient(180deg,var(--header-hi),var(--header)); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 14px 12px; display:flex; justify-content:space-between; align-items:center; box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+#app-header{background:linear-gradient(180deg,rgba(84,64,47,.88),var(--header-glass)); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 14px 12px; display:flex; justify-content:space-between; align-items:center; backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); border-bottom:1px solid rgba(255,255,255,.08); box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 .brand{display:flex; align-items:center; gap:9px; font-size:21px; font-weight:700}
 .header-actions{display:flex; gap:2px; flex-shrink:0}
 .header-actions .icon-btn{flex:0 0 auto}
-#global-search{display:flex; gap:8px; padding:8px 12px; background:linear-gradient(180deg,var(--card-hi),var(--card)); border:1px solid var(--border); border-radius:999px; margin:10px 12px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
+#global-search{display:flex; gap:8px; padding:8px 12px; background:linear-gradient(180deg,var(--glass-hi),var(--glass)); border:1px solid var(--glass-border); border-radius:999px; margin:10px 12px 0; backdrop-filter:blur(10px) saturate(1.2); -webkit-backdrop-filter:blur(10px) saturate(1.2); box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
 .tab-page{flex:1; overflow-y:auto; position:relative; padding-bottom:8px}
 .folder-chips{display:flex; gap:8px; padding:10px 12px 4px; overflow-x:auto}
-.chip{padding:7px 14px; border-radius:18px; background:var(--card); border:1px solid var(--border); font-size:13.5px; white-space:nowrap; color:var(--text)}
+.chip{padding:7px 14px; border-radius:18px; background:var(--glass); border:1px solid var(--glass-border); font-size:13.5px; white-space:nowrap; color:var(--text)}
 .chip.active{background:linear-gradient(180deg,#D07A58,var(--green) 55%,#A85A3C); color:#fff; border-color:var(--green); box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 8px rgba(188,108,74,.35)}
 .chip:active{transform:scale(.94)}
-#bottom-nav{display:flex; background:var(--nav); border-top:1px solid var(--border); padding:4px 0 calc(6px + env(safe-area-inset-bottom)); box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
+#bottom-nav{display:flex; background:var(--nav-glass); border-top:1px solid var(--border); padding:4px 0 calc(6px + env(safe-area-inset-bottom)); backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
 .nav-btn{flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:18px; color:var(--muted); position:relative; padding:4px 0}
 .nav-btn span{font-size:11px}
 .nav-btn.active{color:var(--green); animation:navPop .25s ease}
@@ -116,8 +118,8 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
    rows. Each row is a rounded card with a soft shadow and a gap
    between cards; the list itself just stacks them. */
 .list{padding:10px 12px; display:flex; flex-direction:column; gap:10px}
-.row{display:flex; gap:12px; padding:12px 14px; align-items:center; cursor:pointer; background:linear-gradient(180deg,var(--card-hi),var(--card)); border-radius:18px; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
-.row:hover{background:var(--border)}
+.row{display:flex; gap:12px; padding:12px 14px; align-items:center; cursor:pointer; background:linear-gradient(180deg,var(--glass-hi),var(--glass)); border:1px solid var(--glass-border); border-radius:18px; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
+.row:hover{background:var(--glass-hi)}
 .row .body{flex:1; min-width:0}
 .row .top{display:flex; justify-content:space-between; gap:8px}
 .row .name{font-weight:600; font-size:15.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
@@ -129,18 +131,18 @@ body.dark .info-note{background:#0b3d2e; color:#d9fdd3}
 .pin{font-size:13px} .mute-ico{font-size:13px; color:var(--muted)}
 .section-title{padding:16px 14px 6px; font-size:14px; color:var(--green-dark)}
 body.dark .section-title{color:var(--green)}
-.archived-row{padding:12px 16px; color:var(--muted); font-size:14px; cursor:pointer; background:linear-gradient(180deg,var(--card-hi),var(--card)); border-radius:18px; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06); margin:0 12px}
+.archived-row{padding:12px 16px; color:var(--muted); font-size:14px; cursor:pointer; background:linear-gradient(180deg,var(--glass-hi),var(--glass)); border:1px solid var(--glass-border); border-radius:18px; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06); margin:0 12px}
 .fab{position:absolute; right:16px; bottom:18px; width:56px; height:56px; border-radius:50%; background:linear-gradient(180deg,#D07A58,var(--green) 55%,#A85A3C); color:#fff; font-size:24px; box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 16px rgba(188,108,74,.45)}
 .fab:hover{transform:scale(1.06)}
 .fab:active{transform:scale(.94)}
-.status-my{display:flex; gap:12px; padding:14px; align-items:center; background:linear-gradient(180deg,var(--card-hi),var(--card)); cursor:pointer; position:relative; border-radius:18px; margin:10px 12px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
+.status-my{display:flex; gap:12px; padding:14px; align-items:center; background:linear-gradient(180deg,var(--glass-hi),var(--glass)); border:1px solid var(--glass-border); cursor:pointer; position:relative; border-radius:18px; margin:10px 12px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
 .plus-badge{position:absolute; left:44px; bottom:12px; width:20px; height:20px; border-radius:50%; background:var(--green); color:#fff; font-size:14px; display:flex; align-items:center; justify-content:center; border:2px solid var(--card)}
 .status-ring{border:3px solid var(--green); padding:2px; border-radius:50%}
 .status-ring.viewed{border-color:var(--muted)}
 .call-actions{display:flex; flex-wrap:wrap; gap:8px; padding:14px}
 .call-actions .btn-primary{width:auto; margin:0; padding:10px 16px}
-.settings-profile{display:flex; gap:14px; padding:18px 14px; align-items:center; background:linear-gradient(180deg,var(--card-hi),var(--card)); cursor:pointer; border-radius:18px; margin:10px 12px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
-.settings-group{background:linear-gradient(180deg,var(--card-hi),var(--card)); margin:10px 12px 0; border-radius:18px; overflow:hidden; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
+.settings-profile{display:flex; gap:14px; padding:18px 14px; align-items:center; background:linear-gradient(180deg,var(--glass-hi),var(--glass)); border:1px solid var(--glass-border); cursor:pointer; border-radius:18px; margin:10px 12px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
+.settings-group{background:linear-gradient(180deg,var(--glass-hi),var(--glass)); margin:10px 12px 0; border-radius:18px; overflow:hidden; border:1px solid var(--glass-border); box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 1px 4px rgba(0,0,0,.06)}
 .settings-row{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:14px; border-bottom:1px solid var(--border); cursor:pointer}
 .settings-row:last-child{border-bottom:none}
 .settings-row .lbl{font-weight:600; font-size:15px}
@@ -154,13 +156,13 @@ body.dark .section-title{color:var(--green)}
 #chat-screen{background:var(--chat-bg)}
 #chat-screen:not(.hidden){animation:chatIn .28s cubic-bezier(.2,.8,.3,1)}
 @keyframes chatIn{from{transform:translateX(40px); opacity:0} to{transform:translateX(0); opacity:1}}
-#chat-header{background:linear-gradient(180deg,var(--header-hi),var(--header)); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; display:flex; align-items:center; gap:6px; box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+#chat-header{background:linear-gradient(180deg,rgba(84,64,47,.88),var(--header-glass)); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; display:flex; align-items:center; gap:6px; backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); border-bottom:1px solid rgba(255,255,255,.08); box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 .chat-head-info{flex:1; min-width:0; cursor:pointer}
 .chat-head-info b{display:block; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-#in-chat-search{display:flex; gap:8px; padding:8px 12px; background:linear-gradient(180deg,var(--card-hi),var(--card))}
+#in-chat-search{display:flex; gap:8px; padding:8px 12px; background:linear-gradient(180deg,var(--glass-hi),var(--glass)); backdrop-filter:blur(10px) saturate(1.2); -webkit-backdrop-filter:blur(10px) saturate(1.2)}
 .wallpaper-note{text-align:center; font-size:12px; color:var(--muted); padding:6px; background:var(--card)}
 .messages{flex:1; overflow-y:auto; padding:14px 12px 8px; display:flex; flex-direction:column; gap:3px}
-.day-chip{align-self:center; background:linear-gradient(180deg,var(--card-hi),var(--card)); color:var(--muted); font-size:12px; padding:5px 12px; border-radius:8px; margin:8px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),var(--shadow); animation:fadeIn .3s ease}
+.day-chip{align-self:center; background:linear-gradient(180deg,var(--glass-hi),var(--glass)); border:1px solid var(--glass-border); color:var(--muted); font-size:12px; padding:5px 12px; border-radius:8px; margin:8px 0; box-shadow:inset 0 1px 0 rgba(255,255,255,.7),var(--shadow); animation:fadeIn .3s ease}
 @keyframes fadeIn{from{opacity:0} to{opacity:1}}
 .msg{max-width:78%; padding:7px 10px 5px; border-radius:10px; position:relative; box-shadow:0 1px 1px rgba(0,0,0,.08); font-size:15px; line-height:1.35; word-break:break-word; cursor:pointer}
 /* A message that just arrived slides up into place. Only messages
@@ -168,8 +170,8 @@ body.dark .section-title{color:var(--green)}
    re-rendering the whole list on a tick update must NOT replay it. */
 .msg-new{animation:msgIn .3s cubic-bezier(.2,.9,.3,1.15)}
 @keyframes msgIn{from{opacity:0; transform:translateY(10px) scale(.96)} to{opacity:1; transform:translateY(0) scale(1)}}
-.msg.out{align-self:flex-end; background:linear-gradient(180deg,var(--bubble-out-hi),var(--bubble-out)); border-top-right-radius:2px; box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 1px 1px rgba(0,0,0,.08)}
-.msg.in{align-self:flex-start; background:linear-gradient(180deg,var(--bubble-in-hi),var(--bubble-in)); border-top-left-radius:2px; box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 1px 1px rgba(0,0,0,.08)}
+.msg.out{align-self:flex-end; background:linear-gradient(180deg,var(--bubble-out-top),var(--bubble-out-glass)); border:1px solid rgba(255,255,255,.35); border-top-right-radius:2px; box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 1px 1px rgba(0,0,0,.08)}
+.msg.in{align-self:flex-start; background:linear-gradient(180deg,var(--bubble-in-top),var(--bubble-in-glass)); border:1px solid var(--glass-border); border-top-left-radius:2px; box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 1px 1px rgba(0,0,0,.08)}
 .msg .sender{font-size:12.5px; font-weight:700; margin-bottom:2px}
 .msg .meta{float:right; font-size:11px; color:var(--muted); margin:6px 0 0 8px}
 .msg .ticks{color:var(--blue)}
@@ -188,11 +190,11 @@ body.dark .section-title{color:var(--green)}
 .typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
 @keyframes typingBounce{0%,60%,100%{transform:translateY(0); opacity:.35} 30%{transform:translateY(-4px); opacity:1}}
 .smart-replies{display:flex; gap:8px; padding:6px 10px; overflow-x:auto; background:var(--chat-bg)}
-.smart-replies button{border:1px solid var(--green); color:var(--green-dark); border-radius:16px; padding:6px 12px; font-size:13px; white-space:nowrap; background:var(--card)}
+.smart-replies button{border:1px solid var(--green); color:var(--green-dark); border-radius:16px; padding:6px 12px; font-size:13px; white-space:nowrap; background:var(--glass)}
 body.dark .smart-replies button{color:var(--green)}
-#composer{display:flex; gap:4px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--card)}
+#composer{display:flex; gap:4px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:linear-gradient(180deg,var(--glass-hi),var(--glass)); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border-top:1px solid var(--glass-border)}
 #composer .icon-btn{color:var(--muted)}
-#msg-input{flex:1; border-radius:22px; background:var(--bg)}
+#msg-input{flex:1; border-radius:22px; background:var(--glass); border:1px solid var(--glass-border)}
 .send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:linear-gradient(180deg,#D07A58,var(--green) 55%,#A85A3C); color:#fff; font-size:18px; flex-shrink:0; box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 3px 10px rgba(188,108,74,.4)}
 .send-btn:hover,.mic-btn:hover{transform:scale(1.06)}
 .send-btn:active,.mic-btn:active{transform:scale(.9)}
@@ -213,7 +215,7 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 
 /* Modal / overlays */
 .modal{position:absolute; inset:0; background:rgba(0,0,0,.5); display:flex; align-items:flex-end; justify-content:center; z-index:50}
-.modal-card{background:var(--card); width:100%; max-width:480px; max-height:82%; overflow-y:auto; border-radius:18px 18px 0 0; padding:20px}
+.modal-card{background:linear-gradient(180deg,var(--glass-hi),var(--glass)); backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3); border:1px solid var(--glass-border); border-bottom:none; width:100%; max-width:480px; max-height:82%; overflow-y:auto; border-radius:18px 18px 0 0; padding:20px}
 .modal-in{animation:modalIn .28s cubic-bezier(.2,.8,.3,1)}
 @keyframes modalIn{from{transform:translateY(24px); opacity:0} to{transform:translateY(0); opacity:1}}
 .modal-card h3{margin-bottom:10px; font-size:18px}
@@ -398,7 +400,7 @@ body.dark .mode-badge.real{background:#0b3d2e;color:#7be0b8}
    by its dark header, minimise it to a round bubble, close it to
    dismiss. It sits above the modal (z-index 50) and the call
    screen (60), below the toast (99). */
-#float-window{position:absolute; right:12px; bottom:76px; width:min(340px,86vw); height:min(430px,62vh); background:linear-gradient(180deg,var(--card-hi),var(--card)); border:1px solid var(--border); border-radius:20px; box-shadow:0 18px 44px rgba(67,48,42,.28); z-index:70; display:flex; flex-direction:column; overflow:hidden; animation:floatIn .3s cubic-bezier(.2,.9,.3,1.15)}
+#float-window{position:absolute; right:12px; bottom:76px; width:min(340px,86vw); height:min(430px,62vh); background:linear-gradient(180deg,var(--glass-hi),var(--glass)); border:1px solid var(--glass-border); border-radius:20px; backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3); box-shadow:0 18px 44px rgba(67,48,42,.28); z-index:70; display:flex; flex-direction:column; overflow:hidden; animation:floatIn .3s cubic-bezier(.2,.9,.3,1.15)}
 @keyframes floatIn{from{opacity:0; transform:translateY(14px) scale(.96)} to{opacity:1; transform:translateY(0) scale(1)}}
 #float-header{display:flex; align-items:center; gap:8px; padding:10px 12px; background:linear-gradient(180deg,var(--header-hi),var(--green-dark)); color:#F1EBDD; cursor:grab; user-select:none; touch-action:none; box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 #float-header:active{cursor:grabbing}
@@ -406,6 +408,15 @@ body.dark .mode-badge.real{background:#0b3d2e;color:#7be0b8}
 #float-title{flex:1; font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 #float-header .icon-btn{color:#F1EBDD; font-size:18px; padding:4px 6px}
 #float-messages{flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:3px; background:var(--chat-bg)}
-#float-composer{display:flex; gap:6px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:linear-gradient(180deg,var(--card-hi),var(--card))}
-#float-input{flex:1; border-radius:22px; background:var(--bg)}
+#float-composer{display:flex; gap:6px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:linear-gradient(180deg,var(--glass-hi),var(--glass)); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border-top:1px solid var(--glass-border)}
+#float-input{flex:1; border-radius:22px; background:var(--glass); border:1px solid var(--glass-border)}
 #float-bubble{position:absolute; right:16px; bottom:76px; width:58px; height:58px; border-radius:50%; background:linear-gradient(180deg,var(--header-hi),var(--green-dark)); color:#F1EBDD; font-size:22px; font-weight:700; z-index:70; box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 10px 24px rgba(67,48,42,.35); display:flex; align-items:center; justify-content:center}
+
+/* Older or low-power devices, or an OS that asks for less
+   transparency: the glass turns solid and the blur switches off,
+   so text stays crisp and nothing is taxed. */
+@media (prefers-reduced-transparency:reduce){
+  :root{--glass:#FBF8F0; --glass-hi:#FFFDF8; --header-glass:#43302A; --nav-glass:#FBF8F0; --bubble-out-glass:#EBC9AF; --bubble-in-glass:#FDFBF6; --bubble-out-top:#F2D3B8; --bubble-in-top:#FFFFFF}
+  body.dark{--glass:#111b21; --glass-hi:#1A2630; --header-glass:#1f2c34; --nav-glass:#111b21; --bubble-out-glass:#005c4b; --bubble-in-glass:#202c33; --bubble-out-top:#0B6B58; --bubble-in-top:#2A3B44}
+  #app-header,#chat-header,#bottom-nav,#composer,#float-composer,.modal-card,#float-window,#global-search,#in-chat-search{backdrop-filter:none; -webkit-backdrop-filter:none}
+}

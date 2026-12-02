@@ -2412,14 +2412,16 @@ test('flat vector glossy finish', () => {
   assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\);[^}]*inset 0 1px 0 rgba\(255,255,255,\.35\)/);
   assert.match(css, /\.fab\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
   assert.match(css, /\.send-btn,\.mic-btn\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
-  // Cards and headers: light gradient + inset top light.
-  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg,var\(--card-hi\),var\(--card\)\)/);
-  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg,var\(--card-hi\),var\(--card\)\)/);
-  assert.match(css, /#app-header\{background:linear-gradient\(180deg,var\(--header-hi\),var\(--header\)\)/);
-  assert.match(css, /#chat-header\{background:linear-gradient\(180deg,var\(--header-hi\),var\(--header\)\)/);
-  // Chat bubbles: lighter top stop, inset highlight.
-  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg,var\(--bubble-out-hi\),var\(--bubble-out\)\)/);
-  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg,var\(--bubble-in-hi\),var\(--bubble-in\)\)/);
+  // Cards and headers: light gradient + inset top light — now the
+  // translucent glass gradient, same top-lit finish.
+  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg,var\(--glass-hi\),var\(--glass\)\)/);
+  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg,var\(--glass-hi\),var\(--glass\)\)/);
+  assert.match(css, /#app-header\{background:linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
+  assert.match(css, /#chat-header\{background:linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
+  // Chat bubbles: lighter top stop, inset highlight — now the
+  // translucent glass gradient, same top-lit finish.
+  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg,var\(--bubble-out-top\),var\(--bubble-out-glass\)\)/);
+  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg,var\(--bubble-in-top\),var\(--bubble-in-glass\)\)/);
   // The vector motif itself is glossy: a diagonal sheen on the
   // split circle, a top-lit dome.
   assert.match(css, /\.va-split\{[^}]*linear-gradient\(135deg,rgba\(255,255,255,\.28\)/);
@@ -2449,4 +2451,41 @@ test('profile sync: an identity-less doc is not a finished profile', () => {
   // 4. A person with no known name is "Ksri user", never "Chat".
   assert.match(appJs, /var name = p\.displayName \|\| p\.phone \|\| p\.email \|\| 'Ksri user';/);
   assert.ok(appJs.indexOf("|| 'Chat'") === -1, 'no Chat fallback for a person');
+});
+
+test('transparent glass UI: semi-transparent surfaces, backdrop blur, thin borders', () => {
+  // Same poster palette and glossy finish, but the surfaces are
+  // frosted glass: translucent rgba fills, backdrop blur on the
+  // fixed surfaces, thin translucent borders, soft elevation.
+  assert.match(css, /--glass:rgba\(251,248,240,\.72\)/);
+  assert.match(css, /--glass-hi:rgba\(255,253,248,\.85\)/);
+  assert.match(css, /--glass-border:rgba\(67,48,42,\.12\)/);
+  assert.match(css, /--header-glass:rgba\(67,48,42,\.82\)/);
+  assert.match(css, /--nav-glass:rgba\(251,248,240,\.78\)/);
+  // Dark mode has its own glass tokens.
+  assert.match(css, /--glass:rgba\(17,27,33,\.72\)/);
+  assert.match(css, /--header-glass:rgba\(31,44,52,\.82\)/);
+  // Blur lives on the fixed surfaces only — headers, nav, composer,
+  // modal, floating window, search — never on every bubble or row,
+  // which would tax older phones.
+  assert.match(css, /#app-header\{[^}]*backdrop-filter:blur\(14px\) saturate\(1\.3\)/);
+  assert.match(css, /#chat-header\{[^}]*backdrop-filter:blur\(14px\) saturate\(1\.3\)/);
+  assert.match(css, /#bottom-nav\{[^}]*backdrop-filter:blur\(14px\) saturate\(1\.3\)/);
+  assert.match(css, /#composer\{[^}]*backdrop-filter:blur\(12px\) saturate\(1\.2\)/);
+  assert.match(css, /\.modal-card\{[^}]*backdrop-filter:blur\(16px\) saturate\(1\.3\)/);
+  assert.match(css, /#float-window\{[^}]*backdrop-filter:blur\(16px\) saturate\(1\.3\)/);
+  // Cards and bubbles are translucent with a thin light edge, no blur.
+  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg,var\(--glass-hi\),var\(--glass\)\)/);
+  assert.match(css, /\.row\{[^}]*border:1px solid var\(--glass-border\)/);
+  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg,var\(--glass-hi\),var\(--glass\)\)/);
+  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg,var\(--bubble-out-top\),var\(--bubble-out-glass\)\)/);
+  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg,var\(--bubble-in-top\),var\(--bubble-in-glass\)\)/);
+  assert.ok(!/\.msg\.(out|in)\{[^}]*backdrop-filter/.test(css), 'bubbles carry no backdrop blur');
+  // Reduced transparency: glass turns solid, blur switches off.
+  assert.match(css, /@media \(prefers-reduced-transparency:reduce\)/);
+  assert.match(css, /--glass:#FBF8F0/);
+  // The palette and the gloss are unchanged.
+  assert.match(css, /--green:#BC6C4A/);
+  assert.match(css, /--bg:#F1EBDD/);
+  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
 });
