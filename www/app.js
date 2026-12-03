@@ -52,6 +52,70 @@ var WALLPAPERS = [
 /* ---------- helpers ---------- */
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+/* ---------- CLICKABLE LINKS IN MESSAGES ----------
+   linkifyHtml turns URLs in ALREADY-ESCAPED text into tappable links.
+   Escape FIRST, then linkify — linkifying raw text would let a
+   message smuggle markup through a URL. Only http://, https:// and
+   www. are linked (www. gets https://); javascript:, data: and every
+   other scheme stay plain text, so a crafted message can never run
+   code from a tap. A trailing . , ; : ! ? or unmatched ) is sentence
+   punctuation, not part of the URL, and stays outside the link. */
+function linkifyHtml(escaped) {
+  return String(escaped || '').replace(/(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi, function (url) {
+    var tail = '';
+    while (/[.,;:!?)]$/.test(url) && !(url.charAt(url.length - 1) === ')' && url.indexOf('(') !== -1)) {
+      tail = url.charAt(url.length - 1) + tail;
+      url = url.slice(0, -1);
+    }
+    if (!url) return tail;
+    var href = /^https?:\/\//i.test(url) ? url : 'https://' + url;
+    /* The tap never navigates the app's own WebView (that would lose
+       the app): openExternalLink opens the system browser, or a
+       copy modal where no browser plugin exists. this.href reads the
+       resolved URL back, so no quote-escaping of the URL is needed. */
+    return '<a class="msg-link" href="' + href + '" onclick="event.stopPropagation();return openExternalLink(this.href,event)">' + url + '</a>' + tail;
+  });
+}
+/* Open a link from a message in the SYSTEM browser, never inside the
+   app's WebView (a plain href tap would navigate Ksri away and the
+   user would lose the app). @capacitor/browser opens a system
+   browser tab on the installed app (and a new tab on the web); with
+   no plugin at all, a modal shows the URL with a Copy button. */
+var browserPluginCache = null;
+function getBrowserPlugin() {
+  if (browserPluginCache) return browserPluginCache;
+  var p = getCapacitorPlugin('Browser');
+  if (p) browserPluginCache = p;
+  return p;
+}
+function openExternalLink(url, ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  var safe = String(url || '');
+  if (!/^https?:\/\//i.test(safe)) { toast('That link cannot be opened.'); return false; }
+  var plugin = getBrowserPlugin();
+  if (plugin && plugin.open) {
+    try {
+      var r = plugin.open({ url: safe });
+      if (r && r.catch) r.catch(function () { offerLinkFallback(safe); });
+      return false;
+    } catch (e) { /* fall through to the modal */ }
+  }
+  if (!isNativeApp() && typeof window !== 'undefined' && window.open) {
+    try { window.open(safe, '_blank', 'noopener'); return false; } catch (e) { /* fall through */ }
+  }
+  offerLinkFallback(safe);
+  return false;
+}
+function offerLinkFallback(url) {
+  openModal('<h3>' + ic('link') + ' Open link</h3><p class="small" style="word-break:break-all">' + esc(url) + '</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="copyLinkText(\'' + esc(url).replace(/'/g, "\\'") + '\')">Copy link</button></div>');
+}
+function copyLinkText(url) {
+  if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast('Link copied'); });
+  else toast('Link: ' + url);
+  closeModal();
+}
 /* ---------- ICONS: one line-icon set (liquid glass) ----------
    Every UI button uses the same inline-SVG line icons (1.75px
    stroke, currentColor) from a single <svg> sprite in index.html —
@@ -949,16 +1013,16 @@ function messageHtml(chat, m, isNew) {
   else if (m.type === 'image') {
     var imgSrc = safeMediaSrc(m.dataUrl, 'image');
     body = imgSrc
-      ? '<img class="attached" src="' + imgSrc + '" alt="photo">' + esc(m.text || '') +
+      ? '<img class="attached" src="' + imgSrc + '" alt="photo">' + linkifyHtml(esc(m.text || '')) +
         '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedPhoto(\'' + m.id + '\')">' + ic('download') + ' Save photo</button>'
-      : ic('image') + ' Photo unavailable' + esc(m.text || '');
+      : ic('image') + ' Photo unavailable' + linkifyHtml(esc(m.text || ''));
   }
   else if (m.type === 'video') {
     var videoSrc = safeMediaSrc(m.dataUrl, 'video') || safeFileUrl(m.fileUrl);
     body = videoSrc
-      ? '<video class="attached-video" controls preload="metadata" src="' + videoSrc + '"></video>' + esc(m.text || '') +
+      ? '<video class="attached-video" controls preload="metadata" src="' + videoSrc + '"></video>' + linkifyHtml(esc(m.text || '')) +
         '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">' + ic('download') + ' Save video</button>'
-      : ic('video') + ' Video unavailable' + esc(m.text || '');
+      : ic('video') + ' Video unavailable' + linkifyHtml(esc(m.text || ''));
   }
   else if (m.type === 'file') {
     var icon = FILE_ICONS[m.fileKind] || ic('file');
@@ -980,7 +1044,7 @@ function messageHtml(chat, m, isNew) {
     if (!open && !m.dataUrl && !m.fileUrl) open = '<span class="muted tiny">File unavailable</span>';
     body = '<div class="file-card"><span class="file-ic">' + icon + '</span> <b>' + fname + '</b> <span class="muted tiny">' + esc(fsize) + '</span>' + open +
       '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">' + ic('download') + ' Save file</button>' +
-      (m._autoSaved ? '<span class="tiny muted"> ✓ Saved to Ksri folder</span>' : '') + '</div>' + esc(m.text || '');
+      (m._autoSaved ? '<span class="tiny muted"> ✓ Saved to Ksri folder</span>' : '') + '</div>' + linkifyHtml(esc(m.text || ''));
   }
   else if (m.type === 'voice') {
     var audioSrc = safeMediaSrc(m.dataUrl, 'audio');
@@ -997,7 +1061,7 @@ function messageHtml(chat, m, isNew) {
       : ic('mic') + ' Voice message unavailable';
   }
   else if (m.type === 'poll') body = pollHtml(chat, m);
-  else body = esc(m.text);
+  else body = linkifyHtml(esc(m.text));
   if (m.translated) body += '<div class="translated">' + ic('globe') + ' ' + esc(LANG_NAMES[m.translated.lang]) + ': ' + esc(m.translated.text) + '</div>';
   if (m.edited && !m.deleted) body += ' <span class="muted tiny">(edited)</span>';
   var reacts = '';
@@ -2792,6 +2856,10 @@ function startCall(name, type, opts) {
   if (firebaseReady && realMode && chat && chat.real && chat.isGroup && !opts.demo) {
     if (realGroupMembers(chat).length >= 1) { startRealGroupCall(chat, type); return; }
   }
+  /* Remember the chat for the in-call Chat button (real calls carry
+     their chatId on the call object; the simulated screen has only
+     this local). */
+  demoCallChatId = chat ? chat.id : null;
   var color = chat ? chat.color : '#BC6C4A';
   var isGroup = !!(chat && chat.isGroup) || name.indexOf('Project Team') !== -1 || opts.group;
   callSeconds = 0;
@@ -2813,6 +2881,7 @@ function startCall(name, type, opts) {
     '<button class="call-ctrl" onclick="toggleCallVideo(this)">' + ic('video') + '<small>Video</small></button>' +
     (type === 'video' ? '<button class="call-ctrl" onclick="flipDemoCallCamera(this)">' + ic('flip') + '<small>Flip</small></button>' : '') +
     (state.settings.screenShare ? '<button class="call-ctrl" id="share-ctrl" onclick="toggleScreenShare()">' + ic('screen') + '<small>Share</small></button>' : '') +
+    (chat ? '<button class="call-ctrl" onclick="openInCallChat()">' + ic('chat') + '<small>Chat</small></button>' : '') +
     '<button class="call-ctrl end" onclick="endCall(\'' + esc(name).replace(/'/g, "\\'") + '\',\'' + type + '\')">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.add('ringing');
@@ -3077,6 +3146,37 @@ function setupBackButton() {
 var floatChatId = null;
 var floatDrag = null;
 var floatPos = { left: null, top: null };
+/* Simulated (demo) calls have no realCall/realGroupCall object — the
+   chat startCall() resolved is remembered here so the Chat button on
+   the demo dock can open it. Set when the simulated screen is built,
+   cleared when it ends. */
+var demoCallChatId = null;
+/* ---------- CHAT DURING A CALL ----------
+   The floating window already sits ABOVE the call screen (z-index 70
+   vs 60), so opening it for the current call's chat leaves the call
+   screen — and its video elements — exactly where they were, playing
+   underneath. Closing or minimising the window reveals the call
+   again, still connected. This function never ends a call and never
+   touches a media track: it only resolves the chat and opens the
+   window. 1:1 -> the DM chat with the peer (chatId, or the DM found
+   by peerUid for a callee whose chat arrived after the call started);
+   group -> the group chat; demo -> the chat startCall resolved. */
+function openInCallChat() {
+  var chatId = null;
+  if (realCall) {
+    chatId = realCall.chatId;
+    if (!chatId && realCall.peerUid) {
+      var dm = state.chats.find(function (c) { return c.otherUid === realCall.peerUid; });
+      if (dm) chatId = dm.id;
+    }
+  } else if (realGroupCall) {
+    chatId = realGroupCall.chatId;
+  } else {
+    chatId = demoCallChatId;
+  }
+  if (!chatId || !getChat(chatId)) { toast('No chat for this call.'); return; }
+  openFloatingChat(chatId);
+}
 function openFloatingChat(chatId) {
   var chat = getChat(chatId); if (!chat) return;
   floatChatId = chatId;
@@ -3296,6 +3396,7 @@ function endCall(name, type) {
   /* A real group call ends through endGroupCall (host ends for all). */
   if (realGroupCall) { endGroupCall(); return; }
   stopScreenShare(true);
+  demoCallChatId = null;
   clearInterval(callTimerInt);
   $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = '';
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
@@ -3807,6 +3908,7 @@ function showRealCallScreen(call, statusText) {
     (isVideo ? '<button class="call-ctrl" id="real-video-btn" onclick="toggleRealCallVideo(this)">' + ic('video') + '<small>Video</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="real-flip-btn" onclick="flipRealCallCamera()">' + ic('flip') + '<small>Flip</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="real-share-btn" onclick="toggleRealCallScreenShare()">' + ic('screen') + '<small>Share</small></button>' : '') +
+    '<button class="call-ctrl" id="real-chat-btn" onclick="openInCallChat()">' + ic('chat') + '<small>Chat</small></button>' +
     '<button class="call-ctrl end" onclick="endRealCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   if (isVideo) cs.classList.add('video-on'); else cs.classList.remove('video-on');
   if ((statusText || '') === 'Connected') cs.classList.remove('ringing'); else cs.classList.add('ringing');
@@ -4488,6 +4590,7 @@ function showGroupCallScreen() {
     '<button class="call-ctrl" id="group-mute-btn" onclick="toggleGroupCallMute(this)">' + ic('mic-off') + '<small>Mute</small></button>' +
     (isVideo ? '<button class="call-ctrl" id="group-video-btn" onclick="toggleGroupCallVideo(this)">' + ic('video') + '<small>Video</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="group-flip-btn" onclick="flipGroupCallCamera()">' + ic('flip') + '<small>Flip</small></button>' : '') +
+    '<button class="call-ctrl" id="group-chat-btn" onclick="openInCallChat()">' + ic('chat') + '<small>Chat</small></button>' +
     '<button class="call-ctrl end" onclick="endGroupCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.remove('ringing');
@@ -6399,6 +6502,7 @@ try {
     insertEmoji: insertEmoji,
     joinGroupCall: joinGroupCall,
     ksriConfirmYes: ksriConfirmYes,
+    linkifyHtml: linkifyHtml,
     lockAllChats: lockAllChats,
     logout: logout,
     markRead: markRead,
@@ -6425,6 +6529,8 @@ try {
     openChatMenuFor: openChatMenuFor,
     openDisappearing: openDisappearing,
     openEventCreator: openEventCreator,
+    openExternalLink: openExternalLink,
+    openInCallChat: openInCallChat,
     openInChatSearch: openInChatSearch,
     openMessageMenu: openMessageMenu,
     openMyStatus: openMyStatus,

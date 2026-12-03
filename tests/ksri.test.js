@@ -2343,12 +2343,12 @@ test('video calling look: full-bleed video, glass dock, ringing avatar', () => {
   assert.match(css, /\.call-video-local\{position:absolute; right:16px; bottom:134px;/);
   // Controls live in a frosted-glass dock; End is bigger and glows.
   assert.match(css, /\.call-controls\{[^}]*backdrop-filter:blur\(12px\)/);
-  assert.match(css, /\.call-ctrl\.end\{width:68px; height:68px; background:#ea4335;/);
+  assert.match(css, /\.call-ctrl\.end\{width:62px; height:62px; background:#ea4335;/);
   // Group tiles: rounded, shadowed, name and state as dark pills.
   assert.match(css, /\.participant-tile\{[^}]*border-radius:16px/);
   assert.match(css, /\.group-tile-name\{[^}]*background:rgba\(0,0,0,\.5\)/);
-  // Narrow phones: the five-button dock still fits.
-  assert.match(css, /@media \(max-width:480px\)\{[\s\S]*?\.call-ctrl\{width:54px;/);
+  // Narrow phones: the six-button dock (with Chat) still fits.
+  assert.match(css, /@media \(max-width:480px\)\{[\s\S]*?\.call-ctrl\{width:44px;/);
   // Wiring: the screen gets video-on/ringing, and the pulse stops
   // when the call connects.
   assert.match(appJs, /if \(isVideo\) cs\.classList\.add\('video-on'\); else cs\.classList\.remove\('video-on'\)/);
@@ -2736,4 +2736,82 @@ test('profile photo: edit-profile modal has the picker, save writes the photo + 
   assert.match(appJs, /c\.photo = canSeePhoto\(uid, p\) \? p\.avatarPhoto : null;/);
   assert.match(appJs, /avatarHtml\(c\.color, c\.name, c\.photo/);
   assert.match(appJs, /setAvatarEl\(\$\(id\), state\.user\.color, state\.user\.name, state\.user\.photo\)/);
+});
+
+test('hyperlinks in messages: URLs become tappable links, other schemes stay plain', () => {
+  const ctx = loadAppVm();
+  const linked = ctx.linkifyHtml(ctx.esc('docs at https://example.com/guide and www.test.org here'));
+  assert.match(linked, /<a class="msg-link" href="https:\/\/example\.com\/guide"/);
+  assert.match(linked, /href="https:\/\/www\.test\.org"/);
+  assert.match(linked, />https:\/\/example\.com\/guide<\/a>/);
+  // The tap never navigates the WebView — it goes through openExternalLink.
+  assert.match(linked, /onclick="event\.stopPropagation\(\);return openExternalLink\(this\.href,event\)"/);
+  // Trailing punctuation is sentence punctuation, not part of the URL.
+  assert.equal(
+    ctx.linkifyHtml(ctx.esc('see https://example.com/page.')),
+    'see <a class="msg-link" href="https://example.com/page" onclick="event.stopPropagation();return openExternalLink(this.href,event)">https://example.com/page</a>.');
+  // javascript: and data: are never linked.
+  assert.doesNotMatch(ctx.linkifyHtml(ctx.esc('run javascript:alert(1) now')), /<a /);
+  assert.doesNotMatch(ctx.linkifyHtml(ctx.esc('img data:text/html,<b>x</b>')), /<a /);
+  // HTML in a message stays escaped — linkifying never un-escapes it.
+  const evil = ctx.linkifyHtml(ctx.esc('<script>alert(1)</script> https://example.com'));
+  assert.doesNotMatch(evil, /<script>/);
+  assert.match(evil, /&lt;script&gt;/);
+  assert.match(evil, /href="https:\/\/example\.com"/);
+  // Plain text with no URL is unchanged.
+  assert.equal(ctx.linkifyHtml(ctx.esc('hello there')), 'hello there');
+  // Links are styled (underlined, wrapping) in both themes.
+  assert.match(css, /\.msg a\{color:inherit; text-decoration:underline/);
+});
+
+test('opening a link: system browser when the plugin exists, copy modal otherwise', () => {
+  // @capacitor/browser is the opener — it ships via npm ci + cap sync.
+  assert.ok(pkg.dependencies['@capacitor/browser'], '@capacitor/browser should be a dependency');
+  assert.match(pkg.dependencies['@capacitor/browser'], /8\./);
+  assert.match(appJs, /getCapacitorPlugin\('Browser'\)/);
+  assert.match(appJs, /plugin\.open\(\{ url: safe \}\)/);
+  // With the Browser plugin: it opens, no modal, no WebView navigation.
+  const ctx = loadAppVm();
+  const opened = [];
+  ctx.window.Capacitor = { Plugins: { Browser: { open: (o) => { opened.push(o.url); return Promise.resolve(); } } } };
+  assert.equal(ctx.openExternalLink('https://example.com/page', { preventDefault: () => {} }), false);
+  assert.deepEqual(opened, ['https://example.com/page']);
+  assert.equal(ctx.document.getElementById('modal-card').innerHTML, '');
+  // Without the plugin: a modal shows the URL with a Copy button.
+  const ctx2 = loadAppVm();
+  assert.equal(ctx2.openExternalLink('https://example.com/page', { preventDefault: () => {} }), false);
+  assert.match(ctx2.document.getElementById('modal-card').innerHTML, /https:\/\/example\.com\/page/);
+  assert.match(ctx2.document.getElementById('modal-card').innerHTML, /Copy link/);
+  // A non-http(s) URL is refused, never opened, never shown.
+  const ctx3 = loadAppVm();
+  assert.equal(ctx3.openExternalLink('javascript:alert(1)', { preventDefault: () => {} }), false);
+  assert.equal(ctx3.document.getElementById('modal-card').innerHTML, '');
+});
+
+test('in-call chat: Chat button on all three call screens, opening it never ends the call', () => {
+  // The Chat button is in the dock of the demo, real 1:1 and real group screens.
+  const docks = appJs.match(/onclick="openInCallChat\(\)"/g) || [];
+  assert.equal(docks.length, 3);
+  assert.match(indexHtml, /id="i-chat"/);
+  assert.match(appJs, /function openInCallChat\(\)/);
+  // The chat is resolved from the live call object — never guessed.
+  assert.match(appJs, /chatId = realCall\.chatId/);
+  assert.match(appJs, /chatId = realGroupCall\.chatId/);
+  assert.match(appJs, /chatId = demoCallChatId/);
+  // The opener must never end the call or stop a track: no end-call
+  // function and no track stop inside openInCallChat.
+  const body = appJs.slice(appJs.indexOf('function openInCallChat()'), appJs.indexOf('function openFloatingChat('));
+  assert.doesNotMatch(body, /endRealCall|endGroupCall|endCall|closeChat|\.stop\(\)/);
+  assert.match(body, /openFloatingChat\(chatId\)/);
+  // The floating window sits above the call screen, so opening chat
+  // never hides or destroys the call's video elements.
+  assert.match(css, /#float-window\{[^}]*z-index:70/);
+  assert.match(css, /\.call-screen\{[^}]*z-index:60/);
+  // Back closes the floating window first, returning to the call.
+  const ctx = loadAppVm();
+  ctx.closeModal(); // the stub DOM starts with the modal un-hidden
+  ctx.floatChatId = 'c-rahul';
+  ctx.handleBackButton();
+  assert.equal(ctx.floatChatId, null);
+  assert.ok(ctx.document.getElementById('float-window')._cls.has('hidden'));
 });

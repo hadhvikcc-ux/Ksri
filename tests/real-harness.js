@@ -754,6 +754,37 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('accept answers with an SDP answer', calls.some((c) => c[0] === 'answerCall' && c[1] === 'call_9' && c[2] === 'answer'));
   check('accepted call connected', ctx.realCall && ctx.realCall.connected === true);
   check('accepted call stays silent (no ringback for the callee)', ctx.ringtoneKind === null);
+  // ---- In-call chat: the floating window over the live call ----
+  // The Chat button is on the real 1:1 dock.
+  check('real 1:1 call dock has a Chat button', (els['call-screen'].innerHTML || '').indexOf('openInCallChat()') !== -1);
+  ctx.openInCallChat();
+  await sleep(10);
+  check('in-call chat opens the floating window for the call chat', !els['float-window']._cls.has('hidden') && ctx.floatChatId === 'dm_u1_u2');
+  check('in-call chat shows the live messages', (els['float-messages'].innerHTML || '').indexOf('Hey from Friend') !== -1);
+  check('opening the chat does not end the call', ctx.realCall !== null && ctx.realCall.connected === true && !els['call-screen']._cls.has('hidden') && ctx.realCall.pc.closed !== true);
+  // A message from the other side arrives mid-call and appears live.
+  ctx.getChat('dm_u1_u2').messages.push({ id: 'm-call', from: 'u2', text: 'can you hear me?', time: Date.now(), ticks: 2 });
+  ctx.renderFloatMessages();
+  check('new message appears live in the in-call chat', (els['float-messages'].innerHTML || '').indexOf('can you hear me?') !== -1);
+  // Send from the panel: a real chat goes through Firestore, call stays up.
+  els['float-input'].value = 'yes, loud and clear';
+  ctx.sendFloatMessage();
+  await sleep(10);
+  check('sending from the in-call chat uses Firestore', calls.some((c) => c[0] === 'sendChatMessage' && c[1] === 'dm_u1_u2' && c[2] === 'yes, loud and clear'));
+  check('sending from the chat does not stop the call', ctx.realCall !== null && ctx.realCall.pc.closed !== true);
+  // A URL in a message renders as a tappable link (float + chat screen).
+  ctx.getChat('dm_u1_u2').messages.push({ id: 'm-url', from: 'u2', text: 'docs at https://example.com/guide', time: Date.now(), ticks: 2 });
+  ctx.renderFloatMessages();
+  check('URL in a message renders as a link in the in-call chat', (els['float-messages'].innerHTML || '').indexOf('href="https://example.com/guide"') !== -1);
+  const savedCurrent = ctx.currentChatId;
+  ctx.currentChatId = 'dm_u1_u2';
+  ctx.renderMessages();
+  check('URL in a message renders as a link on the chat screen', (els['messages'].innerHTML || '').indexOf('href="https://example.com/guide"') !== -1);
+  ctx.currentChatId = savedCurrent;
+  // Close the chat: the call screen is back, call still connected, timer alive.
+  ctx.closeFloatingChat();
+  check('closing the chat shows the call screen again', !els['call-screen']._cls.has('hidden') && ctx.realCall !== null && ctx.realCall.connected === true);
+  check('call timer still running after switching back', !!els['call-timer'] && !!ctx.callTimerInt);
   ctx.endRealCall();
   await sleep(10);
   check('accepted call ended cleanly', ctx.realCall === null);

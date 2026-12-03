@@ -245,6 +245,23 @@ check('demo flip shows the back camera preview', els['demo-video-preview'] && (e
 check('demo flip toasts Back camera', els['toast'] && (els['toast'].textContent || '').indexOf('Back camera') !== -1);
 ctx.flipDemoCallCamera();
 check('demo flip back shows the front preview', els['demo-video-preview'] && (els['demo-video-preview'].innerHTML || '').indexOf('Your video preview') !== -1);
+// In-call chat on the demo call: Chat button opens the floating
+// window for the call's chat, the call keeps going underneath, and
+// closing the window returns to the call.
+check('demo call screen has a Chat button', (els['call-screen'].innerHTML || '').indexOf('openInCallChat()') !== -1);
+ctx.openInCallChat();
+check('demo in-call chat opens the floating window', !els['float-window']._cls.has('hidden') && ctx.floatChatId === 'c-rahul');
+check('demo in-call chat does not end the call', !els['call-screen']._cls.has('hidden'));
+els['float-input'].value = 'talking while calling';
+ctx.sendFloatMessage();
+check('demo in-call chat sends locally', ctx.getChat('c-rahul').messages.some((m) => m.text === 'talking while calling'));
+check('demo in-call chat shows the sent message', (els['float-messages'].innerHTML || '').indexOf('talking while calling') !== -1);
+// A URL in a demo message renders as a tappable link.
+ctx.getChat('c-rahul').messages.push({ id: 'm-demo-url', from: 'u2', text: 'see https://example.com/demo', time: Date.now(), ticks: 2 });
+ctx.renderFloatMessages();
+check('demo message URL renders as a link', (els['float-messages'].innerHTML || '').indexOf('href="https://example.com/demo"') !== -1);
+ctx.closeFloatingChat();
+check('closing demo in-call chat shows the call again', !els['call-screen']._cls.has('hidden'));
 ctx.endCall('Rahul Sharma', 'video');
 
 // Ringtone off: the prompt still shows, but nothing rings.
