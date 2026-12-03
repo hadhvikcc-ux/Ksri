@@ -99,6 +99,47 @@ function uid() { return 'm' + Date.now().toString(36) + Math.random().toString(3
 function nowTime(d) { var t = d ? new Date(d) : new Date(); var h = t.getHours(), m = ('0' + t.getMinutes()).slice(-2); var ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return h + ':' + m + ' ' + ap; }
 function todayLabel(ts) { var d = new Date(ts), n = new Date(); if (d.toDateString() === n.toDateString()) return 'Today'; var y = new Date(n); y.setDate(y.getDate() - 1); if (d.toDateString() === y.toDateString()) return 'Yesterday'; return d.toLocaleDateString(); }
 function initials(name) { return name.split(' ').map(function (w) { return w[0]; }).slice(0, 2).join('').toUpperCase(); }
+/* ---------- PROFILE PHOTOS ----------
+   A photo is a small compressed data URL (≤200 KB) stored on the
+   Firestore profile doc as avatarPhoto — never Firebase Storage
+   (blocked on the free Spark plan). Your own photo lives in
+   state.user.photo (demo mode: localStorage); a peer's photo lives
+   on their profile doc and is cached in realUserCache + chat.photo.
+   PRIVACY RULE (enforced on every phone from the same doc fields):
+   - your own photo is always shown to you;
+   - no photo stored, or the owner's photoVisibility is 'Nobody' →
+     never show the photo (coloured initials instead);
+   - 'Everyone' (or unset, for older profiles) → show;
+   - 'My contacts' → show only if you have a real 1:1 chat (a DM)
+     with that person. Group members you have no DM with see initials. */
+function canSeePhoto(uid, p) {
+  if (!p || !p.avatarPhoto) return false;
+  if (uid && uid === myUid()) return true;
+  var vis = p.photoVisibility || 'Everyone';
+  if (vis === 'Nobody') return false;
+  if (vis === 'Everyone') return true;
+  return state.chats.some(function (c) { return c.real && !c.isGroup && c.otherUid === uid; });
+}
+/* The photo of a peer, if their privacy allows it — null otherwise. */
+function photoForUid(uid) {
+  var p = realUserCache[uid];
+  return canSeePhoto(uid, p) ? p.avatarPhoto : null;
+}
+/* One avatar renderer for every screen: a round photo (object-fit
+   cover) when one is allowed, otherwise the coloured initials.
+   `extra` is extra HTML inside the circle (e.g. the online dot). */
+function avatarHtml(color, name, photo, cls, extra) {
+  var c = 'avatar' + (cls ? ' ' + cls : '');
+  if (photo) return '<div class="' + c + '" style="background:' + color + '"><img src="' + esc(photo) + '" alt="">' + (extra || '') + '</div>';
+  return '<div class="' + c + '" style="background:' + color + '">' + esc(initials(name)) + (extra || '') + '</div>';
+}
+/* Same, for the static avatar elements in index.html (chat header,
+   floating window, Settings, Status) — swaps the photo in or out. */
+function setAvatarEl(el, color, name, photo) {
+  if (!el) return;
+  if (photo) { el.innerHTML = '<img src="' + esc(photo) + '" alt="">'; el.style.background = color; }
+  else { el.textContent = initials(name); el.style.background = color; }
+}
 /* One toast at a time, with a single timer: the old version started a
    fresh 2.2s timer on every call and never cleared the previous one,
    so an earlier toast's timer hid a LATER toast almost instantly —
@@ -802,8 +843,7 @@ function chatRow(c) {
     ticks = lm.ticks >= 2 ? '<span class="ticks">✓✓</span>' : '<span class="ticks" style="color:var(--muted)">✓</span>';
   }
   return '<div class="row" onclick="openChat(\'' + c.id + '\')" oncontextmenu="event.preventDefault();openChatMenuFor(\'' + c.id + '\')">' +
-    '<div class="avatar" style="background:' + c.color + '">' + esc(initials(c.name)) +
-    (chatIsOnline(c) ? '<span class="dot"></span>' : '') + '</div>' +
+    avatarHtml(c.color, c.name, c.photo, '', chatIsOnline(c) ? '<span class="dot"></span>' : '') +
     '<div class="body"><div class="top"><span class="name">' + esc(c.name) + (c.pinned ? ' ' + ic('bookmark') : '') + (c.locked ? ' ' + ic('lock') : '') + '</span>' +
     '<span class="time">' + (lm ? nowTime(lm.time) : '') + '</span></div>' +
     '<div class="sub">' + ticks + preview + '</div></div>' +
@@ -813,8 +853,7 @@ function chatRow(c) {
 function renderAll() { renderChats(); renderStatus(); renderCalls(); renderChannels(); renderCalendar(); renderTodos(); renderSettings(); updateMyAvatar(); updatePlannerBadges(); }
 function updateMyAvatar() {
   if (!state.user) return;
-  var ini = initials(state.user.name);
-  ['my-status-avatar', 'settings-avatar'].forEach(function (id) { var el = $(id); if (el) { el.textContent = ini; el.style.background = state.user.color; } });
+  ['my-status-avatar', 'settings-avatar'].forEach(function (id) { setAvatarEl($(id), state.user.color, state.user.name, state.user.photo); });
   $('settings-name').textContent = state.user.name;
   $('settings-bio').textContent = state.user.bio;
   $('settings-id').textContent = state.user.value;
@@ -836,8 +875,7 @@ function openChat(id) {
   }
   $('app-screen').classList.add('hidden');
   $('chat-screen').classList.remove('hidden');
-  $('chat-avatar').textContent = initials(chat.name);
-  $('chat-avatar').style.background = chat.color;
+  setAvatarEl($('chat-avatar'), chat.color, chat.name, chat.photo);
   $('chat-name').textContent = chat.name;
   updateChatStatus(chat);
   var wp = WALLPAPERS.find(function (w) { return w.id === chat.wallpaper; }) || WALLPAPERS[0];
@@ -1107,6 +1145,12 @@ function insertEmoji(e) { var i = $('msg-input'); i.value += e; i.focus(); onTyp
 var PHOTO_MAX_DIMENSION = 1280;
 var PHOTO_MAX_BYTES = 900000;
 var PHOTO_QUALITIES = [0.9, 0.75, 0.6, 0.5, 0.4];
+/* Profile photos are stored INSIDE the Firestore profile doc (1 MB
+   doc limit, shared with the name/bio), so the budget is much
+   tighter than an attachment: a square 256px JPEG, ~200 KB max. */
+var AVATAR_SIZE = 256;
+var AVATAR_MAX_BYTES = 200000;
+var AVATAR_QUALITIES = [0.75, 0.6, 0.5, 0.4];
 function estimateDataUrlBytes(dataUrl) {
   /* The stored string is ASCII, so its length IS its byte size.
      Do NOT measure decoded bytes here — see the header comment. */
@@ -1148,6 +1192,41 @@ function compressImageDataUrl(dataUrl, done) {
           try { out = canvas.toDataURL('image/jpeg', quality); } catch (e) { break; }
           if (!out || estimateDataUrlBytes(out) <= PHOTO_MAX_BYTES) break;
           quality = nextCompressionQuality(quality);
+        }
+      }
+      done(out || dataUrl);
+    } catch (e) { done(dataUrl); }
+  };
+  img.onerror = function () { done(dataUrl); };
+  img.src = dataUrl;
+}
+function compressAvatarDataUrl(dataUrl, done) {
+  /* Already small enough — send as-is. Without a canvas (tests, very
+     old WebView) the original is returned; the caller still checks
+     the budget and refuses an oversized photo plainly. */
+  if (estimateDataUrlBytes(dataUrl) <= AVATAR_MAX_BYTES) { done(dataUrl); return; }
+  if (typeof document === 'undefined' || typeof Image === 'undefined') { done(dataUrl); return; }
+  var img = new Image();
+  img.onload = function () {
+    try {
+      var canvas = document.createElement('canvas');
+      var ctx2 = canvas.getContext && canvas.getContext('2d');
+      if (!ctx2) { done(dataUrl); return; }
+      /* Centre-crop to a square, then step down (256 → 192 → 128)
+         and through the qualities until it fits the 200 KB budget.
+         The raw full-size image is never stored. */
+      var side = Math.min(img.width, img.height);
+      var sx = Math.floor((img.width - side) / 2), sy = Math.floor((img.height - side) / 2);
+      var out = null;
+      var sizes = [AVATAR_SIZE, 192, 128];
+      for (var si = 0; si < sizes.length && !(out && estimateDataUrlBytes(out) <= AVATAR_MAX_BYTES); si++) {
+        canvas.width = sizes[si]; canvas.height = sizes[si];
+        ctx2.drawImage(img, sx, sy, side, side, 0, 0, sizes[si], sizes[si]);
+        var qi = 0;
+        while (qi < AVATAR_QUALITIES.length) {
+          try { out = canvas.toDataURL('image/jpeg', AVATAR_QUALITIES[qi]); } catch (e) { break; }
+          if (!out || estimateDataUrlBytes(out) <= AVATAR_MAX_BYTES) break;
+          qi++;
         }
       }
       done(out || dataUrl);
@@ -2056,7 +2135,7 @@ function openChatInfoFor(id) {
        "not set up yet" message instead of an empty modal. */
     var hasIdentity = !!(p && (p.displayName || p.phone || p.email || p.bio));
     openModal('<h3>' + esc(pname) + '</h3>' +
-      '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + pcolor + '">' + esc(initials(pname)) + '</div>' +
+      '<div style="display:flex;gap:12px;align-items:center;margin:10px 0">' + avatarHtml(pcolor, pname, photoForUid(chat.otherUid), 'lg') +
       '<div><div class="muted small">' + presenceText(realUserCache[chat.otherUid]) + '</div>' + counts + '</div></div>' +
       (hasIdentity ?
         (p.bio ? '<div class="settings-row"><div><div class="lbl">' + ic('note') + ' Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
@@ -2080,21 +2159,21 @@ function openChatInfoFor(id) {
       subscribeToProfile(u);
       var mp = realUserCache[u];
       var mname = mp ? (mp.displayName || mp.phone || mp.email || groupPeerName(u)) : groupPeerName(u);
-      return '<div class="settings-row"><div><div class="lbl">' + esc(mname) + '</div><div class="val">' + (u === groupAdminUid(chat) ? ic('crown') + ' Group admin · ' : '') + presenceText(mp) + '</div></div>' +
+      return '<div class="settings-row">' + avatarHtml((mp && mp.avatarColor) || realAvatarColor(u), mname, photoForUid(u), '') + '<div style="flex:1;min-width:0"><div class="lbl">' + esc(mname) + '</div><div class="val">' + (u === groupAdminUid(chat) ? ic('crown') + ' Group admin · ' : '') + presenceText(mp) + '</div></div>' +
         (isAdmin ? '<button class="btn-link" style="width:auto;margin:0" onclick="removeGroupMember(\'' + id + '\',\'' + esc(u).replace(/'/g, "\\'") + '\',\'' + esc(mname).replace(/'/g, "\\'") + '\')">Remove</button>' : '') + '</div>';
     }).join('');
     openModal('<h3>' + esc(chat.name) + '</h3>' +
-      '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + chat.color + '">' + esc(initials(chat.name)) + '</div>' +
+      '<div style="display:flex;gap:12px;align-items:center;margin:10px 0">' + avatarHtml(chat.color, chat.name, null, 'lg') +
       '<div><div class="muted small">Group · ' + (chat.participants || []).length + ' members</div>' + counts + '</div></div>' +
       '<h3 style="margin-top:10px">Members</h3>' + rows +
-      '<div class="settings-row"><div><div class="lbl">You</div><div class="val">' + (isAdmin ? ic('crown') + ' Group admin' : 'Member') + '</div></div></div>' +
+      '<div class="settings-row">' + avatarHtml(state.user.color, state.user.name, state.user.photo, '') + '<div style="flex:1;min-width:0"><div class="lbl">You</div><div class="val">' + (isAdmin ? ic('crown') + ' Group admin' : 'Member') + '</div></div></div>' +
       (isAdmin ? '<button class="btn-outline" onclick="openAddGroupMember(\'' + id + '\')">' + ic('plus') + ' Add member</button>' : '') +
       closeBtn);
     return;
   }
   /* Demo chats keep the current view. */
   var html = '<h3>' + esc(chat.name) + '</h3>' +
-    '<div style="display:flex;gap:12px;align-items:center;margin:10px 0"><div class="avatar lg" style="background:' + chat.color + '">' + esc(initials(chat.name)) + '</div>' +
+    '<div style="display:flex;gap:12px;align-items:center;margin:10px 0">' + avatarHtml(chat.color, chat.name, chat.photo, 'lg') +
     '<div><div class="muted small">' + (chat.isGroup ? 'Group · ' + (chat.members || []).length + ' members' : (chat.online ? 'online' : 'last seen recently')) + '</div>' +
     counts + '</div></div>' +
     (chat.isGroup ? '<h3 style="margin-top:10px">Members</h3>' + (chat.members || []).map(function (m) {
@@ -2498,7 +2577,7 @@ function renderCalls() {
     var icon = c.dir === 'missed' ? ic('phone-off') : c.dir === 'incoming' ? '↙' : '↗';
     var col = c.dir === 'missed' ? 'style="color:var(--danger)"' : '';
     return '<div class="row" onclick="startCall(\'' + esc(c.name).replace(/'/g, "\\'") + '\',\'' + c.type + '\')">' +
-      '<div class="avatar" style="background:' + c.color + '">' + esc(initials(c.name)) + '</div>' +
+      avatarHtml(c.color, c.name, photoForUid(c.otherUid), '') +
       '<div class="body"><div class="top"><span class="name" ' + col + '>' + icon + ' ' + esc(c.name) + '</span></div>' +
       '<div class="sub">' + todayLabel(c.time) + ' ' + nowTime(c.time) + ' · ' + esc(c.duration) + ' · ' + c.type + '</div></div>' +
       '<button class="icon-btn" style="color:var(--green)">' + (c.type === 'video' ? ic('video') : ic('phone')) + '</button></div>';
@@ -3002,7 +3081,7 @@ function openFloatingChat(chatId) {
   var chat = getChat(chatId); if (!chat) return;
   floatChatId = chatId;
   $('float-title').textContent = chat.name;
-  var av = $('float-avatar'); av.textContent = (chat.name || '?').charAt(0).toUpperCase(); av.style.background = chat.color || 'var(--green-dark)';
+  setAvatarEl($('float-avatar'), chat.color || 'var(--green-dark)', chat.name, chat.photo);
   var w = $('float-window'); w.classList.remove('hidden'); w.style.left = ''; w.style.top = ''; w.style.right = ''; w.style.bottom = '';
   floatPos.left = null; floatPos.top = null;
   $('float-bubble').classList.add('hidden');
@@ -3221,7 +3300,7 @@ function endCall(name, type) {
   $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = '';
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
   var chat = state.chats.find(function (c) { return c.name === name; });
-  state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#BC6C4A', type: type, dir: 'outgoing', time: Date.now(), duration: callSeconds > 2 ? dur : 'Missed' });
+  state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#BC6C4A', otherUid: chat ? chat.otherUid : null, type: type, dir: 'outgoing', time: Date.now(), duration: callSeconds > 2 ? dur : 'Missed' });
   save(); renderCalls();
   toast('Call ended · ' + dur);
 }
@@ -3714,7 +3793,7 @@ function showRealCallScreen(call, statusText) {
      and timer sit over a top scrim, your video is a floating card.
      Voice keeps the centred layout. The screen carries .ringing
      until the call connects — see stopCallRinging(). */
-  var head = '<div class="avatar call-avatar" style="background:' + (chat ? chat.color : '#BC6C4A') + '">' + esc(initials(call.peerName)) + '</div>' +
+  var head = avatarHtml(chat ? chat.color : '#BC6C4A', call.peerName, chat ? chat.photo : null, 'call-avatar') +
     '<h2 style="margin-top:14px">' + esc(call.peerName) + '</h2>' +
     '<div class="muted" style="color:#F2D3B8">' + (isVideo ? ic('video') + ' Video call' : ic('phone') + ' Voice call') + ' · real call</div>' +
     '<div class="call-timer" id="call-timer">' + esc(statusText || 'Calling…') + '</div>';
@@ -3784,7 +3863,7 @@ function endRealCall(reason) {
       window.KsriFirebase.endCall(call.callId).catch(function () { /* best effort */ });
     }
     var chat = call.chatId ? getChat(call.chatId) : null;
-    state.calls.unshift({ id: uid(), name: call.peerName, color: chat ? chat.color : '#BC6C4A', type: call.type, dir: call.role === 'callee' ? 'incoming' : 'outgoing', time: Date.now(), duration: call.connected && callSeconds > 2 ? dur : 'Missed' });
+    state.calls.unshift({ id: uid(), name: call.peerName, color: chat ? chat.color : '#BC6C4A', otherUid: chat ? chat.otherUid : null, type: call.type, dir: call.role === 'callee' ? 'incoming' : 'outgoing', time: Date.now(), duration: call.connected && callSeconds > 2 ? dur : 'Missed' });
     save(); renderCalls();
   }
   var cs = $('call-screen');
@@ -3989,7 +4068,7 @@ function dismissIncomingRealCall(logMissed) {
   if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
   if (logMissed && doc) {
     var name = (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Unknown caller';
-    state.calls.unshift({ id: uid(), name: name, color: '#29B6F6', type: doc.type || 'voice', dir: 'missed', time: Date.now(), duration: 'Missed' });
+    state.calls.unshift({ id: uid(), name: name, color: '#29B6F6', otherUid: doc.from, type: doc.type || 'voice', dir: 'missed', time: Date.now(), duration: 'Missed' });
     save(); renderCalls();
   }
 }
@@ -3997,7 +4076,7 @@ function showIncomingRealCall(doc) {
   incomingCallDoc = doc;
   var name = (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Unknown caller';
   var cs = $('call-screen');
-  cs.innerHTML = '<div class="avatar call-avatar" style="background:#29B6F6">' + esc(initials(name)) + '</div>' +
+  cs.innerHTML = avatarHtml((realUserCache[doc.from] && realUserCache[doc.from].avatarColor) || '#29B6F6', name, photoForUid(doc.from), 'call-avatar') +
     '<h2 style="margin-top:14px">' + esc(name) + '</h2><div style="color:#F2D3B8">' + (doc.type === 'video' ? ic('video') + ' Incoming video call…' : ic('phone') + ' Incoming voice call…') + '</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineRealCall(\'' + doc._id + '\')">✕<small>Decline</small></button>' +
     '<button class="call-ctrl" style="background:#BC6C4A" onclick="acceptRealCall(\'' + doc._id + '\',\'' + (doc.type || 'voice') + '\">' + ic('phone') + '<small>Accept</small></button></div>';
@@ -4432,8 +4511,10 @@ function groupTileHtml(uid, name, isVideo, memberState, isLocal) {
     media = '<audio id="group-tile-audio-' + uid + '" autoplay></audio>';
   }
   var showAvatar = !(isVideo && memberState === 'joined');
+  var tilePhoto = isLocal ? (state.user && state.user.photo) : photoForUid(uid);
+  var tileColor = isLocal ? '#BC6C4A' : '#29B6F6';
   return '<div class="participant-tile' + (memberState === 'declined' ? ' group-tile-dim' : '') + '">' +
-    (showAvatar ? '<div class="avatar" style="background:' + (isLocal ? '#BC6C4A' : '#29B6F6') + '">' + esc(initials(name)) + '</div>' : '') +
+    (showAvatar ? avatarHtml(tileColor, name, tilePhoto, '') : '') +
     media +
     '<div class="group-tile-name">' + esc(name) + (isLocal ? ' (you)' : '') + '</div>' +
     (stateText ? '<div class="group-tile-state">' + esc(stateText) + '</div>' : '') +
@@ -4762,22 +4843,63 @@ function renderSettings() {
     row(ic('database') + ' Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
     row(ic('info') + ' About Ksri', 'Version 1.0.0 · Offline-first demo', 'openAbout()');
 }
+/* The photo picked (or removed) in this edit-profile modal, not
+   yet saved. undefined = no change in this edit. */
+var pendingAvatarPhoto;
 function editMyProfile() {
   if (!state.user) return;
-  var html = '<h3>Edit profile</h3><label>Display name</label><input id="edit-name" type="text" value="' + esc(state.user.name) + '">' +
+  var curPhoto = pendingAvatarPhoto !== undefined ? pendingAvatarPhoto : state.user.photo;
+  var html = '<h3>Edit profile</h3>' +
+    '<label>Profile photo</label><div style="display:flex;gap:12px;align-items:center">' + avatarHtml(state.user.color, state.user.name, curPhoto, 'lg') +
+    '<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start"><button class="btn-outline" style="margin:0" onclick="chooseProfilePhoto()">Choose photo</button>' +
+    (curPhoto ? '<button class="btn-outline" style="margin:0" onclick="removeProfilePhoto()">Remove</button>' : '') +
+    '</div></div>' +
+    '<input type="file" id="profile-photo-input" accept="image/*" style="display:none" onchange="pickProfilePhoto(event)">' +
+    '<label>Display name</label><input id="edit-name" type="text" value="' + esc(state.user.name) + '">' +
     '<label>Bio</label><input id="edit-bio" type="text" value="' + esc(state.user.bio) + '">' +
     '<label>Avatar colour</label><div>' + AVATAR_COLORS.map(function (c, i) {
       return '<div class="wallpaper-opt' + (state.user.color === c ? ' sel' : '') + '" style="background:' + c + '" onclick="setMyColor(' + i + ')"></div>';
     }).join('') + '</div>' +
-    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="cancelMyProfile()">Cancel</button>' +
     '<button class="btn-primary" onclick="saveMyProfile()">Save</button></div>';
   openModal(html);
 }
+function cancelMyProfile() { pendingAvatarPhoto = undefined; closeModal(); }
+function chooseProfilePhoto() { var i = $('profile-photo-input'); if (i) i.click(); }
+function pickProfilePhoto(ev) {
+  var file = ev.target.files && ev.target.files[0]; if (!file) return;
+  if (!file.type || file.type.indexOf('image/') !== 0) { toastError('Choose an image file.'); return; }
+  var reader = new FileReader();
+  reader.onload = function () {
+    try {
+      compressAvatarDataUrl(String(reader.result), function (dataUrl) {
+        if (estimateDataUrlBytes(dataUrl) > AVATAR_MAX_BYTES) { toastError('This photo is still too large after compression — try a smaller photo.'); return; }
+        pendingAvatarPhoto = dataUrl;
+        closeModal(); editMyProfile();
+      });
+    } catch (e) { toastError('Could not read that photo — try another one.'); }
+  };
+  reader.onerror = function () { toastError('Could not read that photo — try another one.'); };
+  reader.readAsDataURL(file);
+  ev.target.value = '';
+}
+function removeProfilePhoto() { pendingAvatarPhoto = null; closeModal(); editMyProfile(); }
 function setMyColor(i) { state.user.color = AVATAR_COLORS[i]; save(); updateMyAvatar(); closeModal(); editMyProfile(); }
 function saveMyProfile() {
   var n = $('edit-name').value.trim(); if (!n) { toast('Name cannot be empty'); return; }
   state.user.name = n; state.user.bio = $('edit-bio').value.trim() || state.user.bio;
+  if (pendingAvatarPhoto !== undefined) { state.user.photo = pendingAvatarPhoto; pendingAvatarPhoto = undefined; }
   save(); closeModal(); updateMyAvatar(); renderSettings(); toast('Profile updated');
+  /* REAL MODE: write the profile to Firestore now — the photo (and
+     the name/bio) must reach other phones live through the profile
+     listener, not only on the next sign-in. */
+  if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user) {
+    window.KsriFirebase.upsertUserProfile({
+      displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
+      avatarPhoto: state.user.photo || null,
+      photoVisibility: state.settings.profilePhoto || 'Everyone'
+    }).catch(function () { /* best effort */ });
+  }
 }
 function openPrivacy() {
   var s = state.settings;
@@ -4794,6 +4916,16 @@ function savePrivacy() {
   state.settings.lastSeen = $('privacy-lastseen').value;
   state.settings.profilePhoto = $('privacy-photo').value;
   save(); closeModal(); renderSettings(); toast('Privacy settings saved 🔒');
+  /* The visibility lives on the Firestore profile doc too, so other
+     phones enforce the NEW setting — a local-only change would leave
+     them showing (or hiding) the photo under the old rule. */
+  if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user && state.user) {
+    window.KsriFirebase.upsertUserProfile({
+      displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
+      avatarPhoto: state.user.photo || null,
+      photoVisibility: state.settings.profilePhoto || 'Everyone'
+    }).catch(function () { /* best effort */ });
+  }
 }
 function toggleTheme() {
   state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
@@ -5579,6 +5711,9 @@ function applyProfileUpdate(uid, p) {
     if (!c.isGroup && c.otherUid === uid) {
       c.name = name;
       c.color = p.avatarColor || c.color;
+      /* The photo arrives through the same live listener as the name
+         — privacy-checked, so a 'Nobody' photo never lands here. */
+      c.photo = canSeePhoto(uid, p) ? p.avatarPhoto : null;
     }
     c.messages.forEach(function (m) { if (m.senderId === uid) m.from = name; });
   });
@@ -5586,7 +5721,7 @@ function applyProfileUpdate(uid, p) {
     var cc = getChat(currentChatId);
     if (cc && !cc.isGroup && cc.otherUid === uid) {
       var n0 = $('chat-name'); if (n0) n0.textContent = name;
-      var a0 = $('chat-avatar'); if (a0) { a0.textContent = initials(name); a0.style.background = cc.color; }
+      setAvatarEl($('chat-avatar'), cc.color, name, cc.photo);
       updateChatStatus(cc);
     }
     renderMessages();
@@ -5655,6 +5790,7 @@ function upsertRealChat(doc) {
     if (cached) {
       chat.name = cached.displayName || cached.phone || cached.email || 'Ksri user';
       chat.color = cached.avatarColor || chat.color;
+      chat.photo = canSeePhoto(otherUid, cached) ? cached.avatarPhoto : null;
     }
     subscribeToProfile(otherUid);
     if (!profileUnsubs[otherUid] && !cached && window.KsriFirebase.getUserProfile) {
@@ -5663,10 +5799,10 @@ function upsertRealChat(doc) {
         realUserCache[otherUid] = p;
         chat.name = p.displayName || p.phone || p.email || 'Ksri user';
         chat.color = p.avatarColor || chat.color;
+        chat.photo = canSeePhoto(otherUid, p) ? p.avatarPhoto : null;
         if (currentChatId === chat.id) {
           $('chat-name').textContent = chat.name;
-          $('chat-avatar').textContent = initials(chat.name);
-          $('chat-avatar').style.background = chat.color;
+          setAvatarEl($('chat-avatar'), chat.color, chat.name, chat.photo);
         }
         renderChats();
         refreshOpenProfileView(otherUid);
@@ -5988,6 +6124,8 @@ function afterFirebaseAuth() {
         var v = state.user.value || '';
         window.KsriFirebase.upsertUserProfile({
           displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
+          avatarPhoto: state.user.photo || null,
+          photoVisibility: state.settings.profilePhoto || 'Everyone',
           phone: v.indexOf('@') === -1 ? v : '',
           email: v.indexOf('@') !== -1 ? v : ''
         }).catch(function () { /* best effort */ });
@@ -6186,9 +6324,11 @@ try {
     attachFile: attachFile,
     attachPhoto: attachPhoto,
     autoSaveNewAttachments: autoSaveNewAttachments,
+    avatarHtml: avatarHtml,
     backToMethod: backToMethod,
     cancelReply: cancelReply,
     cancelScheduled: cancelScheduled,
+    cancelMyProfile: cancelMyProfile,
     changeCalMonth: changeCalMonth,
     changeNoteCalMonth: changeNoteCalMonth,
     checkUnlockPin: checkUnlockPin,
@@ -6204,6 +6344,9 @@ try {
     confirmModal: confirmModal,
     continueDemoAccount: continueDemoAccount,
     copyMessage: copyMessage,
+    canSeePhoto: canSeePhoto,
+    chooseProfilePhoto: chooseProfilePhoto,
+    compressAvatarDataUrl: compressAvatarDataUrl,
     compressImageDataUrl: compressImageDataUrl,
     createBroadcastFlow: createBroadcastFlow,
     createChannel: createChannel,
@@ -6295,6 +6438,8 @@ try {
     openTodoCreator: openTodoCreator,
     openWallpaperPicker: openWallpaperPicker,
     otpTyped: otpTyped,
+    photoForUid: photoForUid,
+    pickProfilePhoto: pickProfilePhoto,
     plainError: plainError,
     primeAudio: primeAudio,
     quickSchedule: quickSchedule,
@@ -6303,6 +6448,7 @@ try {
     remindMessage: remindMessage,
     removeMember: removeMember,
     removeGroupMember: removeGroupMember,
+    removeProfilePhoto: removeProfilePhoto,
     renderChats: renderChats,
     renderGroupCallScreen: renderGroupCallScreen,
     renderMessages: renderMessages,
@@ -6339,6 +6485,7 @@ try {
     sendOtp: sendOtp,
     sendSmartReply: sendSmartReply,
     setDisappearing: setDisappearing,
+    setAvatarEl: setAvatarEl,
     setFolder: setFolder,
     setLockPin: setLockPin,
     setMethod: setMethod,

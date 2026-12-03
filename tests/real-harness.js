@@ -341,6 +341,41 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx._profileCb['u2']({ uid: 'u2', displayName: 'Renamed Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi' });
   await sleep(10);
   check('real profile after an empty one restores the name', ctx.getChat('dm_u1_u2').name === 'Renamed Friend');
+
+  // ---- Profile photo (avatarPhoto on the profile doc) ----
+  // A peer profile carrying a photo renders it in the chat list and
+  // the open header; the photo arrives through the same live
+  // listener as the name, so it shows without reopening.
+  const PHOTO = 'data:image/jpeg;base64,AAAA';
+  ctx._profileCb['u2']({ uid: 'u2', displayName: 'Renamed Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi', avatarPhoto: PHOTO, photoVisibility: 'Everyone' });
+  await sleep(10);
+  check('peer photo renders in the chat list', (els['chat-list'].innerHTML || '').indexOf('<img src="' + PHOTO + '"') !== -1);
+  check('peer photo renders in the open chat header', (els['chat-avatar'].innerHTML || '').indexOf('<img src="' + PHOTO + '"') !== -1);
+  // Privacy 'Nobody' hides the photo again (initials only).
+  ctx._profileCb['u2']({ uid: 'u2', displayName: 'Renamed Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi', avatarPhoto: PHOTO, photoVisibility: 'Nobody' });
+  await sleep(10);
+  check('photo visibility Nobody hides the photo in the chat list', (els['chat-list'].innerHTML || '').indexOf('<img src="' + PHOTO + '"') === -1);
+  check('photo visibility Nobody falls back to initials in the header', els['chat-avatar'].textContent === 'RF');
+  // 'My contacts' shows the photo: this peer IS a DM contact.
+  ctx._profileCb['u2']({ uid: 'u2', displayName: 'Renamed Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi', avatarPhoto: PHOTO, photoVisibility: 'My contacts' });
+  await sleep(10);
+  check('photo visibility My contacts shows the photo for a DM contact', (els['chat-list'].innerHTML || '').indexOf('<img src="' + PHOTO + '"') !== -1);
+  // Restore the plain profile (no photo) so later checks see the
+  // peer exactly as before.
+  ctx._profileCb['u2']({ uid: 'u2', displayName: 'Renamed Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi' });
+  await sleep(10);
+  check('photo removed restores initials in the chat list', (els['chat-list'].innerHTML || '').indexOf('<img src="' + PHOTO + '"') === -1);
+  // Edit-profile modal has the photo picker row.
+  ctx.editMyProfile();
+  check('edit-profile modal has the photo picker', (els['modal-card'].innerHTML || '').indexOf('profile-photo-input') !== -1);
+  check('edit-profile modal has Choose photo', (els['modal-card'].innerHTML || '').indexOf('Choose photo') !== -1);
+  ctx.closeModal();
+  // My own photo shows in Settings once saved on my profile.
+  ctx.state.user.photo = PHOTO;
+  ctx.updateMyAvatar();
+  check('my photo renders in Settings avatar', (els['settings-avatar'].innerHTML || '').indexOf('<img src="' + PHOTO + '"') !== -1);
+  ctx.state.user.photo = undefined;
+  ctx.updateMyAvatar();
   ctx.closeModal();
 
   // Send a real message (no simulated reply).

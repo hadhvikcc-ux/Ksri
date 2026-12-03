@@ -42,7 +42,9 @@
  *
  * Firestore model:
  *   users/{uid}                  { uid, displayName, bio, avatarColor,
- *                                  phone, email, createdAt, lastSeen }
+ *                                  avatarPhoto (small data URL, ≤200 KB),
+ *                                  photoVisibility ('Everyone' | 'My contacts'
+ *                                  | 'Nobody'), phone, email, createdAt, lastSeen }
  *   chats/{chatId}               { participants: [uid, uid], type: 'dm' | 'group',
  *                                  name, createdAt, updatedAt, lastMessage,
  *                                  typing: { uid: true } }
@@ -396,6 +398,14 @@ window.KsriFirebase = (function () {
       email: profile.email || F.user.email || '',
       lastSeen: fs.serverTimestamp()
     };
+    /* Profile photo (small compressed data URL, NOT Storage — the
+       project is on the free Spark plan) and its visibility. Only
+       include a key when the caller set it: Firestore rejects
+       undefined field values, and an edit that only changes the
+       name must not wipe the photo. A null avatarPhoto means the
+       photo was removed. */
+    if (profile.avatarPhoto !== undefined) data.avatarPhoto = profile.avatarPhoto;
+    if (profile.photoVisibility !== undefined) data.photoVisibility = profile.photoVisibility;
     if (!data.displayName) data.displayName = data.phone || data.email || 'Ksri user';
     return fs.setDoc(fs.doc(F._db, 'users', F.user.uid), data, { merge: true });
   };

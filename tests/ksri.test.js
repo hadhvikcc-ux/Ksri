@@ -2647,3 +2647,78 @@ test('one accent, both themes: dark mode is terracotta, not WhatsApp green', () 
   assert.ok(!/#005c4b|#075e54|#0b3d2e|#00a884/i.test(css), 'no WhatsApp green left anywhere');
   assert.ok(css.indexOf('#25D366') === -1, 'no WhatsApp green hex in CSS');
 });
+
+test('profile photo: square 256px compressor under a 200 KB budget, stored on the profile doc (never Storage)', () => {
+  // The photo lives INSIDE the Firestore profile doc (1 MB limit),
+  // so it is compressed to a square 256px JPEG at ~200 KB — the raw
+  // full-size image is never stored, and Storage is never used
+  // (blocked on the free Spark plan).
+  const ctx = loadAppVm();
+  assert.equal(ctx.AVATAR_SIZE, 256);
+  assert.equal(ctx.AVATAR_MAX_BYTES, 200000);
+  assert.equal(ctx.AVATAR_QUALITIES.join(','), '0.75,0.6,0.5,0.4');
+  // Centre-crop to a square, JPEG output, step-down sizes.
+  assert.match(appJs, /function compressAvatarDataUrl\(dataUrl, done\)/);
+  assert.match(appJs, /drawImage\(img, sx, sy, side, side, 0, 0, sizes\[si\], sizes\[si\]\)/);
+  assert.match(appJs, /toDataURL\('image\/jpeg', AVATAR_QUALITIES\[qi\]\)/);
+  // Without a canvas (tests, old WebView) the original is returned
+  // and the caller still enforces the budget.
+  const small = 'data:image/jpeg;base64,' + 'a'.repeat(100);
+  ctx.compressAvatarDataUrl(small, function (out) { assert.equal(out, small); });
+  // upsertUserProfile carries the photo + visibility on the doc —
+  // and never an undefined field value (Firestore rejects those).
+  assert.match(firebaseJs, /if \(profile\.avatarPhoto !== undefined\) data\.avatarPhoto = profile\.avatarPhoto;/);
+  assert.match(firebaseJs, /if \(profile\.photoVisibility !== undefined\) data\.photoVisibility = profile\.photoVisibility;/);
+});
+
+test('profile photo: avatarHtml renders the photo when allowed, initials otherwise; the privacy rule', () => {
+  const ctx = loadAppVm();
+  const photo = 'data:image/jpeg;base64,AAAA';
+  // Photo present → <img>, round, object-fit cover via CSS.
+  assert.match(ctx.avatarHtml('#BC6C4A', 'Friend', photo, ''), /<img src="data:image\/jpeg;base64,AAAA"/);
+  assert.match(css, /\.avatar img\{[^}]*object-fit:cover/);
+  // No photo → coloured initials.
+  assert.equal(ctx.avatarHtml('#BC6C4A', 'Renamed Friend', null, ''), '<div class="avatar" style="background:#BC6C4A">RF</div>');
+  // Privacy rule (canSeePhoto): no photo → false; 'Nobody' → false;
+  // 'Everyone' (or unset, for older profiles) → true.
+  assert.equal(ctx.canSeePhoto('u2', null), false);
+  assert.equal(ctx.canSeePhoto('u2', { avatarPhoto: photo, photoVisibility: 'Nobody' }), false);
+  assert.equal(ctx.canSeePhoto('u2', { avatarPhoto: photo, photoVisibility: 'Everyone' }), true);
+  assert.equal(ctx.canSeePhoto('u2', { avatarPhoto: photo }), true);
+  // 'My contacts': only with a real 1:1 chat (a DM) — a group-only
+  // membership does not count as a contact.
+  ctx.state.chats = [];
+  assert.equal(ctx.canSeePhoto('u2', { avatarPhoto: photo, photoVisibility: 'My contacts' }), false);
+  ctx.state.chats = [{ id: 'dm_u1_u2', real: true, isGroup: false, otherUid: 'u2' }];
+  assert.equal(ctx.canSeePhoto('u2', { avatarPhoto: photo, photoVisibility: 'My contacts' }), true);
+  ctx.state.chats = [{ id: 'g1', real: true, isGroup: true, participants: ['u1', 'u2'] }];
+  assert.equal(ctx.canSeePhoto('u2', { avatarPhoto: photo, photoVisibility: 'My contacts' }), false);
+  // Your own photo is always shown to you, whatever the setting.
+  ctx.KsriFirebase = { user: { uid: 'u9' } };
+  assert.equal(ctx.canSeePhoto('u9', { avatarPhoto: photo, photoVisibility: 'Nobody' }), true);
+  // setAvatarEl swaps a static avatar element between photo and
+  // initials.
+  const el = ctx.document.getElementById('t-avatar');
+  ctx.setAvatarEl(el, '#BC6C4A', 'Renamed Friend', photo);
+  assert.match(el.innerHTML, /<img src="data:image\/jpeg/);
+  ctx.setAvatarEl(el, '#BC6C4A', 'Renamed Friend', null);
+  assert.equal(el.textContent, 'RF');
+});
+
+test('profile photo: edit-profile modal has the picker, save writes the photo + visibility live', () => {
+  // Modal contains the photo row, the file input and the actions.
+  assert.match(appJs, /<label>Profile photo<\/label>/);
+  assert.match(appJs, /id="profile-photo-input" accept="image\/\*"/);
+  assert.match(appJs, /onclick="chooseProfilePhoto\(\)"/);
+  assert.match(appJs, /onclick="removeProfilePhoto\(\)"/);
+  assert.match(appJs, /onchange="pickProfilePhoto\(event\)"/);
+  // saveMyProfile and savePrivacy write the photo + visibility to
+  // Firestore now (live through the profile listener), not only on
+  // the next sign-in.
+  assert.match(appJs, /avatarPhoto: state\.user\.photo \|\| null/);
+  assert.match(appJs, /photoVisibility: state\.settings\.profilePhoto \|\| 'Everyone'/);
+  // The photo flows through the same live listener as the name.
+  assert.match(appJs, /c\.photo = canSeePhoto\(uid, p\) \? p\.avatarPhoto : null;/);
+  assert.match(appJs, /avatarHtml\(c\.color, c\.name, c\.photo/);
+  assert.match(appJs, /setAvatarEl\(\$\(id\), state\.user\.color, state\.user\.name, state\.user\.photo\)/);
+});
