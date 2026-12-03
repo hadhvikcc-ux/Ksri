@@ -743,6 +743,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx._incomingCb([{ _id: 'call_9', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
   await sleep(10);
   check('incoming call prompt shown', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming voice call') !== -1);
+  check('incoming call Accept button is a complete handler', (els['call-screen'].innerHTML || '').indexOf("acceptRealCall('call_9','voice')") !== -1);
   check('incoming call rings two tones', ctx.ringtoneKind === 'incoming' && oscCount() === incOscsBefore + 2 && ctx.ringtoneCtx.createdOscs.slice(-2).map((o) => o.frequency.value).join(',') === '880,1320');
   check('incoming call vibrates', vibrateCalls.some((p) => Array.isArray(p) && p.join(',') === '400,400,400,2000'));
   ctx.acceptRealCall('call_9', 'voice');
@@ -1278,6 +1279,15 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('a new message animates in', (els['messages'].innerHTML || '').indexOf('msg-new') !== -1);
   ctx.renderMessages();
   check('re-render does not re-animate', (els['messages'].innerHTML || '').indexOf('msg-new') === -1);
+  // The message menu's buttons must be complete handlers — the
+  // liquid-glass icon swap dropped the closing ')' on 7 of them
+  // (Copy/Translate/Forward/... went dead the same way the Accept
+  // button did).
+  ctx.openMessageMenu('m-motion');
+  check('message menu Copy is a complete handler', (els['modal-card'].innerHTML || '').indexOf("copyMessage('m-motion')") !== -1);
+  check('message menu Forward is a complete handler', (els['modal-card'].innerHTML || '').indexOf("forwardMessage('m-motion')") !== -1);
+  check('message menu Translate is a complete handler', (els['modal-card'].innerHTML || '').indexOf("translateMessage('m-motion')") !== -1);
+  ctx.closeModal();
   // Web (no Capacitor here): anchor download.
   ctx.saveSharedPhoto('img1');
   check('web save downloads the photo', els['toast'].textContent === 'Photo downloaded');

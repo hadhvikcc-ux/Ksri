@@ -1520,14 +1520,14 @@ function openMessageMenu(mid) {
   var html = '<h3>Message options</h3><div style="font-size:26px;display:flex;gap:12px;justify-content:center;padding:8px 0">' +
     REACTIONS.map(function (r) { return '<button onclick="reactToMessage(\'' + mid + '\',\'' + r + '\')">' + r + '</button>'; }).join('') + '</div>' +
     '<button class="menu-item" onclick="setReply(\'' + mid + '\')">↩ Reply</button>' +
-    '<button class="menu-item" onclick="copyMessage(\'' + mid + '\">' + ic('copy') + ' Copy text</button>' +
-    (m.type === 'image' && m.dataUrl ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\">' + ic('download') + ' Save photo</button>' : '') +
-    ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\">' + ic('download') + ' Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
+    '<button class="menu-item" onclick="copyMessage(\'' + mid + '\')">' + ic('copy') + ' Copy text</button>' +
+    (m.type === 'image' && m.dataUrl ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\')">' + ic('download') + ' Save photo</button>' : '') +
+    ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\')">' + ic('download') + ' Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
     '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + ic('star') + ' ' + (m.starred ? 'Unstar message' : 'Star message') + '</button>' +
-    '<button class="menu-item" onclick="translateMessage(\'' + mid + '\">' + ic('globe') + ' Translate…</button>' +
-    '<button class="menu-item" onclick="remindMessage(\'' + mid + '\">' + ic('bell') + ' Remind me about this</button>' +
-    '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\">' + ic('forward') + ' Forward…</button>' +
-    (own && !m.deleted ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\">' + ic('edit') + ' Edit message</button>' : '') +
+    '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">' + ic('globe') + ' Translate…</button>' +
+    '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">' + ic('bell') + ' Remind me about this</button>' +
+    '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\')">' + ic('forward') + ' Forward…</button>' +
+    (own && !m.deleted ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\')">' + ic('edit') + ' Edit message</button>' : '') +
     (own && !m.deleted ? '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',true)">' + ic('trash') + ' Delete for everyone</button>' : '') +
     '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',false)">' + ic('trash') + ' Delete for me</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
@@ -4079,7 +4079,7 @@ function showIncomingRealCall(doc) {
   cs.innerHTML = avatarHtml((realUserCache[doc.from] && realUserCache[doc.from].avatarColor) || '#29B6F6', name, photoForUid(doc.from), 'call-avatar') +
     '<h2 style="margin-top:14px">' + esc(name) + '</h2><div style="color:#F2D3B8">' + (doc.type === 'video' ? ic('video') + ' Incoming video call…' : ic('phone') + ' Incoming voice call…') + '</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineRealCall(\'' + doc._id + '\')">✕<small>Decline</small></button>' +
-    '<button class="call-ctrl" style="background:#BC6C4A" onclick="acceptRealCall(\'' + doc._id + '\',\'' + (doc.type || 'voice') + '\">' + ic('phone') + '<small>Accept</small></button></div>';
+    '<button class="call-ctrl" style="background:#BC6C4A" onclick="acceptRealCall(\'' + doc._id + '\',\'' + (doc.type || 'voice') + '\')">' + ic('phone') + '<small>Accept</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.add('ringing');
   cs.classList.remove('hidden');
@@ -4766,7 +4766,7 @@ function simulateIncomingCall() {
   cs.innerHTML = '<div class="avatar call-avatar" style="background:#29B6F6">RS</div>' +
     '<h2 style="margin-top:14px">' + name + '</h2><div style="color:#F2D3B8">' + ic('phone') + ' Incoming voice call…</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineCall()">✕<small>Decline</small></button>' +
-    '<button class="call-ctrl" style="background:#BC6C4A" onclick="acceptCall(\'' + name + '\">' + ic('phone') + '<small>Accept</small></button></div>';
+    '<button class="call-ctrl" style="background:#BC6C4A" onclick="acceptCall(\'' + name + '\')">' + ic('phone') + '<small>Accept</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.add('ringing');
   cs.classList.remove('hidden');

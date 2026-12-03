@@ -252,6 +252,21 @@ test('keep-alive: native call watch wakes a closed app (Firestore listener, full
   assert.match(appJs, /state\.settings\.keepAlive = true/);
 });
 
+test('inline onclick handlers: every concatenated handler is closed', () => {
+  // The liquid-glass icon swap (4688ad0) dropped the closing ')'
+  // on 9 handlers whose icon followed the onclick — the real and
+  // demo Accept buttons and 7 message-menu items went dead while
+  // Decline (no icon after its onclick) kept working. The broken
+  // form is a concatenation ending in + '\">' with no closing
+  // paren; every such occurrence is a bug.
+  assert.equal(appJs.indexOf("+ '\\\">'"), -1);
+  // The two accept buttons are complete calls.
+  assert.notEqual(appJs.indexOf("acceptRealCall(\\'' + doc._id + '\\',\\'' + (doc.type || 'voice') + '\\')\""), -1);
+  assert.notEqual(appJs.indexOf("acceptCall(\\'' + name + '\\')\""), -1);
+  // One menu item, same shape.
+  assert.notEqual(appJs.indexOf("copyMessage(\\'' + mid + '\\')\""), -1);
+});
+
 test('keep-alive foreground service: plugin wired, JS seam, setting, auto-start, logout stop', () => {
   // The plugin package exists and is a Capacitor Android plugin that
   // `npx cap sync android` discovers from package.json.
