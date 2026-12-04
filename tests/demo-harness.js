@@ -106,6 +106,7 @@ check('mode badge says Demo mode', (els['mode-badge'].textContent || '').indexOf
 ctx.sendOtp();
 check('sendOtp advances to OTP step', els['step-otp'] && !els['step-otp']._cls.has('hidden'));
 check('demo OTP shown is 123456', els['demo-otp'] && els['demo-otp'].textContent === '123456');
+check('demo OTP note says no SMS is sent', (els['otp-note'].textContent || '').indexOf('No SMS is sent') !== -1);
 // Verify with the demo code -> profile step.
 els['otp-input'].value = '123456';
 ctx.verifyOtp();

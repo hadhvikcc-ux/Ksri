@@ -243,6 +243,43 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('returning phone user enters app directly', !els['app-screen']._cls.has('hidden'));
   check('returning phone user skips profile step', els['step-profile']._cls.has('hidden'));
 
+  // ---- Phone OTP waits for Firebase readiness (race fix) ----
+  // Configured but not ready: sendOtp queues the SMS, the note says
+  // Connecting (never the demo text), and the send goes out once
+  // Firebase becomes ready — even if Resend was tapped while waiting.
+  const smsBefore = calls.filter((c) => c[0] === 'sendPhoneCode').length;
+  ctx.firebaseReady = false;
+  ctx.KsriFirebase.ready = false;
+  ctx.document.getElementById('id-input').value = '9999999999';
+  ctx.sendOtp();
+  await sleep(10);
+  check('sendOtp while not ready waits (no SMS yet)', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore);
+  check('waiting note says Connecting, not demo', (els['otp-note'].textContent || '').indexOf('Connecting') !== -1 && (els['otp-note'].textContent || '').indexOf('No SMS is sent') === -1);
+  ctx.resendOtp();
+  await sleep(10);
+  check('resend while waiting still sends nothing yet', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore);
+  ctx.KsriFirebase.ready = true;
+  ctx.window.dispatchEvent(new ctx.CustomEvent('ksri-firebase-ready', { detail: { ready: true, configured: true } }));
+  await sleep(10);
+  check('SMS sent exactly once when ready (send + resend queued)', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore + 1);
+  check('note says real SMS sent after ready', (els['otp-note'].textContent || '').indexOf('Real SMS code sent') !== -1);
+  // Wait timeout: still not ready after the (shortened) wait -> honest
+  // note, no send, no demo text; and no send when ready arrives late
+  // after the queue was dropped.
+  ctx.firebaseReady = false;
+  ctx.KsriFirebase.ready = false;
+  ctx.KSRI_PHONE_WAIT_MS = 10;
+  ctx.document.getElementById('id-input').value = '9999999999';
+  ctx.sendOtp();
+  await sleep(40);
+  check('wait timeout note is honest, not demo', (els['otp-note'].textContent || '').indexOf('Still could not reach Firebase') !== -1 && (els['otp-note'].textContent || '').indexOf('No SMS is sent') === -1);
+  check('wait timeout sent no SMS', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore + 1);
+  delete ctx.KSRI_PHONE_WAIT_MS;
+  ctx.KsriFirebase.ready = true;
+  ctx.window.dispatchEvent(new ctx.CustomEvent('ksri-firebase-ready', { detail: { ready: true, configured: true } }));
+  await sleep(10);
+  check('late ready after timeout does not send', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore + 1);
+
   // ---- Keep-alive foreground service (backgrounded listening) ----
   // Fake the KsriKeepAlive bridge; the app reaches it through
   // window.Capacitor exactly as on the installed app.

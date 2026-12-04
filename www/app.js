@@ -475,6 +475,75 @@ function normalizePhone(v) {
   if (digits.length === 12 && digits.indexOf('91') === 0) return '+' + digits;
   return '+' + digits;
 }
+/* ---------- REAL PHONE OTP: wait for Firebase when it is still starting ----------
+   The auth screen is shown at boot BEFORE Firebase init finishes, so a
+   quick tap on "Send OTP" used to take the demo branch: no SMS was ever
+   requested, and the note said "No SMS is sent" even though the badge
+   later flipped to "Real mode — Firebase connected". The fix: for a
+   phone number, distinguish "configured but still starting" from
+   "genuinely unconfigured" (window.KsriFirebase.configured, set from
+   KSRI_FIREBASE_CONFIGURED) and WAIT for readiness in the first case.
+   How long the wait lasts: window.KSRI_PHONE_WAIT_MS (test override
+   only, same pattern as KSRI_AUTH_WAIT_MS), default 15000. */
+function phoneWaitMs() {
+  var v = (typeof window !== 'undefined' && window.KSRI_PHONE_WAIT_MS) || 0;
+  return v > 0 ? v : 15000;
+}
+function firebaseConfigured() {
+  return !!(window.KsriFirebase && window.KsriFirebase.configured);
+}
+function setOtpNote(text) {
+  var n = $('otp-note');
+  if (n) { n.textContent = text; n.classList.remove('hidden'); }
+}
+/* A real SMS was requested while Firebase was still starting: the
+   number it is owed to, until the send goes out (or the wait times
+   out). One entry only — a second request for the same number while
+   waiting replaces it instead of queueing a duplicate send. */
+var pendingPhoneSend = null;
+var phoneWaitTimer = null;
+/* Send a real SMS code, waiting for Firebase when it is configured but
+   still starting. Returns true when a send started or is queued for
+   readiness; false when Firebase is genuinely unconfigured (the caller
+   takes the demo path). The note always reflects reality: sending /
+   connecting / sent / failed-with-the-real-reason — never the demo
+   "No SMS is sent" text while Firebase is configured. */
+function requestRealPhoneCode(phone) {
+  if (!phone) return false;
+  if (firebaseReady && window.KsriFirebase) {
+    /* Ready: send now. Clear any queued request and its timer — the
+       send going out IS the queued request being honoured. */
+    pendingPhoneSend = null;
+    if (phoneWaitTimer) { clearTimeout(phoneWaitTimer); phoneWaitTimer = null; }
+    realOtpPending = true;
+    setOtpNote('Sending a real SMS code to ' + phone + '…');
+    window.KsriFirebase.sendPhoneCode(phone).then(function () {
+      setOtpNote('Real SMS code sent to ' + phone + '. Enter the 6-digit code from the SMS.');
+      toast('SMS code sent — check your phone');
+    }).catch(function (err) {
+      realOtpPending = false;
+      setOtpNote('Could not send the SMS: ' + window.KsriFirebase.friendlyAuthError(err) + ' The demo code 123456 does NOT work in real mode.');
+      toast('SMS failed — see the note above');
+    });
+    return true;
+  }
+  if (!firebaseConfigured()) return false;
+  /* Configured but still starting: remember the number and wait for
+     the ready event — the top-level ksri-firebase-ready listener
+     sends it (once) when Firebase becomes ready. */
+  pendingPhoneSend = phone;
+  setOtpNote('Connecting to Firebase — sending a real SMS code to ' + phone + ' as soon as the connection is ready…');
+  if (!phoneWaitTimer) {
+    phoneWaitTimer = setTimeout(function () {
+      phoneWaitTimer = null;
+      if (pendingPhoneSend && !firebaseReady) {
+        pendingPhoneSend = null;
+        setOtpNote('Still could not reach Firebase — check your connection and tap "Resend code" to try again.');
+      }
+    }, phoneWaitMs());
+  }
+  return true;
+}
 function sendOtp() {
   /* BULLETPROOF: this function must ALWAYS advance to the OTP screen.
      No early `return` before showStep('step-otp') is allowed — that was
@@ -526,24 +595,18 @@ function sendOtp() {
   /* REAL MODE: send a REAL SMS code instead of using the demo code.
      The request is async — the screen advances immediately and the note
      below is updated when Firebase answers. A failure never blocks the
-     screen; the real error text is shown in the note. */
-  if (firebaseReady && pendingMethod === 'phone' && window.KsriFirebase) {
-    realOtpPending = true;
-    note = 'Sending a real SMS code to ' + pendingValue + '…';
-    window.KsriFirebase.sendPhoneCode(pendingValue).then(function () {
-      var n2 = $('otp-note');
-      if (n2) { n2.textContent = 'Real SMS code sent to ' + pendingValue + '. Enter the 6-digit code from the SMS.'; n2.classList.remove('hidden'); }
-      toast('SMS code sent — check your phone');
-    }).catch(function (err) {
-      realOtpPending = false;
-      var n2 = $('otp-note');
-      if (n2) { n2.textContent = 'Could not send the SMS: ' + window.KsriFirebase.friendlyAuthError(err) + ' The demo code 123456 does NOT work in real mode.'; n2.classList.remove('hidden'); }
-      toast('SMS failed — see the note above');
-    });
-  }
+     screen; the real error text is shown in the note. When Firebase is
+     configured but still starting, requestRealPhoneCode queues the send
+     and the note says so — the demo text must never appear for a phone
+     number while Firebase is configured. */
+  var phoneSendStarted = false;
+  if (pendingMethod === 'phone') phoneSendStarted = requestRealPhoneCode(pendingValue);
   var onote = $('otp-note');
   if (onote) {
-    if (firebaseReady && pendingMethod === 'phone') {
+    if (phoneSendStarted) {
+      /* requestRealPhoneCode already wrote the note (sending, or
+         connecting while Firebase starts). Leave it alone. */
+    } else if (firebaseReady && pendingMethod === 'phone') {
       onote.textContent = note || ('Real SMS code sent to ' + pendingValue + '. Enter the 6-digit code from the SMS.');
     } else {
       onote.textContent = (note ? note + ' ' : '') + 'Demo OTP is 123456 — tap "Use demo code 123456" below. No SMS is sent.';
@@ -551,28 +614,16 @@ function sendOtp() {
     onote.classList.remove('hidden');
   }
   showStep('step-otp');
-  toast((firebaseReady && pendingMethod === 'phone') ? 'Sending SMS code…' : 'Demo OTP is 123456');
+  toast(phoneSendStarted ? (firebaseReady ? 'Sending SMS code…' : 'Connecting — SMS code on its way…') : 'Demo OTP is 123456');
 }
 function resendOtp() {
   /* REAL MODE: actually re-send a real SMS to the same number. (It used
      to just say the demo code again, so a failed first send could never
-     be retried.) Demo mode keeps the old behaviour — fixed code. */
-  if (firebaseReady && pendingMethod === 'phone' && window.KsriFirebase && pendingValue) {
-    realOtpPending = true;
-    var n0 = $('otp-note');
-    if (n0) { n0.textContent = 'Sending a real SMS code to ' + pendingValue + '…'; n0.classList.remove('hidden'); }
-    window.KsriFirebase.sendPhoneCode(pendingValue).then(function () {
-      var n2 = $('otp-note');
-      if (n2) { n2.textContent = 'Real SMS code sent to ' + pendingValue + '. Enter the 6-digit code from the SMS.'; n2.classList.remove('hidden'); }
-      toast('SMS code sent — check your phone');
-    }).catch(function (err) {
-      realOtpPending = false;
-      var n2 = $('otp-note');
-      if (n2) { n2.textContent = 'Could not send the SMS: ' + window.KsriFirebase.friendlyAuthError(err); n2.classList.remove('hidden'); }
-      toast('SMS failed — see the note above');
-    });
-    return;
-  }
+     be retried.) When Firebase is configured but still starting, the
+     send is queued and goes out once Firebase is ready — same helper
+     as sendOtp, so a send + resend while waiting still sends only once.
+     Demo mode keeps the old behaviour — fixed code. */
+  if (pendingMethod === 'phone' && pendingValue && requestRealPhoneCode(pendingValue)) return;
   pendingOtp = DEMO_OTP;
   var d = $('demo-otp'); if (d) d.textContent = DEMO_OTP;
   toast('Demo OTP is still 123456');
@@ -5452,6 +5503,21 @@ function realAvatarColor(uid) { var h = 0; for (var i = 0; i < uid.length; i++) 
 window.addEventListener('ksri-firebase-ready', function (e) {
   firebaseReady = !!(e.detail && e.detail.ready);
   updateModeBadge();
+  /* A real SMS was requested while Firebase was still starting
+     (sendOtp/resendOtp queued it): send it now that Firebase is
+     ready — once. requestRealPhoneCode clears the queue as it sends,
+     so a second ready event can never double-send. */
+  if (firebaseReady && pendingPhoneSend) requestRealPhoneCode(pendingPhoneSend);
+  /* Firebase settled as genuinely unconfigured while a send was
+     queued: the demo note is now truthful — show it instead of
+     leaving the "connecting" note up forever. (A settle with
+     ready=false but configured=true means the CDN failed; the queue
+     stays and the 15 s timer ends the wait honestly.) */
+  if (!firebaseReady && e.detail && e.detail.configured === false && pendingPhoneSend) {
+    pendingPhoneSend = null;
+    if (phoneWaitTimer) { clearTimeout(phoneWaitTimer); phoneWaitTimer = null; }
+    setOtpNote('Demo OTP is 123456 — tap "Use demo code 123456" below. No SMS is sent.');
+  }
   /* Firebase became ready LATE (after the 4s demo fallback already
      booted): if a session is already restored, re-enter real mode
      instead of leaving a signed-in user in demo mode. */

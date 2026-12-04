@@ -614,8 +614,11 @@ test('real auth fixes: normalizePhone, real resend, returning user skips profile
   assert.match(sendOtpFn, /Added the India code \+91/, 'OTP note shows the normalised number');
   // Real resend actually re-sends the SMS; demo resend keeps the old text.
   const resendFn = appJs.slice(appJs.indexOf('function resendOtp()'), appJs.indexOf('function backToMethod()'));
-  assert.match(resendFn, /sendPhoneCode\(pendingValue\)/, 'real resend must call sendPhoneCode');
+  assert.match(resendFn, /requestRealPhoneCode\(pendingValue\)/, 'real resend must go through the shared phone-code helper');
   assert.match(resendFn, /Demo OTP is still 123456/);
+  // The shared helper is the only place that calls sendPhoneCode.
+  const requestFn = appJs.slice(appJs.indexOf('function requestRealPhoneCode('), appJs.indexOf('function sendOtp()'));
+  assert.match(requestFn, /sendPhoneCode\(phone\)/, 'shared helper must call sendPhoneCode');
   // User search normalises too (stored phones are +91…).
   const searchFn = appJs.slice(appJs.indexOf('function searchRealUser()'), appJs.indexOf('function startRealChatWith('));
   assert.match(searchFn, /normalizePhone\(v\)/);
@@ -633,6 +636,76 @@ test('real auth fixes: normalizePhone, real resend, returning user skips profile
   // finishRegistration (new-user profile creation) still exists unchanged.
   assert.match(appJs, /function finishRegistration\(\)/);
   assert.match(appJs, /upsertUserProfile\(\{/);
+});
+
+test('phone OTP waits for Firebase readiness instead of silently going demo', async () => {
+  // Source shape: the shared helper waits on the ready event, the
+  // ready listener flushes a queued send once, and the wait is
+  // overridable for tests.
+  assert.match(appJs, /function requestRealPhoneCode\(phone\)/);
+  assert.match(appJs, /function firebaseConfigured\(\)/);
+  assert.match(appJs, /window\.KsriFirebase\.configured/);
+  assert.match(appJs, /function phoneWaitMs\(\)/);
+  assert.match(appJs, /KSRI_PHONE_WAIT_MS/);
+  assert.match(appJs, /pendingPhoneSend/);
+  const sendOtpFn = appJs.slice(appJs.indexOf('function sendOtp()'), appJs.indexOf('function resendOtp()'));
+  assert.match(sendOtpFn, /requestRealPhoneCode\(pendingValue\)/, 'sendOtp must go through the shared helper');
+  const readyListener = appJs.slice(appJs.indexOf("window.addEventListener('ksri-firebase-ready'"), appJs.indexOf("window.addEventListener('ksri-firebase-auth'"));
+  assert.match(readyListener, /pendingPhoneSend/, 'ready listener must flush a queued phone send');
+  // Behaviour: configured but not ready — sendOtp waits, the note
+  // never says "No SMS is sent", and the SMS goes out exactly once
+  // when readiness arrives (even if Resend was tapped while waiting).
+  const { ctx, el, dispatch } = runAppJs();
+  let sends = [];
+  ctx.KsriFirebase = {
+    configured: true, ready: false, user: null,
+    friendlyAuthError: (e) => (e && e.message) || 'error',
+    sendPhoneCode: (phone) => { sends.push(phone); return Promise.resolve(true); },
+    hasPendingPhoneCode: () => sends.length > 0
+  };
+  el('id-input').value = '9999999999';
+  ctx.sendOtp();
+  assert.equal(sends.length, 0, 'no SMS while Firebase is still starting');
+  assert.match(el('otp-note').textContent, /Connecting/, 'note says it is connecting');
+  assert.doesNotMatch(el('otp-note').textContent, /No SMS is sent/, 'note never claims no SMS while configured');
+  ctx.resendOtp();
+  assert.equal(sends.length, 0, 'resend while waiting still sends nothing yet');
+  dispatch('ksri-firebase-ready', { type: 'ksri-firebase-ready', detail: { ready: true, configured: true } });
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepEqual(sends, ['+919999999999'], 'SMS sent once when ready');
+  assert.match(el('otp-note').textContent, /Real SMS code sent/, 'note says the SMS was sent');
+  dispatch('ksri-firebase-ready', { type: 'ksri-firebase-ready', detail: { ready: true, configured: true } });
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(sends.length, 1, 'a second ready event must not double-send');
+  // Behaviour: genuinely unconfigured — the demo path, unchanged.
+  const r2 = runAppJs();
+  let demoSends = 0;
+  r2.ctx.KsriFirebase = {
+    configured: false, ready: false, user: null,
+    friendlyAuthError: (e) => (e && e.message) || 'error',
+    sendPhoneCode: () => { demoSends++; return Promise.resolve(true); },
+    hasPendingPhoneCode: () => false
+  };
+  r2.el('id-input').value = '9999999999';
+  r2.ctx.sendOtp();
+  assert.equal(demoSends, 0, 'demo mode never requests an SMS');
+  assert.match(r2.el('otp-note').textContent, /No SMS is sent/, 'demo note is truthful in true demo mode');
+  // Behaviour: the wait times out honestly when Firebase never arrives.
+  const r3 = runAppJs(undefined, { realTimers: true });
+  r3.ctx.KSRI_PHONE_WAIT_MS = 10;
+  let timeoutSends = 0;
+  r3.ctx.KsriFirebase = {
+    configured: true, ready: false, user: null,
+    friendlyAuthError: (e) => (e && e.message) || 'error',
+    sendPhoneCode: () => { timeoutSends++; return Promise.resolve(true); },
+    hasPendingPhoneCode: () => false
+  };
+  r3.el('id-input').value = '9999999999';
+  r3.ctx.sendOtp();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(timeoutSends, 0, 'timeout sends nothing');
+  assert.match(r3.el('otp-note').textContent, /Still could not reach Firebase/, 'timeout note tells the user to resend');
+  r3.cleanup();
 });
 
 test('email link: hidden on file://, rejected by Firebase, asks for email when not saved', () => {
