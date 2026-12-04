@@ -2917,6 +2917,12 @@ test('floating call window: Float button on all three call screens, floating nev
   assert.match(css, /#call-float\{[^}]*z-index:75/);
   assert.match(css, /#call-float\{[^}]*right:12px/);
   assert.match(css, /#float-window\{[^}]*z-index:70/);
+  // The Float BUTTON must sit below the status bar: it is absolutely
+  // positioned in the call screen, which starts at the display's top
+  // edge, so a bare top:12px lands under the battery/clock where the
+  // system swallows taps (reported 2026-12-05 01:21 IST — the button
+  // was visible but untappable). The safe-area inset pushes it below.
+  assert.match(css, /\.call-float-btn\{[^}]*top:calc\(12px \+ env\(safe-area-inset-top/);
   // Floating and restoring never end the call or stop a track.
   const floatBody = appJs.slice(appJs.indexOf('function floatCall()'), appJs.indexOf('function restoreCallFloat()'));
   assert.doesNotMatch(floatBody, /endRealCall|endGroupCall|endCall|closeChat|\.stop\(\)/);
