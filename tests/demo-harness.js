@@ -263,6 +263,23 @@ ctx.renderFloatMessages();
 check('demo message URL renders as a link', (els['float-messages'].innerHTML || '').indexOf('href="https://example.com/demo"') !== -1);
 ctx.closeFloatingChat();
 check('closing demo in-call chat shows the call again', !els['call-screen']._cls.has('hidden'));
+// Floating the demo call: the small window appears, the call keeps
+// going, Back restores it, and ending from the float ends the call.
+check('demo call screen has a Float button', (els['call-screen'].innerHTML || '').indexOf('floatCall()') !== -1);
+ctx.floatCall();
+check('demo float hides the call screen and shows the window', els['call-screen']._cls.has('hidden') && !els['call-float']._cls.has('hidden'));
+check('demo float shows the caller name', (els['call-float-name'].textContent || '') === 'Rahul Sharma');
+check('demo float shows the voice strip (no real stream)', !els['call-float-voice']._cls.has('hidden'));
+ctx.callFloatDragStart({ clientX: 300, clientY: 200, preventDefault: function () {} });
+(listeners['pointermove'] || []).forEach(function (fn) { fn({ clientX: 320, clientY: 230 }); });
+check('dragging moves the demo floating call window', els['call-float'].style.left === '20px' && els['call-float'].style.top === '30px');
+(listeners['pointerup'] || []).forEach(function (fn) { fn({}); });
+ctx.closeModal();
+ctx.handleBackButton();
+check('back restores the demo call screen', !els['call-screen']._cls.has('hidden') && els['call-float']._cls.has('hidden'));
+ctx.floatCall();
+ctx.endCallFromFloat();
+check('ending the demo call from the float ends it', els['call-screen']._cls.has('hidden') && els['call-float']._cls.has('hidden') && ctx.state.calls[0].name === 'Rahul Sharma');
 ctx.endCall('Rahul Sharma', 'video');
 
 // Ringtone off: the prompt still shows, but nothing rings.

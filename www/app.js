@@ -798,6 +798,10 @@ function logout() {
     /* REAL MODE: sign out of Firebase and stop live listeners. */
     if (realCall) endRealCall();
     if (realGroupCall) endGroupCall();
+    /* A floated demo call is not ended above — hide its float (and
+       leave PiP) so nothing floats over the sign-in screen. */
+    hideCallFloat();
+    exitPipMode();
     stopIncomingCallListener();
     stopIncomingGroupCallListener();
     /* A signed-out account must not keep listening: stop the
@@ -866,6 +870,9 @@ function enterApp() {
      in turn-config.js (fire-and-forget — calls fall back to the
      public relays until the fetch lands). */
   maybeFetchMeteredTurn();
+  /* Probe picture-in-picture support (installed app only): the
+     pop-out button on a floated call appears once it answers. */
+  maybeCheckPipSupport();
 }
 
 /* ---------- TABS & CHAT LIST ---------- */
@@ -2911,6 +2918,7 @@ function startCall(name, type, opts) {
      their chatId on the call object; the simulated screen has only
      this local). */
   demoCallChatId = chat ? chat.id : null;
+  demoCallName = name; demoCallType = type;
   var color = chat ? chat.color : '#BC6C4A';
   var isGroup = !!(chat && chat.isGroup) || name.indexOf('Project Team') !== -1 || opts.group;
   callSeconds = 0;
@@ -2918,7 +2926,8 @@ function startCall(name, type, opts) {
   screenShare.chatName = name; screenShare.isGroup = isGroup;
   screenShare.sharer = state.user ? state.user.name : 'You';
   var cs = $('call-screen');
-  cs.innerHTML = '<div class="avatar call-avatar" style="background:' + color + '">' + esc(initials(name)) + '</div>' +
+  cs.innerHTML = '<button class="call-float-btn" onclick="floatCall()" title="Float call">' + ic('window') + '</button>' +
+    '<div class="avatar call-avatar" style="background:' + color + '">' + esc(initials(name)) + '</div>' +
     '<h2 style="margin-top:14px">' + esc(name) + '</h2>' +
     '<div class="muted" style="color:#F2D3B8">' + (type === 'video' ? ic('video') + ' Video call' : ic('phone') + ' Voice call') + (isGroup ? ' · ' + ic('users') + ' Group' : '') + '</div>' +
     '<div class="call-timer" id="call-timer">Calling…</div>' +
@@ -2939,11 +2948,14 @@ function startCall(name, type, opts) {
   cs.classList.remove('hidden');
   startRingtone('ringback');
   if (opts.share) { if (opts.demo) startDemoScreenShare(); else startScreenShare(); }
-  setTimeout(function () { var t = $('call-timer'); if (t && !cs.classList.contains('hidden')) { t.textContent = '00:00'; stopRingtone(); stopCallRinging(); } }, 1500);
+  /* The guard is "the demo call is still up", not "the screen is
+     visible": floating hides the screen, and the ringback must
+     still stop on time. */
+  setTimeout(function () { var t = $('call-timer'); if (t && (callFloated || !cs.classList.contains('hidden'))) { setCallTimerText('00:00'); stopRingtone(); stopCallRinging(); } }, 1500);
   callTimerInt = setInterval(function () {
     callSeconds++;
-    var t = $('call-timer');
-    if (t) { var m = ('0' + Math.floor(callSeconds / 60)).slice(-2), s = ('0' + (callSeconds % 60)).slice(-2); t.textContent = m + ':' + s; }
+    var m = ('0' + Math.floor(callSeconds / 60)).slice(-2), s = ('0' + (callSeconds % 60)).slice(-2);
+    setCallTimerText(m + ':' + s);
   }, 1000);
 }
 function groupTilesHtml(name) {
@@ -3153,6 +3165,7 @@ function maybeStartKeepAlive() {
    reloads the page. The Capacitor App plugin hands the button to JS
    instead, so back behaves like WhatsApp:
    - a modal open -> close it;
+   - a floated call -> back to the full call screen;
    - a chat open -> back to the chat list;
    - a call in progress -> ignored (ending a call by accident is
      worse than staying; End hangs up);
@@ -3165,6 +3178,10 @@ function isModalOpen() { var m = $('modal'); return !!(m && !m.classList.contain
 function handleBackButton() {
   if (isModalOpen()) { closeModal(); return; }
   if (floatChatId) { closeFloatingChat(); return; }
+  /* A floated call comes back to full screen first (the call keeps
+     going — Back never ends it); only then is Back ignored during
+     a call, as before. */
+  if (callFloated) { restoreCallFloat(); return; }
   if (typeof realCall !== 'undefined' && realCall) return;
   if (typeof realGroupCall !== 'undefined' && realGroupCall) return;
   var cs = $('chat-screen');
@@ -3320,6 +3337,254 @@ function floatDragEnd() {
   floatDrag = null;
   if (document.removeEventListener) { document.removeEventListener('pointermove', floatDragMove); document.removeEventListener('pointerup', floatDragEnd); }
 }
+/* ---------- FLOATING CALL WINDOW (in-app) + PICTURE-IN-PICTURE ----------
+   A video call shrunk into a small draggable window, so the call
+   keeps going while the user browses the app (or reads the
+   notification shade). The float is a SEPARATE top-level element
+   (#call-float, next to #float-window) — never inside #call-screen,
+   whose innerHTML the call screens rebuild. Hiding the call screen
+   never stops a track or ends the call: the peer connections live
+   in realCall/realGroupCall, the timer intervals are global, and
+   the float's video is a SECOND attachment of the same remote
+   stream (muted — the audio keeps playing once, through the
+   call screen's audio element). Restoring just un-hides the call
+   screen; its video elements still hold their streams.
+   The float sits top-right (z-index 75); the chat float is
+   bottom-right (70), so the two coexist without covering each
+   other. Native picture-in-picture (over other apps) is a second
+   step from the float's pop-out button — see enterPipFromFloat. */
+var callFloated = false;
+var callFloatDrag = null;
+var callFloatPos = { left: null, top: null };
+var callFloatVideoStream = null;
+/* Simulated calls have no realCall/realGroupCall object — the name
+   and type startCall() resolved are remembered here so the float's
+   End button can end the demo call (same pattern as demoCallChatId). */
+var demoCallName = null;
+var demoCallType = null;
+/* The call timer/status text lives on the full screen (#call-timer)
+   AND on the float (#call-float-timer). Every writer goes through
+   this helper so the two never disagree. */
+function setCallTimerText(t) {
+  var el = $('call-timer'); if (el) el.textContent = t;
+  var f = $('float-call-timer'); if (f) f.textContent = t;
+}
+function streamHasVideo(s) {
+  if (!s) return false;
+  try {
+    if (typeof s.getVideoTracks === 'function') return s.getVideoTracks().length > 0;
+    if (typeof s.getTracks === 'function') return s.getTracks().some(function (t) { return t && t.kind === 'video'; });
+  } catch (e) { /* ignore */ }
+  return false;
+}
+/* Name / colour / photo for the float header, from the live call. */
+function callFloatInfo() {
+  if (realCall) {
+    var chat = realCall.chatId ? getChat(realCall.chatId) : null;
+    return { name: realCall.peerName || 'Call', color: chat ? (chat.color || '#BC6C4A') : '#BC6C4A', photo: chat ? chat.photo : null, isVideo: realCall.type === 'video' };
+  }
+  if (realGroupCall) return { name: realGroupCall.groupName || 'Group call', color: '#BC6C4A', photo: null, isVideo: realGroupCall.type === 'video' };
+  var dchat = demoCallChatId ? getChat(demoCallChatId) : null;
+  if (demoCallName) return { name: demoCallName, color: dchat ? (dchat.color || '#BC6C4A') : '#BC6C4A', photo: dchat ? dchat.photo : null, isVideo: demoCallType === 'video' };
+  return null;
+}
+/* The remote video stream the float should show: the 1:1 peer's, or
+   the first connected group peer with video. Null for voice calls,
+   demo calls, and while nobody has connected yet. */
+function floatCallStream() {
+  if (realCall) return streamHasVideo(realCall.remoteStream) ? realCall.remoteStream : null;
+  if (realGroupCall) {
+    var peers = realGroupCall.participants || [];
+    for (var i = 0; i < peers.length; i++) {
+      var uid = peers[i];
+      if (uid === myUid()) continue;
+      if ((realGroupCall.members || {})[uid] !== 'joined') continue;
+      var peer = (realGroupCall.peers || {})[uid];
+      if (peer && streamHasVideo(peer.remoteStream)) return peer.remoteStream;
+    }
+  }
+  return null;
+}
+function floatCall() {
+  if (callFloated) return;
+  if (!realCall && !realGroupCall && !demoCallName && !demoCallChatId) { toast('No active call to float.'); return; }
+  callFloated = true;
+  var cs = $('call-screen'); if (cs) cs.classList.add('hidden');
+  var f = $('call-float'); if (f) { f.classList.remove('hidden'); f.style.left = ''; f.style.top = ''; f.style.right = ''; f.style.bottom = ''; }
+  callFloatPos.left = null; callFloatPos.top = null;
+  syncCallFloat();
+}
+function restoreCallFloat() {
+  if (!callFloated) return;
+  hideCallFloat();
+  var cs = $('call-screen'); if (cs) cs.classList.remove('hidden');
+  /* The full screen's video elements still hold their streams
+     (hiding never detaches them), but a re-render while floated
+     may have rebuilt them — re-attach so the video is live. */
+  if (realCall && realCall.remoteStream) {
+    playRemoteMedia($('remote-video'), realCall.remoteStream);
+    playRemoteMedia($('remote-audio'), realCall.remoteStream);
+  }
+  if (realGroupCall) renderGroupCallScreen();
+}
+function hideCallFloat() {
+  callFloated = false;
+  var f = $('call-float'); if (f) f.classList.add('hidden');
+  var v = $('float-call-video');
+  if (v) { try { v.srcObject = null; } catch (e) { /* ignore */ } }
+  callFloatVideoStream = null;
+  callFloatDrag = null;
+}
+function endCallFromFloat() {
+  if (realCall) { endRealCall(); return; }
+  if (realGroupCall) { endGroupCall(); return; }
+  if (demoCallName) { endCall(demoCallName, demoCallType || 'voice'); return; }
+  hideCallFloat();
+}
+/* Refresh the float from the live call: name/avatar, timer text,
+   and the remote video. Called when floating, and whenever the call
+   screen re-renders or a track arrives while floated. */
+function syncCallFloat() {
+  if (!callFloated) return;
+  var info = callFloatInfo(); if (!info) return;
+  var nameEl = $('call-float-name'); if (nameEl) nameEl.textContent = info.name;
+  var av = $('call-float-avatar'); if (av) setAvatarEl(av, info.color, info.name, info.photo);
+  var vn = $('call-float-voice-name'); if (vn) vn.textContent = info.name;
+  var va = $('call-float-voice-avatar'); if (va) setAvatarEl(va, info.color, info.name, info.photo);
+  var ct = $('call-timer'); var vt = $('float-call-timer');
+  if (vt && ct) vt.textContent = ct.textContent;
+  updateCallFloatPipBtn();
+  syncCallFloatVideo();
+}
+function syncCallFloatVideo() {
+  if (!callFloated) return;
+  var v = $('float-call-video'); var voice = $('call-float-voice');
+  var stream = floatCallStream();
+  if (v) {
+    if (stream) {
+      /* A second attachment of the same stream: the float video is
+         muted, so the remote audio still plays exactly once,
+         through the call screen's audio element. */
+      if (callFloatVideoStream !== stream) {
+        callFloatVideoStream = stream;
+        v.srcObject = stream;
+        try { v.muted = true; } catch (e) { /* ignore */ }
+        try { var p = v.play(); if (p && p.catch) p.catch(function () { /* autoplay */ }); } catch (e) { /* ignore */ }
+      }
+      v.classList.remove('hidden');
+    } else {
+      if (callFloatVideoStream !== null) { callFloatVideoStream = null; try { v.srcObject = null; } catch (e) { /* ignore */ } }
+      v.classList.add('hidden');
+    }
+  }
+  if (voice) voice.classList.toggle('hidden', !!stream);
+}
+/* Drag the call float by its header — the same pointer pattern as
+   the chat float (getBoundingClientRect guarded: the test stub has
+   no layout, so the drag falls back to the last position). */
+function callFloatDragStart(e) {
+  if (!callFloated) return;
+  var w = $('call-float'); if (!w) return;
+  var r = (w.getBoundingClientRect) ? w.getBoundingClientRect() : null;
+  var left = r ? r.left : (callFloatPos.left !== null ? callFloatPos.left : 0);
+  var top = r ? r.top : (callFloatPos.top !== null ? callFloatPos.top : 0);
+  callFloatDrag = { dx: (e.clientX || 0) - left, dy: (e.clientY || 0) - top };
+  if (e.preventDefault) e.preventDefault();
+  if (document.addEventListener) { document.addEventListener('pointermove', callFloatDragMove); document.addEventListener('pointerup', callFloatDragEnd); }
+}
+function callFloatDragMove(e) {
+  if (!callFloatDrag) return;
+  var w = $('call-float'); if (!w || !w.style) return;
+  var vw = (typeof window !== 'undefined' && window.innerWidth) || 480;
+  var vh = (typeof window !== 'undefined' && window.innerHeight) || 800;
+  var left = Math.max(0, Math.min((e.clientX || 0) - callFloatDrag.dx, vw - 120));
+  var top = Math.max(0, Math.min((e.clientY || 0) - callFloatDrag.dy, vh - 120));
+  callFloatPos.left = left; callFloatPos.top = top;
+  w.style.left = left + 'px'; w.style.top = top + 'px'; w.style.right = 'auto'; w.style.bottom = 'auto';
+}
+function callFloatDragEnd() {
+  callFloatDrag = null;
+  if (document.removeEventListener) { document.removeEventListener('pointermove', callFloatDragMove); document.removeEventListener('pointerup', callFloatDragEnd); }
+}
+/* ---------- ANDROID PICTURE-IN-PICTURE (over other apps) ----------
+   The in-app float only lives inside Ksri. To keep the call visible
+   over the home screen or another app, the float's pop-out button
+   enters native PiP through the ksri-pip plugin: the whole activity
+   shrinks to a small window (the WebView keeps running, so the call
+   and its media keep going), and body.pip CSS hides everything but
+   the video. Capacitor has no PiP lifecycle hook, so JS polls
+   isInPip() once a second while in PiP to notice the user leaving
+   it (system expand button) and restore the normal layout. If PiP
+   is unavailable (web, older APK, Android < 8, or the system
+   refuses) the button stays hidden or the tap falls back to the
+   in-app float — never a dead end. */
+var pipPluginCache = null;
+var pipSupported = false;
+var pipPollInt = null;
+function getPipPlugin() {
+  if (pipPluginCache) return pipPluginCache;
+  var p = getCapacitorPlugin('KsriPip');
+  if (p) pipPluginCache = p;
+  return p;
+}
+function pipAvailable() {
+  if (!isNativeApp()) return false;
+  var p = getPipPlugin();
+  return !!(p && p.enterPip && p.isInPip);
+}
+function maybeCheckPipSupport() {
+  /* Presence of the plugin methods is the availability signal
+     (never user-agent sniffing). The probe is async; the PiP button
+     on the call float appears once it answers. An older APK without
+     the plugin, or the web/preview, simply never shows it. */
+  if (!pipAvailable()) return;
+  var r;
+  try { r = getPipPlugin().isSupported(); } catch (e) { return; }
+  Promise.resolve(r).then(function (res) {
+    pipSupported = !!(res && res.supported);
+    updateCallFloatPipBtn();
+  }).catch(function () { pipSupported = false; });
+}
+function updateCallFloatPipBtn() {
+  var b = $('call-float-pip-btn'); if (!b || !b.classList) return;
+  b.classList.toggle('hidden', !pipSupported);
+}
+function enterPipFromFloat() {
+  if (!pipAvailable()) { toast('Picture-in-picture needs the installed app on Android 8 or later.'); return; }
+  var plugin = getPipPlugin();
+  var r;
+  try { r = plugin.enterPip(); } catch (e) { toast('Could not float over other apps — staying in the app float.'); return; }
+  Promise.resolve(r).then(function (res) {
+    if (res && res.entered) {
+      /* The PiP window IS the activity: hide the in-app float,
+         bring the call screen back, and shrink its layout to just
+         the video (body.pip CSS). The poll watches for exit. */
+      hideCallFloat();
+      var cs = $('call-screen'); if (cs) cs.classList.remove('hidden');
+      if (document.body && document.body.classList) document.body.classList.add('pip');
+      startPipPoll();
+    } else {
+      toast('Could not float over other apps — staying in the app float.');
+    }
+  }).catch(function () { toast('Could not float over other apps — staying in the app float.'); });
+}
+function startPipPoll() {
+  stopPipPoll();
+  var plugin = getPipPlugin(); if (!plugin || !plugin.isInPip) return;
+  pipPollInt = setInterval(function () {
+    var p = getPipPlugin(); if (!p || !p.isInPip) { stopPipPoll(); return; }
+    var r;
+    try { r = p.isInPip(); } catch (e) { stopPipPoll(); return; }
+    Promise.resolve(r).then(function (res) {
+      if (!res || !res.inPip) exitPipMode();
+    }).catch(function () { stopPipPoll(); });
+  }, 1000);
+}
+function stopPipPoll() { if (pipPollInt) { clearInterval(pipPollInt); pipPollInt = null; } }
+function exitPipMode() {
+  stopPipPoll();
+  if (document.body && document.body.classList) document.body.classList.remove('pip');
+}
 function toggleKeepAlive() {
   if (!keepAliveAvailable()) { toast('Keep-alive needs the installed app — it runs as a background service on Android.'); return; }
   state.settings.keepAlive = !state.settings.keepAlive;
@@ -3448,6 +3713,9 @@ function endCall(name, type) {
   if (realGroupCall) { endGroupCall(); return; }
   stopScreenShare(true);
   demoCallChatId = null;
+  demoCallName = null; demoCallType = null;
+  hideCallFloat();
+  exitPipMode();
   clearInterval(callTimerInt);
   $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = '';
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
@@ -3787,6 +4055,7 @@ function wirePeerConnection(call) {
     call.remoteStream = stream;
     playRemoteMedia($('remote-video'), stream);
     playRemoteMedia($('remote-audio'), stream);
+    if (callFloated) syncCallFloatVideo();
   };
   /* ICE restart needs a fresh offer: restartIce() fires this, and the
      new offer travels through the call doc (updateCallOffer) for the
@@ -3949,7 +4218,8 @@ function showRealCallScreen(call, statusText) {
     '<h2 style="margin-top:14px">' + esc(call.peerName) + '</h2>' +
     '<div class="muted" style="color:#F2D3B8">' + (isVideo ? ic('video') + ' Video call' : ic('phone') + ' Voice call') + ' · real call</div>' +
     '<div class="call-timer" id="call-timer">' + esc(statusText || 'Calling…') + '</div>';
-  cs.innerHTML = (isVideo ? '<div class="call-top">' + head + '</div>' : head) +
+  cs.innerHTML = '<button class="call-float-btn" onclick="floatCall()" title="Float call">' + ic('window') + '</button>' +
+    (isVideo ? '<div class="call-top">' + head + '</div>' : head) +
     (isVideo
       ? '<video id="remote-video" class="call-video-remote" autoplay playsinline></video>' +
         '<video id="local-video" class="call-video-local" autoplay muted playsinline></video>'
@@ -3963,7 +4233,12 @@ function showRealCallScreen(call, statusText) {
     '<button class="call-ctrl end" onclick="endRealCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   if (isVideo) cs.classList.add('video-on'); else cs.classList.remove('video-on');
   if ((statusText || '') === 'Connected') cs.classList.remove('ringing'); else cs.classList.add('ringing');
-  cs.classList.remove('hidden');
+  /* A re-render while floated (e.g. the call connecting) must not
+     bring the full screen back — keep it hidden and refresh the
+     float instead. */
+  if (callFloated) { cs.classList.add('hidden'); } else { cs.classList.remove('hidden'); }
+  setCallTimerText(statusText || 'Calling…');
+  if (callFloated) syncCallFloat();
   var lv = $('local-video');
   if (lv && call.localStream) lv.srcObject = call.localStream;
   /* The remote stream may already have arrived (ontrack fires before
@@ -3974,7 +4249,7 @@ function showRealCallScreen(call, statusText) {
     playRemoteMedia($('remote-audio'), call.remoteStream);
   }
 }
-function setCallStatus(text) { var t = $('call-timer'); if (t) t.textContent = text; }
+function setCallStatus(text) { setCallTimerText(text); }
 /* The ringing pulse stops when the call connects. The caller side
    reaches this from onRealCallDoc; the callee side rebuilds the
    screen with status 'Connected', which clears it at build time. */
@@ -3982,11 +4257,11 @@ function stopCallRinging() { var cs = $('call-screen'); if (cs) cs.classList.rem
 function startCallTimer() {
   clearInterval(callTimerInt);
   callSeconds = 0;
-  var t = $('call-timer'); if (t) t.textContent = '00:00';
+  setCallTimerText('00:00');
   callTimerInt = setInterval(function () {
     callSeconds++;
-    var el = $('call-timer');
-    if (el) { var m = ('0' + Math.floor(callSeconds / 60)).slice(-2), s = ('0' + (callSeconds % 60)).slice(-2); el.textContent = m + ':' + s; }
+    var m = ('0' + Math.floor(callSeconds / 60)).slice(-2), s = ('0' + (callSeconds % 60)).slice(-2);
+    setCallTimerText(m + ':' + s);
   }, 1000);
 }
 function endRealCall(reason) {
@@ -3994,6 +4269,8 @@ function endRealCall(reason) {
      connected, declined, failed, hung up — never left ringing. */
   stopRingtone();
   var call = realCall; realCall = null;
+  hideCallFloat();
+  exitPipMode();
   /* The media-connect timeout belongs to this call: clear it here so
      a stale timer can never end a later call. Same for the
      ICE-restart grace timer. */
@@ -4530,6 +4807,7 @@ function ensureGroupPeer(peerUid) {
     peer.remoteStream = stream;
     playRemoteMedia($('group-tile-video-' + peerUid), stream);
     playRemoteMedia($('group-tile-audio-' + peerUid), stream);
+    if (callFloated) syncCallFloatVideo();
   };
   pc.onconnectionstatechange = function () {
     if (!pc || !realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
@@ -4632,7 +4910,8 @@ function showGroupCallScreen() {
   var cs = $('call-screen');
   callSeconds = 0;
   var isVideo = call.type === 'video';
-  cs.innerHTML = '<h2 style="margin-top:6px">' + ic('users') + ' ' + esc(call.groupName) + '</h2>' +
+  cs.innerHTML = '<button class="call-float-btn" onclick="floatCall()" title="Float call">' + ic('window') + '</button>' +
+    '<h2 style="margin-top:6px">' + ic('users') + ' ' + esc(call.groupName) + '</h2>' +
     '<div class="muted" style="color:#F2D3B8">' + (isVideo ? ic('video') + ' Video conference' : ic('phone') + ' Voice conference') + ' · real group call</div>' +
     '<div class="call-timer" id="call-timer">Ringing…</div>' +
     '<div id="group-call-count" class="muted" style="color:#F2D3B8"></div>' +
@@ -4645,7 +4924,8 @@ function showGroupCallScreen() {
     '<button class="call-ctrl end" onclick="endGroupCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.remove('ringing');
-  cs.classList.remove('hidden');
+  /* A re-render while floated must not bring the full screen back. */
+  if (callFloated) { cs.classList.add('hidden'); } else { cs.classList.remove('hidden'); }
   renderGroupCallScreen();
 }
 function groupTileHtml(uid, name, isVideo, memberState, isLocal) {
@@ -4682,8 +4962,7 @@ function renderGroupCallScreen() {
   var joined = call.participants.filter(function (u) { return call.members[u] === 'joined'; }).length;
   var count = $('group-call-count');
   if (count) count.textContent = joined + ' of ' + call.participants.length + ' in the call';
-  var status = $('call-timer');
-  if (status && !call.connected) status.textContent = joined > 1 ? 'Connected' : 'Ringing…';
+  if (!call.connected) setCallTimerText(joined > 1 ? 'Connected' : 'Ringing…');
   var html = groupTileHtml('me', state.user ? state.user.name : 'You', isVideo, 'joined', true);
   var n = 1; /* local preview tile counts as one member */
   call.participants.forEach(function (uid) {
@@ -4710,6 +4989,8 @@ function renderGroupCallScreen() {
     playRemoteMedia($('group-tile-video-' + uid), peer.remoteStream);
     playRemoteMedia($('group-tile-audio-' + uid), peer.remoteStream);
   });
+  /* A peer joining or connecting while floated must reach the float. */
+  if (callFloated) syncCallFloatVideo();
 }
 /* Equal-share tile layout: one grid class per tile count, so every
    member's window takes the same share of the call screen instead of
@@ -4793,6 +5074,8 @@ function endGroupCallLocal(reason) {
   stopRingtone();
   clearGroupCallRingTimeout();
   realGroupCall = null;
+  hideCallFloat();
+  exitPipMode();
   clearInterval(callTimerInt);
   (call.unsubs || []).forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
   Object.keys(call.peers || {}).forEach(function (uid) { closeGroupPeer(uid, call); });
@@ -6537,9 +6820,11 @@ try {
     editMessage: editMessage,
     editMyProfile: editMyProfile,
     endCall: endCall,
+    endCallFromFloat: endCallFromFloat,
     endGroupCall: endGroupCall,
     endRealCall: endRealCall,
     enterDemoMode: enterDemoMode,
+    enterPipFromFloat: enterPipFromFloat,
     estimateDataUrlBytes: estimateDataUrlBytes,
     exportBackup: exportBackup,
     fileKindFor: fileKindFor,
@@ -6552,6 +6837,7 @@ try {
     flipDemoCallCamera: flipDemoCallCamera,
     flipGroupCallCamera: flipGroupCallCamera,
     flipRealCallCamera: flipRealCallCamera,
+    floatCall: floatCall,
     gatherIceOnce: gatherIceOnce,
     getCapacitorPlugin: getCapacitorPlugin,
     getChat: getChat,
@@ -6612,6 +6898,7 @@ try {
     otpTyped: otpTyped,
     photoForUid: photoForUid,
     pickProfilePhoto: pickProfilePhoto,
+    pipAvailable: pipAvailable,
     plainError: plainError,
     primeAudio: primeAudio,
     quickSchedule: quickSchedule,
@@ -6628,6 +6915,7 @@ try {
     requestNotificationPermission: requestNotificationPermission,
     requestMedia: requestMedia,
     resendOtp: resendOtp,
+    restoreCallFloat: restoreCallFloat,
     retryProfileLookup: retryProfileLookup,
     ringtoneOn: ringtoneOn,
     ringtonePattern: ringtonePattern,

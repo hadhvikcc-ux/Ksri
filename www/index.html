@@ -79,6 +79,7 @@
     <symbol id="i-mail" viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></symbol>
     <symbol id="i-crown" viewBox="0 0 24 24"><path d="M2.5 7.5L7 11l5-6.5L17 11l4.5-3.5L19.5 18h-15L2.5 7.5z"/></symbol>
     <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="20"/></symbol>
+    <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="13" y="12" width="6" height="4" rx="1"/></symbol>
     <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M18 2H6M18 22H6M8 2v3l4 4 4-4V2M8 22v-3l4-4 4 4v3"/></symbol>
   </defs></svg>
   <!-- Shown while boot waits for Firebase Auth to restore a saved
@@ -359,6 +360,31 @@
     </footer>
   </div>
   <button id="float-bubble" class="hidden" onclick="restoreFloatingChat()"><svg class="ic"><use href="#i-chat"/></svg></button>
+
+  <!-- ============ FLOATING CALL WINDOW ============ -->
+  <!-- A video call shrunk into a small draggable window, so the call
+       keeps going while the user browses the app (or reads the
+       notification shade). Same level as the floating chat window —
+       never inside #call-screen, whose innerHTML is rebuilt by the
+       call screens. Top-right; the chat float is bottom-right, so
+       the two never cover each other. Tap the video (or the video
+       button) to go back to the full call; the red button ends it.
+       The pop-out button enters Android picture-in-picture over
+       other apps (installed app only — hidden otherwise). -->
+  <div id="call-float" class="hidden">
+    <div id="call-float-header" onpointerdown="callFloatDragStart(event)">
+      <div class="avatar" id="call-float-avatar">?</div>
+      <div id="call-float-body">
+        <div id="call-float-name">—</div>
+        <div id="call-float-timer">00:00</div>
+      </div>
+      <button class="icon-btn hidden" id="call-float-pip-btn" title="Pop out over other apps" onclick="enterPipFromFloat()"><svg class="ic"><use href="#i-pip"/></svg></button>
+      <button class="icon-btn" title="Back to full call" onclick="restoreCallFloat()"><svg class="ic"><use href="#i-video"/></svg></button>
+      <button class="icon-btn end" title="End call" onclick="endCallFromFloat()"><svg class="ic"><use href="#i-phone-off"/></svg></button>
+    </div>
+    <video id="float-call-video" autoplay playsinline onclick="restoreCallFloat()"></video>
+    <div id="call-float-voice" class="hidden"><div class="avatar" id="call-float-voice-avatar">?</div><div><div id="call-float-voice-name">—</div><div class="muted small">Voice call — tap to go back</div></div></div>
+  </div>
 
   <!-- ============ OVERLAYS ============ -->
   <div id="modal" class="modal hidden"><div class="modal-card" id="modal-card"></div></div>

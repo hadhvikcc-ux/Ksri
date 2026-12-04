@@ -1598,7 +1598,7 @@ test('corrupt saved state is repaired instead of crashing', () => {
 
 /* ---------- 8-problem fix pass (2026-11-28) ---------- */
 
-test('login errors: invalid-credential maps plainly; raw SDK text is never shown', () => {
+test('login errors: invalid-credential maps plainly; raw SDK text is never shown; unmapped auth codes keep their code', () => {
   // The user's live complaint on the installed APK: the login error was
   // "something message unreadable". Two causes: auth/invalid-credential
   // was missing from the friendly map, so the raw SDK string
@@ -1615,10 +1615,24 @@ test('login errors: invalid-credential maps plainly; raw SDK text is never shown
   const FB = ctx.KsriFirebase;
   assert.equal(FB.friendlyAuthError({ code: 'auth/invalid-credential' }), 'Wrong email or password. Please try again — or create an account if you are new here.');
   assert.equal(FB.friendlyAuthError({ code: 'auth/user-not-found' }), 'No account with that email. Create one with a password first.');
-  // Unknown auth code carrying a raw SDK message -> one plain sentence.
+  // Unknown auth code carrying a raw SDK message -> one plain sentence
+  // PLUS the raw code in parentheses: the code is the diagnosis, and
+  // a failed phone-SMS send shows it on the OTP screen. The raw SDK
+  // message itself is still never shown.
   const unknown = FB.friendlyAuthError({ code: 'auth/operation-not-allowed', message: 'Firebase: Error (auth/operation-not-allowed).' });
-  assert.equal(unknown, 'Sign-in failed. Check your details and try again.');
-  assert.doesNotMatch(unknown, /Firebase|auth\//);
+  assert.equal(unknown, 'Sign-in failed. Check your details and try again. (auth/operation-not-allowed)');
+  assert.doesNotMatch(unknown, /Firebase/);
+  assert.match(unknown, /\(auth\/operation-not-allowed\)/);
+  // Phone-SMS send failures that used to fall through to the generic
+  // sentence: each now has its own plain sentence WITH its code, so a
+  // failed send on the phone names its cause.
+  assert.equal(FB.friendlyAuthError({ code: 'auth/invalid-app-credential' }), 'The phone check did not pass in this app — the app could not prove itself to Firebase. (auth/invalid-app-credential)');
+  assert.equal(FB.friendlyAuthError({ code: 'auth/web-storage-unsupported' }), 'This device cannot store the sign-in session, so phone sign-in cannot start here. (auth/web-storage-unsupported)');
+  assert.equal(FB.friendlyAuthError({ code: 'auth/app-not-authorized' }), 'This app is not authorised to sign in with this project — check the app registration in the Firebase console. (auth/app-not-authorized)');
+  assert.equal(FB.friendlyAuthError({ code: 'auth/internal-error' }), 'Something went wrong on Firebase’s side. Try again in a moment. (auth/internal-error)');
+  // Mapped messages are unchanged: plain sentence, no code suffix.
+  assert.equal(FB.friendlyAuthError({ code: 'auth/quota-exceeded' }), 'SMS quota exceeded for this project (free tier limit). Try again tomorrow.');
+  assert.doesNotMatch(FB.friendlyAuthError({ code: 'auth/quota-exceeded' }), /\(auth\//);
   // Raw message without a code -> wrapper stripped, never shown raw.
   const stripped = FB.friendlyAuthError({ message: 'Firebase: Error (auth/network-request-failed).' });
   assert.doesNotMatch(stripped, /Firebase:/);
@@ -2887,4 +2901,59 @@ test('in-call chat: Chat button on all three call screens, opening it never ends
   ctx.handleBackButton();
   assert.equal(ctx.floatChatId, null);
   assert.ok(ctx.document.getElementById('float-window')._cls.has('hidden'));
+});
+
+test('floating call window: Float button on all three call screens, floating never ends the call', () => {
+  const floats = appJs.match(/onclick="floatCall\(\)"/g) || [];
+  assert.equal(floats.length, 3); // demo, real 1:1, real group
+  assert.match(indexHtml, /id="i-window"/);
+  assert.match(indexHtml, /id="i-pip"/);
+  assert.match(indexHtml, /id="call-float"/);
+  assert.match(indexHtml, /id="float-call-video"/);
+  assert.match(indexHtml, /onclick="endCallFromFloat\(\)"/);
+  assert.match(indexHtml, /onclick="restoreCallFloat\(\)"/);
+  assert.match(indexHtml, /onclick="enterPipFromFloat\(\)"/);
+  // The float sits top-right, above the call screen and the chat float.
+  assert.match(css, /#call-float\{[^}]*z-index:75/);
+  assert.match(css, /#call-float\{[^}]*right:12px/);
+  assert.match(css, /#float-window\{[^}]*z-index:70/);
+  // Floating and restoring never end the call or stop a track.
+  const floatBody = appJs.slice(appJs.indexOf('function floatCall()'), appJs.indexOf('function restoreCallFloat()'));
+  assert.doesNotMatch(floatBody, /endRealCall|endGroupCall|endCall|closeChat|\.stop\(\)/);
+  const restoreBody = appJs.slice(appJs.indexOf('function restoreCallFloat()'), appJs.indexOf('function hideCallFloat()'));
+  assert.doesNotMatch(restoreBody, /endRealCall|endGroupCall|endCall|closeChat|\.stop\(\)/);
+  // Ending hides the float on every end path.
+  ['function endRealCall(', 'function endGroupCallLocal(', 'function endCall('].forEach(function (sig) {
+    const start = appJs.indexOf(sig);
+    assert.ok(start !== -1, sig + ' exists');
+    assert.match(appJs.slice(start, start + 800), /hideCallFloat\(\)/);
+  });
+  // The demo call remembers its name/type so the float can end it.
+  assert.match(appJs, /demoCallName = name; demoCallType = type;/);
+  // Back restores a floated call instead of ignoring it.
+  const ctx = loadAppVm();
+  ctx.closeModal(); // the stub DOM starts with the modal un-hidden
+  ctx.callFloated = true;
+  ctx.document.getElementById('call-screen').classList.add('hidden');
+  ctx.handleBackButton();
+  assert.equal(ctx.callFloated, false);
+  assert.ok(!ctx.document.getElementById('call-screen')._cls.has('hidden'));
+  // Picture-in-picture: the plugin declares the attribute, the
+  // Kotlin reaches the Activity through the Context cast (never
+  // getActivity), and the page polls for PiP exit.
+  const pipKt = fs.readFileSync(path.join(root, 'plugins', 'ksri-pip', 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'pip', 'KsriPipPlugin.kt'), 'utf8');
+  const pipManifest = fs.readFileSync(path.join(root, 'plugins', 'ksri-pip', 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(pipManifest, /android:name="com\.hadhvik\.ksri\.MainActivity"/);
+  assert.match(pipManifest, /android:supportsPictureInPicture="true"/);
+  assert.match(pipKt, /context as\? Activity/);
+  // The code (not the KDoc, which names getActivity only to say it
+  // is deliberately NOT used) never calls getActivity().
+  const pipKtCode = pipKt.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(pipKtCode, /getActivity\(\)/);
+  assert.match(pipKt, /enterPictureInPictureMode/);
+  assert.match(pipKt, /isInPictureInPictureMode/);
+  assert.equal(pkg.dependencies['ksri-pip'], 'file:plugins/ksri-pip');
+  assert.match(appJs, /function enterPipFromFloat\(\)/);
+  assert.match(appJs, /function startPipPoll\(\)/);
+  assert.match(css, /body\.pip \.call-controls/);
 });

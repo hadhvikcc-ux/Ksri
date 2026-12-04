@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Merge supportsPictureInPicture onto the app's MainActivity
+             (declared by the Capacitor template as .MainActivity,
+             i.e. com.hadhvik.ksri.MainActivity). The manifest merger
+             adds this attribute — the app template does not declare
+             it — so the activity can enter picture-in-picture and no
+             workflow change is needed. The template already declares
+             the configChanges PiP needs (screenSize,
+             smallestScreenSize, screenLayout, orientation), so
+             nothing else is required here. -->
+        <activity
+            android:name="com.hadhvik.ksri.MainActivity"
+            android:supportsPictureInPicture="true" />
+    </application>
+</manifest>

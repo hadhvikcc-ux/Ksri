@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"Picture-in-picture for Ksri video calls — floats the call over the home screen or another app on Android 8+","files":["android/src/main/","android/build.gradle","index.js"],"license":"MIT","main":"index.js","name":"ksri-pip","version":"1.0.0"}

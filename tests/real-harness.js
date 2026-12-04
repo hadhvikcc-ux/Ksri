@@ -280,6 +280,39 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(10);
   check('late ready after timeout does not send', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore + 1);
 
+  // ---- Failed phone-code send names its cause (diagnostic) ----
+  // The OTP note is built from friendlyAuthError: wire the REAL one
+  // from www/firebase.js into the fake (loaded in its own minimal vm
+  // context, same pattern as the static test) so the note below is
+  // produced by the production code, not the stub. Restored after.
+  const fbCtx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
+  fbCtx.window = fbCtx;
+  fbCtx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
+  fbCtx.window.dispatchEvent = () => true;
+  vm.createContext(fbCtx);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8'), fbCtx, { filename: 'firebase.js' });
+  const realFriendlyAuthError = fbCtx.KsriFirebase.friendlyAuthError;
+  const stubFriendlyAuthError = ctx.KsriFirebase.friendlyAuthError;
+  const okSendPhoneCode = ctx.KsriFirebase.sendPhoneCode;
+  ctx.KsriFirebase.friendlyAuthError = realFriendlyAuthError;
+  // The user's live failure: the send is refused and the note used to
+  // show only the generic sentence. It must now show the code.
+  ctx.KsriFirebase.sendPhoneCode = (phone) => { calls.push(['sendPhoneCode', phone]); return Promise.reject({ code: 'auth/invalid-app-credential', message: 'Firebase: Error (auth/invalid-app-credential).' }); };
+  ctx.document.getElementById('id-input').value = '9999999999';
+  ctx.sendOtp();
+  await sleep(10);
+  check('failed send note names auth/invalid-app-credential', (els['otp-note'].textContent || '').indexOf('(auth/invalid-app-credential)') !== -1);
+  check('failed send note keeps the plain sentence', (els['otp-note'].textContent || '').indexOf('The phone check did not pass') !== -1);
+  check('failed send note still says Could not send the SMS', (els['otp-note'].textContent || '').indexOf('Could not send the SMS') !== -1);
+  // An unmapped code falls back to the generic sentence + its code.
+  ctx.KsriFirebase.sendPhoneCode = (phone) => { calls.push(['sendPhoneCode', phone]); return Promise.reject({ code: 'auth/operation-not-allowed', message: 'Firebase: Error (auth/operation-not-allowed).' }); };
+  ctx.resendOtp();
+  await sleep(10);
+  check('failed resend note names the unmapped code', (els['otp-note'].textContent || '').indexOf('(auth/operation-not-allowed)') !== -1);
+  check('failed resend note keeps the generic sentence', (els['otp-note'].textContent || '').indexOf('Sign-in failed. Check your details and try again.') !== -1);
+  ctx.KsriFirebase.friendlyAuthError = stubFriendlyAuthError;
+  ctx.KsriFirebase.sendPhoneCode = okSendPhoneCode;
+
   // ---- Keep-alive foreground service (backgrounded listening) ----
   // Fake the KsriKeepAlive bridge; the app reaches it through
   // window.Capacitor exactly as on the installed app.
@@ -822,8 +855,60 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.closeFloatingChat();
   check('closing the chat shows the call screen again', !els['call-screen']._cls.has('hidden') && ctx.realCall !== null && ctx.realCall.connected === true);
   check('call timer still running after switching back', !!els['call-timer'] && !!ctx.callTimerInt);
-  ctx.endRealCall();
+  // ---- Floating call window (in-app) ----
+  // The dock has a Float button; floating hides the call screen and
+  // shows the small window, and the call keeps going.
+  check('real 1:1 call dock has a Float button', (els['call-screen'].innerHTML || '').indexOf('floatCall()') !== -1);
+  ctx.floatCall();
+  check('floating the call hides the call screen', els['call-screen']._cls.has('hidden') && !els['call-float']._cls.has('hidden'));
+  check('floated call shows the peer name', (els['call-float-name'].textContent || '') === 'Friend');
+  check('voice call float shows the voice strip, no video', !els['call-float-voice']._cls.has('hidden') && els['float-call-video']._cls.has('hidden'));
+  check('floating does not end the call', ctx.realCall !== null && ctx.realCall.connected === true && ctx.realCall.pc.closed !== true);
+  // Drag it, then Back restores the full call.
+  ctx.callFloatDragStart({ clientX: 300, clientY: 200, preventDefault: function () {} });
+  (listeners['pointermove'] || []).forEach(function (fn) { fn({ clientX: 320, clientY: 230 }); });
+  check('dragging moves the floating call window', els['call-float'].style.left === '20px' && els['call-float'].style.top === '30px');
+  (listeners['pointerup'] || []).forEach(function (fn) { fn({}); });
+  ctx.closeModal();
+  ctx.handleBackButton();
+  check('back restores the full call screen', !els['call-screen']._cls.has('hidden') && els['call-float']._cls.has('hidden') && ctx.realCall !== null && ctx.realCall.connected === true);
+  check('call timer still running after restoring from the float', !!els['call-timer'] && !!ctx.callTimerInt);
+  // Picture-in-picture: the float's pop-out button enters native PiP
+  // (fake plugin here); leaving PiP restores the normal layout.
+  ctx.floatCall();
+  let fakePipInPip = false;
+  const fakePip = {
+    isSupported: () => Promise.resolve({ supported: true }),
+    isInPip: () => Promise.resolve({ inPip: fakePipInPip }),
+    enterPip: () => { fakePipInPip = true; return Promise.resolve({ entered: true }); }
+  };
+  const savedCap = ctx.Capacitor;
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriPip: fakePip }, registerPlugin: (n) => (n === 'KsriPip' ? fakePip : null) };
+  ctx.pipPluginCache = null;
+  ctx.maybeCheckPipSupport();
   await sleep(10);
+  check('PiP probe shows the pop-out button on the float', ctx.pipSupported === true && !els['call-float-pip-btn']._cls.has('hidden'));
+  ctx.enterPipFromFloat();
+  await sleep(10);
+  check('entering PiP hides the in-app float and brings the call screen back', els['call-float']._cls.has('hidden') && !els['call-screen']._cls.has('hidden'));
+  check('entering PiP starts the exit watch', !!ctx.pipPollInt);
+  fakePipInPip = false;
+  await sleep(1200);
+  check('leaving PiP stops the exit watch', !ctx.pipPollInt);
+  // If the system refuses PiP, the call stays in the app float.
+  fakePip.enterPip = () => Promise.resolve({ entered: false });
+  ctx.floatCall();
+  ctx.enterPipFromFloat();
+  await sleep(10);
+  check('refused PiP keeps the call in the app float', !els['call-float']._cls.has('hidden') && els['call-screen']._cls.has('hidden'));
+  check('refused PiP says so plainly', (els['toast'].textContent || '').indexOf('Could not float') !== -1);
+  ctx.Capacitor = savedCap;
+  ctx.pipPluginCache = null;
+  // Float again and end from the float: the call ends properly.
+  ctx.endCallFromFloat();
+  await sleep(10);
+  check('ending from the float ends the call', ctx.realCall === null);
+  check('ending from the float hides both the float and the screen', els['call-float']._cls.has('hidden') && els['call-screen']._cls.has('hidden'));
   check('accepted call ended cleanly', ctx.realCall === null);
   // ---- Incoming-call notification (backgrounded app only) ----
   // The fake bridge was deleted for the web-fallback test above, so
@@ -1003,6 +1088,23 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   const playBefore = els['remote-audio'].playCalls;
   ctx.showRealCallScreen(ctx.realCall, 'Connected');
   check('call screen re-render replays the remote audio', els['remote-audio'].srcObject === remoteStream && els['remote-audio'].playCalls > playBefore);
+  // Floating a video call: the float shows the remote video (muted —
+  // the audio still plays once, through the call screen).
+  const videoStream = { getTracks: () => [{ kind: 'video' }], getVideoTracks: () => [{ kind: 'video' }], getAudioTracks: () => [] };
+  pcMedia.ontrack({ streams: [videoStream] });
+  ctx.floatCall();
+  check('video call float shows the remote video', els['float-call-video'].srcObject === videoStream && els['float-call-video'].muted === true && els['float-call-video'].playCalls >= 1);
+  check('video call float hides the voice strip', els['call-float-voice']._cls.has('hidden'));
+  check('floating a video call does not stop the audio', els['remote-audio'].srcObject === videoStream && els['remote-audio'].muted === false);
+  ctx.restoreCallFloat();
+  check('restoring a video call brings the screen back', !els['call-screen']._cls.has('hidden') && els['call-float']._cls.has('hidden'));
+  // A re-render while floated must not bring the full screen back.
+  ctx.floatCall();
+  ctx.showRealCallScreen(ctx.realCall, 'Connected');
+  check('re-render while floated keeps the call screen hidden', els['call-screen']._cls.has('hidden') && !els['call-float']._cls.has('hidden'));
+  check('re-render while floated keeps the float video', els['float-call-video'].srcObject === videoStream);
+  ctx.restoreCallFloat();
+  pcMedia.ontrack({ streams: [remoteStream] });
   // ICE connects: the call is media-connected and survives past the timeout.
   pcMedia.connectionState = 'connected';
   pcMedia.onconnectionstatechange();
@@ -1604,6 +1706,23 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('video group remote tile attached on track', els['group-tile-video-u3'].srcObject === remoteStream);
   check('video group remote tile plays', els['group-tile-video-u3'].playCalls >= 1);
   check('video group local preview attached', els['group-local-video'].srcObject !== null);
+  // The peer connects before the float, so the float is tested on a
+  // genuinely connected group call.
+  pcV.connectionState = 'connected';
+  pcV.onconnectionstatechange();
+  check('video group peer connected on ICE', ctx.realGroupCall.peers['u3'].connected === true);
+  // Floating a group video call: the float shows a connected peer's video.
+  const groupVideoStream = { getTracks: () => [{ kind: 'video' }], getVideoTracks: () => [{ kind: 'video' }], getAudioTracks: () => [] };
+  pcV.ontrack({ streams: [groupVideoStream] });
+  ctx.floatCall();
+  check('group video float shows the peer video', els['float-call-video'].srcObject === groupVideoStream);
+  check('group float does not end the group call', ctx.realGroupCall !== null && ctx.realGroupCall.connected === true);
+  ctx.restoreCallFloat();
+  check('restoring a group call brings the tiles back', !els['call-screen']._cls.has('hidden') && els['call-float']._cls.has('hidden'));
+  ctx.floatCall();
+  ctx.endCallFromFloat();
+  await sleep(10);
+  check('ending a floated group call ends it', ctx.realGroupCall === null && els['call-float']._cls.has('hidden'));
   ctx.endGroupCall();
   await sleep(10);
 

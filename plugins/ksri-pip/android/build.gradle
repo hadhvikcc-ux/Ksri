@@ -1,0 +1,58 @@
+// ksri-pip — local Capacitor plugin (picture-in-picture for video
+// calls). Modelled on plugins/ksri-keep-alive's android/build.gradle:
+// the app's rootProject.ext values win when present, the defaults here
+// keep the module buildable on its own. Kept minimal on purpose (no
+// publishing, no test deps, no coroutines — one small plugin class)
+// so a problem here cannot break the rest of the Android build.
+//
+// The plugin imports NO androidx classes (only android.app /
+// android.util framework types + Capacitor), so — unlike the
+// keep-alive plugin, which imports NotificationCompat — it declares
+// no androidx dependency of its own.
+buildscript {
+    ext.kotlin_version = project.hasProperty("kotlin_version") ? rootProject.ext.kotlin_version : '2.2.20'
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = "https://plugins.gradle.org/m2/" }
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+    }
+}
+
+apply plugin: 'com.android.library'
+if (project.extensions.findByName('kotlin') == null) {
+    apply plugin: 'kotlin-android'
+}
+
+android {
+    namespace = "com.hadhvik.ksri.pip"
+    compileSdk = project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 35
+    defaultConfig {
+        minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 26
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 35
+        versionCode 1
+        versionName "1.0"
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    lintOptions { abortOnError false }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+
+kotlin { jvmToolchain(21) }
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+dependencies {
+    implementation project(':capacitor-android')
+}

@@ -191,20 +191,36 @@ window.KsriFirebase = (function () {
       'auth/account-exists-with-different-credential': 'That Google account is already registered with a different sign-in method. Sign in with that method first.',
       'auth/credential-already-in-use': 'That Google account is already linked to another Ksri account.'
     };
-    return map[code] || friendlyAuthFallback(err, code);
+    /* Codes that keep their raw code in parentheses after the plain
+       sentence: these are the ones a failed phone-SMS send can hit,
+       and the code IS the diagnosis (e.g. auth/invalid-app-credential
+       means the WebView reCAPTCHA check was rejected by Firebase).
+       Everything in `map` above returns its sentence exactly as
+       written; only the codes listed here get the suffix. */
+    var diagMap = {
+      'auth/invalid-app-credential': 'The phone check did not pass in this app — the app could not prove itself to Firebase.',
+      'auth/web-storage-unsupported': 'This device cannot store the sign-in session, so phone sign-in cannot start here.',
+      'auth/app-not-authorized': 'This app is not authorised to sign in with this project — check the app registration in the Firebase console.',
+      'auth/internal-error': 'Something went wrong on Firebase\u2019s side. Try again in a moment.'
+    };
+    if (map[code]) return map[code];
+    if (diagMap[code]) return diagMap[code] + ' (' + code + ')';
+    return friendlyAuthFallback(err, code);
   }
   /* Fallback for error codes with no specific sentence: NEVER surface
      a raw SDK message. SDK messages read like
      "Firebase: Error (auth/invalid-credential)." — technical jargon
      that renders as "something message unreadable" on the phone.
-     Strip the wrapper; unknown auth codes get one plain sentence;
-     anything else is trimmed to one short line. */
+     Strip the wrapper; unknown auth codes get one plain sentence
+     PLUS the raw code in parentheses, so the next failed send names
+     its own cause on the OTP screen instead of hiding it. Anything
+     else is trimmed to one short line. */
   function friendlyAuthFallback(err, code) {
     var msg = '';
     if (typeof err === 'string') msg = err;
     else if (err && err.message) msg = String(err.message);
     msg = msg.replace(/^Firebase:\s*Error\s*\([^)]*\)\.?\s*/i, '').trim();
-    if (code && code.indexOf('auth/') === 0) return 'Sign-in failed. Check your details and try again.';
+    if (code && code.indexOf('auth/') === 0) return 'Sign-in failed. Check your details and try again. (' + code + ')';
     if (!msg || msg === '[object Object]') return 'Sign-in failed. Please try again.';
     if (msg.length > 140) msg = msg.slice(0, 137) + '…';
     return msg;
