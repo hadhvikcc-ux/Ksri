@@ -110,6 +110,125 @@ function copyLinkText(url) {
   else toast('Link: ' + url);
   closeModal();
 }
+/* ---------- LINK PREVIEWS ----------
+   A URL in a text message renders as a preview card (title + image
+   + domain) above the link, in the chat screen and the floating
+   window alike — both render through messageHtml, so the card is
+   built there. The fetch usually fails (CORS blocks most pages
+   from the app), so every failure degrades to a rich fallback
+   card: the site's favicon from Google's free favicon service
+   (no key), the domain, and the URL itself as the title. A failed
+   fetch never breaks the message — the card degrades and the link
+   stays tappable through the existing openExternalLink path. */
+var linkPreviewCache = {};
+function linkPreviewHost(url) {
+  var m = String(url || '').match(/^https?:\/\/([^\/:?#]+)/i);
+  return m ? m[1].toLowerCase() : '';
+}
+function linkPreviewFaviconUrl(host) {
+  return 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(host) + '&sz=64';
+}
+function linkPreviewFallback(url) {
+  var host = linkPreviewHost(url);
+  return { url: url, host: host, title: url, description: '', image: null, favicon: linkPreviewFaviconUrl(host), fetched: false };
+}
+/* First http(s)/www. URL in a message's raw text, or null. Same
+   trailing-punctuation rule as linkifyHtml, so the card and the
+   link always agree on where the URL ends. Only the first URL in
+   a message gets a card. */
+function firstUrlInText(text) {
+  var m = String(text || '').match(/(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/i);
+  if (!m) return null;
+  var url = m[0];
+  while (/[.,;:!?)]$/.test(url) && !(url.charAt(url.length - 1) === ')' && url.indexOf('(') !== -1)) url = url.slice(0, -1);
+  if (!url) return null;
+  return /^https?:\/\//i.test(url) ? url : 'https://' + url;
+}
+/* An og:image is untrusted page content: resolve a relative value
+   against the page, then accept only an https:// URL. Anything
+   else (http, javascript:, data:, a broken value) is dropped and
+   the card falls back to the favicon. */
+function safePreviewImage(src, pageUrl) {
+  var s = String(src || '').trim();
+  if (!s) return null;
+  if (typeof URL === 'function') {
+    try { s = new URL(s, pageUrl).href; } catch (e) { return null; }
+  } else if (!/^https:\/\//i.test(s)) return null;
+  if (!/^https:\/\//i.test(s)) return null;
+  if (/[<>"'`\s\\]/.test(s)) return null;
+  return s;
+}
+function parseOpenGraph(htmlText, pageUrl) {
+  var doc = new DOMParser().parseFromString(htmlText, 'text/html');
+  function meta(prop) {
+    var el = doc.querySelector('meta[property="' + prop + '"]') || doc.querySelector('meta[name="' + prop + '"]');
+    return el && el.getAttribute ? String(el.getAttribute('content') || '').trim() : '';
+  }
+  var host = linkPreviewHost(pageUrl);
+  return {
+    url: pageUrl, host: host,
+    title: meta('og:title') || (doc.title || '').trim() || pageUrl,
+    description: meta('og:description') || meta('description') || '',
+    image: safePreviewImage(meta('og:image'), pageUrl),
+    favicon: linkPreviewFaviconUrl(host), fetched: true
+  };
+}
+/* Fetch a page and parse its Open Graph tags; on ANY failure
+   (no fetch, no DOMParser, CORS, a bad status, a bad page) resolve
+   the fallback card instead of throwing. Previews are cached by
+   URL in memory so scrolling and re-rendering never re-fetch.
+   Non-http(s) URLs are never fetched. */
+function linkPreviewFor(url) {
+  var safe = String(url || '');
+  if (!/^https?:\/\//i.test(safe)) return Promise.resolve(null);
+  if (linkPreviewCache[safe]) return Promise.resolve(linkPreviewCache[safe]);
+  var fallback = linkPreviewFallback(safe);
+  if (typeof fetch !== 'function' || typeof DOMParser === 'undefined') {
+    linkPreviewCache[safe] = fallback;
+    return Promise.resolve(fallback);
+  }
+  return fetch(safe).then(function (res) {
+    if (!res || !res.ok || typeof res.text !== 'function') throw new Error('no page');
+    return res.text();
+  }).then(function (html) {
+    var preview = parseOpenGraph(html, safe);
+    linkPreviewCache[safe] = preview;
+    return preview;
+  }).catch(function () {
+    linkPreviewCache[safe] = fallback;
+    return fallback;
+  });
+}
+/* Synchronous card HTML for a message: the cached preview when one
+   was fetched, else the fallback card. A cache miss kicks off the
+   fetch; when a real preview lands, the open chat (and the
+   floating window) re-render once so the card upgrades in place.
+   All parsed text goes through esc() — raw page HTML is never
+   injected into the page. */
+function linkPreviewCardHtml(text) {
+  var url = firstUrlInText(text);
+  if (!url) return '';
+  var preview = linkPreviewCache[url];
+  if (!preview) {
+    preview = linkPreviewFallback(url);
+    linkPreviewFor(url).then(function (p) {
+      if (p && p.fetched) {
+        try { if (currentChatId) renderMessages(); } catch (e) {}
+        try { if (floatChatId) renderFloatMessages(); } catch (e) {}
+      }
+    });
+  }
+  var thumb = preview.image
+    ? '<img class="link-preview-thumb" src="' + preview.image + '" alt="" onerror="this.style.display=\'none\'">'
+    : '';
+  return '<a class="link-preview" href="' + esc(preview.url) + '" onclick="event.stopPropagation();return openExternalLink(this.href,event)">' +
+    thumb +
+    '<span class="link-preview-body">' +
+    '<span class="link-preview-title">' + esc(preview.title) + '</span>' +
+    (preview.description ? '<span class="link-preview-desc">' + esc(preview.description) + '</span>' : '') +
+    '<span class="link-preview-domain"><img class="link-preview-favicon" src="' + preview.favicon + '" alt="" onerror="this.style.display=\'none\'">' + esc(preview.host) + '</span>' +
+    '</span></a>';
+}
 /* ---------- ICONS: one line-icon set (liquid glass) ----------
    Every UI button uses the same inline-SVG line icons (1.75px
    stroke, currentColor) from a single <svg> sprite in index.html —
@@ -183,6 +302,22 @@ function photoForUid(uid) {
   var p = realUserCache[uid];
   return canSeePhoto(uid, p) ? p.avatarPhoto : null;
 }
+/* STATUS PRIVACY — the same rule as the profile photo, but for
+   statuses (see canSeePhoto above): your own statuses always show
+   to you; no profile doc yet (or unset) means Everyone; 'Nobody'
+   hides them from everyone else; 'My contacts' shows them only to
+   people you have a real 1:1 DM with. The Firestore rules enforce
+   the same rule server-side; this is the client-side half, so a
+   status whose owner's profile just changed to Nobody disappears
+   without waiting for the statuses listener to re-fire. */
+function canSeeStatus(uid, p) {
+  if (uid && uid === myUid()) return true;
+  if (!p) return true;
+  var vis = p.statusVisibility || 'Everyone';
+  if (vis === 'Nobody') return false;
+  if (vis === 'Everyone') return true;
+  return state.chats.some(function (c) { return c.real && !c.isGroup && c.otherUid === uid; });
+}
 /* One avatar renderer for every screen: a round photo (object-fit
    cover) when one is allowed, otherwise the ink initials — a
    thin-ring monogram (see .avatar in styles.css). The per-user
@@ -247,7 +382,19 @@ function save() {
     (c.messages || []).forEach(function (m, i) { if (m.pendingUpload) pending.push([c, m, i]); });
   });
   pending.forEach(function (p) { p[0].messages.splice(p[2], 1); });
+  /* View-once media must never persist on this phone: strip the
+     media fields before serialising (the in-memory copy keeps them
+     for this session, so the viewer can still open it — restored
+     below). The Firestore copy is the source of truth until viewed. */
+  var viewOnceMedia = [];
+  state.chats.forEach(function (c) {
+    (c.messages || []).forEach(function (m) {
+      if (m.viewOnce && (m.dataUrl || m.fileUrl)) viewOnceMedia.push([m, m.dataUrl || null, m.fileUrl || null]);
+    });
+  });
+  viewOnceMedia.forEach(function (p) { delete p[0].dataUrl; delete p[0].fileUrl; });
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('Storage full — some media was not saved'); }
+  viewOnceMedia.forEach(function (p) { if (p[1]) p[0].dataUrl = p[1]; if (p[2]) p[0].fileUrl = p[2]; });
   pending.forEach(function (p) { p[0].messages.splice(p[2], 0, p[1]); });
 }
 /* Demo-seed migration: older installs saved the fake seeded chats,
@@ -297,10 +444,14 @@ function seed() {
       readReceipts: true,
       lastSeen: 'everyone',
       profilePhoto: 'everyone',
+      statusVisibility: 'Everyone',
       statusPrivacy: 'contacts',
       ringtone: true,
       keepAlive: true,
-      autoSave: true
+      autoSave: true,
+      appLockEnabled: false,
+      appLockPin: null,
+      appLockBiometric: false
     },
     lockPin: null,
     unlocked: false,
@@ -342,6 +493,8 @@ state.notes.forEach(function (n) { if (n.targetDate === undefined) n.targetDate 
 if (!state.settings) state.settings = {};
 if (state.settings.screenShare === undefined) state.settings.screenShare = true;
 if (state.settings.ringtone === undefined) state.settings.ringtone = true;
+if (state.settings.appLockEnabled === undefined) state.settings.appLockEnabled = false;
+if (state.settings.appLockBiometric === undefined) state.settings.appLockBiometric = false;
 var screenShare = { active: false, demo: false, stream: null, seconds: 0, timerInt: null, sharer: null, isGroup: false, chatName: null };
 var nativeScreenSharePluginCache = null; /* KsriScreenShare plugin proxy, once looked up */
 var keepAlivePluginCache = null; /* KsriKeepAlive plugin proxy, once looked up */
@@ -373,6 +526,8 @@ var profileSeen = {};   /* uid -> the profile listener has fired at least once (
 var realChatsUnsub = null;
 var realMsgsUnsub = null;
 var realMsgsChatId = null;
+var realStatusesUnsub = null; /* onSnapshot unsubscriber for statuses */
+var realStatusesUidsKey = ''; /* sorted uid list the listener covers */
 var realTypingSent = false;
 
 /* ---------- NOTIFICATIONS (messages + calls) ----------
@@ -407,6 +562,11 @@ var incomingCallRetries = 0; /* capped so a dead listener does not spin forever 
 var p2pTransfers = {}; /* transferId -> active transfer state */
 var p2pBlobs = {}; /* message id -> { blob, url, fileName, fileSize } */
 var p2pBlobByTransfer = {}; /* transferId -> blob entry, until the message echo lands */
+var p2pGroupSends = {}; /* groupSendId -> { chatId, meta, file, members: { uid: { transferId, status, sentBytes } }, onlineCount, doneCount } */
+var p2pPartialReceives = {}; /* (fromUid, fileName, fileSize) -> { chunks, receivedBytes, at } — a transfer
+  that broke mid-way, kept for this session only so a re-send can resume instead of starting over */
+var P2P_PARTIAL_MAX_AGE_MS = 60 * 60 * 1000; /* a partial older than an hour is stale — re-send from the start */
+var P2P_PARTIAL_MAX_KEPT = 5; /* keep at most this many partials; the oldest goes first */
 var incomingTransferUnsub = null;
 var incomingTransferShown = null; /* transferId of the incoming prompt on screen */
 var incomingTransferDoc = null; /* the offered doc, for the sender + file */
@@ -556,38 +716,52 @@ function finishRegistration() {
   enterApp();
   toast('Welcome to Ksri, ' + name + '! 🎉');
 }
+function signOutNow() {
+  /* Shared by Log out and "Forgot App Lock PIN": the local session
+     ends here. The app lock is always cleared with the session — a
+     lock that survived sign-out would brick the next sign-in. */
+  clearAppLockSettings();
+  /* The lock overlay itself goes away with the session — the
+     sign-in screen must never sit behind it. */
+  appLockUnlocked = false;
+  appLockShown = false;
+  var lockEl = $('app-lock'); if (lockEl) lockEl.classList.add('hidden');
+  /* REAL MODE: sign out of Firebase and stop live listeners. */
+  if (realCall) endRealCall();
+  if (realGroupCall) endGroupCall();
+  /* A floated demo call is not ended above — hide its float (and
+     leave PiP) so nothing floats over the sign-in screen. */
+  hideCallFloat();
+  exitPipMode();
+  stopIncomingCallListener();
+  stopIncomingGroupCallListener();
+  stopIncomingTransferListener();
+  /* A live location share must not outlive the session: clear the
+     watch and delete the doc while still signed in. */
+  stopLiveLocation(true);
+  /* A signed-out account must not keep listening: stop the
+     keep-alive service (its notification goes away too). */
+  stopKeepAlive();
+  /* Presence: mark us away and stop the heartbeat. */
+  markPresenceOffline();
+  stopPresenceHeartbeat();
+  authEnterInFlight = false;
+  if (firebaseReady && window.KsriFirebase) {
+    window.KsriFirebase.signOut();
+    stopRealChats();
+    stopRealStatuses();
+    stopRealMessages();
+    realMode = false;
+  }
+  state.user = null;
+  save();
+  $('app-screen').classList.add('hidden');
+  $('chat-screen').classList.add('hidden');
+  $('auth-screen').classList.remove('hidden');
+  showStep('step-method');
+}
 function logout() {
-  confirmModal('Log out? Your chats stay on this device, but you will need to sign in again.', function () {
-    /* REAL MODE: sign out of Firebase and stop live listeners. */
-    if (realCall) endRealCall();
-    if (realGroupCall) endGroupCall();
-    /* A floated demo call is not ended above — hide its float (and
-       leave PiP) so nothing floats over the sign-in screen. */
-    hideCallFloat();
-    exitPipMode();
-    stopIncomingCallListener();
-    stopIncomingGroupCallListener();
-    stopIncomingTransferListener();
-    /* A signed-out account must not keep listening: stop the
-       keep-alive service (its notification goes away too). */
-    stopKeepAlive();
-    /* Presence: mark us away and stop the heartbeat. */
-    markPresenceOffline();
-    stopPresenceHeartbeat();
-    authEnterInFlight = false;
-    if (firebaseReady && window.KsriFirebase) {
-      window.KsriFirebase.signOut();
-      stopRealChats();
-      stopRealMessages();
-      realMode = false;
-    }
-    state.user = null;
-    save();
-    $('app-screen').classList.add('hidden');
-    $('chat-screen').classList.add('hidden');
-    $('auth-screen').classList.remove('hidden');
-    showStep('step-method');
-  });
+  confirmModal('Log out? Your chats stay on this device, but you will need to sign in again.', signOutNow);
 }
 /* ---------- ONLINE PRESENCE (heartbeat) ----------
    While the app is open, the phone writes online:true + a fresh
@@ -615,6 +789,7 @@ function enterApp() {
   if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user) {
     realMode = true;
     startRealChats();
+    startRealStatuses();
     startIncomingCallListener();
     startIncomingGroupCallListener();
     startIncomingTransferListener();
@@ -641,6 +816,10 @@ function enterApp() {
   /* Probe picture-in-picture support (installed app only): the
      pop-out button on a floated call appears once it answers. */
   maybeCheckPipSupport();
+  /* App Lock: the lock overlay goes up over the entered app — the
+     funnel is single (every sign-in path ends in enterApp), so the
+     lock cannot be skipped by navigating. */
+  if (appLockNeedsUnlock()) showAppLock();
 }
 
 /* ---------- TABS & CHAT LIST ---------- */
@@ -927,6 +1106,7 @@ function messageHtml(chat, m, isNew) {
   }
   var body = '';
   if (m.deleted) body = ic('x-circle') + ' This message was deleted';
+  else if (m.viewOnce) body = viewOnceHtml(chat, m);
   else if (m.type === 'image') {
     var imgSrc = safeMediaSrc(m.dataUrl, 'image');
     body = imgSrc
@@ -973,7 +1153,7 @@ function messageHtml(chat, m, isNew) {
     /* A file still uploading — or still arriving over a direct
        transfer — shows a live progress bar instead of the Save
        button: there is nothing to save yet. */
-    var prog = m.pendingUpload ? '<div class="upload-progress"><i style="width:' + (m.uploadPct || 0) + '%"></i></div><span class="tiny muted">' + (m.p2pDirection === 'receiving' ? 'Receiving… ' : 'Uploading… ') + (m.uploadPct || 0) + '%</span>' : '';
+    var prog = m.pendingUpload ? '<div class="upload-progress"><i style="width:' + (m.uploadPct || 0) + '%"></i></div><span class="tiny muted">' + (m.p2pGroupLabel || (m.p2pDirection === 'receiving' ? 'Receiving… ' : 'Uploading… ')) + (m.uploadPct || 0) + '%</span>' : '';
     var saveBtn = m.pendingUpload ? '' : '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">' + ic('download') + ' Save file</button>';
     body = '<div class="file-card"><span class="file-ic">' + icon + '</span> <b>' + fname + '</b> <span class="muted tiny">' + esc(fsize) + '</span>' + open + prog +
       saveBtn +
@@ -994,7 +1174,8 @@ function messageHtml(chat, m, isNew) {
       : ic('mic') + ' Voice message unavailable';
   }
   else if (m.type === 'poll') body = pollHtml(chat, m);
-  else body = linkifyHtml(esc(m.text));
+  else if (m.type === 'live-location') body = liveLocationHtml(chat, m);
+  else body = linkPreviewCardHtml(m.text) + linkifyHtml(esc(m.text));
   if (m.translated) body += '<div class="translated">' + ic('globe') + ' ' + esc(LANG_NAMES[m.translated.lang]) + ': ' + esc(m.translated.text) + '</div>';
   if (m.edited && !m.deleted) body += ' <span class="muted tiny">(edited)</span>';
   var reacts = '';
@@ -1006,6 +1187,107 @@ function messageHtml(chat, m, isNew) {
   return '<div class="' + cls + '" data-mid="' + m.id + '" onclick="onMsgTap(\'' + m.id + '\',event)" oncontextmenu="event.preventDefault();openMessageMenu(\'' + m.id + '\')">' +
     sender + reply + body + reacts +
     '<span class="meta">' + star + nowTime(m.time) + ' ' + ticks + '</span></div>';
+}
+/* ---------- VIEW-ONCE PHOTOS & VIDEOS ----------
+   A view-once photo/video is seen exactly once, then it is gone:
+   - Sending: type image/video + viewOnce: true + viewOnceState:
+     'unopened'. Photos go inline (compressed, as before); videos
+     always travel direct (P2P) in a real 1:1 chat — never inline,
+     never Storage — and need the peer online.
+   - Receiving: an unopened message renders as a "Tap to view once"
+     placeholder — no thumbnail, no auto-play, no Save button.
+   - Viewing: one full-screen look. Closing the viewer marks the
+     message viewed on BOTH phones (Firestore update via
+     markViewOnceViewed, which also deletes the media fields) and
+     drops the local copy + revokes any blob URL.
+   - Enforcement: view-once media is excluded from the Documents/Ksri
+     auto-save (attachmentOf), from localStorage (save()) and from
+     backups (exportBackup), and cannot be saved or forwarded.
+   - NOT implemented: screenshot detection. Android/WebView cannot
+     reliably tell the app a screenshot was taken, so a determined
+     recipient can still capture the screen — say so, don't pretend
+     otherwise. */
+var viewOnceOpen = null; /* { chatId, mid } while the viewer is open */
+function viewOnceHtml(chat, m) {
+  var kind = m.type === 'video' ? 'video' : 'photo';
+  if (m.viewOnceState === 'viewed') return '<div class="viewonce">' + ic('eye-off') + ' Viewed once</div>';
+  if (m.pendingUpload) {
+    return '<div class="viewonce">' + ic('eye') + ' View-once ' + kind +
+      '<div class="upload-progress"><i style="width:' + (m.uploadPct || 0) + '%"></i></div>' +
+      '<span class="tiny muted">' + (m.p2pDirection === 'receiving' ? 'Receiving… ' : 'Uploading… ') + (m.uploadPct || 0) + '%</span></div>';
+  }
+  /* The sender never re-opens their own view-once media (real chat);
+     in a local chat the sender IS the only viewer, so it opens once. */
+  if (m.from === 'me' && chat.real) return '<div class="viewonce">' + ic('eye') + ' View-once ' + kind + ' — sent</div>';
+  return '<button class="viewonce-tap" onclick="event.stopPropagation();openViewOnce(\'' + m.id + '\')">' + ic('eye') + ' Tap to view once</button>';
+}
+/* The viewer may open from the chat or the floating window, so find
+   the message across chats instead of assuming currentChatId. */
+function findViewOnceMessage(mid) {
+  var order = [];
+  if (currentChatId) { var c0 = getChat(currentChatId); if (c0) order.push(c0); }
+  if (typeof floatChatId !== 'undefined' && floatChatId && floatChatId !== currentChatId) { var cf = getChat(floatChatId); if (cf) order.push(cf); }
+  state.chats.forEach(function (c) { if (order.indexOf(c) === -1) order.push(c); });
+  for (var i = 0; i < order.length; i++) {
+    var m = (order[i].messages || []).find(function (x) { return x.id === mid; });
+    if (m) return { chat: order[i], m: m };
+  }
+  return null;
+}
+/* Media source for the one view: the received direct-transfer blob
+   first (P2P video), then the inline data URL, then a Storage link.
+   Every source is validated exactly like normal rendering — an
+   untrusted value never reaches the page. */
+function viewOnceMediaSrc(m) {
+  var p2p = p2pBlobUrl(m);
+  if (p2p) return { src: p2p, kind: m.type === 'video' ? 'video' : 'image' };
+  if (m.dataUrl) {
+    var s = safeMediaSrc(m.dataUrl, m.type === 'video' ? 'video' : 'image');
+    if (s) return { src: s, kind: m.type === 'video' ? 'video' : 'image' };
+  }
+  if (m.fileUrl) {
+    var f = safeFileUrl(m.fileUrl);
+    if (f) return { src: f, kind: 'video' };
+  }
+  return null;
+}
+function openViewOnce(mid) {
+  if (viewOnceOpen) return;
+  var found = findViewOnceMessage(mid); if (!found) return;
+  var m = found.m;
+  if (!m.viewOnce || m.viewOnceState === 'viewed') return;
+  var media = viewOnceMediaSrc(m);
+  if (!media) { toast(m.pendingUpload ? 'Still arriving — wait for it to finish.' : 'This photo is no longer available.'); return; }
+  viewOnceOpen = { chatId: found.chat.id, mid: m.id };
+  var inner = media.kind === 'video'
+    ? '<video class="viewonce-media" controls autoplay playsinline src="' + media.src + '"></video>'
+    : '<img class="viewonce-media" src="' + media.src + '" alt="view-once photo">';
+  openModal('<div class="viewonce-viewer">' + inner +
+    '<button class="btn-outline viewonce-close" onclick="closeModal()">Close</button>' +
+    '<p class="muted small">One view only — closing removes it everywhere.</p></div>');
+  $('modal').classList.add('modal-viewonce');
+}
+/* The one view is spent: flip the state locally, drop the media and
+   any session blob, and tell Firestore (which deletes the media
+   fields there too, so the other phone's copy flips to "Viewed
+   once" through the live listener). */
+function markViewOnceViewed(chatId, mid) {
+  var chat = getChat(chatId); if (!chat) return;
+  var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m || !m.viewOnce) return;
+  if (m.viewOnceState === 'viewed') return;
+  m.viewOnceState = 'viewed';
+  delete m.dataUrl; delete m.fileUrl;
+  if (p2pBlobs[mid]) {
+    try { if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(p2pBlobs[mid].url); } catch (e) { /* ignore */ }
+    delete p2pBlobs[mid];
+  }
+  if (m.p2pTransferId && p2pBlobByTransfer[m.p2pTransferId]) delete p2pBlobByTransfer[m.p2pTransferId];
+  if (chat.real && firebaseReady && window.KsriFirebase && window.KsriFirebase.markViewOnceViewed) {
+    window.KsriFirebase.markViewOnceViewed(chat.id, mid).catch(function () { /* best effort */ });
+  }
+  save(); renderMessages();
+  if (typeof floatChatId !== 'undefined' && floatChatId === chat.id) renderFloatMessages();
+  renderChats();
 }
 function pollHtml(chat, m) {
   var total = m.poll.options.reduce(function (s, o) { return s + o.votes; }, 0) || 1;
@@ -1244,30 +1526,101 @@ function attachPhoto(ev) {
           toastError('This photo is still too large after compression — try a smaller photo.');
           return;
         }
-        sendPhoto(chat, dataUrl);
+        openMediaPreview(chat, 'image', dataUrl, { dataUrl: dataUrl });
       });
     } catch (e) {
       if (estimateDataUrlBytes(original) > PHOTO_MAX_BYTES) { toastError('This photo is still too large after compression — try a smaller photo.'); return; }
-      sendPhoto(chat, original);
+      openMediaPreview(chat, 'image', original, { dataUrl: original });
     }
   };
   reader.readAsDataURL(file);
   ev.target.value = '';
 }
-function sendPhoto(chat, dataUrl) {
+function sendPhoto(chat, dataUrl, viewOnce) {
   /* REAL MODE: photos go into the Firestore message (compressed above
      so they fit the ~1 MB document limit). */
+  if (viewOnce && chat.isGroup) { toastError('View-once photos work in 1:1 chats for now.'); return; }
+  var extra = { type: 'image', dataUrl: dataUrl };
+  if (viewOnce) { extra.viewOnce = true; extra.viewOnceState = 'unopened'; }
   if (chat.real && firebaseReady && window.KsriFirebase) {
-    window.KsriFirebase.sendChatMessage(chat.id, 'Photo', { type: 'image', dataUrl: dataUrl }).catch(function (e) {
+    window.KsriFirebase.sendChatMessage(chat.id, 'Photo', extra).catch(function (e) {
       toastError('Could not send photo: ' + plainError(e));
     });
     save(); renderChats();
-    toast('Photo sent');
+    toast(viewOnce ? 'View-once photo sent' : 'Photo sent');
     return;
   }
-  pushMessage(chat, msg('me', 'Photo', 0, { type: 'image', dataUrl: dataUrl, ticks: 1 }));
+  pushMessage(chat, msg('me', 'Photo', 0, Object.assign({ ticks: 1 }, extra)));
   save(); renderMessages(); renderChats();
-  toast('Photo sent');
+  toast(viewOnce ? 'View-once photo sent' : 'Photo sent');
+}
+/* ---------- MEDIA PREVIEW + VIEW-ONCE TOGGLE ----------
+   Photos and videos are previewed before sending — the preview is
+   where the sender flips view-once on. The toggle is a circled "1"
+   (WhatsApp-style); off by default, so a normal send is unchanged.
+   On Send, photos go through sendPhoto and videos through
+   sendFileMessage / sendBigFile with the flag threaded through. */
+var mediaPreview = null; /* { chatId, kind, previewUrl, dataUrl, file, meta, viewOnce } */
+function openMediaPreview(chat, kind, src, ctx) {
+  mediaPreview = {
+    chatId: chat.id, kind: kind,
+    previewUrl: (src && src.indexOf('blob:') === 0) ? src : null,
+    dataUrl: (ctx && ctx.dataUrl) || null, file: (ctx && ctx.file) || null,
+    meta: (ctx && ctx.meta) || null, viewOnce: false
+  };
+  var media = kind === 'video'
+    ? (src ? '<video class="preview-media" controls preload="metadata" src="' + src + '"></video>' : '<p class="muted">' + esc((mediaPreview.meta && mediaPreview.meta.fileName) || 'Video') + '</p>')
+    : '<img class="preview-media" src="' + src + '" alt="photo preview">';
+  openModal('<h3>' + (kind === 'video' ? 'Send video?' : 'Send photo?') + '</h3>' + media +
+    '<button id="viewonce-toggle" class="viewonce-toggle" onclick="toggleMediaPreviewViewOnce()"><span class="vo-1">1</span> View once</button>' +
+    '<p class="muted small">View-once photos and videos disappear after they are viewed once, and are never saved to the phone.</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="sendMediaPreview()">Send</button></div>');
+}
+function toggleMediaPreviewViewOnce() {
+  if (!mediaPreview) return;
+  mediaPreview.viewOnce = !mediaPreview.viewOnce;
+  var b = $('viewonce-toggle'); if (b) b.classList.toggle('on', mediaPreview.viewOnce);
+}
+function sendMediaPreview() {
+  var ctx = mediaPreview; if (!ctx) return;
+  var chat = getChat(ctx.chatId); if (!chat) { closeModal(); return; }
+  var viewOnce = !!ctx.viewOnce;
+  if (viewOnce && chat.isGroup) { toastError('View-once photos and videos work in 1:1 chats for now.'); return; }
+  closeModal();
+  if (ctx.kind === 'image') { sendPhoto(chat, ctx.dataUrl, viewOnce); return; }
+  /* Video: view-once always travels direct (P2P) in a real chat —
+     never inline, never Storage. In a local chat there is no peer,
+     so a small view-once video goes inline (it never leaves the
+     phone); a big one cannot go anywhere — say so plainly. */
+  if (viewOnce) {
+    if (chat.real) { sendBigFile(chat, ctx.meta, ctx.file, true); return; }
+    if (!ctx.dataUrl) { toastError('That video is too large for a view-once message in this chat.'); return; }
+    sendFileMessage(chat, ctx.meta, ctx.dataUrl, null, null, true); return;
+  }
+  if (ctx.dataUrl && estimateDataUrlBytes(ctx.dataUrl) <= PHOTO_MAX_BYTES) { sendFileMessage(chat, ctx.meta, ctx.dataUrl, null); return; }
+  sendBigFile(chat, ctx.meta, ctx.file, false);
+}
+/* A video's preview source: the inline data URL when it fits, else
+   an object URL for the file (never read a big file into memory just
+   to preview it). */
+function previewUrlFor(file) {
+  try { if (typeof URL !== 'undefined' && URL.createObjectURL) return URL.createObjectURL(file); } catch (e) { /* ignore */ }
+  return null;
+}
+function openVideoPreview(chat, meta, file) {
+  if (fitsInline(file.size)) {
+    readFileAsDataURL(file, function (dataUrl) {
+      if (!dataUrl) { toastError('Could not read that file — try again.'); return; }
+      /* A file from a cloud provider can report size 0 and still read
+         bigger than the budget — preview it for the direct send
+         instead of blaming the read. */
+      if (estimateDataUrlBytes(dataUrl) > PHOTO_MAX_BYTES) { openMediaPreview(chat, 'video', previewUrlFor(file), { file: file, meta: meta }); return; }
+      openMediaPreview(chat, 'video', dataUrl, { file: file, meta: meta, dataUrl: dataUrl });
+    });
+    return;
+  }
+  openMediaPreview(chat, 'video', previewUrlFor(file), { file: file, meta: meta });
 }
 /* ---------- FILE ATTACHMENTS (any type) ----------
    Photos keep the path above (compress → inline). Anything else the
@@ -1336,6 +1689,8 @@ function attachFile(ev) {
   var kind = fileKindFor(name, file.type);
   if (file.size > FILE_MAX_BYTES) { toastError('That file is over 500 MB — too large to send.'); return; }
   var meta = { fileName: name, fileSize: file.size, fileType: file.type || '', fileKind: kind };
+  /* Videos get a preview with a view-once toggle before sending. */
+  if (kind === 'video') { openVideoPreview(chat, meta, file); return; }
   if (fitsInline(file.size)) {
     readFileAsDataURL(file, function (dataUrl) {
       if (!dataUrl) { toastError('Could not read that file — try again.'); return; }
@@ -1352,15 +1707,17 @@ function attachFile(ev) {
 /* Big files travel DIRECT phone-to-phone (WebRTC data channel) — no
    server storage, no paid plan. Both phones must be online at the
    same time: the file has nowhere to wait for an offline peer.
-   1:1 real chats only for v1 — groups need a relay/fan-out design
-   and local chats have no real peer. */
-function sendBigFile(chat, meta, file) {
+   1:1 real chats send to the peer; real groups fan out to every
+   online member (one transfer each) and skip offline members
+   plainly; local chats have no real peer. */
+function sendBigFile(chat, meta, file, viewOnce) {
+  if (viewOnce && chat.isGroup) { toastError('View-once videos work in 1:1 chats for now.'); return; }
   if (!chat.real) {
     toastError('That file is too large to send inline — check your connection and try again.');
     return;
   }
   if (chat.isGroup) {
-    toastError('That file is too large to send in a group — direct transfer works in 1:1 chats for now.');
+    startP2pGroupSend(chat, meta, file);
     return;
   }
   if (!firebaseReady || !window.KsriFirebase) {
@@ -1371,11 +1728,15 @@ function sendBigFile(chat, meta, file) {
     toastError('Direct transfer is not supported in this WebView — use the installed app.');
     return;
   }
+  if (viewOnce && !chatIsOnline(chat)) {
+    toastError('View-once video needs them online right now.');
+    return;
+  }
   if (!chatIsOnline(chat)) {
     toastError((chat.name || 'They') + " is offline — direct transfer needs them online. Try again when they're online.");
     return;
   }
-  startP2pFileSend(chat, meta, file);
+  startP2pFileSend(chat, meta, file, viewOnce);
 }
 /* Too big to inline: Firebase Storage (real mode only), resumable
    with a live progress bubble in the open chat. DORMANT: the UI no
@@ -1442,7 +1803,7 @@ function storageSetupMessage(m) {
   if (/storage|bucket|not found|unknown error|set up yet/i.test(m || '')) return 'That file is too big to send inline (over ~675 KB) and file storage is not set up yet.';
   return null;
 }
-function sendFileMessage(chat, meta, dataUrl, fileUrl, p2p) {
+function sendFileMessage(chat, meta, dataUrl, fileUrl, p2p, viewOnce) {
   var isVideo = meta.fileKind === 'video';
   var label = isVideo ? 'Video' : meta.fileName;
   var extra = {
@@ -1452,21 +1813,26 @@ function sendFileMessage(chat, meta, dataUrl, fileUrl, p2p) {
   };
   if (dataUrl) extra.dataUrl = dataUrl;
   if (fileUrl) extra.fileUrl = fileUrl;
+  if (viewOnce) {
+    if (chat.isGroup) { toastError('View-once videos work in 1:1 chats for now.'); return; }
+    extra.viewOnce = true; extra.viewOnceState = 'unopened';
+  }
   /* Direct transfer: the message carries the transfer id + status so
      both phones can find it from the transfer doc (progress on the
      sender/receiver, the delivered mark). */
   if (p2p && p2p.transferId) { extra.p2pTransferId = p2p.transferId; extra.p2pStatus = p2p.status || 'sending'; }
+  if (p2p && p2p.groupId) { extra.p2pGroupId = p2p.groupId; extra.p2pStatus = p2p.status || 'sending'; }
   if (chat.real && firebaseReady && window.KsriFirebase) {
     window.KsriFirebase.sendChatMessage(chat.id, label, extra).catch(function (e) {
       toastError('Could not send this file: ' + plainError(e));
     });
     save(); renderChats();
-    if (dataUrl) toast(isVideo ? 'Video sent' : 'File sent');
+    if (dataUrl) toast(viewOnce && isVideo ? 'View-once video sent' : isVideo ? 'Video sent' : 'File sent');
     return;
   }
   pushMessage(chat, msg('me', label, 0, Object.assign({ ticks: 1 }, extra)));
   save(); renderMessages(); renderChats();
-  toast(isVideo ? 'Video sent' : 'File sent');
+  toast(viewOnce && isVideo ? 'View-once video sent' : isVideo ? 'Video sent' : 'File sent');
 }
 /* ---------- MEDIA PERMISSIONS (mic / camera) ----------
    In the installed Android app, getUserMedia only works when the
@@ -1593,8 +1959,8 @@ function openMessageMenu(mid) {
     REACTIONS.map(function (r) { return '<button onclick="reactToMessage(\'' + mid + '\',\'' + r + '\')">' + r + '</button>'; }).join('') + '</div>' +
     '<button class="menu-item" onclick="setReply(\'' + mid + '\')">↩ Reply</button>' +
     '<button class="menu-item" onclick="copyMessage(\'' + mid + '\')">' + ic('copy') + ' Copy text</button>' +
-    (m.type === 'image' && m.dataUrl ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\')">' + ic('download') + ' Save photo</button>' : '') +
-    ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\')">' + ic('download') + ' Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
+    (m.type === 'image' && m.dataUrl && !m.viewOnce ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\')">' + ic('download') + ' Save photo</button>' : '') +
+    ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) && !m.viewOnce ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\')">' + ic('download') + ' Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
     '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + ic('star') + ' ' + (m.starred ? 'Unstar message' : 'Star message') + '</button>' +
     '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">' + ic('globe') + ' Translate…</button>' +
     '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">' + ic('bell') + ' Remind me about this</button>' +
@@ -1669,6 +2035,7 @@ function downloadDataUrl(dataUrl, name, label) {
 function saveSharedPhoto(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
+  if (m.viewOnce) { closeModal(); toast('View-once photos can’t be saved'); return; }
   if (m.type !== 'image' || !m.dataUrl) { toast('Nothing to save here'); return; }
   if (!safeMediaSrc(m.dataUrl, 'image')) { toastError('Could not save this photo'); return; }
   closeModal();
@@ -1701,6 +2068,7 @@ function saveSharedPhoto(mid) {
 function saveSharedFile(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
+  if (m.viewOnce) { closeModal(); toast('View-once videos can’t be saved'); return; }
   if (m.type === 'image') { saveSharedPhoto(mid); return; }
   /* A received direct-transfer file lives in memory as a blob this
      session: Save downloads it from the blob URL. After a restart
@@ -1711,7 +2079,7 @@ function saveSharedFile(mid) {
     downloadBlobUrl(p2pBlobs[m.id].url, safeFileName(m.fileName || 'file'));
     return;
   }
-  if (m.p2pTransferId && loadSavedFileIds()[m.id]) { toast('Already saved in Documents/Ksri'); return; }
+  if ((m.p2pTransferId || m.p2pGroupId) && loadSavedFileIds()[m.id]) { toast('Already saved in Documents/Ksri'); return; }
   if ((m.type !== 'video' && m.type !== 'file') || (!m.dataUrl && !m.fileUrl)) { toast('Nothing to save here'); return; }
   if (m.dataUrl && !safeMediaSrc(m.dataUrl, m.type === 'video' ? 'video' : 'image') && !/^data:[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+;base64,[A-Za-z0-9+/=]+$/.test(String(m.dataUrl))) { toastError('Could not save this file'); return; }
   if (m.fileUrl && !safeFileUrl(m.fileUrl)) { toastError('Could not save this file'); return; }
@@ -1829,6 +2197,9 @@ function autoSaveOn() {
 }
 function attachmentOf(m) {
   if (!m || m.deleted) return false;
+  /* View-once media is never auto-saved — not to Documents/Ksri,
+     not anywhere. It lives only until it is viewed once. */
+  if (m.viewOnce) return false;
   if (m.type === 'image' || m.type === 'video' || m.type === 'file') return !!(m.dataUrl || m.fileUrl);
   return false;
 }
@@ -1917,6 +2288,7 @@ function setReminder(mid, mins) {
 function forwardMessage(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
+  if (m.viewOnce) { closeModal(); toast('View-once media can’t be forwarded'); return; }
   var html = '<h3>Forward to…</h3>' + state.chats.filter(function (c) { return c.id !== chat.id; }).map(function (c) {
     return '<button class="menu-item" onclick="doForward(\'' + mid + '\',\'' + c.id + '\')">' + esc(c.name) + '</button>';
   }).join('') + '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
@@ -2077,7 +2449,19 @@ function openModal(html) {
   var c = $('modal-card');
   c.classList.remove('modal-in'); void c.offsetWidth; c.classList.add('modal-in');
 }
-function closeModal() { openInfoChatId = null; $('modal').classList.add('hidden'); $('modal-card').innerHTML = ''; $('modal').classList.remove('modal-above-call'); }
+function closeModal() {
+  /* Closing the view-once viewer marks the media viewed — whichever
+     way it closes (Close button, backdrop tap, Android Back): the
+     viewer is gone, so the one view is spent. */
+  if (viewOnceOpen) { var vo = viewOnceOpen; viewOnceOpen = null; markViewOnceViewed(vo.chatId, vo.mid); }
+  /* A dismissed media preview drops its object URL so the preview
+     bytes do not linger. */
+  if (mediaPreview) {
+    var pv = mediaPreview.previewUrl; mediaPreview = null;
+    if (pv) { try { if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(pv); } catch (e) { /* ignore */ } }
+  }
+  openInfoChatId = null; $('modal').classList.add('hidden'); $('modal-card').innerHTML = ''; $('modal').classList.remove('modal-above-call'); $('modal').classList.remove('modal-viewonce');
+}
 /* In-page confirmation, replacing the native confirm() dialog. A
    sandboxed iframe without allow-modals makes confirm() return false
    immediately, so the button silently does nothing. This opens the
@@ -2104,6 +2488,7 @@ function openChatMenuFor(id) {
   var chat = getChat(id); if (!chat) return;
   var html = '<h3>' + esc(chat.name) + '</h3>' +
     '<button class="menu-item" onclick="closeModal();startChatScreenShare()">' + ic('screen') + ' Share screen in call</button>' +
+    '<button class="menu-item" onclick="closeModal();openLiveLocationPicker(\'' + id + '\')">' + ic('pin') + ' ' + (isLiveLocationActive(id) ? 'Sharing live location — tap to stop' : 'Share live location') + '</button>' +
     '<button class="menu-item" onclick="closeModal();openFloatingChat(\'' + id + '\')">' + ic('window') + ' Open as floating window</button>' +
     '<button class="menu-item" onclick="closeModal();openEventCreator(\'' + id + '\')">' + ic('calendar') + ' Add calendar event</button>' +
     '<button class="menu-item" onclick="closeModal();openTodoCreator(\'' + id + '\')">' + ic('check-square') + ' Add a task for this chat</button>' +
@@ -2169,6 +2554,195 @@ function checkUnlockPin() {
   else toast('Wrong PIN');
 }
 function lockAllChats() { state.unlocked = false; save(); renderChats(); toast('Locked chats hidden 🔒'); }
+
+/* ---------- APP LOCK (PIN + fingerprint) ----------
+   Whole-app lock, separate from the per-chat lock above: when on,
+   the app opens behind a full-screen lock overlay — no chat content,
+   no call UI and no message text is visible until it unlocks.
+   The PIN is the fallback and the recovery path: biometrics can only
+   be switched on AFTER a PIN exists, so a phone with no fingerprint
+   enrolled (or a failed sensor) can never brick the app. The PIN
+   lives in localStorage next to the chat-lock PIN (same local
+   deterrent, not encryption). "Forgot PIN" signs out cleanly — the
+   lock settings are cleared with the session, so a fresh sign-in
+   starts unlocked; nothing on the server is touched.
+   Biometrics use the free @capgo/capacitor-native-biometric plugin
+   (v8, Capacitor 8, Android BiometricPrompt). On web / preview there
+   is no plugin, so the lock is PIN-only there. */
+var APP_LOCK_GRACE_MS = 30000; /* back within 30 s stays unlocked */
+var appLockUnlocked = false; /* unlocked for this foreground session */
+var appLockBackgroundedAt = 0; /* Date.now() when the app last went background */
+var nativeBiometricPluginCache = null; /* NativeBiometric plugin proxy, once looked up */
+function appLockGraceMs() {
+  /* Test override only: the harnesses set KSRI_APP_LOCK_GRACE_MS to a few ms. */
+  var v = (typeof window !== 'undefined' && window.KSRI_APP_LOCK_GRACE_MS) || 0;
+  return v > 0 ? v : APP_LOCK_GRACE_MS;
+}
+function appLockEnabled() { return !!(state.settings && state.settings.appLockEnabled && state.settings.appLockPin); }
+function appLockBiometricOn() { return !!(state.settings && state.settings.appLockBiometric && state.settings.appLockPin); }
+function appLockNeedsUnlock() { return appLockEnabled() && !appLockUnlocked; }
+var appLockShown = false; /* JS source of truth: the overlay is up (the DOM class alone cannot be trusted in stubbed/test DOMs) */
+function appLockIsShowing() { return appLockShown; }
+function getNativeBiometricPlugin() {
+  if (nativeBiometricPluginCache) return nativeBiometricPluginCache;
+  var p = getCapacitorPlugin('NativeBiometric');
+  if (p) nativeBiometricPluginCache = p;
+  return p;
+}
+function biometricAvailable() {
+  /* Async: the native check needs the plugin. Resolves false on web,
+     on a phone with no biometrics enrolled, or on any error — the
+     caller always falls back to the PIN. */
+  var plugin = getNativeBiometricPlugin();
+  if (!plugin || !plugin.isAvailable) return Promise.resolve(false);
+  try {
+    return plugin.isAvailable({ useFallback: false }).then(function (r) {
+      return !!(r && r.isAvailable);
+    }).catch(function () { return false; });
+  } catch (e) { return Promise.resolve(false); }
+}
+function tryBiometricUnlock() {
+  var plugin = getNativeBiometricPlugin();
+  if (!plugin || !plugin.verifyIdentity) return Promise.resolve(false);
+  try {
+    return plugin.verifyIdentity({ reason: 'Unlock Ksri', title: 'Unlock Ksri', subtitle: 'Use your fingerprint to open Ksri', negativeButtonText: 'Use PIN instead' }).then(function () {
+      unlockAppLock();
+      return true;
+    }).catch(function () { return false; }); /* cancelled / failed: stay on the PIN screen */
+  } catch (e) { return Promise.resolve(false); }
+}
+function showAppLock() {
+  var el = $('app-lock'); if (!el) return;
+  var bio = appLockBiometricOn();
+  el.innerHTML =
+    '<div class="app-lock-card">' +
+    '<div class="app-lock-logo">Ksri</div>' +
+    '<h3>' + ic('lock') + ' Ksri is locked</h3>' +
+    '<p class="muted small">Enter your App Lock PIN to continue.</p>' +
+    '<input id="app-lock-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" autocomplete="off">' +
+    '<div id="app-lock-error" class="app-lock-error hidden"></div>' +
+    '<button class="btn-primary" onclick="checkAppLockPin()">Unlock</button>' +
+    (bio ? '<button class="btn-outline" style="width:100%" onclick="tryBiometricUnlock()">Use fingerprint</button>' : '') +
+    '<button class="btn-link" onclick="forgotAppLockPin()">Forgot PIN? Sign out</button>' +
+    '</div>';
+  el.classList.remove('hidden');
+  appLockShown = true;
+  setTimeout(function () { var i = $('app-lock-pin'); if (i) i.focus(); }, 50);
+  /* Biometrics on: offer the sensor once, immediately — a cancel or
+     failure just leaves the PIN screen up, never a retry loop. */
+  if (bio) {
+    biometricAvailable().then(function (ok) { if (ok && appLockIsShowing()) tryBiometricUnlock(); });
+  }
+}
+function checkAppLockPin() {
+  var input = $('app-lock-pin');
+  var pin = input ? (input.value || '').trim() : '';
+  if (pin && state.settings && pin === state.settings.appLockPin) { unlockAppLock(); return; }
+  var err = $('app-lock-error');
+  if (err) { err.textContent = 'Wrong PIN — try again.'; err.classList.remove('hidden'); }
+  if (input) { input.value = ''; input.focus(); }
+}
+function unlockAppLock() {
+  appLockUnlocked = true;
+  appLockBackgroundedAt = 0;
+  appLockShown = false;
+  var el = $('app-lock'); if (el) el.classList.add('hidden');
+}
+function lockAppNow() {
+  if (!appLockEnabled()) return;
+  appLockUnlocked = false;
+  showAppLock();
+}
+function appLockWentBackground() {
+  appLockBackgroundedAt = Date.now();
+}
+function appLockCameForeground() {
+  if (!appLockEnabled() || !appLockBackgroundedAt) return;
+  if (Date.now() - appLockBackgroundedAt > appLockGraceMs()) lockAppNow();
+  appLockBackgroundedAt = 0;
+}
+function setupAppStateListener() {
+  /* Native background/foreground signal (the App plugin), alongside
+     the visibilitychange fallback wired in DOMContentLoaded. */
+  var plugin = getCapacitorPlugin('App');
+  if (!plugin || !plugin.addListener) return;
+  try {
+    var r = plugin.addListener('appStateChange', function (s) {
+      if (s && s.isActive === false) appLockWentBackground();
+      else if (s && s.isActive === true) appLockCameForeground();
+    });
+    if (r && r.catch) r.catch(function () { /* ignore */ });
+  } catch (e) { /* older build without the plugin */ }
+}
+function openAppLockSetup() {
+  var hasPin = !!(state.settings && state.settings.appLockPin);
+  openModal('<h3>' + ic('lock') + ' App Lock</h3><p class="muted small">' +
+    (hasPin ? 'Change your 4-digit App Lock PIN. The PIN is always the fallback — fingerprint unlock needs a PIN first.' : 'Choose a 4-digit PIN. Ksri will ask for it on open and when you come back after 30 seconds away.') + '</p>' +
+    '<label>New PIN</label><input id="app-lock-new-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" autocomplete="off">' +
+    '<label>Confirm PIN</label><input id="app-lock-confirm-pin" type="password" inputmode="numeric" maxlength="4" placeholder="Repeat the PIN" autocomplete="off">' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="saveAppLockPin()">Save PIN &amp; turn on</button></div>');
+  setTimeout(function () { var el = $('app-lock-new-pin'); if (el) el.focus(); }, 50);
+}
+function saveAppLockPin() {
+  var pin = ($('app-lock-new-pin').value || '').trim();
+  var confirm = ($('app-lock-confirm-pin').value || '').trim();
+  if (!/^\d{4}$/.test(pin)) { toast('Enter exactly 4 digits'); return; }
+  if (pin !== confirm) { toast('PINs do not match'); return; }
+  state.settings.appLockPin = pin;
+  state.settings.appLockEnabled = true;
+  save(); closeModal(); renderSettings();
+  toast('App Lock on — Ksri will ask for your PIN 🔒');
+  /* Lock right away so the user sees the lock they just set up. */
+  appLockUnlocked = false;
+  showAppLock();
+}
+function toggleAppLock() {
+  if (appLockEnabled()) {
+    state.settings.appLockEnabled = false;
+    save(); renderSettings(); toast('App Lock off 🔓');
+    return;
+  }
+  if (state.settings && state.settings.appLockPin) {
+    state.settings.appLockEnabled = true;
+    save(); renderSettings(); toast('App Lock on 🔒');
+    appLockUnlocked = false;
+    showAppLock();
+    return;
+  }
+  openAppLockSetup();
+}
+function toggleAppLockBiometric() {
+  /* Biometrics are a convenience on top of the PIN, never a
+     replacement: without a PIN there is no fallback, so the switch
+     refuses until a PIN exists. */
+  if (!state.settings || !state.settings.appLockPin) { toast('Set an App Lock PIN first — fingerprint unlock needs a PIN fallback'); return; }
+  if (appLockBiometricOn()) {
+    state.settings.appLockBiometric = false;
+    save(); renderSettings(); toast('Fingerprint unlock off'); return;
+  }
+  biometricAvailable().then(function (ok) {
+    if (!ok) { toast('Fingerprint is not set up on this phone — enrol one in system settings first'); renderSettings(); return; }
+    /* Prove the sensor works now, before promising it at unlock time. */
+    tryBiometricUnlock().then(function (ok2) {
+      if (!ok2) { toast('Fingerprint did not unlock — try again'); return; }
+      state.settings.appLockBiometric = true;
+      save(); renderSettings(); toast('Fingerprint unlock on');
+    });
+  });
+}
+function clearAppLockSettings() {
+  if (!state.settings) return;
+  state.settings.appLockEnabled = false;
+  state.settings.appLockPin = null;
+  state.settings.appLockBiometric = false;
+}
+function forgotAppLockPin() {
+  confirmModal('Forgot your App Lock PIN? Signing out clears the lock and the saved session — your account and chats on the server are untouched, and you can sign back in with Google.', function () {
+    clearAppLockSettings();
+    signOutNow();
+  });
+}
 function openWallpaperPicker(id) {
   var chat = getChat(id); if (!chat) return;
   var html = '<h3>' + ic('image') + ' Chat wallpaper</h3><p class="muted small">Applies to ' + esc(chat.name) + ' only.</p><div>' +
@@ -2613,7 +3187,10 @@ function selectNoteCalDay(ds) {
 /* Statuses live 24 hours, as the UI promises ("expires in 24h") —
    prune anything older whenever the list renders, so expired updates
    stop showing instead of lingering forever. Entries without a
-   timestamp are kept (never prune what we cannot date). */
+   timestamp are kept (never prune what we cannot date).
+   In real mode they also live in Firestore (see startRealStatuses):
+   the listener merges other phones' statuses into state.statuses
+   (flagged real:true); offline mode keeps the old local-only list. */
 var STATUS_TTL_MS = 24 * 60 * 60 * 1000;
 function pruneStatuses() {
   if (!Array.isArray(state.statuses)) return;
@@ -2658,12 +3235,44 @@ function saveMyStatus() {
   var text = $('status-text').value.trim();
   var file = $('status-photo').files[0];
   var done = function (dataUrl) {
+    /* REAL MODE: the status lives in Firestore — the live listener
+       echoes it back into state.statuses, so do NOT add it locally
+       too (that would duplicate it). */
+    if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user && window.KsriFirebase.postStatus) {
+      window.KsriFirebase.postStatus(text || '', dataUrl || null).then(function () {
+        closeModal(); renderStatus(); toast('Status posted ⭕ (expires in 24h)');
+      }).catch(function (e) { toastError('Could not post status: ' + plainError(e)); });
+      return;
+    }
     state.statuses.unshift({ id: uid(), user: state.user ? state.user.name : 'You', color: state.user ? state.user.color : '#BC6C4A', text: text || (dataUrl ? '📷 Photo status' : ''), image: dataUrl || null, time: Date.now(), viewed: false, mine: true });
     save(); closeModal(); renderStatus(); toast('Status posted ⭕ (expires in 24h)');
   };
   if (!text && !file) { toast('Write something or pick a photo'); return; }
-  if (file) { var r = new FileReader(); r.onload = function () { done(r.result); }; r.readAsDataURL(file); }
+  if (file) {
+    var r = new FileReader();
+    r.onload = function () {
+      /* Small inline photo only — same 200 KB compressor as the
+         profile photo, never Storage (blocked on the free plan). */
+      try {
+        compressAvatarDataUrl(String(r.result), function (dataUrl) {
+          if (estimateDataUrlBytes(dataUrl) > AVATAR_MAX_BYTES) { toastError('This photo is still too large after compression — try a smaller photo.'); return; }
+          done(dataUrl);
+        });
+      } catch (e) { done(String(r.result)); }
+    };
+    r.readAsDataURL(file);
+  }
   else done(null);
+}
+function deleteMyStatus(id) {
+  var s = state.statuses.find(function (x) { return x.id === id; }); if (!s || !s.mine) return;
+  closeStatusViewer();
+  state.statuses = state.statuses.filter(function (x) { return x.id !== id; });
+  save(); renderStatus();
+  if (s.real && firebaseReady && window.KsriFirebase && window.KsriFirebase.deleteStatus) {
+    window.KsriFirebase.deleteStatus(id).catch(function (e) { toastError('Could not delete status: ' + plainError(e)); });
+  }
+  toast('Status deleted');
 }
 function viewStatus(id) {
   var s = state.statuses.find(function (x) { return x.id === id; }); if (!s) return;
@@ -2677,7 +3286,8 @@ function viewStatus(id) {
     '<div style="display:flex;gap:8px"><input id="status-reply-input" type="text" placeholder="Reply to ' + esc(s.user.split(' ')[0]) + '…" style="flex:1">' +
     '<button class="send-btn" onclick="replyToStatus(\'' + s.id + '\')">' + ic('send') + '</button></div>';
   var postAnother = s.mine ?
-    '<div style="margin-top:12px"><button class="btn-outline" style="width:100%" onclick="closeStatusViewer();openStatusComposer()">+ Post another status</button></div>' : '';
+    '<div style="margin-top:12px"><button class="btn-outline" style="width:100%" onclick="closeStatusViewer();openStatusComposer()">+ Post another status</button></div>' +
+    '<div style="margin-top:8px"><button class="btn-outline" style="width:100%;color:var(--danger)" onclick="deleteMyStatus(\'' + s.id + '\')">Delete status</button></div>' : '';
   v.innerHTML = '<div style="display:flex;gap:10px;align-items:center"><div class="avatar">' + esc(initials(s.user)) + '</div>' +
     '<div><b>' + esc(s.user) + '</b><div class="small" style="opacity:.8">' + nowTime(s.time) + ' · expires in 24h</div></div>' +
     '<button class="icon-btn" style="margin-left:auto" onclick="closeStatusViewer()">✕</button></div>' +
@@ -3119,7 +3729,11 @@ function removeNativeListener(handle) {
    HONEST LIMIT (also in the plugin's own comments): swiping the app
    away destroys the WebView, so the page's listeners stop; the
    service and its notification survive and tapping it reopens the
-   app. Fully-closed-app calls need FCM push (Blaze) — not this. */
+   app. The service's own native listeners watch calls and chats
+   while closed, so closed-app calls, messages and missed calls
+   notify without FCM push — as long as the service itself is
+   alive (a force-stop or aggressive battery optimization kills
+   it until the app is opened again). */
 function getKeepAlivePlugin() {
   /* getCapacitorPlugin registers the native plugin with the bridge
      (cap sync generates the plugin list from package.json). On the
@@ -3147,12 +3761,29 @@ function startKeepAlive() {
   var plugin = getKeepAlivePlugin();
   var r;
   try { r = plugin.start(); } catch (e) { return Promise.resolve(false); }
-  return Promise.resolve(r).then(function () { keepAliveStarted = true; return true; }).catch(function () { return false; });
+  return Promise.resolve(r).then(function () { keepAliveStarted = true; syncNotifPrefsToNative(); return true; }).catch(function () { return false; });
 }
 function stopKeepAlive() {
   keepAliveStarted = false;
   if (!keepAliveAvailable()) return;
   try { var r = getKeepAlivePlugin().stop(); if (r && r.catch) r.catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
+}
+/* Mirror the two notification toggles into the native service's
+   SharedPreferences (see KsriKeepAlivePlugin.kt setNotifMessages /
+   setNotifCalls): the service cannot read WebView localStorage, so
+   without this a user who turned message or call notifications off
+   would still be notified while the app is closed. Fire-and-forget
+   and plugin-absent safe — the web / preview has no bridge, and an
+   older APK has no such methods (guarded per method). Called from
+   the toggles and when the service starts, so the native side is
+   in sync even if a toggle was flipped while the service was down. */
+function syncNotifPrefsToNative() {
+  var p = getKeepAlivePlugin();
+  if (!p) return;
+  try {
+    if (p.setNotifMessages) { var r1 = p.setNotifMessages({ enabled: notifMessagesOn() }); if (r1 && r1.catch) r1.catch(function () { /* ignore */ }); }
+    if (p.setNotifCalls) { var r2 = p.setNotifCalls({ enabled: notifCallsOn() }); if (r2 && r2.catch) r2.catch(function () { /* ignore */ }); }
+  } catch (e) { /* ignore */ }
 }
 function maybeStartKeepAlive() {
   /* The Settings toggle is hidden on purpose: keep-alive is always
@@ -3179,6 +3810,9 @@ function maybeStartKeepAlive() {
 var backPressAt = 0;
 function isModalOpen() { var m = $('modal'); return !!(m && !m.classList.contains('hidden')); }
 function handleBackButton() {
+  /* While the app lock is up, Back does nothing — it must not
+     dismiss anything behind the overlay or exit into unlocked UI. */
+  if (appLockIsShowing()) return;
   if (isModalOpen()) { closeModal(); return; }
   if (floatChatId) { closeFloatingChat(); return; }
   /* A floated call comes back to full screen first (the call keeps
@@ -4580,16 +5214,22 @@ function acceptRealCall(callId, type) {
    server storage, no paid plan. Firestore only carries the transfer
    invite (offer/answer) and ICE candidates, exactly like the 1:1
    calls (firebase.js: transfers/{id} + candidates). 1:1 real chats
-   only for v1.
+   send to the peer; real groups fan out — one transfer per online
+   member, one message for the whole send (p2pGroupId), offline
+   members skipped with a plain toast.
    Protocol (channel 'ksri-file', ordered + reliable):
    - JSON header {type:'header', transferId, fileName, fileSize,
-     fileType, fileKind}, then the file in 16 KB ArrayBuffer chunks,
-     then JSON {type:'done', transferId}. Backpressure: pause while
-     more than 1 MB is buffered, resume on bufferedamountlow.
+     fileType, fileKind, resumeFrom}, then the file in 16 KB
+     ArrayBuffer chunks, then JSON {type:'done', transferId}.
+     Backpressure: pause while more than 1 MB is buffered, resume
+     on bufferedamountlow. resumeFrom is the byte offset the sender
+     seeks to when the receiver already holds the first bytes of
+     the same file (a re-send after a break) — 0 for a fresh send.
    Honest limits (also in docs/FIREBASE.md): both phones must be
    online at the same time — a file has nowhere to wait for an
-   offline peer; a transfer that fails mid-way must be re-sent from
-   the start (no resume in v1); 500 MB cap (FILE_MAX_BYTES). */
+   offline peer; a transfer that breaks mid-way is resumed from the
+   bytes the receiver already has (session only — a restart loses
+   the partial); 500 MB cap (FILE_MAX_BYTES). */
 function p2pSupported() { return typeof RTCPeerConnection !== 'undefined'; }
 function transferOfferTimeoutMs() {
   return (typeof window !== 'undefined' && window.KSRI_TRANSFER_OFFER_TIMEOUT_MS) || 60000;
@@ -4638,26 +5278,132 @@ function addTransferCandidates(t, docs) {
    itself is found by p2pTransferId — it is the real Firestore message
    (written first so the chat shows the file immediately), and a fresh
    snapshot rebuilds it, so the stamp is re-applied from the transfer
-   state on every message load (see stampAllP2pProgress). */
+   state on every message load (see stampAllP2pProgress). A group
+   member's transfer finds the ONE shared group message by
+   p2pGroupId instead, and stamps the fan-out aggregate onto it. */
+function findP2pMessage(chat, t) {
+  if (!chat || !t) return null;
+  var m = chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; });
+  if (m) return m;
+  if (t.groupId) return chat.messages.find(function (x) { return x.p2pGroupId === t.groupId; }) || null;
+  return null;
+}
+function findGroupP2pMessage(chat, groupId) {
+  if (!chat || !groupId) return null;
+  return chat.messages.find(function (x) { return x.p2pGroupId === groupId; }) || null;
+}
+/* A partial receive, keyed by who sent it + what it is. A re-send of
+   the same file from the same peer resumes from the bytes already
+   held; anything else (or a stale partial) starts from 0. */
+function p2pPartialKey(fromUid, fileName, fileSize) {
+  return (fromUid || '') + '\n' + (fileName || '') + '\n' + (fileSize || 0);
+}
+function p2pPartialGet(fromUid, fileName, fileSize) {
+  var e = p2pPartialReceives[p2pPartialKey(fromUid, fileName, fileSize)];
+  if (!e) return null;
+  if (!e.receivedBytes || e.receivedBytes >= (fileSize || 0) || (Date.now() - (e.at || 0)) > P2P_PARTIAL_MAX_AGE_MS) {
+    delete p2pPartialReceives[p2pPartialKey(fromUid, fileName, fileSize)];
+    return null;
+  }
+  return e;
+}
+function p2pPartialPut(fromUid, meta, chunks, receivedBytes) {
+  if (!fromUid || !meta || !receivedBytes || receivedBytes >= (meta.fileSize || 0)) return;
+  var keys = Object.keys(p2pPartialReceives);
+  while (keys.length >= P2P_PARTIAL_MAX_KEPT) {
+    var oldest = keys[0];
+    keys.forEach(function (k) { if ((p2pPartialReceives[k].at || 0) < (p2pPartialReceives[oldest].at || 0)) oldest = k; });
+    delete p2pPartialReceives[oldest];
+    keys = Object.keys(p2pPartialReceives);
+  }
+  p2pPartialReceives[p2pPartialKey(fromUid, meta.fileName, meta.fileSize)] = { chunks: chunks, receivedBytes: receivedBytes, at: Date.now() };
+}
+function p2pPartialDrop(fromUid, fileName, fileSize) {
+  delete p2pPartialReceives[p2pPartialKey(fromUid, fileName, fileSize)];
+}
+/* The resume offset for an incoming offer: the bytes already held
+   from this sender for this exact file, or 0 for a fresh send. */
+function p2pResumeFrom(doc) {
+  if (!doc) return 0;
+  var p = p2pPartialGet(doc.from, doc.fileName, doc.fileSize);
+  return p ? p.receivedBytes : 0;
+}
 function stampP2pProgress(chat, t) {
   /* A blob that arrived before the message echo moves onto the
      message once it lands, with the saved mark if the durable copy
      is already written. */
   if (t.role === 'receiver' && p2pBlobByTransfer[t.transferId]) {
-    var mm = chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; });
+    var mm = findP2pMessage(chat, t);
     if (mm) {
       p2pBlobs[mm.id] = p2pBlobByTransfer[t.transferId];
       delete p2pBlobByTransfer[t.transferId];
       if (t.savedWhere) { markFileSaved(mm.id); mm._autoSaved = true; }
     }
   }
-  var m = chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; });
+  /* A group member's progress is the fan-out aggregate, stamped by
+     stampGroupP2pProgress — never one member's % on the shared row. */
+  if (t.groupId) { stampGroupP2pProgress(chat, t.groupId); return; }
+  var m = findP2pMessage(chat, t);
   if (!m) return;
   var total = t.meta.fileSize || 0;
   var done = t.role === 'sender' ? t.sentBytes : t.received;
   m.uploadPct = total > 0 ? Math.round(done / total * 100) : 0;
   m.pendingUpload = true;
   m.p2pDirection = t.role === 'sender' ? 'sending' : 'receiving';
+}
+/* The shared group message shows the whole fan-out: how many
+   members have the file ("Sending to 2 of 4…") plus the overall %
+   of the bytes still going to members who are actually receiving.
+   A member who declined or failed drops out of the % (their share
+   will never arrive) but still counts in the "of N" total. */
+function stampGroupP2pProgress(chat, groupId) {
+  var gs = p2pGroupSends[groupId];
+  if (!gs) return;
+  var m = findGroupP2pMessage(chat, groupId);
+  if (!m) return;
+  var delivered = 0;
+  var active = Object.keys(gs.members).filter(function (u) {
+    if (gs.members[u].status === 'delivered') delivered++;
+    return gs.members[u].status !== 'declined' && gs.members[u].status !== 'failed';
+  });
+  var total = (gs.meta.fileSize || 0) * active.length;
+  var sent = 0;
+  active.forEach(function (u) { sent += gs.members[u].sentBytes || 0; });
+  m.uploadPct = total > 0 ? Math.round(sent / total * 100) : 0;
+  m.pendingUpload = gs.doneCount < gs.onlineCount;
+  m.p2pDirection = 'sending';
+  m.p2pGroupLabel = gs.doneCount < gs.onlineCount ? 'Sending to ' + delivered + ' of ' + gs.onlineCount + '… ' : null;
+}
+/* One member of a group send reached a terminal state (delivered,
+   declined, failed). Idempotent — a member is counted once. When
+   every online member is terminal, the bubble closes and the sender
+   hears plainly how many got it. */
+function markGroupMemberDone(t, status) {
+  var gs = t.groupId ? p2pGroupSends[t.groupId] : null;
+  if (!gs || !gs.members[t.peerUid]) return;
+  var mem = gs.members[t.peerUid];
+  if (mem.status === 'delivered' || mem.status === 'declined' || mem.status === 'failed') return;
+  mem.status = status;
+  gs.doneCount++;
+  var chat = getChat(gs.chatId);
+  if (!chat) return;
+  stampGroupP2pProgress(chat, gs.groupId);
+  renderUploadChat(chat);
+  if (gs.doneCount >= gs.onlineCount) {
+    var delivered = Object.keys(gs.members).filter(function (u) { return gs.members[u].status === 'delivered'; }).length;
+    var m = findGroupP2pMessage(chat, gs.groupId);
+    if (m) {
+      m.pendingUpload = false;
+      if (delivered > 0) {
+        m.p2pStatus = 'delivered';
+        if (window.KsriFirebase && window.KsriFirebase.updateMessageFields) {
+          window.KsriFirebase.updateMessageFields(gs.chatId, m.id, { p2pStatus: 'delivered' }).catch(function () { /* best effort */ });
+        }
+      }
+    }
+    toast(delivered === gs.onlineCount ? 'File sent' : delivered > 0 ? 'File sent to ' + delivered + ' of ' + gs.onlineCount : 'No one received the file.');
+    delete p2pGroupSends[gs.groupId];
+  }
 }
 function stampAllP2pProgress(chat) {
   if (!chat) return;
@@ -4668,6 +5414,11 @@ function stampAllP2pProgress(chat) {
 }
 function onP2pProgress(t) {
   var chat = getChat(t.chatId); if (!chat) return;
+  /* A group member's bytes feed the fan-out aggregate. */
+  if (t.groupId && t.role === 'sender') {
+    var gs = p2pGroupSends[t.groupId];
+    if (gs && gs.members[t.peerUid]) gs.members[t.peerUid].sentBytes = t.sentBytes;
+  }
   var now = Date.now();
   var total = t.meta.fileSize || 0;
   var done = t.role === 'sender' ? t.sentBytes : t.received;
@@ -4687,6 +5438,12 @@ function startP2pExpiry(t) {
     if (t.ended || t.answered) return;
     t.ended = true;
     if (window.KsriFirebase) window.KsriFirebase.endTransfer(t.transferId, 'expired').catch(function () { /* best effort */ });
+    if (t.groupId) {
+      toast((t.peerName || 'They') + ' did not answer — they may be offline.');
+      markGroupMemberDone(t, 'failed');
+      cleanupP2pTransfer(t);
+      return;
+    }
     toast("No answer — they may be offline. Try again when they're online.");
     cleanupP2pTransfer(t);
   }, transferOfferTimeoutMs());
@@ -4695,7 +5452,42 @@ function startP2pExpiry(t) {
    the file shows immediately), then the offer. The receiver answers
    through the transfer doc; ICE flows through the candidates
    subcollection, exactly like a call. */
-function startP2pFileSend(chat, meta, file) {
+function startP2pFileSend(chat, meta, file, viewOnce) {
+  return startP2pFileSendTo(chat, meta, file, chat.otherUid, chat.name, null, viewOnce);
+}
+/* Group fan-out: one transfer per ONLINE member of a real group,
+   reusing the same engine per member. The message is written once
+   with the file metadata (tagged p2pGroupId); each member's
+   progress feeds the shared bubble. Offline members are skipped
+   with one plain toast naming them — they will miss this file. */
+function startP2pGroupSend(chat, meta, file) {
+  if (!p2pSupported()) {
+    toastError('Direct transfer is not supported in this WebView — use the installed app.');
+    return;
+  }
+  var members = realGroupMembers(chat);
+  var online = [], offline = [];
+  members.forEach(function (u) {
+    (isProfileOnline(realUserCache[u]) ? online : offline).push(u);
+  });
+  offline.forEach(function (u) {
+    toast(groupPeerName(u) + ' is offline — they\'ll miss this file');
+  });
+  if (!online.length) {
+    toastError('No one in this group is online — direct transfer needs them online. Try again when they\'re online.');
+    return;
+  }
+  var groupId = uid();
+  var gs = { groupId: groupId, chatId: chat.id, meta: meta, file: file, members: {}, onlineCount: online.length, doneCount: 0 };
+  online.forEach(function (u) { gs.members[u] = { transferId: null, status: 'sending', sentBytes: 0 }; });
+  p2pGroupSends[groupId] = gs;
+  sendFileMessage(chat, meta, null, null, { status: 'sending', groupId: groupId });
+  online.forEach(function (u) { startP2pFileSendTo(chat, meta, file, u, groupPeerName(u), groupId); });
+}
+/* One peer, one transfer — the 1:1 send, or one leg of a group
+   fan-out (groupId set). A group leg writes no message of its own:
+   the fan-out already wrote the one shared message. */
+function startP2pFileSendTo(chat, meta, file, peerUid, peerName, groupId, viewOnce) {
   if (!p2pSupported()) {
     toastError('Direct transfer is not supported in this WebView — use the installed app.');
     return;
@@ -4706,11 +5498,11 @@ function startP2pFileSend(chat, meta, file) {
     return;
   }
   var t = {
-    transferId: null, chatId: chat.id, peerUid: chat.otherUid, peerName: chat.name,
-    role: 'sender', pc: pc, dc: null, file: file, meta: meta,
+    transferId: null, chatId: chat.id, peerUid: peerUid, peerName: peerName,
+    role: 'sender', pc: pc, dc: null, file: file, meta: Object.assign({}, meta, { viewOnce: !!viewOnce }),
     sentBytes: 0, received: 0, chunks: [], seenCandidates: {},
-    answered: false, connected: false, ended: false,
-    expiryTimer: null, unsubs: [], lastRender: 0, headerSent: false
+    answered: false, connected: false, ended: false, groupId: groupId || null,
+    expiryTimer: null, unsubs: [], lastRender: 0, headerSent: false, chunkingWaiting: false
   };
   var dc;
   try {
@@ -4731,10 +5523,16 @@ function startP2pFileSend(chat, meta, file) {
   dc.onerror = function () {
     if (!t.ended) failP2pTransfer(t, 'Transfer failed. Check your connection and try again.');
   };
-  window.KsriFirebase.createTransfer(chat.otherUid, chat.id, meta).then(function (transferId) {
+  var tmeta = groupId ? Object.assign({}, t.meta, { groupId: groupId }) : t.meta;
+  window.KsriFirebase.createTransfer(peerUid, chat.id, tmeta).then(function (transferId) {
     t.transferId = transferId;
     p2pTransfers[transferId] = t;
-    sendFileMessage(chat, meta, null, null, { transferId: transferId, status: 'sending' });
+    if (groupId) {
+      var gs = p2pGroupSends[groupId];
+      if (gs && gs.members[peerUid]) gs.members[peerUid].transferId = transferId;
+    } else {
+      sendFileMessage(chat, meta, null, null, { transferId: transferId, status: 'sending' }, !!viewOnce);
+    }
     return pc.createOffer();
   }).then(function (offer) {
     return pc.setLocalDescription(offer).then(function () { return offer; });
@@ -4750,13 +5548,19 @@ function startP2pFileSend(chat, meta, file) {
 }
 /* Sender: header, then 16 KB chunks with backpressure, then the done
    marker. Reads one slice at a time so a 500 MB file never sits
-   whole in memory. */
+   whole in memory. Starts at t.sentBytes — which is the receiver's
+   resumeFrom when this is a re-send, so a resumed transfer seeks
+   straight to the bytes the receiver already has. The channel can
+   only open once the answer is set as the remote description, but
+   if it ever opens first, wait for the answer so the seek is known
+   before the first chunk leaves. */
 function sendP2pChunks(t) {
   var dc = t.dc, file = t.file;
   if (!dc || dc.readyState !== 'open' || t.ended) return;
+  if (!t.answered) { t.chunkingWaiting = true; return; }
   if (!t.headerSent) {
     try {
-      dc.send(JSON.stringify({ type: 'header', transferId: t.transferId, fileName: t.meta.fileName, fileSize: t.meta.fileSize, fileType: t.meta.fileType, fileKind: t.meta.fileKind }));
+      dc.send(JSON.stringify({ type: 'header', transferId: t.transferId, fileName: t.meta.fileName, fileSize: t.meta.fileSize, fileType: t.meta.fileType, fileKind: t.meta.fileKind, resumeFrom: t.sentBytes, viewOnce: !!t.meta.viewOnce }));
     } catch (e) { failP2pTransfer(t, 'Transfer failed. Check your connection and try again.'); return; }
     t.headerSent = true;
   }
@@ -4819,6 +5623,9 @@ function finishP2pSend(t) {
     t.ended = true;
     clearP2pExpiry(t);
     if (window.KsriFirebase) window.KsriFirebase.endTransfer(t.transferId, 'done').catch(function () { /* best effort */ });
+    /* A group leg counts toward the fan-out aggregate — the shared
+       message and the closing toast belong to the whole send. */
+    if (t.groupId) { markGroupMemberDone(t, 'delivered'); closeP2pTransfer(t); return; }
     var chat = getChat(t.chatId);
     var m = chat ? chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; }) : null;
     if (m) {
@@ -4829,7 +5636,7 @@ function finishP2pSend(t) {
       }
     }
     closeP2pTransfer(t);
-    toast('File sent');
+    toast(t.meta && t.meta.viewOnce ? 'View-once video sent' : 'File sent');
     if (chat) renderUploadChat(chat);
   };
   drain();
@@ -4841,6 +5648,13 @@ function onTransferDoc(t, doc, err) {
   if (doc.status === 'declined') {
     t.ended = true;
     clearP2pExpiry(t);
+    if (t.groupId) {
+      /* One member declining never touches the others. */
+      toast((t.peerName || 'They') + ' declined the file.');
+      markGroupMemberDone(t, 'declined');
+      cleanupP2pTransfer(t);
+      return;
+    }
     toast('They declined the file.');
     cleanupP2pTransfer(t);
     return;
@@ -4848,6 +5662,12 @@ function onTransferDoc(t, doc, err) {
   if (doc.status === 'failed' || doc.status === 'expired') {
     t.ended = true;
     clearP2pExpiry(t);
+    if (t.groupId) {
+      toast((t.peerName || 'They') + ' did not get the file.');
+      markGroupMemberDone(t, 'failed');
+      cleanupP2pTransfer(t);
+      return;
+    }
     toastError(doc.status === 'expired' ? "No answer — they may be offline. Try again when they're online." : 'Transfer failed. Check your connection and try again.');
     cleanupP2pTransfer(t);
     return;
@@ -4856,34 +5676,57 @@ function onTransferDoc(t, doc, err) {
     /* The other side finished first — close up quietly. */
     t.ended = true;
     clearP2pExpiry(t);
+    if (t.groupId) markGroupMemberDone(t, 'delivered');
     cleanupP2pTransfer(t);
     return;
   }
   if (doc.answer && !t.answered) {
     t.answered = true;
     clearP2pExpiry(t);
+    /* Resume: the receiver already holds the first resumeFrom bytes
+       of this file — seek there before chunking (see sendP2pChunks,
+       which starts at t.sentBytes). */
+    if (typeof doc.resumeFrom === 'number' && doc.resumeFrom > 0 && doc.resumeFrom < (t.meta.fileSize || 0)) {
+      t.sentBytes = doc.resumeFrom;
+    }
     t.pc.setRemoteDescription(doc.answer).catch(function () {
       failP2pTransfer(t, 'Could not connect for the transfer. Check your connection and try again.');
     });
+    if (t.chunkingWaiting && t.dc && t.dc.readyState === 'open') {
+      t.chunkingWaiting = false;
+      sendP2pChunks(t);
+    }
   }
 }
 function failP2pTransfer(t, message) {
   if (t.ended) return;
   t.ended = true;
   clearP2pExpiry(t);
+  /* A receiver that got part of the file keeps it for this session
+     — a re-send of the same file resumes from these bytes instead
+     of starting over. */
+  if (t.role === 'receiver' && t.received > 0 && t.received < (t.meta.fileSize || 0) && t.chunks && t.chunks.length) {
+    p2pPartialPut(t.peerUid, t.meta, t.chunks, t.received);
+  }
   if (t.transferId && window.KsriFirebase && window.KsriFirebase.endTransfer) {
     window.KsriFirebase.endTransfer(t.transferId, 'failed').catch(function () { /* best effort */ });
   }
-  toastError(message || 'Transfer failed. Check your connection and try again.');
+  if (t.groupId && t.role === 'sender') toast((t.peerName || 'They') + ' did not get the file.');
+  else toastError(message || 'Transfer failed. Check your connection and try again.');
+  if (t.groupId) markGroupMemberDone(t, 'failed');
   cleanupP2pTransfer(t);
 }
 /* Drop the progress stamp from the message (the file row stays) and
-   re-render wherever the chat is open, then close the connection. */
+   re-render wherever the chat is open, then close the connection.
+   A group leg never clears the shared message's stamp — the
+   fan-out aggregate owns it until every member is terminal. */
 function cleanupP2pTransfer(t) {
   var chat = t.chatId ? getChat(t.chatId) : null;
-  if (chat) {
+  if (chat && !t.groupId) {
     var m = chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; });
     if (m) m.pendingUpload = false;
+    renderUploadChat(chat);
+  } else if (chat) {
     renderUploadChat(chat);
   }
   closeP2pTransfer(t);
@@ -4953,13 +5796,21 @@ function showIncomingTransfer(doc) {
   incomingTransferDoc = doc;
   var name = (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Unknown sender';
   var size = doc.fileSize ? formatFileSize(doc.fileSize) : '';
+  /* A re-send of a file that broke mid-way resumes from the bytes
+     already held — say so in the prompt. */
+  var resumeFrom = p2pResumeFrom(doc);
+  var resumeNote = resumeFrom > 0 && doc.fileSize
+    ? ' · resumes from ' + Math.round(resumeFrom / doc.fileSize * 100) + '%'
+    : '';
   /* The modal sits under the call screen (z-60) — lift this prompt
      above it so a file can be accepted during a call too. */
   openModal(
     avatarHtml((realUserCache[doc.from] && realUserCache[doc.from].avatarColor) || '#29B6F6', name, photoForUid(doc.from), 'call-avatar') +
-    '<h3 style="margin-top:12px">' + esc(name) + ' wants to send you a file</h3>' +
-    '<p><b>' + esc(doc.fileName || 'File') + '</b>' + (size ? ' · ' + esc(size) : '') + '</p>' +
-    '<p class="muted small">Direct transfer — both phones must stay online until it finishes. The file is saved to Documents/Ksri when it arrives.</p>' +
+    '<h3 style="margin-top:12px">' + esc(name) + ' wants to send you ' + (doc.viewOnce ? 'a view-once video' : 'a file') + '</h3>' +
+    '<p><b>' + esc(doc.fileName || 'File') + '</b>' + (size ? ' · ' + esc(size) : '') + esc(resumeNote) + '</p>' +
+    (doc.viewOnce
+      ? '<p class="muted small">View once — it disappears after you view it and is never saved to your phone. Both phones must stay online until it arrives.</p>'
+      : '<p class="muted small">Direct transfer — both phones must stay online until it finishes. The file is saved to Documents/Ksri when it arrives.</p>') +
     '<div class="modal-actions"><button class="btn-outline" onclick="declineTransfer(\'' + doc._id + '\')">Decline</button>' +
     '<button class="btn-primary" onclick="acceptTransfer(\'' + doc._id + '\')">Accept</button></div>');
   $('modal').classList.add('modal-above-call');
@@ -4997,12 +5848,19 @@ function acceptTransfer(transferId) {
     toastError('Direct transfer is not supported in this WebView — use the installed app.');
     return;
   }
+  /* Resume: a partial of this exact file from this sender is already
+     held — adopt its chunks and tell the sender where to seek, via
+     the transfer doc (resumeFrom). The partial is live in this
+     transfer now, so it leaves the stash. */
+  var partial = p2pPartialGet(doc.from, doc.fileName, doc.fileSize);
+  var resumeFrom = partial ? partial.receivedBytes : 0;
+  if (partial) p2pPartialDrop(doc.from, doc.fileName, doc.fileSize);
   var t = {
     transferId: transferId, chatId: doc.chatId, peerUid: doc.from,
     peerName: (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Ksri user',
-    role: 'receiver', pc: pc, dc: null, file: null,
-    meta: { fileName: doc.fileName, fileSize: doc.fileSize, fileType: doc.fileType, fileKind: doc.fileKind },
-    sentBytes: 0, received: 0, chunks: [], seenCandidates: {},
+    role: 'receiver', pc: pc, dc: null, file: null, groupId: doc.groupId || null,
+    meta: { fileName: doc.fileName, fileSize: doc.fileSize, fileType: doc.fileType, fileKind: doc.fileKind, viewOnce: !!doc.viewOnce },
+    sentBytes: 0, received: resumeFrom, chunks: partial ? partial.chunks : [], seenCandidates: {},
     answered: false, connected: false, ended: false,
     expiryTimer: null, unsubs: [], lastRender: 0, headerSeen: false, savedWhere: null
   };
@@ -5019,7 +5877,7 @@ function acceptTransfer(transferId) {
   offerP.then(function () { return pc.createAnswer(); }).then(function (answer) {
     return pc.setLocalDescription(answer).then(function () { return answer; });
   }).then(function (answer) {
-    return window.KsriFirebase.answerTransfer(transferId, answer);
+    return window.KsriFirebase.answerTransfer(transferId, answer, resumeFrom);
   }).then(function () {
     t.answered = true;
     t.unsubs.push(window.KsriFirebase.listenToTransfer(transferId, function (d, err) { onTransferDoc(t, d, err); }));
@@ -5041,7 +5899,7 @@ function onTransferDataChannel(t, dc) {
         if (t.headerSeen) return;
         t.headerSeen = true;
         /* Trust the header for the file details — it mirrors the doc. */
-        t.meta = { fileName: msg.fileName || t.meta.fileName, fileSize: msg.fileSize || t.meta.fileSize, fileType: msg.fileType || '', fileKind: msg.fileKind || t.meta.fileKind };
+        t.meta = { fileName: msg.fileName || t.meta.fileName, fileSize: msg.fileSize || t.meta.fileSize, fileType: msg.fileType || '', fileKind: msg.fileKind || t.meta.fileKind, viewOnce: !!(msg.viewOnce || t.meta.viewOnce) };
         return;
       }
       if (msg.type === 'done') { finishP2pReceive(t); return; }
@@ -5079,10 +5937,23 @@ function finishP2pReceive(t) {
   var url = null;
   try { if (typeof URL !== 'undefined' && URL.createObjectURL) url = URL.createObjectURL(blob); } catch (e) { url = null; }
   var chat = getChat(t.chatId);
-  var m = chat ? chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; }) : null;
+  var m = findP2pMessage(chat, t);
   var entry = { blob: blob, url: url, fileName: t.meta.fileName, fileSize: t.meta.fileSize };
   if (m) { p2pBlobs[m.id] = entry; m.p2pStatus = 'delivered'; m.pendingUpload = false; }
   else { p2pBlobByTransfer[t.transferId] = entry; }
+  /* The file is whole now — no partial of it may linger for a later
+     re-send of the same file. */
+  p2pPartialDrop(t.peerUid, t.meta.fileName, t.meta.fileSize);
+  /* View-once video: NO durable copy — it must never land in
+     Documents/Ksri (or the cache). The blob plays once from memory
+     and is dropped when viewed (see markViewOnceViewed). */
+  if (t.meta && t.meta.viewOnce) {
+    if (window.KsriFirebase) window.KsriFirebase.endTransfer(t.transferId, 'done').catch(function () { /* best effort */ });
+    closeP2pTransfer(t);
+    toast('View-once video received — tap to view it once');
+    if (chat) renderUploadChat(chat);
+    return;
+  }
   /* Durable copy: Documents/Ksri, same folder + dedupe as received
      attachments (markFileSaved). On the web there is no silent save —
      the blob plays in the chat and Save downloads it. */
@@ -5813,6 +6684,8 @@ function renderSettings() {
     row(ic('phone') + ' Test call connection', 'Checks if this phone can reach the other phone — direct, OpenRelay and Matrix', 'runIceDiagnostics()') +
     row(ic('user') + ' Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
     row(ic('shield') + ' Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
+    tog(ic('lock') + ' App Lock', appLockEnabled() ? 'Ksri asks for your PIN on open and after 30 s away' : 'Lock Ksri behind a PIN when you open it', appLockEnabled(), 'toggleAppLock()') +
+    (s.appLockPin ? tog(ic('shield') + ' Fingerprint unlock', appLockBiometricOn() ? 'Your fingerprint unlocks Ksri' : 'Fingerprint unlock is off', appLockBiometricOn(), 'toggleAppLockBiometric()') : '') +
     tog(ic('moon') + ' Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
     row(ic('type') + ' Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
     tog(ic('chat') + ' Message notifications', notifMessagesOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'New messages notify') : 'Message notifications off', notifMessagesOn(), 'toggleNotifMessages()') +
@@ -5883,7 +6756,8 @@ function saveMyProfile() {
     window.KsriFirebase.upsertUserProfile({
       displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
       avatarPhoto: state.user.photo || null,
-      photoVisibility: state.settings.profilePhoto || 'Everyone'
+      photoVisibility: state.settings.profilePhoto || 'Everyone',
+      statusVisibility: state.settings.statusVisibility || 'Everyone'
     }).catch(function () { /* best effort */ });
   }
 }
@@ -5892,6 +6766,7 @@ function openPrivacy() {
   var html = '<h3>' + ic('shield') + ' Privacy</h3>' +
     '<label>Last seen</label><select id="privacy-lastseen"><option' + (s.lastSeen === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.lastSeen === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.lastSeen === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
     '<label>Profile photo</label><select id="privacy-photo"><option' + (s.profilePhoto === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.profilePhoto === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.profilePhoto === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
+    '<label>Status</label><select id="privacy-status"><option' + ((s.statusVisibility || 'Everyone') === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.statusVisibility === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.statusVisibility === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
     '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Read receipts</div><div class="val">Show blue ticks when you read messages</div></div><div class="toggle' + (s.readReceipts ? ' on' : '') + '" onclick="toggleReadReceipts()"></div></div>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="savePrivacy()">Save</button></div>';
@@ -5901,6 +6776,7 @@ function toggleReadReceipts() { state.settings.readReceipts = !state.settings.re
 function savePrivacy() {
   state.settings.lastSeen = $('privacy-lastseen').value;
   state.settings.profilePhoto = $('privacy-photo').value;
+  state.settings.statusVisibility = $('privacy-status').value;
   save(); closeModal(); renderSettings(); toast('Privacy settings saved 🔒');
   /* The visibility lives on the Firestore profile doc too, so other
      phones enforce the NEW setting — a local-only change would leave
@@ -5909,7 +6785,8 @@ function savePrivacy() {
     window.KsriFirebase.upsertUserProfile({
       displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
       avatarPhoto: state.user.photo || null,
-      photoVisibility: state.settings.profilePhoto || 'Everyone'
+      photoVisibility: state.settings.profilePhoto || 'Everyone',
+      statusVisibility: state.settings.statusVisibility || 'Everyone'
     }).catch(function () { /* best effort */ });
   }
 }
@@ -5932,18 +6809,18 @@ function toggleNotifMessages() {
   /* Turning it back on is a fresh opt-in: a past denial may be
      re-asked once, on the next incoming message or call. */
   if (state.settings.notifMessages) state.settings.notifPermDenied = false;
-  save(); renderSettings(); toast(state.settings.notifMessages ? 'Message notifications on 🔔' : 'Message notifications off 🔕');
+  save(); syncNotifPrefsToNative(); renderSettings(); toast(state.settings.notifMessages ? 'Message notifications on 🔔' : 'Message notifications off 🔕');
 }
 function toggleNotifCalls() {
   state.settings.notifCalls = !notifCallsOn();
   if (state.settings.notifCalls) state.settings.notifPermDenied = false;
-  save(); renderSettings(); toast(state.settings.notifCalls ? 'Call notifications on 🔔' : 'Call notifications off 🔕');
+  save(); syncNotifPrefsToNative(); renderSettings(); toast(state.settings.notifCalls ? 'Call notifications on 🔔' : 'Call notifications off 🔕');
 }
 function toggleNotifications() {
   var on = !notificationsOn();
   state.settings.notifMessages = on; state.settings.notifCalls = on;
   if (on) state.settings.notifPermDenied = false;
-  save(); renderSettings(); toast(on ? 'Notifications on 🔔' : 'Notifications off 🔕');
+  save(); syncNotifPrefsToNative(); renderSettings(); toast(on ? 'Notifications on 🔔' : 'Notifications off 🔕');
 }
 function toggleRingtone() {
   state.settings.ringtone = !ringtoneOn();
@@ -5984,7 +6861,13 @@ function openBackup() {
   openModal(html);
 }
 function exportBackup() {
-  var blob = new Blob([JSON.stringify({ format: 'ksri-backup-v1', exportedAt: new Date().toISOString(), state: state }, null, 2)], { type: 'application/json' });
+  /* View-once media must not leak into a backup file either: the
+     replacer drops the media fields of view-once messages (their
+     holder object carries viewOnce). Normal photos keep theirs. */
+  var blob = new Blob([JSON.stringify({ format: 'ksri-backup-v1', exportedAt: new Date().toISOString(), state: state }, function (k, v) {
+    if ((k === 'dataUrl' || k === 'fileUrl') && this && this.viewOnce) return undefined;
+    return v;
+  }, 2)], { type: 'application/json' });
   var a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'ksri-backup.json';
@@ -6488,7 +7371,10 @@ function mapRealMessage(d) {
     fileName: d.fileName || null, fileSize: d.fileSize || 0,
     fileType: d.fileType || '', fileKind: d.fileKind || null,
     fileUrl: d.fileUrl || null, voiceSecs: d.voiceSecs || null,
-    p2pTransferId: d.p2pTransferId || null, p2pStatus: d.p2pStatus || null
+    p2pTransferId: d.p2pTransferId || null, p2pStatus: d.p2pStatus || null,
+    p2pGroupId: d.p2pGroupId || null,
+    viewOnce: !!d.viewOnce, viewOnceState: d.viewOnceState || null,
+    liveLocationUid: d.liveLocationUid || null, liveLocationUntil: d.liveLocationUntil || 0
   };
   if (d.reactions) Object.keys(d.reactions).forEach(function (k) { if (d.reactions[k]) m.reactions[k] = true; });
   if (d.deletedFor && d.deletedFor.indexOf(me) !== -1) m._hiddenForMe = true;
@@ -6533,6 +7419,16 @@ function applyProfileUpdate(uid, p) {
     }
     c.messages.forEach(function (m) { if (m.senderId === uid) m.from = name; });
   });
+  /* A rename / colour change also renames that person's statuses,
+     and a visibility change can hide them outright. */
+  state.statuses.forEach(function (s) {
+    if (s.real && s.userId === uid && !s.mine) {
+      s.user = name;
+      s.color = p.avatarColor || s.color;
+    }
+  });
+  refreshRealStatuses();
+  renderStatus();
   if (currentChatId) {
     var cc = getChat(currentChatId);
     if (cc && !cc.isGroup && cc.otherUid === uid) {
@@ -6814,6 +7710,8 @@ function startRealChats() {
     unsubscribeStaleProfiles();
     save();
     renderChats();
+    /* A new DM changes whose statuses we listen to. */
+    startRealStatuses();
     if (currentChatId) { var cc = getChat(currentChatId); if (cc) renderMessages(); }
   });
 }
@@ -6823,6 +7721,81 @@ function stopRealChats() {
      stale unsubscribers would block re-subscribing after sign-in. */
   Object.keys(profileUnsubs).forEach(function (uid) { try { profileUnsubs[uid](); } catch (e) { /* ignore */ } });
   profileUnsubs = {};
+}
+/* ---------- REAL STATUSES (synced, 24h) ----------
+   Status used to be local-only. In real mode a live listener on
+   the `statuses` collection (my own + every real DM contact's)
+   merges remote statuses into state.statuses, so a new status
+   appears on the other phone without reopening. Local entries
+   (offline mode) are untouched; real entries are rebuilt from each
+   snapshot, so a deleted or expired status disappears. The uid set
+   is re-derived whenever the chat list changes — a new DM starts
+   syncing that person's statuses. */
+function realStatusUids() {
+  var uids = [];
+  if (myUid()) uids.push(myUid());
+  state.chats.forEach(function (c) {
+    if (c.real && !c.isGroup && c.otherUid && uids.indexOf(c.otherUid) === -1) uids.push(c.otherUid);
+  });
+  return uids;
+}
+function startRealStatuses() {
+  if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user || !window.KsriFirebase.listenToStatuses) return;
+  var uids = realStatusUids();
+  var key = uids.slice().sort().join(',');
+  if (key === realStatusesUidsKey && realStatusesUnsub) return; /* same contacts — keep the live listener */
+  stopRealStatuses();
+  realStatusesUidsKey = key;
+  realStatusesUnsub = window.KsriFirebase.listenToStatuses(uids, function (docs, err) {
+    if (err || !docs) return; /* a dead listener must not wipe the list — the next snapshot re-delivers */
+    var now = Date.now();
+    var viewedById = {};
+    state.statuses.forEach(function (s) { if (s.id) viewedById[s.id] = !!s.viewed; });
+    var mine = myUid();
+    var fresh = docs.filter(function (d) {
+      if (!d || !d._id || !d.userId) return false;
+      /* Expired on the server too (the rules block expired reads),
+         but an offline-cached snapshot can still carry one — drop
+         it here so it never flashes back in. */
+      if (d.expiresAt && presenceMillis(d.expiresAt) <= now) return false;
+      return canSeeStatus(d.userId, realUserCache[d.userId]);
+    }).map(function (d) {
+      var p = realUserCache[d.userId];
+      if (!p) subscribeToProfile(d.userId);
+      var chat = null;
+      if (d.userId !== mine) {
+        chat = state.chats.find(function (c) { return c.real && !c.isGroup && c.otherUid === d.userId; });
+      }
+      var name = (p && (p.displayName || p.phone || p.email)) || (chat && chat.name) || 'Ksri user';
+      return {
+        id: d._id, userId: d.userId, user: d.userId === mine ? (state.user ? state.user.name : 'You') : name,
+        color: (p && p.avatarColor) || (chat && chat.color) || '#BC6C4A',
+        text: d.text || '', image: d.dataUrl || null,
+        time: presenceMillis(d.createdAt) || now, viewed: !!viewedById[d._id],
+        mine: d.userId === mine, real: true
+      };
+    });
+    /* Keep local (offline) entries; replace the real ones wholesale. */
+    state.statuses = state.statuses.filter(function (s) { return !s.real; }).concat(fresh);
+    pruneStatuses();
+    save();
+    renderStatus();
+  });
+}
+function stopRealStatuses() {
+  if (realStatusesUnsub) { try { realStatusesUnsub(); } catch (e) { /* ignore */ } realStatusesUnsub = null; }
+  realStatusesUidsKey = '';
+}
+/* A profile change can hide statuses without the statuses listener
+   re-firing (e.g. the owner just set Nobody): re-apply the
+   visibility rule to the merged list and re-render if any drop. */
+function refreshRealStatuses() {
+  if (!state.statuses.some(function (s) { return s.real; })) return;
+  var before = state.statuses.length;
+  state.statuses = state.statuses.filter(function (s) {
+    return !s.real || canSeeStatus(s.userId, realUserCache[s.userId]);
+  });
+  if (state.statuses.length !== before) { save(); renderStatus(); }
 }
 function startRealMessages(chatId) {
   stopRealMessages();
@@ -6848,10 +7821,211 @@ function startRealMessages(chatId) {
     if (floatChatId === chatId) renderFloatMessages();
     renderChats();
   });
+  /* Live locations in this chat ride alongside its messages: the
+     same open/close lifecycle, so the map bubble moves while the
+     chat is open and stops listening when it closes. */
+  startLiveLocationsListener(chatId);
 }
 function stopRealMessages() {
   if (realMsgsUnsub) { try { realMsgsUnsub(); } catch (e) { /* ignore */ } realMsgsUnsub = null; }
   realMsgsChatId = null;
+  stopLiveLocationsListener();
+}
+
+/* ---------- LIVE LOCATION SHARING ----------
+   Share your live position in a real 1:1 or group chat for 15 min,
+   1 hr or 8 hrs. One Firestore doc per (chat + user) in
+   `liveLocations` (see firebase.js) carries the latest position;
+   everyone with the chat open listens to that collection, so the
+   map in the message bubble moves as the sender moves. No paid
+   maps: the bubble shows a free static-map image from
+   staticmap.openstreetmap.de (no key), with a plain "tap to open"
+   fallback if the image fails; tapping opens OpenStreetMap in the
+   system browser. Sharing stops on: Stop, expiry, or logout. */
+var LIVE_LOCATION_DURATIONS = [
+  [15 * 60000, '15 minutes'],
+  [60 * 60000, '1 hour'],
+  [8 * 3600000, '8 hours']
+];
+var LIVE_LOCATION_WRITE_MS = 10000;   /* at most one position write per 10 s */
+var LIVE_LOCATION_MIN_MOVE_M = 25;    /* …or sooner after moving 25 m */
+var LIVE_LOCATION_PRUNE_MS = 30000;   /* re-check expired shares this often */
+var LOCATION_DENIED_MESSAGE = 'Location permission is off — allow location for Ksri in Settings → Apps → Ksri → Permissions → Location, then try again.';
+var liveLocationActive = null;        /* { chatId, expiresAt, lastWrite, lastLat, lastLng, watchId, expiryTimer } */
+var liveLocationsUnsub = null;        /* listener for the open chat */
+var liveLocationsByUid = {};          /* uid -> latest live location in the open chat */
+var liveLocationPruneTimer = null;
+function liveLocationStaticMapUrl(lat, lng) {
+  var la = Number(lat).toFixed(5), lo = Number(lng).toFixed(5);
+  return 'https://staticmap.openstreetmap.de/staticmap.php?center=' + la + ',' + lo + '&zoom=15&size=320x180&maptype=mapnik&markers=' + la + ',' + lo + ',red-pushpin';
+}
+function liveLocationOsmUrl(lat, lng) {
+  var la = Number(lat).toFixed(5), lo = Number(lng).toFixed(5);
+  return 'https://www.openstreetmap.org/?mlat=' + la + '&mlon=' + lo + '#map=15/' + la + '/' + lo;
+}
+function liveLocationDistanceM(lat1, lng1, lat2, lng2) {
+  var r = 6371000, p = Math.PI / 180;
+  var dLat = (lat2 - lat1) * p, dLng = (lng2 - lng1) * p;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1 * p) * Math.cos(lat2 * p) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * r * Math.asin(Math.sqrt(a));
+}
+function isLiveLocationActive(chatId) {
+  return !!(liveLocationActive && liveLocationActive.chatId === chatId && liveLocationActive.expiresAt > Date.now());
+}
+function liveLocationDurationLabel(durationMs) {
+  var d = LIVE_LOCATION_DURATIONS.find(function (x) { return x[0] === durationMs; });
+  return d ? d[1] : Math.round(durationMs / 60000) + ' minutes';
+}
+function openLiveLocationPicker(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  if (!chat.real || !firebaseReady || !window.KsriFirebase || !window.KsriFirebase.startLiveLocation) {
+    toast('Live location needs a real chat — sign in to share it live.');
+    return;
+  }
+  if (isLiveLocationActive(chatId)) {
+    openModal('<h3>' + ic('pin') + ' Sharing live location</h3><p class="muted small">Sharing in ' + esc(chat.name) + ' until ' + nowTime(liveLocationActive.expiresAt) + '.</p>' +
+      '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Keep sharing</button>' +
+      '<button class="btn-primary" onclick="closeModal();stopLiveLocation()">Stop sharing</button></div>');
+    return;
+  }
+  var html = '<h3>' + ic('pin') + ' Share live location</h3><p class="muted small">Your live position shows in ' + esc(chat.name) + ' until the time you pick. Stop it anytime from the message.</p>' +
+    LIVE_LOCATION_DURATIONS.map(function (d) {
+      return '<button class="menu-item" onclick="closeModal();requestLiveLocation(\'' + chatId + '\',' + d[0] + ')">' + ic('clock') + ' ' + d[1] + '</button>';
+    }).join('') + '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
+  openModal(html);
+}
+function requestLiveLocation(chatId, durationMs) {
+  var chat = getChat(chatId); if (!chat) return;
+  if (!chat.real || !firebaseReady || !window.KsriFirebase || !window.KsriFirebase.startLiveLocation) {
+    toast('Live location needs a real chat — sign in to share it live.');
+    return;
+  }
+  if (!navigator.geolocation) { toast('Location is not available on this device.'); return; }
+  /* Ask permission plainly first: getCurrentPosition is the prompt.
+     A denial toasts the exact fix instead of failing silently. */
+  navigator.geolocation.getCurrentPosition(function (pos) {
+    beginLiveLocation(chatId, pos, durationMs);
+  }, function (err) {
+    if (err && err.code === 1) toast(LOCATION_DENIED_MESSAGE);
+    else toast('Could not get your location — check GPS is on and try again.');
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+}
+function beginLiveLocation(chatId, pos, durationMs) {
+  var chat = getChat(chatId); if (!chat) return;
+  if (!pos || !pos.coords || typeof pos.coords.latitude !== 'number' || typeof pos.coords.longitude !== 'number') {
+    toast('Could not get your location — check GPS is on and try again.');
+    return;
+  }
+  /* A share already running in another chat stops first — one live
+     share at a time, so a stale watch cannot keep writing. */
+  if (liveLocationActive) stopLiveLocation(true);
+  var expiresAt = Date.now() + durationMs;
+  var coords = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy || null };
+  window.KsriFirebase.startLiveLocation(chatId, coords, durationMs).then(function (res) {
+    if (res && res.expiresAt) expiresAt = res.expiresAt;
+    liveLocationActive = {
+      chatId: chatId, expiresAt: expiresAt,
+      lastWrite: Date.now(), lastLat: coords.lat, lastLng: coords.lng,
+      watchId: null, expiryTimer: null
+    };
+    /* The chat message is the bubble: type 'live-location' carries
+       who is sharing and until when; the map itself comes from the
+       liveLocations listener, so it moves as the sender moves. */
+    window.KsriFirebase.sendChatMessage(chatId, '📍 Live location', {
+      type: 'live-location', liveLocationUid: myUid(), liveLocationUntil: expiresAt
+    }).catch(function () { /* best effort — the location doc is the share */ });
+    /* Keep the position fresh: watchPosition fires on movement; the
+       handler throttles writes to ~10 s (or 25 m sooner). */
+    if (navigator.geolocation && navigator.geolocation.watchPosition) {
+      try {
+        liveLocationActive.watchId = navigator.geolocation.watchPosition(onLiveLocationPosition, function () { /* a later fix retries */ }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+      } catch (e) { /* watch unavailable — the first position still stands */ }
+    }
+    liveLocationActive.expiryTimer = setTimeout(function () { stopLiveLocation(false, true); }, Math.max(0, expiresAt - Date.now()));
+    if (currentChatId === chatId) renderMessages();
+    toast('Sharing live location for ' + liveLocationDurationLabel(durationMs));
+  }).catch(function (e) {
+    toastError('Could not share live location: ' + plainError(e));
+  });
+}
+function onLiveLocationPosition(pos) {
+  if (!liveLocationActive || !pos || !pos.coords) return;
+  if (Date.now() >= liveLocationActive.expiresAt) { stopLiveLocation(false, true); return; }
+  var lat = pos.coords.latitude, lng = pos.coords.longitude;
+  var moved = liveLocationDistanceM(liveLocationActive.lastLat, liveLocationActive.lastLng, lat, lng);
+  var due = Date.now() - liveLocationActive.lastWrite >= LIVE_LOCATION_WRITE_MS;
+  if (!due && moved < LIVE_LOCATION_MIN_MOVE_M) return;
+  liveLocationActive.lastWrite = Date.now();
+  liveLocationActive.lastLat = lat; liveLocationActive.lastLng = lng;
+  if (window.KsriFirebase && window.KsriFirebase.updateLiveLocation) {
+    window.KsriFirebase.updateLiveLocation(liveLocationActive.chatId, { lat: lat, lng: lng, accuracy: pos.coords.accuracy || null }).catch(function () { /* best effort */ });
+  }
+}
+function stopLiveLocation(silent, expired) {
+  if (!liveLocationActive) return;
+  var share = liveLocationActive;
+  liveLocationActive = null;
+  if (share.watchId !== null && share.watchId !== undefined && navigator.geolocation && navigator.geolocation.clearWatch) {
+    try { navigator.geolocation.clearWatch(share.watchId); } catch (e) { /* ignore */ }
+  }
+  if (share.expiryTimer) { try { clearTimeout(share.expiryTimer); } catch (e) { /* ignore */ } }
+  if (window.KsriFirebase && window.KsriFirebase.stopLiveLocation) {
+    window.KsriFirebase.stopLiveLocation(share.chatId).catch(function () { /* best effort */ });
+  }
+  if (!silent) toast(expired ? 'Live location sharing ended.' : 'Stopped sharing live location.');
+  if (currentChatId === share.chatId) renderMessages();
+}
+function startLiveLocationsListener(chatId) {
+  stopLiveLocationsListener();
+  if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.listenToLiveLocations) return;
+  try {
+    liveLocationsUnsub = window.KsriFirebase.listenToLiveLocations(chatId, function (docs, err) {
+      if (err || !docs) return; /* stale map stays — a retry comes with the next snapshot */
+      liveLocationsByUid = {};
+      docs.forEach(function (d) {
+        /* Never read past expiresAt: an expired doc is an ended
+           share, even if the sender's phone died before deleting it. */
+        if (d && d.userId && d.expiresAt > Date.now()) liveLocationsByUid[d.userId] = d;
+      });
+      if (currentChatId === chatId) renderMessages();
+    });
+    /* A sender whose phone died leaves a doc that only expires by
+       the clock — prune it on a timer so its bubble ends on time. */
+    liveLocationPruneTimer = setInterval(function () {
+      var changed = false;
+      Object.keys(liveLocationsByUid).forEach(function (uid) {
+        if (liveLocationsByUid[uid].expiresAt <= Date.now()) { delete liveLocationsByUid[uid]; changed = true; }
+      });
+      if (changed && currentChatId === chatId) renderMessages();
+    }, LIVE_LOCATION_PRUNE_MS);
+  } catch (e) { /* best effort */ }
+}
+function stopLiveLocationsListener() {
+  if (liveLocationPruneTimer) { try { clearInterval(liveLocationPruneTimer); } catch (e) { /* ignore */ } liveLocationPruneTimer = null; }
+  if (liveLocationsUnsub) { try { liveLocationsUnsub(); } catch (e) { /* ignore */ } liveLocationsUnsub = null; }
+  liveLocationsByUid = {};
+}
+function liveLocationHtml(chat, m) {
+  var uid = m.liveLocationUid || m.senderId;
+  var loc = uid ? liveLocationsByUid[uid] : null;
+  var until = m.liveLocationUntil || 0;
+  var name = m.from === 'me' ? 'You' : esc(m.from);
+  var live = !!(loc && loc.expiresAt > Date.now() && until > Date.now());
+  if (!live) {
+    return '<div class="live-loc live-loc-ended">' + ic('pin') + ' Live location — ' + name +
+      '<div class="tiny muted">Live location ended' + (until ? ' · was live until ' + nowTime(until) : '') + '</div></div>';
+  }
+  var mapUrl = liveLocationStaticMapUrl(loc.lat, loc.lng);
+  var osmUrl = liveLocationOsmUrl(loc.lat, loc.lng);
+  var mine = !!(liveLocationActive && liveLocationActive.chatId === chat.id && uid === myUid());
+  return '<div class="live-loc">' +
+    '<div class="live-loc-head">' + ic('pin') + ' Live location — ' + name + '</div>' +
+    '<a href="' + osmUrl + '" onclick="event.stopPropagation();return openExternalLink(this.href,event)">' +
+    '<img class="live-loc-map" src="' + mapUrl + '" alt="Map of live location" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\'">' +
+    '<span class="live-loc-fallback" style="display:none">Live location — tap to open</span></a>' +
+    '<div class="live-loc-meta tiny muted">Live until ' + nowTime(until) + '</div>' +
+    (mine ? '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();stopLiveLocation()">Stop sharing</button>' : '') +
+    '</div>';
 }
 
 /* ---------- REAL NEW CHAT / GROUP ---------- */
@@ -6945,6 +8119,7 @@ function afterFirebaseAuth() {
           displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
           avatarPhoto: state.user.photo || null,
           photoVisibility: state.settings.profilePhoto || 'Everyone',
+          statusVisibility: state.settings.statusVisibility || 'Everyone',
           phone: v.indexOf('@') === -1 ? v : '',
           email: v.indexOf('@') !== -1 ? v : ''
         }).catch(function () { /* best effort */ });
@@ -7054,6 +8229,7 @@ function retryBoot() {
 document.addEventListener('DOMContentLoaded', function () {
   applyTheme(); applyFontSize();
   setupBackButton();
+  setupAppStateListener();
   /* Warm up audio on the first tap, so a ringtone can play even
      though browsers block sound until the user has interacted with
      the page. An incoming call arrives with no gesture, so
@@ -7078,10 +8254,12 @@ document.addEventListener('DOMContentLoaded', function () {
     setTimeout(function () { if (s.remove) s.remove(); }, 650);
   });
   /* Presence: going to the background marks us away; coming back
-     marks us online again (the heartbeat covers the rest). */
+     marks us online again (the heartbeat covers the rest). The app
+     lock rides the same signal: backgrounding starts the 30 s grace
+     clock, returning after it re-locks. */
   if (document.addEventListener) document.addEventListener('visibilitychange', function () {
-    if (document.hidden) markPresenceOffline();
-    else startPresenceHeartbeat();
+    if (document.hidden) { markPresenceOffline(); appLockWentBackground(); }
+    else { startPresenceHeartbeat(); appLockCameForeground(); }
   });
   onTypingInput();
   var booted = false;
@@ -7155,18 +8333,29 @@ try {
     acceptTransfer: acceptTransfer,
     addMember: addMember,
     addNote: addNote,
+    appLockBiometricOn: appLockBiometricOn,
+    appLockCameForeground: appLockCameForeground,
+    appLockEnabled: appLockEnabled,
+    appLockGraceMs: appLockGraceMs,
+    appLockIsShowing: appLockIsShowing,
+    appLockNeedsUnlock: appLockNeedsUnlock,
+    appLockWentBackground: appLockWentBackground,
     armChatStagger: armChatStagger,
     attachFile: attachFile,
     attachPhoto: attachPhoto,
+    attachmentOf: attachmentOf,
     autoSaveNewAttachments: autoSaveNewAttachments,
     avatarHtml: avatarHtml,
+    biometricAvailable: biometricAvailable,
     cancelReply: cancelReply,
     cancelScheduled: cancelScheduled,
     cancelMyProfile: cancelMyProfile,
     changeCalMonth: changeCalMonth,
     changeNoteCalMonth: changeNoteCalMonth,
     checkUnlockPin: checkUnlockPin,
+    checkAppLockPin: checkAppLockPin,
     clearAllData: clearAllData,
+    clearAppLockSettings: clearAppLockSettings,
     clearCalDay: clearCalDay,
     clearNoteTargetDate: clearNoteTargetDate,
     closeChat: closeChat,
@@ -7178,6 +8367,7 @@ try {
     confirmModal: confirmModal,
     copyMessage: copyMessage,
     canSeePhoto: canSeePhoto,
+    canSeeStatus: canSeeStatus,
     chooseProfilePhoto: chooseProfilePhoto,
     compressAvatarDataUrl: compressAvatarDataUrl,
     compressImageDataUrl: compressImageDataUrl,
@@ -7192,6 +8382,7 @@ try {
     deleteChat: deleteChat,
     deleteEvent: deleteEvent,
     deleteMessage: deleteMessage,
+    deleteMyStatus: deleteMyStatus,
     deleteNote: deleteNote,
     deleteTodo: deleteTodo,
     dismissIncomingRealCall: dismissIncomingRealCall,
@@ -7213,6 +8404,7 @@ try {
     formatFileSize: formatFileSize,
     finishRegistration: finishRegistration,
     forwardMessage: forwardMessage,
+    forgotAppLockPin: forgotAppLockPin,
     fetchMeteredIceServers: fetchMeteredIceServers,
     flipDemoCallCamera: flipDemoCallCamera,
     flipGroupCallCamera: flipGroupCallCamera,
@@ -7220,6 +8412,7 @@ try {
     floatCall: floatCall,
     gatherIceOnce: gatherIceOnce,
     getCapacitorPlugin: getCapacitorPlugin,
+    getNativeBiometricPlugin: getNativeBiometricPlugin,
     getChat: getChat,
     getNativeScreenSharePlugin: getNativeScreenSharePlugin,
     getKeepAlivePlugin: getKeepAlivePlugin,
@@ -7236,8 +8429,10 @@ try {
     ksriConfirmYes: ksriConfirmYes,
     linkifyHtml: linkifyHtml,
     lockAllChats: lockAllChats,
+    lockAppNow: lockAppNow,
     logout: logout,
     markRead: markRead,
+    markViewOnceViewed: markViewOnceViewed,
     maybeFetchMeteredTurn: maybeFetchMeteredTurn,
     mediaDeniedMessage: mediaDeniedMessage,
     messageHtml: messageHtml,
@@ -7253,6 +8448,7 @@ try {
     onTypingInput: onTypingInput,
     nativeScreenShareAvailable: nativeScreenShareAvailable,
     openAddGroupMember: openAddGroupMember,
+    openAppLockSetup: openAppLockSetup,
     openAppMenu: openAppMenu,
     openChat: openChat,
     openChatInfo: openChatInfo,
@@ -7264,6 +8460,8 @@ try {
     openExternalLink: openExternalLink,
     openInCallChat: openInCallChat,
     openInChatSearch: openInChatSearch,
+    openMediaPreview: openMediaPreview,
+    openLiveLocationPicker: openLiveLocationPicker,
     openMessageMenu: openMessageMenu,
     openMyStatus: openMyStatus,
     openStatusComposer: openStatusComposer,
@@ -7276,6 +8474,7 @@ try {
     openScreenShareSettings: openScreenShareSettings,
     openTodoCreator: openTodoCreator,
     openWallpaperPicker: openWallpaperPicker,
+    openViewOnce: openViewOnce,
     photoForUid: photoForUid,
     pickProfilePhoto: pickProfilePhoto,
     p2pBlobUrl: p2pBlobUrl,
@@ -7297,6 +8496,7 @@ try {
     replyToStatus: replyToStatus,
     requestNotificationPermission: requestNotificationPermission,
     requestMedia: requestMedia,
+    requestLiveLocation: requestLiveLocation,
     restoreCallFloat: restoreCallFloat,
     retryBoot: retryBoot,
     retryProfileLookup: retryProfileLookup,
@@ -7304,6 +8504,7 @@ try {
     ringtonePattern: ringtonePattern,
     runIceDiagnostics: runIceDiagnostics,
     saveChannel: saveChannel,
+    saveAppLockPin: saveAppLockPin,
     saveEdit: saveEdit,
     saveEvent: saveEvent,
     saveGroup: saveGroup,
@@ -7324,7 +8525,10 @@ try {
     selectCalDay: selectCalDay,
     selectNoteCalDay: selectNoteCalDay,
     sendBigFile: sendBigFile,
+    sendFileMessage: sendFileMessage,
     sendMessage: sendMessage,
+    sendMediaPreview: sendMediaPreview,
+    sendPhoto: sendPhoto,
     uploadBigFile: uploadBigFile,
     sendSmartReply: sendSmartReply,
     setDisappearing: setDisappearing,
@@ -7338,9 +8542,11 @@ try {
     setTodoFilter: setTodoFilter,
     setWallpaper: setWallpaper,
     showGroupCallScreen: showGroupCallScreen,
+    showAppLock: showAppLock,
     showIceDiagnostics: showIceDiagnostics,
     showStep: showStep,
     signInWithGoogleFlow: signInWithGoogleFlow,
+    signOutNow: signOutNow,
     simulateIncomingCall: simulateIncomingCall,
     snoozeReminder: snoozeReminder,
     starMessage: starMessage,
@@ -7355,11 +8561,23 @@ try {
     startGroupCall: startGroupCall,
     startIncomingGroupCallListener: startIncomingGroupCallListener,
     startIncomingTransferListener: startIncomingTransferListener,
+    beginLiveLocation: beginLiveLocation,
+    isLiveLocationActive: isLiveLocationActive,
+    liveLocationDistanceM: liveLocationDistanceM,
+    liveLocationHtml: liveLocationHtml,
+    liveLocationOsmUrl: liveLocationOsmUrl,
+    liveLocationStaticMapUrl: liveLocationStaticMapUrl,
+    onLiveLocationPosition: onLiveLocationPosition,
+    startLiveLocationsListener: startLiveLocationsListener,
+    stopLiveLocation: stopLiveLocation,
+    stopLiveLocationsListener: stopLiveLocationsListener,
     startRealCall: startRealCall,
     startRealGroupCall: startRealGroupCall,
     startRealChatWith: startRealChatWith,
+    startRealStatuses: startRealStatuses,
     startNativeScreenCapture: startNativeScreenCapture,
     startP2pFileSend: startP2pFileSend,
+    startP2pGroupSend: startP2pGroupSend,
     startRealScreenShare: startRealScreenShare,
     startRingtone: startRingtone,
     startScreenShareCallPrompt: startScreenShareCallPrompt,
@@ -7368,6 +8586,7 @@ try {
     stopIncomingGroupCallListener: stopIncomingGroupCallListener,
     stopIncomingTransferListener: stopIncomingTransferListener,
     stopRealScreenShare: stopRealScreenShare,
+    stopRealStatuses: stopRealStatuses,
     stopRingtone: stopRingtone,
     stopVoiceNote: stopVoiceNote,
     switchTab: switchTab,
@@ -7375,6 +8594,8 @@ try {
     toast: toast,
     toastError: toastError,
     toggleArchive: toggleArchive,
+    toggleAppLock: toggleAppLock,
+    toggleAppLockBiometric: toggleAppLockBiometric,
     toggleArchived: toggleArchived,
     toggleAutoSaveAttachments: toggleAutoSaveAttachments,
     toggleCallMute: toggleCallMute,
@@ -7385,6 +8606,7 @@ try {
     toggleFollowChannel: toggleFollowChannel,
     toggleGlobalSearch: toggleGlobalSearch,
     toggleLock: toggleLock,
+    toggleMediaPreviewViewOnce: toggleMediaPreviewViewOnce,
     toggleMute: toggleMute,
     toggleNote: toggleNote,
     toggleNoteCalendar: toggleNoteCalendar,
@@ -7396,8 +8618,12 @@ try {
     keepAliveOn: keepAliveOn,
     startKeepAlive: startKeepAlive,
     stopKeepAlive: stopKeepAlive,
+    syncNotifPrefsToNative: syncNotifPrefsToNative,
     maybeStartKeepAlive: maybeStartKeepAlive,
     handleBackButton: handleBackButton,
+    setupAppStateListener: setupAppStateListener,
+    tryBiometricUnlock: tryBiometricUnlock,
+    unlockAppLock: unlockAppLock,
     setupBackButton: setupBackButton,
     exitKsriApp: exitKsriApp,
     openFloatingChat: openFloatingChat,

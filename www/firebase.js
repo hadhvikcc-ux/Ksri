@@ -44,6 +44,19 @@
  *                                  'declined'|'ended', offer, answer }
  *     WebRTC signalling only — the media is peer-to-peer, never
  *     stored. calls/{callId}/candidates/{id} carries ICE candidates.
+ *   liveLocations/{chatId}_{uid} { chatId, userId, lat, lng,
+ *                                  accuracy, updatedAt
+ *                                  (serverTimestamp),
+ *                                  expiresAt (client ms epoch) }
+ *     One doc per (chat + user) while that user shares live
+ *     location; deleted on Stop / expiry / logout.
+ *   statuses/{statusId}          { userId, text, dataUrl (small inline
+ *                                  photo ≤200 KB, never Storage),
+ *                                  createdAt (serverTimestamp),
+ *                                  expiresAt (createdAt + 24h) }
+ *     One doc per status; a live listener shows other phones' fresh
+ *     statuses without reopening. Visibility lives on the owner's
+ *     profile doc (statusVisibility) and is enforced in the rules.
  */
 'use strict';
 
@@ -267,9 +280,10 @@ window.KsriFirebase = (function () {
        include a key when the caller set it: Firestore rejects
        undefined field values, and an edit that only changes the
        name must not wipe the photo. A null avatarPhoto means the
-       photo was removed. */
+       photo was removed. Status visibility rides the same way. */
     if (profile.avatarPhoto !== undefined) data.avatarPhoto = profile.avatarPhoto;
     if (profile.photoVisibility !== undefined) data.photoVisibility = profile.photoVisibility;
+    if (profile.statusVisibility !== undefined) data.statusVisibility = profile.statusVisibility;
     if (!data.displayName) data.displayName = data.phone || data.email || 'Ksri user';
     return fs.setDoc(fs.doc(F._db, 'users', F.user.uid), data, { merge: true });
   };
@@ -558,11 +572,23 @@ window.KsriFirebase = (function () {
     if (extra && extra.fileType) data.fileType = extra.fileType;
     if (extra && extra.fileKind) data.fileKind = extra.fileKind;
     if (extra && extra.fileUrl) data.fileUrl = extra.fileUrl;
+    /* View-once photo/video: the flag + its state travel with the
+       message so both phones render the placeholder and flip to
+       "Viewed once" together (see markViewOnceViewed). */
+    if (extra && extra.viewOnce) data.viewOnce = true;
+    if (extra && extra.viewOnceState) data.viewOnceState = extra.viewOnceState;
     /* Direct (P2P) transfer: the message carries the transfer id +
        its live status so both phones can find the message from the
        transfer doc (progress, delivered mark) and render it. */
     if (extra && extra.p2pTransferId) data.p2pTransferId = extra.p2pTransferId;
     if (extra && extra.p2pStatus) data.p2pStatus = extra.p2pStatus;
+    /* Group fan-out: one message for the whole send, tagged with
+       the group id so every member's progress stamps onto it. */
+    if (extra && extra.p2pGroupId) data.p2pGroupId = extra.p2pGroupId;
+    /* Live location: the message carries who is sharing and until
+       when; the moving map comes from the liveLocations doc. */
+    if (extra && extra.liveLocationUid) data.liveLocationUid = extra.liveLocationUid;
+    if (extra && extra.liveLocationUntil) data.liveLocationUntil = extra.liveLocationUntil;
     /* Voice-note length in seconds (the audio file itself carries no
        usable duration — MediaRecorder webm shows 00:00 — so the
        sender stores it and the player shows it). */
@@ -573,6 +599,7 @@ window.KsriFirebase = (function () {
       else if (data.type === 'image') label = '📷 Photo';
       else if (data.type === 'video') label = '🎥 Video';
       else if (data.type === 'voice') label = '🎙️ Voice message';
+      else if (data.type === 'live-location') label = '📍 Live location';
       else if (data.type === 'file') label = '📎 ' + (data.fileName || 'File');
       return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
         lastMessage: label,
@@ -689,6 +716,12 @@ window.KsriFirebase = (function () {
      The file itself never touches Firestore. Signalling model:
        transfers/{transferId}     { from, to, chatId,
                                    fileName, fileSize, fileType, fileKind,
+                                   groupId,   // group fan-out: one
+                                     transfer per online member, all
+                                     tagged with the same group id
+                                   resumeFrom, // set by the receiver's
+                                     answer when it already holds the
+                                     first bytes (see below)
                                    status: 'offered' | 'accepted' |
                                      'declined' | 'done' | 'failed' |
                                      'expired',
@@ -699,7 +732,10 @@ window.KsriFirebase = (function () {
      The chat message is written FIRST (app.js: the message carries
      p2pTransferId + p2pStatus 'sending'), then the offer is created
      and attached with updateTransferOffer — so the chat shows the
-     file immediately instead of waiting for the handshake. */
+     file immediately instead of waiting for the handshake. A group
+     send writes ONE message (tagged p2pGroupId) and one transfer per
+     online member; a re-send resumes from the receiver's
+     resumeFrom instead of starting over. */
   F.createTransfer = function (toUid, chatId, meta) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to send a file.'));
@@ -710,6 +746,10 @@ window.KsriFirebase = (function () {
       fileSize: (meta && meta.fileSize) || 0,
       fileType: (meta && meta.fileType) || '',
       fileKind: (meta && meta.fileKind) || 'other',
+      groupId: (meta && meta.groupId) || null,
+      /* View-once video: the receiver's Accept prompt says so, and
+         the receiver never saves it (see finishP2pReceive). */
+      viewOnce: !!(meta && meta.viewOnce),
       status: 'offered', offer: null, answer: null,
       createdAt: fs.serverTimestamp()
     }).then(function (ref) { return ref.id; });
@@ -719,12 +759,18 @@ window.KsriFirebase = (function () {
     var fs = F._fns.fs;
     return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { offer: offer || null });
   };
-  F.answerTransfer = function (transferId, answer) {
+  F.answerTransfer = function (transferId, answer, resumeFrom) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), {
+    var patch = {
       answer: answer || null, status: 'accepted', answeredAt: fs.serverTimestamp()
-    });
+    };
+    /* Resume: the receiver already holds the first resumeFrom bytes
+       of this file (same sender, name and size) — the sender seeks
+       there instead of starting over. Only written when > 0, so a
+       fresh 1:1 answer is byte-identical to v1. */
+    if (typeof resumeFrom === 'number' && resumeFrom > 0) patch.resumeFrom = resumeFrom;
+    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), patch);
   };
   F.declineTransfer = function (transferId) {
     if (!F._fns) return notInitialised();
@@ -778,6 +824,131 @@ window.KsriFirebase = (function () {
     }, function (err) { cb([], err); });
     F._unsubs.push(unsub);
     return unsub;
+  };
+  /* ---------- live location sharing ----------
+     One doc per (chat + user) in `liveLocations`:
+       liveLocations/{chatId}_{userId}  { chatId, userId, lat, lng,
+                                         accuracy, updatedAt
+                                         (serverTimestamp),
+                                         expiresAt (client ms epoch) }
+     The doc id is deterministic so a re-share overwrites instead of
+     duplicating. expiresAt is a plain number (not a server
+     Timestamp) so the app and the rules can compare it with
+     Date.now() directly. No Storage, no paid service — the map is a
+     free static image rendered by the app, not stored here. */
+  F.liveLocationDocId = function (chatId) {
+    if (!F.user) return null;
+    return (chatId || '') + '_' + F.user.uid;
+  };
+  F.startLiveLocation = function (chatId, pos, durationMs) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to share your location.'));
+    var fs = F._fns.fs;
+    var expiresAt = Date.now() + (durationMs || 15 * 60000);
+    var docId = F.liveLocationDocId(chatId);
+    return fs.setDoc(fs.doc(F._db, 'liveLocations', docId), {
+      chatId: chatId, userId: F.user.uid,
+      lat: (pos && typeof pos.lat === 'number') ? pos.lat : 0,
+      lng: (pos && typeof pos.lng === 'number') ? pos.lng : 0,
+      accuracy: (pos && typeof pos.accuracy === 'number') ? pos.accuracy : null,
+      updatedAt: fs.serverTimestamp(), expiresAt: expiresAt
+    }).then(function () { return { docId: docId, expiresAt: expiresAt }; });
+  };
+  F.updateLiveLocation = function (chatId, pos) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to share your location.'));
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'liveLocations', F.liveLocationDocId(chatId)), {
+      lat: (pos && typeof pos.lat === 'number') ? pos.lat : 0,
+      lng: (pos && typeof pos.lng === 'number') ? pos.lng : 0,
+      accuracy: (pos && typeof pos.accuracy === 'number') ? pos.accuracy : null,
+      updatedAt: fs.serverTimestamp()
+    });
+  };
+  F.stopLiveLocation = function (chatId) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.resolve();
+    var fs = F._fns.fs;
+    return fs.deleteDoc(fs.doc(F._db, 'liveLocations', F.liveLocationDocId(chatId))).catch(function () { /* already gone */ });
+  };
+  F.listenToLiveLocations = function (chatId, cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    /* Single-field equality query only — no orderBy, so no composite
+       index is needed (see listenToMyChats). */
+    var q = fs.query(fs.collection(F._db, 'liveLocations'),
+      fs.where('chatId', '==', chatId));
+    var unsub = fs.onSnapshot(q, function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      cb(docs);
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  /* ---------- real statuses (24h, synced) ----------
+     Status used to be local-only — the other phone never saw it.
+     Now one Firestore doc per status, and a live listener (one per
+     30-uid chunk — the `in` query caps at 30) delivers other
+     people's fresh statuses without reopening. Only text + a small
+     inline photo (same 200 KB compressor as the profile photo) in
+     v1 — no Storage, which is blocked on the free Spark plan.
+     Signalling model:
+       statuses/{statusId}  { userId, text, dataUrl,
+                              createdAt (serverTimestamp),
+                              expiresAt (createdAt + 24h) }
+     Visibility (Everyone / My contacts / Nobody) lives on the
+     owner's profile doc as statusVisibility and is enforced in
+     firestore.rules AND client-side (canSeeStatus in app.js). */
+  var STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+  F.postStatus = function (text, dataUrl) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to post a status.'));
+    var fs = F._fns.fs;
+    return fs.addDoc(fs.collection(F._db, 'statuses'), {
+      userId: F.user.uid,
+      text: text || '',
+      dataUrl: dataUrl || null,
+      createdAt: fs.serverTimestamp(),
+      expiresAt: fs.Timestamp.fromMillis(Date.now() + STATUS_TTL_MS)
+    }).then(function (ref) { return ref.id; });
+  };
+  F.listenToStatuses = function (uids, cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var list = (uids || []).filter(function (u, i, a) { return u && a.indexOf(u) === i; });
+    if (!list.length) { cb([]); return function () {}; }
+    /* The `in` query accepts at most 30 values — chunk the uid list
+       and merge the chunk snapshots, so a long contact list still
+       syncs. */
+    var chunks = [];
+    for (var i = 0; i < list.length; i += 30) chunks.push(list.slice(i, i + 30));
+    var latest = {};
+    var unsubs = [];
+    function emit() {
+      var all = [];
+      chunks.forEach(function (chunk, idx) { (latest[idx] || []).forEach(function (d) { all.push(d); }); });
+      cb(all);
+    }
+    chunks.forEach(function (chunk, idx) {
+      var q = fs.query(fs.collection(F._db, 'statuses'), fs.where('userId', 'in', chunk));
+      var unsub = fs.onSnapshot(q, function (snap) {
+        var docs = [];
+        snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+        latest[idx] = docs;
+        emit();
+      }, function (err) { cb([], err); });
+      unsubs.push(unsub);
+    });
+    var stop = function () { unsubs.forEach(function (u) { try { u(); } catch (e) { /* ignore */ } }); };
+    F._unsubs.push(stop);
+    return stop;
+  };
+  F.deleteStatus = function (statusId) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to delete a status.'));
+    var fs = F._fns.fs;
+    return fs.deleteDoc(fs.doc(F._db, 'statuses', statusId));
   };
   /* ---------- real group calls (mesh WebRTC over Firestore) ----------
      Same idea as the 1:1 calls, but one peer connection per pair of
@@ -944,6 +1115,23 @@ window.KsriFirebase = (function () {
   /* Generic field update (used for real-mode poll votes). */
   F.updateMessageFields = function (chatId, msgId, patch) {
     var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), patch);
+  };
+  /* View-once viewed: flip the state AND remove the media from the
+     document, so the photo/video cannot be re-read from Firestore
+     afterwards — by either phone, or after a reinstall. deleteField
+     drops the fields entirely; without it (very old SDK) they are
+     nulled and rendering treats a viewed message as a placeholder. */
+  F.markViewOnceViewed = function (chatId, msgId) {
+    var fs = F._fns.fs;
+    var patch = { viewOnceState: 'viewed' };
+    if (fs.deleteField) {
+      patch.dataUrl = fs.deleteField();
+      patch.fileUrl = fs.deleteField();
+    } else {
+      patch.dataUrl = null;
+      patch.fileUrl = null;
+    }
     return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), patch);
   };
 

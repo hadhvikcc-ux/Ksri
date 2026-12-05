@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 
@@ -26,14 +27,32 @@ import com.google.firebase.firestore.ListenerRegistration
  * TWO listeners, on purpose:
  * 1. The page's Firestore listeners (www/app.js) while the WebView
  *    is alive — messages, calls, ringtone, local notifications.
- * 2. This service's OWN native Firestore listener on the `calls`
- *    collection (same query as the page: to == myUid, status ==
- *    'ringing'). It lives in the service process, so it survives
- *    the WebView being destroyed when the app is swiped away: a
- *    call arriving while the app is closed raises a full-screen
- *    incoming-call notification that opens the app, and the page's
- *    listener takes the call over from there. The service never
- *    does WebRTC itself.
+ * 2. This service's OWN native Firestore listeners. They live in
+ *    the service process, so they survive the WebView being
+ *    destroyed when the app is swiped away:
+ *    a. `calls` (to == myUid, status == 'ringing') — a call
+ *       arriving while the app is closed raises a full-screen
+ *       incoming-call notification that opens the app, and the
+ *       page's listener takes the call over from there. The
+ *       service never does WebRTC itself.
+ *    b. `chats` (participants array-contains myUid) — a new
+ *       lastMessageId from someone else raises a message
+ *       notification (sender name + snippet), same dedupe rule
+ *       as the page's maybeNotifyChatMessage. The native side
+ *       never notifies for my own messages, and never while the
+ *       app is in the foreground — the page owns that case, and
+ *       a second notification would double-notify.
+ *    c. `calls` outcomes (to == myUid, status in connected /
+ *       ended / declined) — a call that was seen ringing while
+ *       backgrounded and then ends without ever connecting
+ *       raises one "Missed call from <name>" notification.
+ *       Answered and declined calls never do.
+ *
+ * Mute is LOCAL-only: the page stores chat.muted in localStorage
+ * (toggleMute in www/app.js), never in the chat doc — so the
+ * native listeners cannot see it, and a muted chat still notifies
+ * while the app is closed. That is a known gap, not a bug in this
+ * file; fixing it needs the mute flag in Firestore.
  *
  * The service stops only when the page asks (Settings toggle off,
  * or logout) — never on its own, and never when the WebView is
@@ -53,6 +72,11 @@ import com.google.firebase.firestore.ListenerRegistration
  *   if "Keep Ksri running" was left on — and only after the app
  *   has been opened once since install, so the plugin could record
  *   the setting.
+ * - Every native listener treats its first snapshot as the
+ *   baseline: a message or call that arrived while the service was
+ *   down (force-stopped, battery-killed, not yet restarted) is
+ *   never retro-notified, and a missed call is only reported if
+ *   the service saw it ringing while backgrounded.
  */
 class KeepAliveService : Service() {
 
@@ -62,8 +86,14 @@ class KeepAliveService : Service() {
         private const val CHANNEL_ID = "ksri-keep-alive"
         private const val CALL_NOTIF_ID = 2003
         private const val CALL_CHANNEL_ID = "ksri-incoming-call"
+        private const val MSG_NOTIF_ID_BASE = 2100
+        private const val MSG_CHANNEL_ID = "ksri-messages"
+        private const val MISSED_CALL_NOTIF_ID = 2004
+        private const val MISSED_CALL_CHANNEL_ID = "ksri-missed-call"
         private const val PREFS_NAME = "ksri_keep_alive"
         private const val PREF_ENABLED = "keep_alive_enabled"
+        private const val PREF_NOTIF_MESSAGES = "notif_messages"
+        private const val PREF_NOTIF_CALLS = "notif_calls"
 
         /** True while the service is up. */
         @Volatile
@@ -89,12 +119,64 @@ class KeepAliveService : Service() {
                 // A lost preference only affects the boot restart.
             }
         }
+
+        /** The JS Settings toggles (notifMessagesOn / notifCallsOn in
+            www/app.js) are mirrored here by the plugin — the native
+            side cannot read WebView localStorage. Default on, like
+            the JS side, so an older install that never mirrored
+            still notifies. */
+        fun isNotifMessagesEnabled(context: Context): Boolean {
+            return try {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(PREF_NOTIF_MESSAGES, true)
+            } catch (e: Exception) {
+                true
+            }
+        }
+
+        fun setNotifMessagesEnabled(context: Context, enabled: Boolean) {
+            try {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().putBoolean(PREF_NOTIF_MESSAGES, enabled).apply()
+            } catch (e: Exception) {
+                // A lost preference only affects closed-app notifying.
+            }
+        }
+
+        fun isNotifCallsEnabled(context: Context): Boolean {
+            return try {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(PREF_NOTIF_CALLS, true)
+            } catch (e: Exception) {
+                true
+            }
+        }
+
+        fun setNotifCallsEnabled(context: Context, enabled: Boolean) {
+            try {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().putBoolean(PREF_NOTIF_CALLS, enabled).apply()
+            } catch (e: Exception) {
+                // A lost preference only affects closed-app notifying.
+            }
+        }
     }
 
     private var authListener: FirebaseAuth.AuthStateListener? = null
     private var callsListener: ListenerRegistration? = null
+    private var chatsListener: ListenerRegistration? = null
+    private var callOutcomeListener: ListenerRegistration? = null
     private var currentListenUid: String? = null
     private val notifiedCallIds = mutableSetOf<String>()
+    /** chatId -> lastMessageId already seen (same dedupe rule as the
+        page's lastSeenChatMsg in www/app.js). */
+    private val lastSeenMsgByChat = mutableMapOf<String, String>()
+    private var chatsBaselineDone = false
+    /** Call ids that rang while the app was backgrounded — only
+        these can later become a missed-call notification. */
+    private val ringingWhileBackgrounded = mutableSetOf<String>()
+    private val notifiedMissedCallIds = mutableSetOf<String>()
+    private var callOutcomeBaselineDone = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -102,7 +184,7 @@ class KeepAliveService : Service() {
         if (isRunning) return START_STICKY
         startForegroundWithType()
         isRunning = true
-        startCallWatching()
+        startNativeWatching()
         return START_STICKY
     }
 
@@ -147,28 +229,39 @@ class KeepAliveService : Service() {
     }
 
     /**
-     * Native incoming-call watch. Firebase Auth restores its session
+     * Native watching. Firebase Auth restores its session
      * asynchronously after a process restart, so currentUser may be
      * null when the service starts — the AuthStateListener waits for
-     * the real user instead of guessing. Signing out detaches the
-     * call listener, so a signed-out account is never listened for.
+     * the real user instead of guessing. Signing out detaches all
+     * three listeners, so a signed-out account is never listened for.
      */
-    private fun startCallWatching() {
+    private fun startNativeWatching() {
         try {
             val auth = FirebaseAuth.getInstance()
             val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
                 val user = firebaseAuth.currentUser
                 if (user != null) {
                     startCallsListener(user.uid)
+                    startChatsListener(user.uid)
+                    startCallOutcomeListener(user.uid)
                 } else {
-                    stopCallsListener()
+                    stopNativeListeners()
                 }
             }
             authListener = listener
             auth.addAuthStateListener(listener)
         } catch (e: Exception) {
-            Log.w(TAG, "Call watching unavailable: " + (e.message ?: "unknown error"))
+            Log.w(TAG, "Native watching unavailable: " + (e.message ?: "unknown error"))
         }
+    }
+
+    /** Stops the ringing-call, message and call-outcome listeners
+        together and forgets which user they watched. */
+    private fun stopNativeListeners() {
+        stopCallsListener()
+        stopChatsListener()
+        stopCallOutcomeListener()
+        currentListenUid = null
     }
 
     /**
@@ -216,8 +309,30 @@ class KeepAliveService : Service() {
             // Already gone — nothing to stop.
         }
         callsListener = null
-        currentListenUid = null
         notifiedCallIds.clear()
+    }
+
+    private fun stopChatsListener() {
+        try {
+            chatsListener?.remove()
+        } catch (e: Exception) {
+            // Already gone — nothing to stop.
+        }
+        chatsListener = null
+        lastSeenMsgByChat.clear()
+        chatsBaselineDone = false
+    }
+
+    private fun stopCallOutcomeListener() {
+        try {
+            callOutcomeListener?.remove()
+        } catch (e: Exception) {
+            // Already gone — nothing to stop.
+        }
+        callOutcomeListener = null
+        ringingWhileBackgrounded.clear()
+        notifiedMissedCallIds.clear()
+        callOutcomeBaselineDone = false
     }
 
     /**
@@ -227,6 +342,15 @@ class KeepAliveService : Service() {
      * the name lookup succeeding.
      */
     private fun onRingingCall(callId: String, fromUid: String?, type: String?) {
+        // A re-ring of the same call id may produce a fresh
+        // missed-call notification later — clear the once-guard (the
+        // ringing listener's retainAll already allows a second ring).
+        notifiedMissedCallIds.remove(callId)
+        // Only a call that rang while the app was backgrounded can
+        // later become a missed call the service reports: while the
+        // app is in the foreground the page owns the call and logs
+        // its own Missed entry in the Calls list.
+        if (!isAppInForeground()) ringingWhileBackgrounded.add(callId)
         if (fromUid.isNullOrEmpty()) {
             showCallNotification(callId, type, "Incoming Ksri call")
             return
@@ -254,6 +378,10 @@ class KeepAliveService : Service() {
      */
     private fun showCallNotification(callId: String, type: String?, callerName: String) {
         if (isAppInForeground()) return
+        // The JS Settings toggle for call notifications is mirrored
+        // into SharedPreferences (see setNotifCallsEnabled) — the
+        // native side must honour a user who turned calls off.
+        if (!isNotifCallsEnabled(this)) return
         try {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -298,6 +426,264 @@ class KeepAliveService : Service() {
     }
 
     /**
+     * Native message watch: the same query as the page's
+     * listenToMyChats (www/firebase.js) — chats I participate in,
+     * array-contains only, no orderBy (that combination needs a
+     * composite Firestore index this project does not have). The
+     * chat read rule already allows a participant to read, so no
+     * rules change is needed.
+     *
+     * Same dedupe rule as the page's maybeNotifyChatMessage: the
+     * first snapshot is the baseline (everything in it is old), and
+     * later only a NEW lastMessageId from someone else notifies.
+     * Mute is NOT respected here — chat.muted lives only in the
+     * page's localStorage, which the service cannot read (see the
+     * class comment); a muted chat still notifies while closed.
+     */
+    private fun startChatsListener(uid: String) {
+        if (currentListenUid == uid && chatsListener != null) return
+        stopChatsListener()
+        try {
+            chatsListener = FirebaseFirestore.getInstance()
+                .collection("chats")
+                .whereArrayContains("participants", uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Message listen failed: " + (error.message ?: "unknown error"))
+                        return@addSnapshotListener
+                    }
+                    val docs = snapshot?.documents ?: return@addSnapshotListener
+                    if (!chatsBaselineDone) {
+                        for (doc in docs) {
+                            doc.getString("lastMessageId")?.let { lastSeenMsgByChat[doc.id] = it }
+                        }
+                        chatsBaselineDone = true
+                        return@addSnapshotListener
+                    }
+                    val liveIds = docs.map { it.id }.toSet()
+                    lastSeenMsgByChat.keys.retainAll(liveIds)
+                    for (doc in docs) {
+                        val msgId = doc.getString("lastMessageId") ?: continue
+                        val prev = lastSeenMsgByChat[doc.id]
+                        lastSeenMsgByChat[doc.id] = msgId
+                        if (prev == msgId) continue
+                        val fromUid = doc.getString("lastMessageBy") ?: continue
+                        if (fromUid == uid) continue
+                        onNewChatMessage(doc.id, fromUid, doc.getString("type"), doc.getString("name"), doc.getString("lastMessage"))
+                    }
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not start the message listener: " + (e.message ?: "unknown error"))
+        }
+    }
+
+    /**
+     * Best-effort sender name, same pattern as onRingingCall: one
+     * read of users/{from}, plain fallback — the notification must
+     * never depend on the name lookup succeeding.
+     */
+    private fun onNewChatMessage(chatId: String, fromUid: String, type: String?, chatName: String?, snippet: String?) {
+        try {
+            FirebaseFirestore.getInstance().collection("users").document(fromUid).get()
+                .addOnCompleteListener { task ->
+                    val name = if (task.isSuccessful) task.result?.getString("displayName") else null
+                    showMessageNotification(chatId, type, chatName, name, snippet)
+                }
+        } catch (e: Exception) {
+            showMessageNotification(chatId, type, chatName, null, snippet)
+        }
+    }
+
+    /**
+     * Message notification while the app is closed: one tray row
+     * per chat (a newer message in the same chat replaces the older
+     * row), tapping it opens the app. Group chats show the chat
+     * name with "sender: text"; a DM shows the sender's name as the
+     * title. Skipped while the app is in the foreground (the page
+     * owns that case) and when message notifications are off.
+     */
+    private fun showMessageNotification(chatId: String, type: String?, chatName: String?, senderName: String?, snippet: String?) {
+        if (isAppInForeground()) return
+        if (!isNotifMessagesEnabled(this)) return
+        try {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    MSG_CHANNEL_ID,
+                    "Messages",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+                channel.description = "Notifies for new Ksri messages while the app is closed"
+                try {
+                    channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), null)
+                } catch (e: Exception) {
+                    // Channel keeps its default sound.
+                }
+                nm.createNotificationChannel(channel)
+            }
+            // Same null-guard as the keep-alive notification:
+            // getLaunchIntentForPackage() is @Nullable.
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            val pi = launch?.let {
+                PendingIntent.getActivity(
+                    this, 1002, it,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            val text = (snippet ?: "").replace(Regex("\\s+"), " ").trim().take(120).ifEmpty { "New message" }
+            val isGroup = type == "group"
+            val title = if (isGroup) {
+                if (!chatName.isNullOrBlank()) chatName else "Group"
+            } else {
+                if (!senderName.isNullOrBlank()) senderName else "Ksri"
+            }
+            val body = if (isGroup) {
+                (if (!senderName.isNullOrBlank()) "$senderName: " else "") + text
+            } else {
+                text
+            }
+            val notification: Notification = NotificationCompat.Builder(this, MSG_CHANNEL_ID)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            // One tray row per chat, so two chats do not overwrite
+            // each other; the id is stable per chat so a newer
+            // message in the same chat replaces the older row.
+            val notifId = MSG_NOTIF_ID_BASE + ((chatId.hashCode() and 0x7fffffff) % 50)
+            nm.notify(notifId, notification)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not show the message notification for $chatId: " + (e.message ?: "unknown error"))
+        }
+    }
+
+    /**
+     * Call-outcome watch, for missed calls. The ringing listener
+     * only sees calls while they ring — a call that ends leaves it
+     * without saying how. This second listener watches the same
+     * calls' outcomes (connected / ended / declined; 'connected'
+     * must be in the set, or a call answered and then ended would
+     * look exactly like one that was never answered). All three are
+     * equality filters on one query, so no composite index is
+     * needed, and the call read rule already allows from/to — no
+     * rules change.
+     *
+     * First snapshot is the baseline: calls already ended before
+     * this session are history. Later, a doc that turns 'ended'
+     * while its id is in ringingWhileBackgrounded — seen ringing
+     * while backgrounded, never connected — notifies once as a
+     * missed call. 'connected' or 'declined' clears the id without
+     * notifying. A doc can arrive as ADDED (ringing -> ended, it
+     * was never in this query) or MODIFIED (connected -> ended, it
+     * was), so both change types are handled.
+     */
+    private fun startCallOutcomeListener(uid: String) {
+        if (currentListenUid == uid && callOutcomeListener != null) return
+        stopCallOutcomeListener()
+        try {
+            callOutcomeListener = FirebaseFirestore.getInstance()
+                .collection("calls")
+                .whereEqualTo("to", uid)
+                .whereIn("status", listOf("connected", "ended", "declined"))
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Call-outcome listen failed: " + (error.message ?: "unknown error"))
+                        return@addSnapshotListener
+                    }
+                    val changes = snapshot?.documentChanges ?: return@addSnapshotListener
+                    if (!callOutcomeBaselineDone) {
+                        callOutcomeBaselineDone = true
+                        return@addSnapshotListener
+                    }
+                    for (change in changes) {
+                        if (change.type != DocumentChange.Type.ADDED && change.type != DocumentChange.Type.MODIFIED) continue
+                        val doc = change.document
+                        val callId = doc.id
+                        when (doc.getString("status")) {
+                            "connected" -> ringingWhileBackgrounded.remove(callId)
+                            "declined" -> ringingWhileBackgrounded.remove(callId)
+                            "ended" -> {
+                                if (ringingWhileBackgrounded.remove(callId) && notifiedMissedCallIds.add(callId)) {
+                                    onMissedCall(callId, doc.getString("from"))
+                                }
+                            }
+                        }
+                    }
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not start the call-outcome listener: " + (e.message ?: "unknown error"))
+        }
+    }
+
+    /**
+     * Best-effort caller name, same pattern as onRingingCall — the
+     * notification must never depend on the name lookup succeeding.
+     */
+    private fun onMissedCall(callId: String, fromUid: String?) {
+        if (fromUid.isNullOrEmpty()) {
+            showMissedCallNotification(callId, "Missed call")
+            return
+        }
+        try {
+            FirebaseFirestore.getInstance().collection("users").document(fromUid).get()
+                .addOnCompleteListener { task ->
+                    val name = if (task.isSuccessful) task.result?.getString("displayName") else null
+                    showMissedCallNotification(callId, if (!name.isNullOrBlank()) "Missed call from $name" else "Missed call")
+                }
+        } catch (e: Exception) {
+            showMissedCallNotification(callId, "Missed call")
+        }
+    }
+
+    /**
+     * Missed-call notification: a call that rang while the app was
+     * backgrounded and ended unanswered. Skipped while the app is
+     * in the foreground (the page logs its own Missed entry there)
+     * and when call notifications are off. Tapping it opens the app.
+     */
+    private fun showMissedCallNotification(callId: String, text: String) {
+        if (isAppInForeground()) return
+        if (!isNotifCallsEnabled(this)) return
+        try {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    MISSED_CALL_CHANNEL_ID,
+                    "Missed calls",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+                channel.description = "Notifies for Ksri calls that rang while the app was closed and were not answered"
+                nm.createNotificationChannel(channel)
+            }
+            // Same null-guard as the keep-alive notification:
+            // getLaunchIntentForPackage() is @Nullable.
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            val pi = launch?.let {
+                PendingIntent.getActivity(
+                    this, 1003, it,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            val notification: Notification = NotificationCompat.Builder(this, MISSED_CALL_CHANNEL_ID)
+                .setContentTitle(text)
+                .setContentText("Tap to open Ksri")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(MISSED_CALL_NOTIF_ID, notification)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not show the missed-call notification for $callId: " + (e.message ?: "unknown error"))
+        }
+    }
+
+    /**
      * True while Ksri itself is the foreground app. Only the app's
      * own processes are visible to getRunningAppProcesses, which is
      * exactly what this check needs.
@@ -322,7 +708,7 @@ class KeepAliveService : Service() {
     }
 
     override fun onDestroy() {
-        stopCallsListener()
+        stopNativeListeners()
         try {
             val listener = authListener
             if (listener != null) FirebaseAuth.getInstance().removeAuthStateListener(listener)

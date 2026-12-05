@@ -17,8 +17,13 @@ it survives the WebView being destroyed when the app is swiped
 away or closed. A call arriving then raises a **full-screen
 incoming-call notification** that opens the app, and the page's
 own listener takes the call over from there. The service never
-does WebRTC itself. Still no server, no Blaze, no paid plan — the
-same free Firebase (Spark) the app already uses.
+does WebRTC itself. It watches messages the same way — a native
+listener on the `chats` collection raises a **message
+notification** (sender name + snippet) for a new message from
+someone else while the app is closed — and it reports a call
+that rang while backgrounded and ended unanswered as a **missed
+call**. Still no server, no Blaze, no paid plan — the same free
+Firebase (Spark) the app already uses.
 
 ## How it works, end to end
 
@@ -34,12 +39,18 @@ same free Firebase (Spark) the app already uses.
    in the live process: a new message or an incoming call raises
    the same local notification / ringtone as in the foreground.
 4. While the app is **closed** (swiped away), the service's own
-   native listener watches `calls` instead: a new ringing call
-   raises a full-screen incoming-call notification (caller's name
-   when their profile can be read, otherwise "Incoming Ksri
-   call"). Tapping it opens the app and the page's listener takes
-   over. No second notification fires while the app is already in
-   the foreground — the page rings there.
+   native listeners watch `calls` and `chats` instead: a new
+   ringing call raises a full-screen incoming-call notification
+   (caller's name when their profile can be read, otherwise
+   "Incoming Ksri call"); a new message from someone else raises
+   a message notification (sender name + snippet, one tray row
+   per chat); a call that rang while backgrounded and then ended
+   without being answered raises one "Missed call from \<name\>"
+   notification. Tapping any of them opens the app and the page's
+   listener takes over. No second notification fires while the app
+   is already in the foreground — the page notifies there, and the
+   native side skips. Answered and declined calls never produce a
+   missed-call notification.
 5. After a **reboot**, `BootReceiver` restarts the service before
    the app is opened — but only if "Keep Ksri running" was left
    on (the plugin mirrors the setting into SharedPreferences,
@@ -50,6 +61,17 @@ same free Firebase (Spark) the app already uses.
    stops and its notification goes away) or back on. Logging out
    stops the service too — a signed-out account must not keep
    listening.
+7. Settings → **Message / Call notifications** are separate
+   switches, and the service honours them while closed too: the
+   page mirrors both toggles into SharedPreferences
+   (`syncNotifPrefsToNative` in www/app.js →
+   `setNotifMessages` / `setNotifCalls` on the plugin), because
+   the service cannot read the WebView's localStorage. Turning
+   message notifications off silences closed-app message
+   notifications; turning call notifications off silences both
+   the closed-app incoming-call ring and missed-call
+   notifications. The mirror also runs when the service starts,
+   so a toggle flipped while the service was down still applies.
 
 ## Stopping (every path releases the service)
 
@@ -83,12 +105,28 @@ same free Firebase (Spark) the app already uses.
   Settings row in the app says this too.
 - **Swiping the app away destroys the WebView, so the page's
   Firestore listeners stop.** The service and its notification
-  survive, and its native call listener is what rings a call that
-  arrives while closed — tapping the call notification reopens
-  the app and the page takes over. Message notifications while
-  closed are NOT covered by the native listener (it watches calls
-  only); a message arriving while closed shows when the app is
-  reopened.
+  survive, and its native listeners are what notify for a call or
+  message arriving while closed — tapping the notification
+  reopens the app and the page takes over.
+- **Muted chats still notify while the app is closed.** Mute is
+  stored only in the app (localStorage), never in the chat doc,
+  so the service cannot see it. Fixing that needs the mute flag
+  in Firestore — it is a known gap, not a bug in the service.
+- **No retro-notifications.** Every native listener treats its
+  first snapshot as the baseline: a message or call that arrived
+  while the service was down (force-stopped, battery-killed, not
+  yet restarted after boot) never notifies later. A missed call
+  is only reported if the service saw it ringing while
+  backgrounded — a call that rings and ends between listener
+  snapshots, or entirely while the service is down, leaves no
+  missed-call notification (the in-app Calls list still logs it
+  as Missed when the app is next opened and the page sees it).
+- **Best-effort, like the rest of the service.** A message
+  notification needs the service alive and listening; if Android
+  kills the process and the service has not restarted yet, that
+  message waits silently until the app is reopened — same as a
+  call would. This is not FCM push: there is no server waking
+  the phone, only the foreground service holding the process.
 - The persistent notification is always visible while the service
   runs — that is Android's rule for foreground services, and the
   price of staying alive.
@@ -114,13 +152,28 @@ same free Firebase (Spark) the app already uses.
    it must open Ksri on the incoming-call prompt. Decline or let
    it ring out, then repeat — the second call must ring too (no
    one-shot dedupe bug).
-6. **Reboot:** restart the phone without opening Ksri, then call
+6. **Closed-app message:** swipe Ksri away, then send a message
+   from chandu's phone. A message notification (chandu's name +
+   the text) must appear in the tray; tapping it must open Ksri.
+   Your own messages never notify, and a message sent while the
+   app is open must not double-notify.
+7. **Missed call:** swipe Ksri away, call from chandu's phone,
+   let it ring out without answering. One "Missed call from
+   \<name\>" notification must appear after the ringing stops.
+   Answering the call, or declining it, must produce no missed
+   notification.
+8. **Toggles:** Settings → turn "Message notifications" off, swipe
+   the app away, send a message from chandu's phone — nothing
+   must appear. Turn it back on and repeat — the notification
+   must appear. Same for "Call notifications" with a call (no
+   ring, no missed-call notification while off).
+9. **Reboot:** restart the phone without opening Ksri, then call
    from chandu's phone — it must still ring (the service
    restarts at boot). This needs "Keep Ksri running" left on and
    the app opened at least once since install.
-7. Settings → turn "Keep Ksri running" off — the notification
+10. Settings → turn "Keep Ksri running" off — the notification
    must disappear; turn it back on — it must return.
-8. Log out — the notification must disappear.
+11. Log out — the notification must disappear.
 
 Phone-test note: if the closed-app call does not ring, check
 battery optimization first (Settings › Battery › Battery

@@ -26,7 +26,10 @@ import com.getcapacitor.annotation.CapacitorPlugin
  * Firestore listener on `calls`, same query as the page), so a
  * call arriving while the app is swiped away or closed still
  * raises a full-screen incoming-call notification that opens the
- * app — the page's listener takes the call over from there. No
+ * app — the page's listener takes the call over from there. It
+ * watches messages the same way (native listener on `chats`,
+ * same dedupe rule as the page) and reports a call that rang
+ * while backgrounded and ended unanswered as a missed call. No
  * FCM push, no Blaze plan, no server: the same free Firebase the
  * app already uses.
  *
@@ -42,6 +45,13 @@ import com.getcapacitor.annotation.CapacitorPlugin
  *   stop() -> Promise<void>
  *       Stops the service and removes its notification.
  *   isRunning() -> Promise<{ running }>
+ *   setNotifMessages({ enabled }) -> Promise<void>
+ *   setNotifCalls({ enabled }) -> Promise<void>
+ *       Mirror the Settings message / call notification toggles
+ *       into SharedPreferences, so the service can honour them
+ *       while the app is closed — it cannot read the WebView's
+ *       localStorage. (www/app.js syncNotifPrefsToNative calls
+ *       these from the toggles and when the service starts.)
  */
 @CapacitorPlugin(name = "KsriKeepAlive")
 class KsriKeepAlivePlugin : Plugin() {
@@ -85,6 +95,18 @@ class KsriKeepAlivePlugin : Plugin() {
     @PluginMethod
     fun isRunning(call: PluginCall) {
         call.resolve(JSObject().put("running", KeepAliveService.isRunning))
+    }
+
+    @PluginMethod
+    fun setNotifMessages(call: PluginCall) {
+        KeepAliveService.setNotifMessagesEnabled(context, call.getBoolean("enabled", true) == true)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun setNotifCalls(call: PluginCall) {
+        KeepAliveService.setNotifCallsEnabled(context, call.getBoolean("enabled", true) == true)
+        call.resolve()
     }
 
     override fun handleOnDestroy() {

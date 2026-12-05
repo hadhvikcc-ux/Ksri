@@ -312,6 +312,14 @@ is sent in 16 KB chunks with a live progress bar on both phones; the
 receiver's copy is saved to **Documents/Ksri** when it arrives, and
 the file plays in the chat from the received copy.
 
+**Groups fan out:** a big file in a real group chat starts one
+direct transfer per **online** member (same engine per member) and
+writes **one message** for the whole send, with a per-member
+progress bubble ("Sending to 2 of 4…" plus the overall %). A member
+who is offline is skipped with a plain toast naming them ("Reenuu
+is offline — they'll miss this file"); a member who declines just
+doesn't get it and the others are unaffected.
+
 Honest limits — these are by design, not bugs:
 
 - **Both phones must be online at the same time.** A file has
@@ -329,9 +337,12 @@ Honest limits — these are by design, not bugs:
   uses none). A relayed transfer of a very large file can eat that
   allowance — the call-connection test (Settings → Test call
   connection) shows whether the direct path works.
-- **A transfer that fails mid-way must be re-sent from the start**
-  (no resume in v1). Group chats cannot use it yet (they need a
-  relay/fan-out design) — a big file in a group is refused plainly.
+- **A transfer that breaks mid-way resumes, it does not restart:**
+  the receiver keeps the bytes it already has for this session, and
+  a re-send of the same file to the same peer picks up from there
+  (the receiver reports how far it got on the transfer doc, and the
+  sender seeks to that byte). Restarting the app loses the partial,
+  so a re-send after a restart starts from the beginning.
 
 **Rules:** the `transfers` branch of `firestore.rules` (same shape
 as the `calls` branch — only the two parties can read or update a

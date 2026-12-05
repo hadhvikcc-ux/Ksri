@@ -217,6 +217,17 @@ body.dark .row:hover{background:rgba(255,255,255,.05)}
    bubble's text colour so it stays legible in both themes, and long
    URLs wrap instead of overflowing the bubble. */
 .msg a{color:inherit; text-decoration:underline; text-underline-offset:2px; word-break:break-all}
+/* Link preview card: a compact card above the link text inside the
+   bubble — title on one line, domain + favicon row, optional
+   thumbnail. Reuses the bubble language (hairline border, muted
+   domain); the card itself is the tap target (openExternalLink). */
+.msg a.link-preview{display:flex; gap:8px; align-items:center; text-decoration:none; background:rgba(0,0,0,.06); border:1px solid var(--border); border-radius:10px; padding:8px; margin-bottom:6px; max-width:300px}
+.link-preview-thumb{width:56px; height:56px; object-fit:cover; border-radius:8px; flex:none}
+.link-preview-body{min-width:0; flex:1}
+.link-preview-title{display:block; font-weight:600; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.link-preview-desc{display:block; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px}
+.link-preview-domain{display:flex; align-items:center; gap:5px; font-size:12px; color:var(--muted); margin-top:2px}
+.link-preview-favicon{width:16px; height:16px; border-radius:3px; flex:none}
 /* A message that just arrived slides up into place. Only messages
    added since the last render get this class (see renderMessages) —
    re-rendering the whole list on a tick update must NOT replay it. */
@@ -289,6 +300,16 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 @keyframes toastIn{from{opacity:0; transform:translate(-50%,8px)} to{opacity:1; transform:translate(-50%,0)}}
 /* Boot "Signing you in…" overlay (session restore wait). */
 .boot-loading{position:absolute; inset:0; background:var(--bg); color:var(--text); z-index:40; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; font-size:17px}
+/* App Lock: opaque full-screen overlay above everything (modal 50,
+   call screen 60, floating windows 70, toast 99) so no chat content,
+   call UI or message text is visible while locked. */
+.app-lock{position:absolute; inset:0; background:var(--bg); color:var(--text); z-index:200; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px}
+.app-lock-card{width:100%; max-width:320px; display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center}
+.app-lock-logo{font-size:var(--fs-28); font-weight:700; color:var(--green)}
+.app-lock-card h3{font-size:var(--fs-17)}
+.app-lock-card input{text-align:center; font-size:var(--fs-20); letter-spacing:8px}
+.app-lock-error{color:var(--danger); font-size:14px}
+.app-lock-card .btn-outline{margin:0}
 .boot-loading .logo{margin:0}
 /* Real-call video tiles: the other side fills the whole call screen
    (see .video-on below); your video is a floating card above the
@@ -536,3 +557,31 @@ body.pip .call-video-remote{position:absolute; inset:0}
   body.dark{--glass:#111b21; --glass-hi:#1A2630; --header-glass:#1f2c34; --nav-glass:#111b21; --bubble-out-glass:#6E3B28; --bubble-in-glass:#202c33; --bubble-out-top:#8A4A33; --bubble-in-top:#2A3B44; --sheen:none}
   #app-header,#chat-header,#space-pill,#composer,#float-composer,.modal-card,#float-window,#global-search,#in-chat-search{backdrop-filter:none; -webkit-backdrop-filter:none}
 }
+
+/* Live location bubble: free static map image (OpenStreetMap), tap to
+   open in the system maps app / browser. The fallback shows when the
+   map image fails to load. */
+.live-loc{margin:2px 0}
+.live-loc-head{font-weight:700; font-size:var(--fs-15); margin-bottom:6px}
+.live-loc-head .ic{width:15px; height:15px}
+.live-loc-map{max-width:100%; border-radius:8px; display:block}
+.live-loc-fallback{display:block; padding:18px 10px; text-align:center; border:1px dashed var(--muted); border-radius:8px}
+.live-loc-meta{margin-top:4px}
+.live-loc-ended{color:var(--muted)}
+
+/* ---------- VIEW-ONCE ---------- */
+.viewonce{display:flex; align-items:center; gap:6px; color:var(--muted); font-size:14px}
+.viewonce .ic{width:18px; height:18px}
+.viewonce .upload-progress{flex:1}
+.viewonce-tap{display:flex; align-items:center; gap:6px; color:var(--green); font-weight:600; font-size:14px; padding:6px 0; text-align:left}
+.viewonce-tap .ic{width:18px; height:18px}
+.viewonce-toggle{display:flex; align-items:center; gap:8px; margin:14px 0 4px; padding:8px 12px; border:1px solid var(--border); border-radius:24px; font-size:14px; font-weight:600}
+.viewonce-toggle .vo-1{display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; border:1.5px solid currentColor; font-size:12px; font-weight:700}
+.viewonce-toggle.on{color:var(--green); border-color:var(--green)}
+.viewonce-toggle.on .vo-1{background:var(--green); border-color:var(--green); color:#fff}
+.preview-media{width:100%; max-height:320px; object-fit:contain; border-radius:12px; background:#000}
+.modal-viewonce{align-items:center}
+.modal-viewonce .modal-card{max-width:480px; max-height:94%; border-radius:16px; padding:12px}
+.viewonce-viewer{display:flex; flex-direction:column; gap:10px}
+.viewonce-media{width:100%; max-height:70vh; object-fit:contain; border-radius:12px; background:#000}
+.viewonce-close{width:100%}

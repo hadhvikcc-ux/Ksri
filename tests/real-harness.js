@@ -47,7 +47,7 @@ const ctx = {
   // The transfer code uses these browser globals; the VM context
   // does not provide them, so take them from Node.
   ArrayBuffer, Uint8Array, Blob,
-  URL: { createObjectURL: (b) => 'blob:fake-' + ((b && b.size) || 0), revokeObjectURL: () => {} },
+  URL: { createObjectURL: (b) => 'blob:fake-' + ((b && b.size) || 0), revokeObjectURL: (u) => { calls.push(['revokeObjectURL', u]); } },
   navigator: {},
   location: { href: 'file://' + path.join(__dirname, '..', 'www', 'index.html') },
   localStorage: {
@@ -114,7 +114,7 @@ ctx.KsriFirebase = {
     ctx.KsriFirebase.user = { uid, email: 'guser@gmail.com', displayName: 'G User' };
     return Promise.resolve(ctx.KsriFirebase.user);
   },
-  upsertUserProfile: (p) => { calls.push(['upsertUserProfile', p.displayName, p.email]); return Promise.resolve(); },
+  upsertUserProfile: (p) => { calls.push(['upsertUserProfile', p.displayName, p.email, p.statusVisibility]); return Promise.resolve(); },
   getUserProfile: (uid) => Promise.resolve(uid === 'u2'
     ? { uid: 'u2', displayName: 'Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi' }
     : uid === 'u3' ? { uid: 'u3', displayName: 'Third', phone: '+917777777777', email: '', avatarColor: '#AB47BC', bio: '' }
@@ -147,7 +147,11 @@ ctx.KsriFirebase = {
     return () => {};
   },
   stopAllListeners: () => {},
-  sendChatMessage: (chatId, text, extra) => { calls.push(['sendChatMessage', chatId, text, extra && extra.type, extra && extra.fileName ? extra.fileName : '', extra && extra.p2pTransferId ? extra.p2pTransferId : '']); return Promise.resolve(); },
+  // ---- Real statuses (24h, synced) ----
+  postStatus: (text, dataUrl) => { calls.push(['postStatus', text, dataUrl]); return Promise.resolve('st_1'); },
+  listenToStatuses: (uids, cb) => { calls.push(['listenToStatuses', (uids || []).slice().sort().join(',')]); ctx._statusesCb = cb; return () => {}; },
+  deleteStatus: (statusId) => { calls.push(['deleteStatus', statusId]); return Promise.resolve(); },
+  sendChatMessage: (chatId, text, extra) => { calls.push(['sendChatMessage', chatId, text, extra && extra.type, extra && extra.fileName ? extra.fileName : '', extra && extra.p2pTransferId ? extra.p2pTransferId : '', extra && extra.p2pGroupId ? extra.p2pGroupId : '', extra]); return Promise.resolve(); },
   uploadChatFile: (chatId, file, fileId) => { calls.push(['uploadChatFile', chatId, file.name, fileId]); return Promise.resolve('https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/' + encodeURIComponent('chat-files/' + chatId + '/' + fileId + '/' + file.name)); },
   // ---- Real 1:1 calls (WebRTC signalling) ----
   createCall: (peerUid, type, offer) => { calls.push(['createCall', peerUid, type]); return Promise.resolve('call_123'); },
@@ -162,15 +166,22 @@ ctx.KsriFirebase = {
   listenToIceCandidates: (callId, cb) => { ctx._iceCb = cb; return () => {}; },
   // ---- Direct (P2P) file transfers (WebRTC data channel) ----
   // Transfer ids increment so a test can run several transfers.
-  createTransfer: (toUid, chatId, meta) => { calls.push(['createTransfer', toUid, chatId, meta && meta.fileName]); return Promise.resolve('tr_' + (calls.filter((c) => c[0] === 'createTransfer').length)); },
+  createTransfer: (toUid, chatId, meta) => { calls.push(['createTransfer', toUid, chatId, meta && meta.fileName, meta && meta.groupId ? meta.groupId : '', meta]); return Promise.resolve('tr_' + (calls.filter((c) => c[0] === 'createTransfer').length)); },
   updateTransferOffer: (transferId, offer) => { calls.push(['updateTransferOffer', transferId, offer && offer.type]); return Promise.resolve(); },
-  answerTransfer: (transferId, answer) => { calls.push(['answerTransfer', transferId, answer && answer.type]); return Promise.resolve(); },
+  answerTransfer: (transferId, answer, resumeFrom) => { calls.push(['answerTransfer', transferId, answer && answer.type, resumeFrom || 0]); return Promise.resolve(); },
   declineTransfer: (transferId) => { calls.push(['declineTransfer', transferId]); return Promise.resolve(); },
   endTransfer: (transferId, status) => { calls.push(['endTransfer', transferId, status]); return Promise.resolve(); },
-  listenToTransfer: (transferId, cb) => { ctx._transferDocCb = cb; return () => {}; },
+  // One listener per transfer id (a group fan-out has several live
+  // at once); _transferDocCb keeps the latest for the 1:1 tests.
+  listenToTransfer: (transferId, cb) => { ctx._transferDocCbs = ctx._transferDocCbs || {}; ctx._transferDocCbs[transferId] = cb; ctx._transferDocCb = cb; return () => {}; },
   listenForIncomingTransfers: (cb) => { ctx._incomingTransferCb = cb; return () => {}; },
   sendTransferCandidate: (transferId, candidate) => { calls.push(['sendTransferCandidate', transferId]); return Promise.resolve(true); },
-  listenToTransferCandidates: (transferId, cb) => { ctx._transferCandCb = cb; return () => {}; },
+  listenToTransferCandidates: (transferId, cb) => { ctx._transferCandCbs = ctx._transferCandCbs || {}; ctx._transferCandCbs[transferId] = cb; ctx._transferCandCb = cb; return () => {}; },
+  // ---- Live location sharing ----
+  startLiveLocation: (chatId, pos, durationMs) => { calls.push(['startLiveLocation', chatId, pos && pos.lat, pos && pos.lng, durationMs]); return Promise.resolve({ docId: chatId + '_' + ctx.KsriFirebase.user.uid, expiresAt: Date.now() + durationMs }); },
+  updateLiveLocation: (chatId, pos) => { calls.push(['updateLiveLocation', chatId, pos && pos.lat, pos && pos.lng]); return Promise.resolve(); },
+  stopLiveLocation: (chatId) => { calls.push(['stopLiveLocation', chatId]); return Promise.resolve(); },
+  listenToLiveLocations: (chatId, cb) => { ctx._liveLocCb = cb; return () => {}; },
   // ---- Real group calls (mesh WebRTC signalling) ----
   createGroupCall: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length]); return Promise.resolve('gcall_1'); },
   updateGroupCallMember: (groupCallId, uid, state) => { calls.push(['updateGroupCallMember', groupCallId, uid, state]); return Promise.resolve(); },
@@ -189,6 +200,7 @@ ctx.KsriFirebase = {
   deleteMessageForEveryone: () => Promise.resolve(),
   deleteMessageForMe: () => Promise.resolve(),
   updateMessageFields: (chatId, msgId, patch) => { calls.push(['updateMessageFields', chatId, msgId, patch]); return Promise.resolve(); },
+  markViewOnceViewed: (chatId, msgId) => { calls.push(['markViewOnceViewed', chatId, msgId]); return Promise.resolve(); },
 };
 
 run('www/app.js');
@@ -229,10 +241,13 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // Fake the KsriKeepAlive bridge; the app reaches it through
   // window.Capacitor exactly as on the installed app.
   const kaCalls = [];
+  const kaNotifPrefs = [];
   const fakeKA = {
     start: () => { kaCalls.push('start'); return Promise.resolve({ alreadyRunning: false }); },
     stop: () => { kaCalls.push('stop'); return Promise.resolve({}); },
-    isRunning: () => Promise.resolve({ running: kaCalls[kaCalls.length - 1] === 'start' })
+    isRunning: () => Promise.resolve({ running: kaCalls[kaCalls.length - 1] === 'start' }),
+    setNotifMessages: (opts) => { kaNotifPrefs.push('messages:' + (opts && opts.enabled)); return Promise.resolve({}); },
+    setNotifCalls: (opts) => { kaNotifPrefs.push('calls:' + (opts && opts.enabled)); return Promise.resolve({}); }
   };
   ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriKeepAlive: fakeKA } };
   // Entering the app auto-starts the service when the setting is on
@@ -462,6 +477,23 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('call toggle turns calls off', ctx.state.settings.notifCalls === false && ctx.state.settings.notifMessages === true);
   ctx.toggleNotifCalls();
   check('call toggle turns calls back on', ctx.state.settings.notifCalls === true);
+  // The toggles mirror into the native service's SharedPreferences
+  // (the service cannot read WebView localStorage) — each toggle
+  // mirrors its own switch, the master mirrors both, and starting
+  // the service syncs the current values.
+  check('entering the app syncs notification prefs to native', kaNotifPrefs.indexOf('messages:true') !== -1 && kaNotifPrefs.indexOf('calls:true') !== -1);
+  ctx.toggleNotifMessages();
+  check('message toggle mirrors off to native', kaNotifPrefs.slice(-2).join(',') === 'messages:false,calls:true' && ctx.state.settings.notifMessages === false);
+  ctx.toggleNotifMessages();
+  check('message toggle mirrors on to native', kaNotifPrefs.slice(-2).join(',') === 'messages:true,calls:true' && ctx.state.settings.notifMessages === true);
+  ctx.toggleNotifCalls();
+  check('call toggle mirrors off to native', kaNotifPrefs.slice(-2).join(',') === 'messages:true,calls:false' && ctx.state.settings.notifCalls === false);
+  ctx.toggleNotifCalls();
+  check('call toggle mirrors on to native', kaNotifPrefs.slice(-2).join(',') === 'messages:true,calls:true' && ctx.state.settings.notifCalls === true);
+  ctx.toggleNotifications();
+  check('master toggle off mirrors both to native', kaNotifPrefs.slice(-2).join(',') === 'messages:false,calls:false' && ctx.state.settings.notifMessages === false && ctx.state.settings.notifCalls === false);
+  ctx.toggleNotifications();
+  check('master toggle on mirrors both to native', kaNotifPrefs.slice(-2).join(',') === 'messages:true,calls:true' && ctx.state.settings.notifMessages === true && ctx.state.settings.notifCalls === true);
   // A ringing call id notifies once even if asked twice (the prompt
   // re-renders when the caller's profile loads).
   const callNotifsBefore = lnScheduled.filter((n) => n.extra && n.extra.kind === 'call').length;
@@ -711,6 +743,17 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.currentChatId = 'dm_u1_u2';
   ctx.renderMessages();
   check('URL in a message renders as a link on the chat screen', (els['messages'].innerHTML || '').indexOf('href="https://example.com/guide"') !== -1);
+  // Link preview: the same URL message renders a card in the floating
+  // window and on the chat screen. No fetch exists in this harness,
+  // so the card is the fallback (favicon + domain + URL as title) —
+  // a blocked fetch still renders the card, and the link stays tappable.
+  check('URL message renders a preview card in the in-call chat', (els['float-messages'].innerHTML || '').indexOf('link-preview') !== -1);
+  check('preview card shows the domain with a favicon', (els['float-messages'].innerHTML || '').indexOf('s2/favicons?domain=example.com') !== -1);
+  check('preview card uses the URL itself as the fallback title', (els['float-messages'].innerHTML || '').indexOf('https://example.com/guide') !== -1);
+  check('preview card keeps the link tappable in the in-call chat', (els['float-messages'].innerHTML || '').indexOf('class="msg-link"') !== -1);
+  check('URL message renders a preview card on the chat screen', (els['messages'].innerHTML || '').indexOf('link-preview') !== -1);
+  check('preview card shows the domain on the chat screen', (els['messages'].innerHTML || '').indexOf('s2/favicons?domain=example.com') !== -1);
+  check('preview card keeps the link tappable on the chat screen', (els['messages'].innerHTML || '').indexOf('class="msg-link"') !== -1);
   ctx.currentChatId = savedCurrent;
   // Close the chat: the call screen is back, call still connected, timer alive.
   ctx.closeFloatingChat();
@@ -1370,9 +1413,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('1.2M-char photo string measures over budget', ctx.estimateDataUrlBytes('data:image/jpeg;base64,' + 'A'.repeat(1200000)) > 900000);
   check('scaledDimensions caps the long side', (() => { const d = ctx.scaledDimensions(4000, 3000, 1280); return d.width === 1280 && d.height === 960; })());
   check('nextCompressionQuality steps down', ctx.nextCompressionQuality(0.9) === 0.75 && ctx.nextCompressionQuality(0.4) === null);
-  // Small photo: sent straight through to Firestore as an image message.
+  // Small photo: preview opens, Send sends it straight through to
+  // Firestore as an image message.
   const sentBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image').length;
   ctx.attachPhoto({ target: { files: [{ _dataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(100) }], value: 'x' } });
+  check('small photo opens a preview with a view-once toggle', (els['modal-card'].innerHTML || '').indexOf('Send photo?') !== -1 && (els['modal-card'].innerHTML || '').indexOf('viewonce-toggle') !== -1);
+  ctx.sendMediaPreview();
   await sleep(10);
   check('small photo sent as image message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image').length === sentBefore + 1);
   // Huge photo, no canvas in this harness: refused with a plain sentence.
@@ -1433,6 +1479,8 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // demo harness, now through Firestore like every other send).
   const videoBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'video').length;
   ctx.attachFile({ target: { files: [{ name: 'clip.mp4', size: 1000, type: 'video/mp4', _dataUrl: 'data:video/mp4;base64,AAAA' }], value: 'x' } });
+  check('small video opens a preview', (els['modal-card'].innerHTML || '').indexOf('Send video?') !== -1);
+  ctx.sendMediaPreview();
   await sleep(10);
   check('small video sent as video message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'video').length === videoBefore + 1 && calls.some((c) => c[0] === 'sendChatMessage' && c[3] === 'video' && c[4] === 'clip.mp4'));
   // Large PDF: big files no longer go to Storage — they go direct
@@ -1830,6 +1878,83 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.closeModal();
   delete ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
 
+  // ---- Real status sync ----
+  // Signed in as u2 here, DM peer is u1. Entering the app subscribes
+  // to statuses of my DM contacts + me.
+  check('status listener subscribes to my DM contacts + me', calls.some((c) => c[0] === 'listenToStatuses' && c[1] === 'u1,u2'));
+  // A peer status arrives live: it appears without reopening.
+  ctx.realUserCache['u1'] = { uid: 'u1', displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user', online: true, lastSeen: Date.now() };
+  const peerStatusDoc = (id, text) => ({ _id: id, userId: 'u1', text, dataUrl: null, createdAt: { toMillis: () => Date.now() }, expiresAt: { toMillis: () => Date.now() + 3600000 } });
+  ctx._statusesCb([peerStatusDoc('st_peer', 'PEER-STATUS-SYNCED')]);
+  check('peer status appears without reopening', ctx.state.statuses.some((s) => s.id === 'st_peer' && s.text === 'PEER-STATUS-SYNCED' && s.mine === false && s.real === true));
+  check('peer status lists in the Status tab', (els['status-list'].innerHTML || '').indexOf('PEER-STATUS-SYNCED') !== -1);
+  // An expired doc in the snapshot never lands (the rules block it too).
+  ctx._statusesCb([
+    peerStatusDoc('st_peer', 'PEER-STATUS-SYNCED'),
+    { _id: 'st_old', userId: 'u1', text: 'EXPIRED-STATUS-XYZ', dataUrl: null, createdAt: { toMillis: () => Date.now() - 25 * 60 * 60 * 1000 }, expiresAt: { toMillis: () => Date.now() - 60 * 60 * 1000 } }
+  ]);
+  check('expired status never lands', !ctx.state.statuses.some((s) => s.id === 'st_old'));
+  // Viewing the synced peer status keeps the reply row.
+  ctx.closeStatusViewer();
+  ctx.viewStatus('st_peer');
+  check('viewing a synced peer status keeps the reply row', (els['status-viewer'].innerHTML || '').indexOf('status-reply-input') !== -1);
+  ctx.closeStatusViewer();
+  // Nobody hides: flip the peer profile live — the status disappears
+  // without the statuses listener re-firing.
+  ctx._profileCb['u1']({ uid: 'u1', displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user', statusVisibility: 'Nobody' });
+  check('live Nobody flip hides the peer status', !ctx.state.statuses.some((s) => s.id === 'st_peer'));
+  // My contacts: a DM contact sees it, a non-contact does not.
+  ctx.realUserCache['u1'].statusVisibility = 'My contacts';
+  ctx._statusesCb([peerStatusDoc('st_peer', 'PEER-STATUS-SYNCED')]);
+  check('My contacts shows the status to a DM contact', ctx.state.statuses.some((s) => s.id === 'st_peer'));
+  ctx.realUserCache['u3'] = { uid: 'u3', displayName: 'Third', phone: '+917777777777', email: '', avatarColor: '#AB47BC', bio: '', statusVisibility: 'My contacts' };
+  ctx._statusesCb([
+    peerStatusDoc('st_peer', 'PEER-STATUS-SYNCED'),
+    { _id: 'st_u3', userId: 'u3', text: 'THIRD-STATUS-XYZ', dataUrl: null, createdAt: { toMillis: () => Date.now() }, expiresAt: { toMillis: () => Date.now() + 3600000 } }
+  ]);
+  check('My contacts hides a non-contact', !ctx.state.statuses.some((s) => s.id === 'st_u3'));
+  ctx.realUserCache['u1'].statusVisibility = 'Everyone';
+  // My own synced status: tapping My Status opens the viewer on it.
+  ctx.state.statuses = ctx.state.statuses.filter(function (s) { return !s.mine; });
+  ctx._statusesCb([
+    peerStatusDoc('st_peer', 'PEER-STATUS-SYNCED'),
+    { _id: 'st_mine', userId: 'u2', text: 'MY-SYNCED-STATUS', dataUrl: null, createdAt: { toMillis: () => Date.now() }, expiresAt: { toMillis: () => Date.now() + 3600000 } }
+  ]);
+  check('my own synced status merges as mine', ctx.state.statuses.some((s) => s.id === 'st_mine' && s.mine === true && s.real === true));
+  ctx.closeStatusViewer();
+  ctx.openMyStatus();
+  var syncedViewerHtml = els['status-viewer'].innerHTML || '';
+  check('my synced status opens in the viewer', !els['status-viewer']._cls.has('hidden') && syncedViewerHtml.indexOf('MY-SYNCED-STATUS') !== -1);
+  check('my synced status offers Delete', syncedViewerHtml.indexOf("deleteMyStatus('st_mine')") !== -1);
+  ctx.deleteMyStatus('st_mine');
+  check('deleting my status tells Firestore', calls.some((c) => c[0] === 'deleteStatus' && c[1] === 'st_mine'));
+  check('deleted status leaves the list', !ctx.state.statuses.some((s) => s.id === 'st_mine'));
+  // Posting goes to Firestore (no local duplicate); a photo posts
+  // its compressed inline data URL. (The stub DOM only creates an
+  // element on getElementById, so fetch the inputs first.)
+  ctx.document.getElementById('status-text').value = 'POSTED-VIA-FIREBASE';
+  ctx.document.getElementById('status-photo').files = [];
+  ctx.saveMyStatus();
+  await sleep(10);
+  check('posting a status writes to Firestore', calls.some((c) => c[0] === 'postStatus' && c[1] === 'POSTED-VIA-FIREBASE' && c[2] === null));
+  check('posting does not duplicate locally', !ctx.state.statuses.some((s) => s.text === 'POSTED-VIA-FIREBASE'));
+  ctx.document.getElementById('status-text').value = '';
+  ctx.document.getElementById('status-photo').files = [{ _dataUrl: 'data:image/jpeg;base64,' + 'x'.repeat(100) }];
+  ctx.saveMyStatus();
+  await sleep(10);
+  check('photo status posts the inline photo', calls.some((c) => c[0] === 'postStatus' && (c[2] || '').indexOf('data:image/jpeg') === 0));
+  // Status privacy: the Privacy modal has a Status row; saving syncs
+  // it to the profile doc so other phones enforce it.
+  ctx.openPrivacy();
+  check('privacy modal has a Status row', (els['modal-card'].innerHTML || '').indexOf('privacy-status') !== -1);
+  ctx.document.getElementById('privacy-lastseen').value = 'Everyone';
+  ctx.document.getElementById('privacy-photo').value = 'Everyone';
+  ctx.document.getElementById('privacy-status').value = 'Nobody';
+  ctx.savePrivacy();
+  check('status visibility saved locally', ctx.state.settings.statusVisibility === 'Nobody');
+  check('status visibility syncs to the profile', calls.some((c) => c[0] === 'upsertUserProfile' && c[3] === 'Nobody'));
+  ctx.state.settings.statusVisibility = 'Everyone';
+
   // ---- Video call look ----
   ctx.showRealCallScreen({ type: 'video', peerName: 'Friend', chatId: null, localStream: null, remoteStream: null }, 'Calling…');
   check('video call screen is full-bleed mode', els['call-screen']._cls.has('video-on'));
@@ -2027,6 +2152,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   }
   const p2pFile = makeP2pFile('big-video.mp4', 3000000, 'video/mp4');
   ctx.attachFile({ target: { files: [p2pFile], value: 'x' } });
+  ctx.sendMediaPreview();
   await sleep(30);
   check('online peer: big file starts a direct transfer', calls.some((c) => c[0] === 'createTransfer' && c[1] === p2pPeerUid && c[2] === 'dm_u1_u2' && c[3] === 'big-video.mp4'));
   check('online peer: big file is NOT uploaded to Storage', !calls.some((c) => c[0] === 'uploadChatFile' && c[2] === 'big-video.mp4'));
@@ -2112,14 +2238,507 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('unanswered transfer expires', calls.some((c) => c[0] === 'endTransfer' && c[1] === 'tr_3' && c[2] === 'expired'));
   check('expiry tells the sender plainly', (els['toast'].textContent || '').indexOf('No answer') !== -1);
   delete ctx.KSRI_TRANSFER_OFFER_TIMEOUT_MS;
-  // A big file in a real group chat is refused plainly — 1:1 only.
-  ctx.state.chats.push({ id: 'g-real', name: 'Family', color: '#BC6C4A', real: true, isGroup: true, participants: ['u1', 'u2'], messages: [], unread: 0 });
-  ctx.currentChatId = 'g-real';
-  ctx.attachFile({ target: { files: [makeP2pFile('group-video.mp4', 3000000, 'video/mp4')], value: 'x' } });
+  // ---- Group P2P fan-out + resume ----
+  // A big file in a real group starts one transfer per ONLINE
+  // member, writes ONE message for the whole send, and names the
+  // offline member plainly. Member uids are gp* so they can never
+  // collide with the signed-in user.
+  const me = ctx.myUid();
+  ctx.state.chats.push({ id: 'g-real', name: 'Family', color: '#BC6C4A', real: true, isGroup: true, participants: [me, 'gp1', 'gp2', 'gp3'], messages: [], unread: 0 });
+  ctx.realUserCache['gp1'] = { uid: 'gp1', displayName: 'Chandu', online: true, lastSeen: Date.now() };
+  ctx.realUserCache['gp2'] = { uid: 'gp2', displayName: 'Reenuu', online: true, lastSeen: Date.now() };
+  ctx.realUserCache['gp3'] = { uid: 'gp3', displayName: 'Asha', online: false, lastSeen: Date.now() - 999999 };
+  ctx.openChat('g-real');
+  // Fresh gate for this file: the 1:1 test already released its own.
+  let releaseGroupSecond = null;
+  function makeGroupFile(name, size, type) {
+    return {
+      name, size, type,
+      slice: (s, e) => {
+        if (s === 16384 && !releaseGroupSecond) {
+          return { arrayBuffer: () => new Promise((r) => { releaseGroupSecond = () => r(new Uint8Array(e - s).buffer); }) };
+        }
+        return { arrayBuffer: () => Promise.resolve(new Uint8Array(e - s).buffer) };
+      }
+    };
+  }
+  const groupFile = makeGroupFile('group-video.mp4', 1000000, 'video/mp4');
+  const groupMsgBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[4] === 'group-video.mp4').length;
+  ctx.attachFile({ target: { files: [groupFile], value: 'x' } });
+  ctx.sendMediaPreview();
+  await sleep(30);
+  check('group send names the offline member plainly', (els['toast'].textContent || '').indexOf('Asha is offline') !== -1 && (els['toast'].textContent || '').indexOf("they'll miss this file") !== -1);
+  check('group send starts one transfer per online member', calls.filter((c) => c[0] === 'createTransfer' && c[2] === 'g-real').length === 2 && calls.some((c) => c[0] === 'createTransfer' && c[1] === 'gp1') && calls.some((c) => c[0] === 'createTransfer' && c[1] === 'gp2'));
+  check('group send skips the offline member', !calls.some((c) => c[0] === 'createTransfer' && c[1] === 'gp3'));
+  check('group send writes the message once', calls.filter((c) => c[0] === 'sendChatMessage' && c[4] === 'group-video.mp4').length === groupMsgBefore + 1);
+  const gs = Object.values(ctx.p2pGroupSends).find((g) => g.chatId === 'g-real');
+  check('group send tracks both online members', !!gs && gs.onlineCount === 2 && !!gs.members['gp1'] && !!gs.members['gp2'] && !gs.members['gp3']);
+  check('group transfers carry the fan-out group id', calls.some((c) => c[0] === 'createTransfer' && c[1] === 'gp1' && c[4] === gs.groupId) && calls.some((c) => c[0] === 'createTransfer' && c[1] === 'gp2' && c[4] === gs.groupId));
+  // The message echo arrives: one message tagged with the group id.
+  const gChat = ctx.getChat('g-real');
+  ctx._messagesCb([
+    { _id: 'm-g1', senderId: ctx.myUid(), text: 'group-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'file', fileName: 'group-video.mp4', fileSize: 1000000, fileType: 'video/mp4', fileKind: 'video', p2pGroupId: gs.groupId, p2pStatus: 'sending' }
+  ]);
   await sleep(10);
-  check('big file in a group refused plainly', (els['toast'].textContent || '').indexOf('too large to send in a group') !== -1);
-  check('big file in a group starts no transfer', calls.filter((c) => c[0] === 'createTransfer').length === 3);
+  const gMsg = gChat.messages.find((m) => m.p2pGroupId === gs.groupId);
+  check('group message echo carries the group id', !!gMsg);
+  // gp2 (Reenuu) declines: plain toast, gp1 unaffected.
+  const gp2Tr = gs.members['gp2'].transferId;
+  ctx._transferDocCbs[gp2Tr]({ status: 'declined' });
+  await sleep(10);
+  check('group member declining tells the sender plainly', els['toast'].textContent === 'Reenuu declined the file.');
+  check('decline leaves the other member sending', !!ctx.p2pTransfers[gs.members['gp1'].transferId] && gs.members['gp1'].status === 'sending' && gs.members['gp2'].status === 'declined');
+  // gp1 (Chandu) accepts: the answer applies, chunks flow to the gate.
+  const gp1Tr = gs.members['gp1'].transferId;
+  const senderTg = ctx.p2pTransfers[gp1Tr];
+  ctx._transferDocCbs[gp1Tr]({ status: 'accepted', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  check('group sender applies the member answer', senderTg.pc.remoteDescription && senderTg.pc.remoteDescription.type === 'answer');
+  senderTg.dc.readyState = 'open';
+  senderTg.dc.onopen();
+  await sleep(30);
+  check('group progress shows per-member count + overall %', !!gMsg && gMsg.pendingUpload === true && gMsg.uploadPct === 2 && gMsg.p2pGroupLabel === 'Sending to 0 of 2… ' && (els['messages'].innerHTML || '').indexOf('Sending to 0 of 2…') !== -1);
+  // Let it finish: the accepting member completes, the bubble closes.
+  releaseGroupSecond();
+  await sleep(150);
+  check('group transfer marked done for the accepting member', calls.some((c) => c[0] === 'endTransfer' && c[1] === gp1Tr && c[2] === 'done'));
+  check('group send closes the bubble when all members are terminal', gMsg.pendingUpload === false && gMsg.uploadPct === 100);
+  check('group send says plainly how many got it', els['toast'].textContent === 'File sent to 1 of 2');
+
+  // ---- Resume: a transfer that breaks mid-way ----
+  // A 3 MB video to the 1:1 peer stalls at the 1,507,328-byte gate
+  // (~50%); both sides drop, the receiver keeps the partial, and a
+  // re-send of the same file resumes from the reported offset and
+  // lands whole.
+  ctx.openChat('dm_u1_u2');
+  markPeerOnline();
+  const RESUME_GATE = 92 * 16384; // 1507328
+  let releaseResumeGate = null;
+  const slicedRanges = [];
+  function makeResumeFile(name, size, type) {
+    return {
+      name, size, type,
+      slice: (s, e) => {
+        slicedRanges.push([s, e]);
+        if (s === RESUME_GATE && !releaseResumeGate) {
+          return { arrayBuffer: () => new Promise((r) => { releaseResumeGate = () => r(new Uint8Array(e - s).buffer); }) };
+        }
+        return { arrayBuffer: () => Promise.resolve(new Uint8Array(e - s).buffer) };
+      }
+    };
+  }
+  const resumeFile = makeResumeFile('resume-video.mp4', 3000000, 'video/mp4');
+  const trBeforeResume = calls.filter((c) => c[0] === 'createTransfer').length;
+  ctx.attachFile({ target: { files: [resumeFile], value: 'x' } });
+  ctx.sendMediaPreview();
+  await sleep(30);
+  const resumeTr1 = 'tr_' + (trBeforeResume + 1);
+  check('resume send starts a fresh transfer', calls.some((c) => c[0] === 'createTransfer' && c[1] === p2pPeerUid && c[2] === 'dm_u1_u2' && c[3] === 'resume-video.mp4'));
+  const senderR1 = ctx.p2pTransfers[resumeTr1];
+  const senderDocCbR1 = ctx._transferDocCbs[resumeTr1];
+  ctx._messagesCb([
+    { _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' },
+    { _id: 'm-p2p1', senderId: ctx.myUid(), text: 'big-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'file', fileName: 'big-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: 'tr_1', p2pStatus: 'sending' },
+    { _id: 'm-res1', senderId: ctx.myUid(), text: 'resume-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'file', fileName: 'resume-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: resumeTr1, p2pStatus: 'sending' }
+  ]);
+  await sleep(10);
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { Filesystem: { writeFile: (o) => { calls.push(['fsWriteFile', o.path, o.directory]); return Promise.resolve({ uri: 'file:///x' }); } } } };
+  ctx._incomingTransferCb([{ _id: resumeTr1, from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'resume-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', status: 'offered', offer: { type: 'offer', sdp: 'fake-offer' } }]);
+  await sleep(10);
+  ctx.acceptTransfer(resumeTr1);
+  await sleep(20);
+  const receiverR1 = ctx.p2pTransfers[resumeTr1];
+  senderDocCbR1({ status: 'accepted', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  const recvDcR1 = new FakeDC('ksri-file');
+  senderR1.dc.peer = recvDcR1; recvDcR1.peer = senderR1.dc;
+  receiverR1.pc.ondatachannel({ channel: recvDcR1 });
+  senderR1.dc.readyState = 'open';
+  senderR1.dc.onopen();
+  await sleep(50);
+  check('transfer stalls at ~50% with the gate held', receiverR1.received === RESUME_GATE && senderR1.sentBytes === RESUME_GATE);
+  // The connection breaks on both sides: the receiver keeps the partial.
+  senderR1.dc.close();
+  recvDcR1.close();
+  await sleep(20);
+  const partialKey = p2pPeerUid + '\nresume-video.mp4\n3000000';
+  check('broken transfer stashes the partial for this session', !!ctx.p2pPartialReceives[partialKey] && ctx.p2pPartialReceives[partialKey].receivedBytes === RESUME_GATE);
+  // Re-send the same file: the receiver reports the offset, the
+  // sender seeks there, and the file lands whole.
+  const slicesBeforeResend = slicedRanges.length;
+  ctx.attachFile({ target: { files: [resumeFile], value: 'x' } });
+  ctx.sendMediaPreview();
+  await sleep(30);
+  const resumeTr2 = 'tr_' + (trBeforeResume + 2);
+  check('re-send starts a second fresh transfer', calls.some((c) => c[0] === 'createTransfer' && c[1] === p2pPeerUid && c[2] === 'dm_u1_u2' && c[3] === 'resume-video.mp4'));
+  const senderR2 = ctx.p2pTransfers[resumeTr2];
+  const senderDocCbR2 = ctx._transferDocCbs[resumeTr2];
+  ctx._messagesCb([
+    { _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' },
+    { _id: 'm-p2p1', senderId: ctx.myUid(), text: 'big-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'file', fileName: 'big-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: 'tr_1', p2pStatus: 'sending' },
+    { _id: 'm-res1', senderId: ctx.myUid(), text: 'resume-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'file', fileName: 'resume-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: resumeTr1, p2pStatus: 'sending' },
+    { _id: 'm-res2', senderId: ctx.myUid(), text: 'resume-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'file', fileName: 'resume-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: resumeTr2, p2pStatus: 'sending' }
+  ]);
+  await sleep(10);
+  ctx._incomingTransferCb([{ _id: resumeTr2, from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'resume-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', status: 'offered', offer: { type: 'offer', sdp: 'fake-offer' } }]);
+  await sleep(10);
+  check('re-send prompt says it resumes from ~50%', (els['modal-card'].innerHTML || '').indexOf('resumes from 50%') !== -1);
+  ctx.acceptTransfer(resumeTr2);
+  await sleep(20);
+  check('re-send answer reports the bytes already held', calls.some((c) => c[0] === 'answerTransfer' && c[1] === resumeTr2 && c[3] === RESUME_GATE));
+  const receiverR2 = ctx.p2pTransfers[resumeTr2];
+  check('receiver resumes with the stashed chunks', receiverR2.received === RESUME_GATE && receiverR2.chunks.length === 92);
+  check('partial leaves the stash once adopted', !ctx.p2pPartialReceives[partialKey]);
+  senderDocCbR2({ status: 'accepted', answer: { type: 'answer', sdp: 'fake-answer' }, resumeFrom: RESUME_GATE });
+  await sleep(10);
+  check('sender seeks to the reported offset', senderR2.sentBytes === RESUME_GATE);
+  const recvDcR2 = new FakeDC('ksri-file');
+  senderR2.dc.peer = recvDcR2; recvDcR2.peer = senderR2.dc;
+  receiverR2.pc.ondatachannel({ channel: recvDcR2 });
+  senderR2.dc.readyState = 'open';
+  senderR2.dc.onopen();
+  await sleep(150);
+  check('resumed header carries the offset', JSON.parse(senderR2.dc.sent[0]).resumeFrom === RESUME_GATE);
+  check('sender re-slices from the offset, never from zero', slicedRanges.slice(slicesBeforeResend).length > 0 && slicedRanges.slice(slicesBeforeResend)[0][0] === RESUME_GATE);
+  check('resumed receiver got every byte', receiverR2.received === 3000000);
+  check('resumed file is whole (all chunks add up)', receiverR2.chunks.reduce((n, b) => n + (b.byteLength || 0), 0) === 3000000);
+  check('resumed transfer marked done', calls.some((c) => c[0] === 'endTransfer' && c[1] === resumeTr2 && c[2] === 'done'));
+  check('resumed file saved to Documents/Ksri', calls.some((c) => c[0] === 'fsWriteFile' && c[1] === 'Ksri/resume-video.mp4' && c[2] === 'DOCUMENTS'));
+  check('resumed file plays whole in the chat', (els['messages'].innerHTML || '').indexOf('blob:fake-3000000') !== -1);
+  delete ctx.Capacitor;
   ctx.currentChatId = 'dm_u1_u2';
+  ctx.currentChatId = 'dm_u1_u2';
+
+  // ---- View-once photos and videos ----
+  const voChat = ctx.getChat('dm_u1_u2');
+  ctx.openChat('dm_u1_u2');
+  await sleep(10);
+  // The signed-in user changed mid-harness (group-call section signs
+  // in as u2), so the DM's stored otherUid now equals myUid() — the
+  // true peer for an INCOMING message is the other participant.
+  const voPeerUid = ctx.myUid() === 'u1' ? 'u2' : 'u1';
+  const voToggleEl = () => ctx.document.getElementById('viewonce-toggle');
+  // (1) SEND a view-once photo: preview -> toggle on -> Send.
+  ctx.attachPhoto({ target: { files: [{ _dataUrl: 'data:image/jpeg;base64,' + 'B'.repeat(100) }], value: 'x' } });
+  check('view-once photo preview shows the toggle', (els['modal-card'].innerHTML || '').indexOf('Send photo?') !== -1 && (els['modal-card'].innerHTML || '').indexOf('viewonce-toggle') !== -1);
+  check('view-once toggle starts off', !voToggleEl()._cls.has('on'));
+  ctx.toggleMediaPreviewViewOnce();
+  check('view-once toggle flips on', voToggleEl()._cls.has('on'));
+  const voPhotoBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image').length;
+  ctx.sendMediaPreview();
+  await sleep(10);
+  const voPhotoCall = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image').pop();
+  check('view-once photo sent as image message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image').length === voPhotoBefore + 1);
+  check('view-once photo carries the flag + unopened state', !!voPhotoCall && !!voPhotoCall[7] && voPhotoCall[7].viewOnce === true && voPhotoCall[7].viewOnceState === 'unopened');
+  check('view-once photo toast says so', els['toast'].textContent === 'View-once photo sent');
+  // Toggle off by default: a plain photo sends without the flag.
+  ctx.attachPhoto({ target: { files: [{ _dataUrl: 'data:image/jpeg;base64,' + 'C'.repeat(100) }], value: 'x' } });
+  ctx.sendMediaPreview();
+  await sleep(10);
+  const plainPhotoCall = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image').pop();
+  check('plain photo sends without the view-once flag', !!plainPhotoCall && !!plainPhotoCall[7] && !plainPhotoCall[7].viewOnce);
+  // (2) RECEIVE a view-once photo: placeholder, no thumbnail, no save.
+  ctx._messagesCb([
+    { _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' },
+    { _id: 'm-vo1', senderId: voPeerUid, text: 'Photo', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'image', dataUrl: 'data:image/jpeg;base64,AAAA', viewOnce: true, viewOnceState: 'unopened' }
+  ]);
+  await sleep(10);
+  check('unopened view-once photo renders a tap placeholder, no thumbnail', (els['messages'].innerHTML || '').indexOf('Tap to view once') !== -1 && (els['messages'].innerHTML || '').indexOf('<img') === -1);
+  check('view-once photo has no Save button', (els['messages'].innerHTML || '').indexOf('Save photo') === -1);
+  const voMsg = voChat.messages.find((m) => m.id === 'm-vo1');
+  check('listener maps the view-once fields', !!voMsg && voMsg.viewOnce === true && voMsg.viewOnceState === 'unopened');
+  check('view-once is not an auto-save attachment', ctx.attachmentOf(voMsg) === false);
+  ctx.openMessageMenu('m-vo1');
+  check('message menu hides Save for view-once', (els['modal-card'].innerHTML || '').indexOf('Save photo') === -1);
+  ctx.closeModal();
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { Filesystem: { writeFile: (o) => { calls.push(['fsWriteFile', o.path, o.directory]); return Promise.resolve({ uri: 'file:///documents/' + o.path }); } } } };
+  const voSaveBefore = calls.filter((c) => c[0] === 'fsWriteFile').length;
+  ctx.autoSaveNewAttachments(voChat);
+  await sleep(20);
+  check('auto-save skips view-once media', calls.filter((c) => c[0] === 'fsWriteFile').length === voSaveBefore);
+  // save() strips the media from localStorage; the in-memory copy keeps it.
+  ctx.starMessage('m-vo1');
+  await sleep(10);
+  const stored = JSON.parse(store['ksri_v1'] || '{}');
+  const storedChat = (stored.chats || []).find((c) => c.id === 'dm_u1_u2');
+  const storedVo = storedChat && (storedChat.messages || []).find((m) => m.id === 'm-vo1');
+  check('localStorage copy has no view-once media', !!storedVo && !('dataUrl' in storedVo) && storedVo.viewOnce === true);
+  check('in-memory copy keeps the media for the viewer', !!voChat.messages.find((m) => m.id === 'm-vo1' && m.dataUrl));
+  delete ctx.Capacitor;
+  // (3) VIEW it once: full-screen viewer, spent on close.
+  ctx.openViewOnce('m-vo1');
+  check('viewer opens full-screen with the photo', els['modal']._cls.has('modal-viewonce') && (els['modal-card'].innerHTML || '').indexOf('data:image/jpeg;base64,AAAA') !== -1 && (els['modal-card'].innerHTML || '').indexOf('<img') !== -1);
+  ctx.closeModal();
+  await sleep(10);
+  check('closing the viewer marks it viewed in Firestore', calls.some((c) => c[0] === 'markViewOnceViewed' && c[1] === 'dm_u1_u2' && c[2] === 'm-vo1'));
+  const voViewed = voChat.messages.find((m) => m.id === 'm-vo1');
+  check('viewed message drops its media locally', !!voViewed && voViewed.viewOnceState === 'viewed' && !voViewed.dataUrl);
+  ctx.renderMessages();
+  check('viewed message shows "Viewed once", no media', (els['messages'].innerHTML || '').indexOf('Viewed once') !== -1 && (els['messages'].innerHTML || '').indexOf('<img') === -1 && (els['messages'].innerHTML || '').indexOf('Tap to view once') === -1);
+  // The other phone's copy flips when the live listener delivers the viewed doc.
+  ctx._messagesCb([
+    { _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' },
+    { _id: 'm-vo1', senderId: voPeerUid, text: 'Photo', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'image', viewOnce: true, viewOnceState: 'viewed' }
+  ]);
+  await sleep(10);
+  check('listener echo flips the copy to "Viewed once"', (els['messages'].innerHTML || '').indexOf('Viewed once') !== -1);
+  ctx.openViewOnce('m-vo1');
+  check('viewed message does not reopen', !els['modal']._cls.has('modal-viewonce'));
+  // (4) View-once VIDEO via P2P when the peer is online.
+  markPeerOnline();
+  ctx.attachFile({ target: { files: [makeP2pFile('vo-video.mp4', 3000000, 'video/mp4')], value: 'x' } });
+  check('view-once video preview opens', (els['modal-card'].innerHTML || '').indexOf('Send video?') !== -1);
+  ctx.toggleMediaPreviewViewOnce();
+  ctx.sendMediaPreview();
+  await sleep(30);
+  const voTrCall = calls.filter((c) => c[0] === 'createTransfer').pop();
+  check('view-once video starts a direct transfer', !!voTrCall && !!voTrCall[5] && voTrCall[5].viewOnce === true);
+  const voTrIds = Object.keys(ctx.p2pTransfers);
+  check('view-once video transfer is tracked', voTrIds.length === 1);
+  const voTrId = voTrIds[0];
+  const voVideoCall = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'video').pop();
+  check('view-once video message carries the flag + transfer id', !!voVideoCall && !!voVideoCall[7] && voVideoCall[7].viewOnce === true && voVideoCall[7].viewOnceState === 'unopened' && !!voVideoCall[7].p2pTransferId);
+  const voSenderT = ctx.p2pTransfers[voTrId];
+  const voSenderDocCb = ctx._transferDocCb;
+  check('view-once sender holds a peer connection with a data channel', !!voSenderT && !!voSenderT.pc && !!voSenderT.dc && voSenderT.dc.label === 'ksri-file');
+  // Message echo: while it is still sending, the sender sees the
+  // view-once progress, not a player.
+  ctx._messagesCb([
+    { _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' },
+    { _id: 'm-vovideo', senderId: ctx.myUid(), text: 'vo-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'video', fileName: 'vo-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: voTrId, p2pStatus: 'sending', viewOnce: true, viewOnceState: 'unopened' }
+  ]);
+  await sleep(10);
+  check('sender sees view-once video progress while sending, no player', (els['messages'].innerHTML || '').indexOf('View-once video') !== -1 && (els['messages'].innerHTML || '').indexOf('Uploading…') !== -1 && (els['messages'].innerHTML || '').indexOf('<video') === -1);
+  // Receiver: the prompt says view-once and promises no save.
+  ctx.startIncomingTransferListener();
+  ctx._incomingTransferCb([{ _id: voTrId, from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'vo-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', status: 'offered', offer: { type: 'offer', sdp: 'fake-offer' }, viewOnce: true }]);
+  await sleep(10);
+  check('view-once transfer prompt says view-once, no Documents/Ksri promise', (els['modal-card'].innerHTML || '').indexOf('view-once video') !== -1 && (els['modal-card'].innerHTML || '').indexOf('Documents/Ksri') === -1);
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { Filesystem: { writeFile: (o) => { calls.push(['fsWriteFile', o.path, o.directory]); return Promise.resolve({ uri: 'file:///documents/' + o.path }); } } } };
+  ctx.acceptTransfer(voTrId);
+  await sleep(20);
+  const voReceiverT = ctx.p2pTransfers[voTrId];
+  check('view-once receiver holds its own peer connection', !!voReceiverT && voReceiverT.role === 'receiver' && !!voReceiverT.pc);
+  voSenderDocCb({ status: 'accepted', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  const voRecvDc = new FakeDC('ksri-file');
+  voSenderT.dc.peer = voRecvDc; voRecvDc.peer = voSenderT.dc;
+  voReceiverT.pc.ondatachannel({ channel: voRecvDc });
+  voSenderT.dc.bufferedAmount = 0;
+  voSenderT.dc.readyState = 'open';
+  voSenderT.dc.onopen();
+  await sleep(150);
+  check('view-once receiver got every byte', voReceiverT.received === 3000000);
+  check('view-once video was never written to Documents/Ksri', !calls.some((c) => c[0] === 'fsWriteFile' && c[1] === 'Ksri/vo-video.mp4'));
+  check('view-once transfer marked done', calls.some((c) => c[0] === 'endTransfer' && c[1] === voTrId && c[2] === 'done'));
+  // Once the send finished, the sender's copy is "View-once video — sent".
+  ctx.renderMessages();
+  check('sender sees "View-once video — sent" after the send', (els['messages'].innerHTML || '').indexOf('View-once video — sent') !== -1 && (els['messages'].innerHTML || '').indexOf('<video') === -1);
+  delete ctx.Capacitor;
+  // Receiver's copy: same message id, now from the peer — the
+  // placeholder appears and the blob plays once in the viewer.
+  ctx._messagesCb([
+    { _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' },
+    { _id: 'm-vovideo', senderId: voPeerUid, text: 'vo-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'video', fileName: 'vo-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: voTrId, p2pStatus: 'delivered', viewOnce: true, viewOnceState: 'unopened' }
+  ]);
+  await sleep(10);
+  check('received view-once video shows the tap placeholder, no player', (els['messages'].innerHTML || '').indexOf('Tap to view once') !== -1 && (els['messages'].innerHTML || '').indexOf('<video') === -1);
+  ctx.openViewOnce('m-vovideo');
+  check('view-once video plays once from the received blob', (els['modal-card'].innerHTML || '').indexOf('<video') !== -1 && (els['modal-card'].innerHTML || '').indexOf('blob:fake-3000000') !== -1);
+  const revokeBefore = calls.filter((c) => c[0] === 'revokeObjectURL' && c[1] === 'blob:fake-3000000').length;
+  ctx.closeModal();
+  await sleep(10);
+  check('closing the viewer revokes the blob URL', calls.filter((c) => c[0] === 'revokeObjectURL' && c[1] === 'blob:fake-3000000').length === revokeBefore + 1);
+  check('closing the viewer marks the video viewed', calls.some((c) => c[0] === 'markViewOnceViewed' && c[1] === 'dm_u1_u2' && c[2] === 'm-vovideo'));
+  check('viewed video shows "Viewed once"', (els['messages'].innerHTML || '').indexOf('Viewed once') !== -1);
+  // (5) View-once video to an offline peer is refused plainly.
+  ctx.realUserCache[p2pPeerUid] = { uid: p2pPeerUid, displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user', online: false, lastSeen: Date.now() - 600000 };
+  const trOffBefore = calls.filter((c) => c[0] === 'createTransfer').length;
+  ctx.attachFile({ target: { files: [makeP2pFile('vo-offline.mp4', 3000000, 'video/mp4')], value: 'x' } });
+  ctx.toggleMediaPreviewViewOnce();
+  ctx.sendMediaPreview();
+  await sleep(10);
+  check('offline peer: view-once video refused plainly', (els['toast'].textContent || '').indexOf('View-once video needs them online right now.') !== -1);
+  check('offline peer: view-once video starts no transfer', calls.filter((c) => c[0] === 'createTransfer').length === trOffBefore);
+  // (6) View-once in a group is refused plainly.
+  ctx.currentChatId = 'g-real';
+  const grpSendBefore = calls.filter((c) => c[0] === 'sendChatMessage').length;
+  ctx.attachPhoto({ target: { files: [{ _dataUrl: 'data:image/jpeg;base64,' + 'D'.repeat(100) }], value: 'x' } });
+  ctx.toggleMediaPreviewViewOnce();
+  ctx.sendMediaPreview();
+  await sleep(10);
+  check('group view-once refused plainly', (els['toast'].textContent || '').indexOf('View-once photos and videos work in 1:1 chats for now.') !== -1);
+  check('group view-once sends nothing', calls.filter((c) => c[0] === 'sendChatMessage').length === grpSendBefore);
+  ctx.sendPhoto(ctx.getChat('g-real'), 'data:image/jpeg;base64,AAAA', true);
+  await sleep(10);
+  check('sendPhoto refuses view-once in a group', calls.filter((c) => c[0] === 'sendChatMessage').length === grpSendBefore);
+  ctx.closeModal();
+  ctx.currentChatId = 'dm_u1_u2';
+
+  // ---- Live location sharing ----
+  // Fake geolocation: permission granted, fixed position; watchPosition
+  // holds the callback so the test can drive movement.
+  let watchCb = null;
+  ctx.navigator.geolocation = {
+    getCurrentPosition: (ok, err) => { ok({ coords: { latitude: 17.385, longitude: 78.4867, accuracy: 12 } }); },
+    watchPosition: (ok, err) => { watchCb = ok; return 7; },
+    clearWatch: (id) => { calls.push(['clearWatch', id]); }
+  };
+  ctx.openChat('dm_u1_u2');
+  ctx.openChatMenuFor('dm_u1_u2');
+  check('chat menu offers Share live location', (els['modal-card'].innerHTML || '').indexOf('Share live location') !== -1);
+  ctx.closeModal();
+  ctx.openLiveLocationPicker('dm_u1_u2');
+  check('location picker offers 15 min / 1 hr / 8 hrs', ['15 minutes', '1 hour', '8 hours'].every((d) => (els['modal-card'].innerHTML || '').indexOf(d) !== -1));
+  ctx.closeModal();
+  ctx.requestLiveLocation('dm_u1_u2', 15 * 60000);
+  await sleep(10);
+  check('start sharing writes the live location doc', calls.some((c) => c[0] === 'startLiveLocation' && c[1] === 'dm_u1_u2' && c[2] === 17.385 && c[3] === 78.4867 && c[4] === 15 * 60000));
+  check('start sharing sends a live-location message', calls.some((c) => c[0] === 'sendChatMessage' && c[1] === 'dm_u1_u2' && c[3] === 'live-location'));
+  check('sharing is active until the picked time', !!ctx.liveLocationActive && ctx.liveLocationActive.chatId === 'dm_u1_u2' && ctx.liveLocationActive.expiresAt > Date.now());
+  check('start toasts the duration', (els['toast'].textContent || '').indexOf('Sharing live location for 15 minutes') !== -1);
+  // Receiver side: the message echo + the live position arrive.
+  ctx._messagesCb([
+    { _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' },
+    { _id: 'm-loc1', senderId: ctx.myUid(), text: '📍 Live location', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'live-location', liveLocationUid: ctx.myUid(), liveLocationUntil: ctx.liveLocationActive.expiresAt }
+  ]);
+  await sleep(10);
+  ctx._liveLocCb([{ _id: 'dm_u1_u2_' + ctx.myUid(), chatId: 'dm_u1_u2', userId: ctx.myUid(), lat: 17.385, lng: 78.4867, accuracy: 12, expiresAt: ctx.liveLocationActive.expiresAt }]);
+  await sleep(10);
+  check('receiver bubble renders the live map', (els['messages'].innerHTML || '').indexOf('live-loc-map') !== -1 && (els['messages'].innerHTML || '').indexOf('staticmap.openstreetmap.de') !== -1);
+  check('receiver bubble shows Live until', (els['messages'].innerHTML || '').indexOf('Live until') !== -1);
+  check('sender bubble has a Stop button', (els['messages'].innerHTML || '').indexOf('Stop sharing') !== -1);
+  check('map tap opens OpenStreetMap externally', (els['messages'].innerHTML || '').indexOf('openstreetmap.org') !== -1 && (els['messages'].innerHTML || '').indexOf('openExternalLink') !== -1);
+  // Movement: a small move inside 10 s writes nothing; a 25 m+ move writes.
+  const locUpdatesBefore = calls.filter((c) => c[0] === 'updateLiveLocation').length;
+  watchCb({ coords: { latitude: 17.3851, longitude: 78.4867, accuracy: 12 } });
+  await sleep(10);
+  check('tiny move inside the throttle writes nothing', calls.filter((c) => c[0] === 'updateLiveLocation').length === locUpdatesBefore);
+  watchCb({ coords: { latitude: 17.388, longitude: 78.4867, accuracy: 12 } });
+  await sleep(10);
+  check('significant move updates the location doc', calls.some((c) => c[0] === 'updateLiveLocation' && c[1] === 'dm_u1_u2' && c[2] === 17.388));
+  // Stop: watch cleared, doc deleted, bubble ends.
+  ctx.stopLiveLocation();
+  await sleep(10);
+  check('stop clears the position watch', calls.some((c) => c[0] === 'clearWatch' && c[1] === 7));
+  check('stop deletes the live location doc', calls.some((c) => c[0] === 'stopLiveLocation' && c[1] === 'dm_u1_u2'));
+  check('stop ends the share', !ctx.liveLocationActive);
+  ctx._liveLocCb([]);
+  await sleep(10);
+  check('ended share renders Live location ended', (els['messages'].innerHTML || '').indexOf('Live location ended') !== -1);
+  // Expiry: a 60 ms share ends itself.
+  ctx.requestLiveLocation('dm_u1_u2', 60);
+  await sleep(150);
+  check('expiry deletes the live location doc', calls.filter((c) => c[0] === 'stopLiveLocation' && c[1] === 'dm_u1_u2').length >= 2);
+  check('expiry ends the share', !ctx.liveLocationActive);
+  check('expiry tells the sender plainly', (els['toast'].textContent || '').indexOf('Live location sharing ended') !== -1);
+  // Permission denied: exact guidance, no silent failure, no share.
+  const startsBeforeDeny = calls.filter((c) => c[0] === 'startLiveLocation').length;
+  ctx.navigator.geolocation.getCurrentPosition = (ok, err) => { err({ code: 1 }); };
+  ctx.requestLiveLocation('dm_u1_u2', 15 * 60000);
+  await sleep(10);
+  check('denied permission toasts the exact fix', (els['toast'].textContent || '').indexOf('Location permission is off') !== -1 && (els['toast'].textContent || '').indexOf('Settings') !== -1);
+  check('denied permission starts no share', !ctx.liveLocationActive && calls.filter((c) => c[0] === 'startLiveLocation').length === startsBeforeDeny);
+
+  // ---- APP LOCK (PIN + fingerprint) ----
+  // Setup flow: a PIN must be set and confirmed before the lock turns on.
+  ctx.state.settings.appLockPin = null;
+  ctx.state.settings.appLockEnabled = false;
+  ctx.state.settings.appLockBiometric = false;
+  ctx.openAppLockSetup();
+  ctx.document.getElementById('app-lock-new-pin').value = '1234';
+  ctx.document.getElementById('app-lock-confirm-pin').value = '4321';
+  ctx.saveAppLockPin();
+  check('app lock: mismatched PINs do not set the lock', ctx.state.settings.appLockPin === null);
+  ctx.document.getElementById('app-lock-confirm-pin').value = '1234';
+  ctx.saveAppLockPin();
+  check('app lock: matching PINs turn the lock on', ctx.state.settings.appLockEnabled === true && ctx.state.settings.appLockPin === '1234');
+  check('app lock: setting a PIN locks immediately', !els['app-lock']._cls.has('hidden'));
+  ctx.document.getElementById('app-lock-pin').value = '1234'; ctx.checkAppLockPin();
+  check('app lock: correct PIN unlocks after setup', els['app-lock']._cls.has('hidden') && ctx.appLockUnlocked === true);
+
+  // Lock overlay renders on boot (enterApp) when enabled.
+  ctx.appLockUnlocked = false;
+  ctx.enterApp();
+  check('app lock: overlay renders on boot when enabled', !els['app-lock']._cls.has('hidden'));
+  check('app lock: overlay hides content behind it', (els['app-lock'].innerHTML || '').indexOf('Ksri is locked') !== -1);
+  // Wrong PIN stays locked; correct PIN enters the app.
+  ctx.document.getElementById('app-lock-pin').value = '0000'; ctx.checkAppLockPin();
+  check('app lock: wrong PIN stays locked', !els['app-lock']._cls.has('hidden') && ctx.appLockUnlocked === false);
+  check('app lock: wrong PIN shows an inline error', (ctx.document.getElementById('app-lock-error').textContent || '').indexOf('Wrong PIN') !== -1);
+  ctx.document.getElementById('app-lock-pin').value = '1234'; ctx.checkAppLockPin();
+  check('app lock: correct PIN enters the app', els['app-lock']._cls.has('hidden') && ctx.appLockUnlocked === true);
+
+  // Background return: after the grace period it re-locks, inside it it stays unlocked.
+  ctx.KSRI_APP_LOCK_GRACE_MS = 50;
+  ctx.appLockWentBackground();
+  await sleep(80);
+  ctx.appLockCameForeground();
+  check('app lock: background return after grace re-locks', !els['app-lock']._cls.has('hidden') && ctx.appLockUnlocked === false);
+  ctx.document.getElementById('app-lock-pin').value = '1234'; ctx.checkAppLockPin();
+  ctx.KSRI_APP_LOCK_GRACE_MS = 5000;
+  ctx.appLockWentBackground();
+  ctx.appLockCameForeground();
+  check('app lock: background return inside grace stays unlocked', els['app-lock']._cls.has('hidden') && ctx.appLockUnlocked === true);
+  delete ctx.KSRI_APP_LOCK_GRACE_MS;
+
+  // Toggle off disables the lock; toggle on with a PIN re-enables and re-locks.
+  ctx.toggleAppLock();
+  check('app lock: toggle off disables the lock', ctx.appLockEnabled() === false);
+  ctx.appLockUnlocked = false; ctx.enterApp();
+  check('app lock: toggle off shows no lock on entering', els['app-lock']._cls.has('hidden'));
+  ctx.toggleAppLock();
+  check('app lock: toggle on with a PIN re-enables the lock', ctx.appLockEnabled() === true);
+  check('app lock: toggle on locks immediately', !els['app-lock']._cls.has('hidden'));
+  ctx.document.getElementById('app-lock-pin').value = '1234'; ctx.checkAppLockPin();
+
+  // Fingerprint: PIN is required before biometrics can be switched on.
+  ctx.state.settings.appLockPin = null;
+  ctx.state.settings.appLockBiometric = false;
+  ctx.toggleAppLockBiometric();
+  check('app lock: biometrics refuse without a PIN', (els['toast'].textContent || '').indexOf('Set an App Lock PIN first') !== -1 && ctx.state.settings.appLockBiometric === false);
+  // Stub the free native plugin (same getCapacitorPlugin seam as the
+  // other plugins): enabling proves the sensor once, and the lock
+  // screen then offers it.
+  ctx.state.settings.appLockPin = '1234';
+  ctx.Capacitor = ctx.Capacitor || {};
+  ctx.Capacitor.Plugins = Object.assign({}, ctx.Capacitor.Plugins, {
+    NativeBiometric: {
+      isAvailable: () => Promise.resolve({ isAvailable: true }),
+      verifyIdentity: () => { calls.push(['verifyIdentity']); return Promise.resolve(); }
+    }
+  });
+  ctx.toggleAppLockBiometric();
+  await sleep(30);
+  check('app lock: fingerprint enables after a sensor check', ctx.state.settings.appLockBiometric === true);
+  check('app lock: enabling fingerprint proves the sensor once', calls.some((c) => c[0] === 'verifyIdentity'));
+  const bioCallsBefore = calls.filter((c) => c[0] === 'verifyIdentity').length;
+  ctx.lockAppNow();
+  await sleep(30);
+  check('app lock: lock screen offers the fingerprint once', calls.filter((c) => c[0] === 'verifyIdentity').length === bioCallsBefore + 1);
+  check('app lock: fingerprint unlock opens the app', els['app-lock']._cls.has('hidden') && ctx.appLockUnlocked === true);
+  // No biometrics enrolled: the switch refuses and the PIN stays the way in.
+  ctx.toggleAppLockBiometric();
+  check('app lock: fingerprint toggle off', ctx.state.settings.appLockBiometric === false);
+  ctx.Capacitor.Plugins.NativeBiometric.isAvailable = () => Promise.resolve({ isAvailable: false });
+  ctx.toggleAppLockBiometric();
+  await sleep(30);
+  check('app lock: fingerprint refuses when none is enrolled', ctx.state.settings.appLockBiometric === false && (els['toast'].textContent || '').indexOf('not set up') !== -1);
+
+  // Forgot PIN signs out cleanly and clears the lock, so a fresh
+  // sign-in starts unlocked.
+  ctx.state.settings.appLockPin = '1234';
+  ctx.state.settings.appLockEnabled = true;
+  ctx.appLockUnlocked = false;
+  ctx.showAppLock();
+  check('app lock: forgot-PIN path starts from the lock screen', !els['app-lock']._cls.has('hidden'));
+  ctx.forgotAppLockPin();
+  check('app lock: forgot PIN asks for confirmation', !els['modal']._cls.has('hidden'));
+  ctx.ksriConfirmYes();
+  check('app lock: forgot PIN signs out of Firebase', calls.some((c) => c[0] === 'signOut'));
+  check('app lock: forgot PIN clears the lock settings', ctx.state.settings.appLockEnabled === false && ctx.state.settings.appLockPin === null);
+  check('app lock: forgot PIN hides the lock overlay', els['app-lock']._cls.has('hidden'));
+  check('app lock: forgot PIN shows the sign-in screen', !els['auth-screen']._cls.has('hidden'));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

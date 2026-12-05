@@ -334,13 +334,101 @@ test('keep-alive foreground service: plugin wired, JS seam, setting, auto-start,
   assert.match(appJs, /toggleKeepAlive: toggleKeepAlive/);
   assert.match(appJs, /Keep Ksri running/);
   assert.match(appJs, /function enterApp\(\)[\s\S]{0,900}?maybeStartKeepAlive\(\);/);
-  assert.match(appJs, /function logout\(\)[\s\S]{0,900}?stopKeepAlive\(\);/);
+  /* logout() delegates to signOutNow(), which stops the service —
+     the "Forgot App Lock PIN" path signs out through the same
+     function, so the stop must live there, not in logout() itself. */
+  assert.match(appJs, /function logout\(\)[\s\S]{0,200}?signOutNow/);
+  assert.match(appJs, /function signOutNow\(\)[\s\S]{0,1500}?stopKeepAlive\(\);/);
   assert.match(appJs, /getCapacitorPlugin\('KsriKeepAlive'\)/);
   // NOTE: no assertion on .github/workflows/android.yml here — the
   // plugin manifest carries the permissions itself, and workflow
   // files are excluded from pushes, so an android.yml assertion
   // fails CI until the file is pasted by hand (that exact failure
   // killed the CI run on 2f9138a).
+});
+
+test('keep-alive: closed-app message + missed-call notifications (native chat watch, outcome watch, toggle mirror)', () => {
+  // The native call listener alone left two gaps while the app was
+  // closed: messages never notified, and a call that rang out
+  // unanswered vanished without a trace. The service now also
+  // watches `chats` for new messages and `calls` outcomes for
+  // missed calls — still no FCM, no Blaze, no server. The real
+  // harness cannot run native code, so this test pins the Kotlin
+  // statically (same style as the call-watch test above) and the
+  // JS mirror at runtime.
+  const pluginRoot = path.join(root, 'plugins', 'ksri-keep-alive');
+  const serviceKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KeepAliveService.kt'), 'utf8');
+  // Message watch: same query as the page's listenToMyChats
+  // (array-contains only — no orderBy, that combination needs a
+  // composite index this project does not have), same dedupe rule
+  // as maybeNotifyChatMessage (first snapshot is the baseline,
+  // later only a NEW lastMessageId from someone else notifies).
+  assert.match(serviceKt, /whereArrayContains\("participants", uid\)/);
+  assert.match(serviceKt, /getString\("lastMessageId"\)/);
+  assert.match(serviceKt, /getString\("lastMessageBy"\)/);
+  assert.match(serviceKt, /getString\("lastMessage"\)/);
+  assert.match(serviceKt, /lastSeenMsgByChat/);
+  assert.match(serviceKt, /chatsBaselineDone/);
+  assert.match(serviceKt, /startChatsListener/);
+  assert.match(serviceKt, /stopChatsListener/);
+  // Never my own messages, never while the app is in the
+  // foreground (the page owns that case), one tray row per chat.
+  assert.match(serviceKt, /if \(fromUid == uid\) continue/);
+  assert.match(serviceKt, /"ksri-messages"/);
+  assert.match(serviceKt, /CATEGORY_MESSAGE/);
+  assert.match(serviceKt, /MSG_NOTIF_ID_BASE/);
+  // Mute is local-only (chat.muted lives in the page's
+  // localStorage, never in the chat doc) — the service must not
+  // pretend to read it; a muted chat still notifies while closed.
+  assert.doesNotMatch(serviceKt, /getString\("muted"\)/);
+  assert.match(serviceKt, /Mute is NOT respected here/);
+  // Missed calls: the ringing listener only sees calls while they
+  // ring, so a second listener watches outcomes. 'connected' must
+  // be in the set, or an answered-then-ended call would look
+  // exactly like one never answered; a doc can arrive ADDED
+  // (ringing -> ended) or MODIFIED (connected -> ended).
+  assert.match(serviceKt, /whereIn\("status", listOf\("connected", "ended", "declined"\)\)/);
+  assert.match(serviceKt, /startCallOutcomeListener/);
+  assert.match(serviceKt, /stopCallOutcomeListener/);
+  assert.match(serviceKt, /ringingWhileBackgrounded/);
+  assert.match(serviceKt, /notifiedMissedCallIds/);
+  assert.match(serviceKt, /callOutcomeBaselineDone/);
+  assert.match(serviceKt, /DocumentChange\.Type\.ADDED/);
+  assert.match(serviceKt, /DocumentChange\.Type\.MODIFIED/);
+  assert.match(serviceKt, /"Missed call from \$name"/);
+  assert.match(serviceKt, /CATEGORY_MISSED_CALL/);
+  assert.match(serviceKt, /"ksri-missed-call"/);
+  // All three native listeners start from the auth listener and
+  // all three stop on sign-out / service destroy.
+  assert.match(serviceKt, /startCallsListener\(user\.uid\)/);
+  assert.match(serviceKt, /startChatsListener\(user\.uid\)/);
+  assert.match(serviceKt, /startCallOutcomeListener\(user\.uid\)/);
+  assert.match(serviceKt, /stopNativeListeners\(\)/);
+  // The two Settings toggles are mirrored into SharedPreferences
+  // (the service cannot read WebView localStorage) and honoured
+  // by the native notifications; defaults are on.
+  assert.match(serviceKt, /isNotifMessagesEnabled/);
+  assert.match(serviceKt, /setNotifMessagesEnabled/);
+  assert.match(serviceKt, /isNotifCallsEnabled/);
+  assert.match(serviceKt, /setNotifCallsEnabled/);
+  assert.match(serviceKt, /getBoolean\(PREF_NOTIF_MESSAGES, true\)/);
+  assert.match(serviceKt, /getBoolean\(PREF_NOTIF_CALLS, true\)/);
+  const pluginKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KsriKeepAlivePlugin.kt'), 'utf8');
+  assert.match(pluginKt, /fun setNotifMessages\(call: PluginCall\)/);
+  assert.match(pluginKt, /fun setNotifCalls\(call: PluginCall\)/);
+  assert.match(pluginKt, /setNotifMessagesEnabled\(context, call\.getBoolean\("enabled", true\) == true\)/);
+  assert.match(pluginKt, /setNotifCallsEnabled\(context, call\.getBoolean\("enabled", true\) == true\)/);
+  // JS mirror: the sync runs from both toggles, the master toggle
+  // and when the service starts; it guards per method so an older
+  // APK (no such methods) and the web (no bridge) never break.
+  assert.match(appJs, /function syncNotifPrefsToNative\(\)/);
+  assert.match(appJs, /p\.setNotifMessages\(\{ enabled: notifMessagesOn\(\) \}\)/);
+  assert.match(appJs, /p\.setNotifCalls\(\{ enabled: notifCallsOn\(\) \}\)/);
+  assert.match(appJs, /function toggleNotifMessages\(\)[\s\S]{0,400}?syncNotifPrefsToNative\(\);/);
+  assert.match(appJs, /function toggleNotifCalls\(\)[\s\S]{0,300}?syncNotifPrefsToNative\(\);/);
+  assert.match(appJs, /function toggleNotifications\(\)[\s\S]{0,300}?syncNotifPrefsToNative\(\);/);
+  assert.match(appJs, /keepAliveStarted = true; syncNotifPrefsToNative\(\);/);
+  assert.match(appJs, /syncNotifPrefsToNative: syncNotifPrefsToNative/);
 });
 
 test('notifications: permission asked when the app opens, not on first delivery', () => {
@@ -1410,6 +1498,11 @@ test('direct file transfer: firestore.rules has a transfers branch mirroring cal
   // ICE candidates under the transfer, same shape as calls.
   assert.match(rules, /inParentTransfer/);
   assert.match(rules, /transfers\/\$\(transferId\)/);
+  // Resume needs the receiver to write resumeFrom on its answer:
+  // the transfers update rule pins only from/to/chatId/fileSize and
+  // restricts no other field (no affectedKeys gate on this branch).
+  const transfersBlock = rules.slice(rules.indexOf('match /transfers/{transferId}'), rules.indexOf('match /groupCalls/{groupCallId}'));
+  assert.ok(!transfersBlock.includes('affectedKeys'), 'transfers update must not gate which fields change, or resumeFrom could not be written');
   // The calls branch is untouched by the addition.
   assert.match(rules, /match \/calls\/\{callId\}/);
 });
@@ -1450,6 +1543,10 @@ test('direct file transfer: firebase.js transfer signalling mirrors the calls AP
   assert.equal(added[0][1].fileSize, 3000000);
   assert.equal(added[0][1].status, 'offered');
   assert.equal(added[0][1].offer, null);
+  assert.equal(added[0][1].groupId, null);
+  // A group leg tags the transfer with the fan-out's group id.
+  await FB.createTransfer('u3', 'g1', { fileName: 'clip.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', groupId: 'grp_9' });
+  assert.equal(added[1][1].groupId, 'grp_9');
   // updateTransferOffer attaches the offer; answerTransfer answers + accepts.
   await FB.updateTransferOffer('tr_1', { type: 'offer', sdp: 'x' });
   assert.equal(updated[0][0], 'transfers/tr_1');
@@ -1457,11 +1554,16 @@ test('direct file transfer: firebase.js transfer signalling mirrors the calls AP
   await FB.answerTransfer('tr_1', { type: 'answer', sdp: 'y' });
   assert.equal(updated[1][1].status, 'accepted');
   assert.equal(updated[1][1].answer.type, 'answer');
+  assert.equal(updated[1][1].resumeFrom, undefined);
+  // A resumed answer carries the bytes already held — nothing else changes.
+  await FB.answerTransfer('tr_1', { type: 'answer', sdp: 'y' }, 1507328);
+  assert.equal(updated[2][1].status, 'accepted');
+  assert.equal(updated[2][1].resumeFrom, 1507328);
   // decline / end move the status only.
   await FB.declineTransfer('tr_1');
-  assert.equal(updated[2][1].status, 'declined');
+  assert.equal(updated[3][1].status, 'declined');
   await FB.endTransfer('tr_1', 'expired');
-  assert.equal(updated[3][1].status, 'expired');
+  assert.equal(updated[4][1].status, 'expired');
   // listenForIncomingTransfers queries to == me and status == offered.
   FB.listenForIncomingTransfers(() => {});
   const q = snapCbs[snapCbs.length - 1][0];
@@ -1470,22 +1572,32 @@ test('direct file transfer: firebase.js transfer signalling mirrors the calls AP
   assert.deepEqual(q.__query[2].__where, ['status', '==', 'offered']);
   // sendTransferCandidate labels the candidate with its sender.
   await FB.sendTransferCandidate('tr_1', { candidate: 'cand', toJSON: () => ({ candidate: 'cand' }) });
-  assert.equal(added[1][0], 'transfers/tr_1/candidates');
-  assert.equal(added[1][1].from, 'u1');
-  assert.deepEqual(added[1][1].candidate, { candidate: 'cand' });
+  assert.equal(added[2][0], 'transfers/tr_1/candidates');
+  assert.equal(added[2][1].from, 'u1');
+  assert.deepEqual(added[2][1].candidate, { candidate: 'cand' });
   // The chat message carries the transfer id + status.
   await FB.sendChatMessage('dm_u1_u2', 'big-video.mp4', {
     type: 'file', fileName: 'big-video.mp4', fileSize: 3000000,
     fileType: 'video/mp4', fileKind: 'video',
     p2pTransferId: 'tr_1', p2pStatus: 'sending'
   });
-  assert.equal(added[2][1].p2pTransferId, 'tr_1');
-  assert.equal(added[2][1].p2pStatus, 'sending');
+  assert.equal(added[3][1].p2pTransferId, 'tr_1');
+  assert.equal(added[3][1].p2pStatus, 'sending');
+  // A group message carries the fan-out's group id instead.
+  await FB.sendChatMessage('g1', 'group-video.mp4', {
+    type: 'file', fileName: 'group-video.mp4', fileSize: 1000000,
+    fileType: 'video/mp4', fileKind: 'video',
+    p2pGroupId: 'grp_9', p2pStatus: 'sending'
+  });
+  assert.equal(added[4][1].p2pGroupId, 'grp_9');
+  assert.equal(added[4][1].p2pStatus, 'sending');
+  assert.equal(added[4][1].p2pTransferId, undefined);
 });
 
 test('direct file transfer: data-channel protocol, routing, and rendering', () => {
-  // firebase.js: the transfer signalling API.
-  for (const fn of ['F.createTransfer = function (toUid, chatId, meta)', 'F.updateTransferOffer = function (transferId, offer)', 'F.answerTransfer = function (transferId, answer)', 'F.declineTransfer = function (transferId)', 'F.endTransfer = function (transferId, status)', 'F.listenToTransfer = function (transferId, cb)', 'F.listenForIncomingTransfers = function (cb)', 'F.sendTransferCandidate = function (transferId, candidate)', 'F.listenToTransferCandidates = function (transferId, cb)']) {
+  // firebase.js: the transfer signalling API (answer carries the
+  // optional resume offset for a re-send).
+  for (const fn of ['F.createTransfer = function (toUid, chatId, meta)', 'F.updateTransferOffer = function (transferId, offer)', 'F.answerTransfer = function (transferId, answer, resumeFrom)', 'F.declineTransfer = function (transferId)', 'F.endTransfer = function (transferId, status)', 'F.listenToTransfer = function (transferId, cb)', 'F.listenForIncomingTransfers = function (cb)', 'F.sendTransferCandidate = function (transferId, candidate)', 'F.listenToTransferCandidates = function (transferId, cb)']) {
     assert.ok(firebaseJs.includes(fn), 'firebase.js should contain ' + fn);
   }
   // app.js: 16 KB chunks, 1 MB backpressure, 'ksri-file' channel,
@@ -1494,18 +1606,46 @@ test('direct file transfer: data-channel protocol, routing, and rendering', () =
   assert.match(appJs, /var P2P_BUFFERED_MAX = 1024 \* 1024/);
   assert.match(appJs, /createDataChannel\('ksri-file'\)/);
   assert.match(appJs, /type: 'header', transferId/);
+  assert.match(appJs, /resumeFrom: t\.sentBytes/);
   assert.match(appJs, /type: 'done', transferId/);
   assert.match(appJs, /bufferedamountlow/);
   assert.match(appJs, /function transferOfferTimeoutMs\(\) \{[\s\S]*?60000/);
-  // Routing: big files go direct when the peer is online; offline,
-  // group, and local chats are refused plainly; Storage is dormant.
-  assert.match(appJs, /function sendBigFile\(chat, meta, file\)/);
-  assert.match(appJs, /startP2pFileSend\(chat, meta, file\)/);
+  // Routing: big files go direct when the peer is online; offline
+  // 1:1 peers and local chats are refused plainly; Storage is dormant.
+  // Groups fan out instead of refusing: one transfer per online
+  // member, one shared message, offline members named in a toast.
+  assert.match(appJs, /function sendBigFile\(chat, meta, file, viewOnce\)/);
+  assert.match(appJs, /startP2pFileSend\(chat, meta, file, viewOnce\)/);
+  assert.match(appJs, /function startP2pGroupSend\(chat, meta, file\)/);
+  assert.match(appJs, /function startP2pFileSendTo\(chat, meta, file, peerUid, peerName, groupId, viewOnce\)/);
   assert.match(appJs, /is offline — direct transfer needs them online/);
-  assert.match(appJs, /too large to send in a group — direct transfer works in 1:1 chats for now/);
+  assert.match(appJs, /is offline — they\\'ll miss this file/);
+  assert.match(appJs, /No one in this group is online/);
+  assert.ok(!appJs.includes('too large to send in a group'), 'groups no longer refuse big files');
   assert.match(appJs, /No answer — they may be offline/);
   assert.match(appJs, /They declined the file\./);
+  assert.match(appJs, /declined the file\./);
   assert.match(appJs, /DORMANT: the UI no\s+longer routes big files here/);
+  // Group fan-out: per-member state, the shared bubble, and a
+  // decline that leaves the other members alone.
+  assert.match(appJs, /var p2pGroupSends = \{\}/);
+  assert.match(appJs, /function stampGroupP2pProgress\(chat, groupId\)/);
+  assert.match(appJs, /function markGroupMemberDone\(t, status\)/);
+  assert.match(appJs, /Sending to ' \+ delivered \+ ' of ' \+ gs\.onlineCount/);
+  assert.match(appJs, /p2pGroupId: d\.p2pGroupId/);
+  assert.match(appJs, /p2pGroupLabel/);
+  // Resume: the receiver stashes a broken transfer (session only,
+  // capped by age and count) and reports the offset on its answer;
+  // the sender seeks there before chunking.
+  assert.match(appJs, /var p2pPartialReceives = \{\}/);
+  assert.match(appJs, /var P2P_PARTIAL_MAX_AGE_MS = 60 \* 60 \* 1000/);
+  assert.match(appJs, /function p2pPartialGet\(fromUid, fileName, fileSize\)/);
+  assert.match(appJs, /function p2pPartialPut\(fromUid, meta, chunks, receivedBytes\)/);
+  assert.match(appJs, /function p2pResumeFrom\(doc\)/);
+  assert.match(appJs, /answerTransfer\(transferId, answer, resumeFrom\)/);
+  assert.match(appJs, /doc\.resumeFrom/);
+  assert.match(appJs, /t\.sentBytes = doc\.resumeFrom/);
+  assert.match(appJs, /resumes from ' \+ Math\.round\(resumeFrom \/ doc\.fileSize \* 100\)/);
   // The picker no longer calls uploadBigFile for big files (one
   // occurrence left: the function definition itself).
   assert.equal((appJs.match(/uploadBigFile\(chat, meta, file\)/g) || []).length, 1);
@@ -1534,7 +1674,10 @@ test('direct file transfer: data-channel protocol, routing, and rendering', () =
   assert.match(fireDocs, /Direct \(P2P\) file transfer/);
   assert.match(fireDocs, /Both phones must be online at the same time/);
   assert.match(fireDocs, /No offline delivery/);
-  assert.match(fireDocs, /must be re-sent from the start/);
+  assert.match(fireDocs, /Groups fan out/);
+  assert.match(fireDocs, /resumes, it does not restart/);
+  assert.ok(!fireDocs.includes('must be re-sent from the start'), 'docs no longer claim a broken transfer restarts from zero');
+  assert.ok(!fireDocs.includes('Group chats cannot use it yet'), 'docs no longer claim groups cannot use direct transfer');
 });
 
 test('file attachments: picker accepts any file, auto-save toggle exists and defaults on', () => {
@@ -1549,6 +1692,59 @@ test('file attachments: picker accepts any file, auto-save toggle exists and def
   assert.match(appJs, /Documents\/Ksri/);
   assert.ok(appJs.includes('function maybeAutoSaveFile('), 'dedupe by message id');
   assert.match(appJs, /ksri_saved_files/);
+});
+
+test('view-once photos and videos: preview toggle, placeholder, one view, no persistence', () => {
+  // Sending: preview modal with the circled-1 toggle, threaded through
+  // the photo path, the inline file path and the P2P path.
+  for (const s of ['function openMediaPreview(', 'function toggleMediaPreviewViewOnce(', 'function sendMediaPreview(', 'function openVideoPreview(', 'viewonce-toggle', 'View once', 'function sendPhoto(chat, dataUrl, viewOnce)', 'function sendBigFile(chat, meta, file, viewOnce)', 'function startP2pFileSend(chat, meta, file, viewOnce)']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // Photos preview before sending; videos preview before sending.
+  assert.match(appJs, /openMediaPreview\(chat, 'image', dataUrl/);
+  assert.match(appJs, /openVideoPreview\(chat, meta, file\)/);
+  // Receiving + viewing: placeholder, one full-screen view, spent on close.
+  for (const s of ['function viewOnceHtml(', 'function openViewOnce(', 'function markViewOnceViewed(', 'Tap to view once', 'Viewed once']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // The sender's placeholder is composed ('View-once ' + kind + ' — sent').
+  assert.match(appJs, /' View-once ' \+ kind \+ ' — sent<\/div>'/);
+  assert.match(appJs, /viewOnceOpen/);
+  // The viewer closes through closeModal however it is dismissed.
+  assert.match(appJs, /if \(viewOnceOpen\) \{ var vo = viewOnceOpen; viewOnceOpen = null; markViewOnceViewed\(vo\.chatId, vo\.mid\); \}/);
+  // Enforcement: never auto-saved, never in localStorage, never in a backup.
+  assert.match(appJs, /function attachmentOf\(m\) \{\n  if \(!m \|\| m\.deleted\) return false;\n  \/\* View-once media is never auto-saved/);
+  assert.ok(appJs.includes('var viewOnceMedia = [];'), 'save() strips view-once media before serialising');
+  assert.match(appJs, /this\.viewOnce\) return undefined;/);
+  // …and never saved or forwarded by hand.
+  assert.match(appJs, /Save photo/);
+  assert.ok(appJs.includes("if (m.viewOnce) { closeModal(); toast('View-once photos can’t be saved'); return; }"), 'saveSharedPhoto refuses view-once');
+  assert.ok(appJs.includes("if (m.viewOnce) { closeModal(); toast('View-once videos can’t be saved'); return; }"), 'saveSharedFile refuses view-once');
+  assert.ok(appJs.includes("if (m.viewOnce) { closeModal(); toast('View-once media can’t be forwarded'); return; }"), 'forwardMessage refuses view-once');
+  // Routing rules: 1:1 only, view-once video needs the peer online.
+  assert.match(appJs, /View-once photos and videos work in 1:1 chats for now\./);
+  assert.match(appJs, /View-once video needs them online right now\./);
+  // P2P: the transfer doc + header carry the flag; receipt skips the durable copy.
+  assert.match(appJs, /meta: Object\.assign\(\{\}, meta, \{ viewOnce: !!viewOnce \}\)/);
+  assert.match(appJs, /viewOnce: !!t\.meta\.viewOnce \}\)\);/);
+  assert.match(appJs, /if \(t\.meta && t\.meta\.viewOnce\) \{\n    if \(window\.KsriFirebase\) window\.KsriFirebase\.endTransfer\(t\.transferId, 'done'\)/);
+  // Live listener carries the fields so both phones flip together.
+  assert.match(appJs, /viewOnce: !!d\.viewOnce, viewOnceState: d\.viewOnceState \|\| null/);
+  // firebase.js: the fields travel with the message; viewing deletes the media.
+  assert.match(firebaseJs, /if \(extra && extra\.viewOnce\) data\.viewOnce = true;/);
+  assert.match(firebaseJs, /if \(extra && extra\.viewOnceState\) data\.viewOnceState = extra\.viewOnceState;/);
+  assert.match(firebaseJs, /function \(chatId, msgId\) \{\n    var fs = F\._fns\.fs;\n    var patch = \{ viewOnceState: 'viewed' \};/);
+  assert.match(firebaseJs, /patch\.dataUrl = fs\.deleteField\(\);/);
+  assert.match(firebaseJs, /viewOnce: !!\(meta && meta\.viewOnce\),/);
+  // Icons + styles exist for the placeholder, toggle and viewer.
+  assert.match(indexHtml, /id="i-eye"/);
+  assert.match(indexHtml, /id="i-eye-off"/);
+  for (const s of ['.viewonce', '.viewonce-tap', '.viewonce-toggle', '.preview-media', '.modal-viewonce', '.viewonce-media']) {
+    assert.ok(css.includes(s), 'styles.css should contain ' + s);
+  }
+  // The doc says honestly that screenshot detection is not implemented.
+  const viewOnceDoc = fs.readFileSync(path.join(root, 'docs', 'VIEW_ONCE.md'), 'utf8');
+  assert.match(viewOnceDoc, /Screenshot detection is \*\*not\*\* implemented/);
 });
 
 test('getUserProfile: a stalled Firestore read times out instead of freezing sign-in', async () => {
@@ -3162,6 +3358,143 @@ test('hyperlinks in messages: URLs become tappable links, other schemes stay pla
   assert.match(css, /\.msg a\{color:inherit; text-decoration:underline/);
 });
 
+test('link previews: OG parsing, favicon fallback, cache, non-http skipped, failure degrades', async () => {
+  // Minimal DOMParser stand-in: parses <meta property/name content>
+  // pairs and <title> out of the fetched HTML with regexes.
+  function FakeDOMParser() {}
+  FakeDOMParser.prototype.parseFromString = function (html) {
+    const metas = {};
+    let tag;
+    const tagRe = /<meta\s+[^>]*>/gi;
+    while ((tag = tagRe.exec(html))) {
+      const key = (tag[0].match(/(?:property|name)="([^"]+)"/) || [])[1];
+      const content = (tag[0].match(/content="([^"]*)"/) || [])[1];
+      if (key && content !== undefined) metas[key] = content;
+    }
+    const title = (html.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '';
+    return {
+      title,
+      querySelector: (sel) => {
+        const prop = (sel.match(/meta\[(?:property|name)="([^"]+)"/) || [])[1];
+        if (!prop || !(prop in metas)) return null;
+        return { getAttribute: (n) => (n === 'content' ? metas[prop] : null) };
+      }
+    };
+  };
+  const ogHtml = '<html><head><title>Fallback Title</title>' +
+    '<meta property="og:title" content="Example Guide">' +
+    '<meta property="og:description" content="A fine guide.">' +
+    '<meta property="og:image" content="https://example.com/og.jpg">' +
+    '</head><body>x</body></html>';
+  const ctx = loadAppVm();
+  ctx.URL = URL;
+  ctx.DOMParser = FakeDOMParser;
+  let fetches = 0;
+  ctx.fetch = () => { fetches++; return Promise.resolve({ ok: true, text: () => Promise.resolve(ogHtml) }); };
+  const p = await ctx.linkPreviewFor('https://example.com/guide');
+  assert.equal(p.title, 'Example Guide');
+  assert.equal(p.description, 'A fine guide.');
+  assert.equal(p.image, 'https://example.com/og.jpg');
+  assert.equal(p.host, 'example.com');
+  assert.equal(p.fetched, true);
+  assert.equal(fetches, 1);
+  // Cache: the second call for the same URL does not re-fetch.
+  const p2 = await ctx.linkPreviewFor('https://example.com/guide');
+  assert.equal(p2, p);
+  assert.equal(fetches, 1);
+  // A different URL is a different cache entry.
+  await ctx.linkPreviewFor('https://example.com/other');
+  assert.equal(fetches, 2);
+  // Non-http(s) URLs are never fetched.
+  assert.equal(await ctx.linkPreviewFor('javascript:alert(1)'), null);
+  assert.equal(await ctx.linkPreviewFor('data:text/html,<b>x</b>'), null);
+  assert.equal(fetches, 2);
+  // Favicon fallback URL: Google's free service, no key.
+  assert.equal(ctx.linkPreviewFaviconUrl('example.com'), 'https://www.google.com/s2/favicons?domain=example.com&sz=64');
+  // A blocked fetch (CORS) degrades to the fallback card, never throws.
+  const ctx2 = loadAppVm();
+  ctx2.DOMParser = FakeDOMParser;
+  let blocked = 0;
+  ctx2.fetch = () => { blocked++; return Promise.reject(new Error('CORS blocked')); };
+  const fb = await ctx2.linkPreviewFor('https://blocked.example.com/page');
+  assert.equal(fb.fetched, false);
+  assert.equal(fb.title, 'https://blocked.example.com/page');
+  assert.equal(fb.host, 'blocked.example.com');
+  assert.equal(fb.favicon, 'https://www.google.com/s2/favicons?domain=blocked.example.com&sz=64');
+  assert.equal(fb.image, null);
+  assert.equal(blocked, 1);
+  // The failed fetch is cached too: no second fetch on re-render.
+  assert.equal(await ctx2.linkPreviewFor('https://blocked.example.com/page'), fb);
+  assert.equal(blocked, 1);
+  // No fetch at all (offline WebView) also degrades, without throwing.
+  const ctx3 = loadAppVm();
+  const off = await ctx3.linkPreviewFor('https://example.com/offline');
+  assert.equal(off.fetched, false);
+  assert.equal(off.title, 'https://example.com/offline');
+  // OG parsing: <title> fills in when og:title is missing, the URL
+  // when neither exists; a relative og:image resolves against the page.
+  const ctx4 = loadAppVm();
+  ctx4.URL = URL;
+  ctx4.DOMParser = FakeDOMParser;
+  ctx4.fetch = () => Promise.resolve({ ok: true, text: () => Promise.resolve('<html><head><title>Plain Page</title><meta property="og:image" content="/img/og.jpg"></head></html>') });
+  const p4 = await ctx4.linkPreviewFor('https://example.com/plain');
+  assert.equal(p4.title, 'Plain Page');
+  assert.equal(p4.image, 'https://example.com/img/og.jpg');
+  // og:image validation: only https survives.
+  assert.equal(ctx.safePreviewImage('https://cdn.example.com/og.jpg', 'https://example.com/p'), 'https://cdn.example.com/og.jpg');
+  assert.equal(ctx.safePreviewImage('http://example.com/og.jpg', 'https://example.com/p'), null);
+  assert.equal(ctx.safePreviewImage('javascript:alert(1)', 'https://example.com/p'), null);
+  assert.equal(ctx.safePreviewImage('data:image/png;base64,AAAA', 'https://example.com/p'), null);
+  assert.equal(ctx.safePreviewImage('', 'https://example.com/p'), null);
+  // First URL only, with the same trailing-punctuation rule as linkify.
+  assert.equal(ctx.firstUrlInText('see https://example.com/page. next'), 'https://example.com/page');
+  assert.equal(ctx.firstUrlInText('see www.test.org/x and https://second.example.com'), 'https://www.test.org/x');
+  assert.equal(ctx.firstUrlInText('no link here'), null);
+  assert.equal(ctx.firstUrlInText('run javascript:alert(1)'), null);
+  // Card CSS exists (title one line, domain + favicon row, thumbnail).
+  assert.match(css, /\.msg a\.link-preview\{display:flex/);
+  assert.match(css, /\.link-preview-title\{display:block/);
+  assert.match(css, /\.link-preview-domain\{display:flex/);
+  assert.match(css, /\.link-preview-thumb\{width:56px/);
+});
+
+test('link previews: messageHtml renders the card; the link stays tappable', () => {
+  const ctx = loadAppVm();
+  const chat = { isGroup: false, messages: [] };
+  const base = { id: 'm1', from: 'u2', time: Date.now(), reactions: {} };
+  // No fetch in this VM, so the card is the fallback: favicon +
+  // domain + the URL itself as the title — and it still renders.
+  const html = ctx.messageHtml(chat, Object.assign({}, base, { text: 'docs at https://example.com/guide' }));
+  assert.match(html, /link-preview/);
+  assert.match(html, /s2\/favicons\?domain=example\.com/);
+  assert.match(html, /example\.com/);
+  assert.match(html, /https:\/\/example\.com\/guide/);
+  // The link itself is untouched: still a tappable msg-link.
+  assert.match(html, /<a class="msg-link" href="https:\/\/example\.com\/guide"/);
+  assert.match(html, /openExternalLink\(this\.href,event\)/);
+  // No URL → no card.
+  const plain = ctx.messageHtml(chat, Object.assign({}, base, { text: 'hello there' }));
+  assert.doesNotMatch(plain, /link-preview/);
+  // www. URLs get a card too.
+  const wwwHtml = ctx.messageHtml(chat, Object.assign({}, base, { text: 'see www.test.org/x' }));
+  assert.match(wwwHtml, /link-preview/);
+  assert.match(wwwHtml, /domain=www\.test\.org/);
+  // javascript: never gets a card.
+  const evil = ctx.messageHtml(chat, Object.assign({}, base, { text: 'run javascript:alert(1)' }));
+  assert.doesNotMatch(evil, /link-preview/);
+  // Parsed preview text is escaped — a hostile title can never
+  // inject markup through the card.
+  ctx.linkPreviewCache['https://evil.example.com/x'] = {
+    url: 'https://evil.example.com/x', host: 'evil.example.com',
+    title: '<script>alert(1)</script>', description: 'a & b', image: null,
+    favicon: ctx.linkPreviewFaviconUrl('evil.example.com'), fetched: true
+  };
+  const card = ctx.linkPreviewCardHtml('see https://evil.example.com/x');
+  assert.doesNotMatch(card, /<script>/);
+  assert.match(card, /&lt;script&gt;/);
+  assert.match(card, /a &amp; b/);
+});
+
 test('opening a link: system browser when the plugin exists, copy modal otherwise', () => {
   // @capacitor/browser is the opener — it ships via npm ci + cap sync.
   assert.ok(pkg.dependencies['@capacitor/browser'], '@capacitor/browser should be a dependency');
@@ -3317,4 +3650,191 @@ test('my status: tapping My status views your posted status, not just the compos
   ctx.renderStatus();
   assert.equal(ctx.state.statuses.some(function (s) { return s.id === 'old-vm'; }), false);
   assert.equal(ctx.state.statuses.some(function (s) { return s.id === 'mine-vm'; }), true);
+});
+
+test('live location sharing: durations, permission path, map bubble, rules', () => {
+  // Entry point + durations in the chat ⋮ menu.
+  assert.match(appJs, /Share live location/);
+  assert.match(appJs, /function openLiveLocationPicker\(chatId\) \{/);
+  for (const d of ['15 minutes', '1 hour', '8 hours']) assert.ok(appJs.includes(d), 'picker should offer ' + d);
+  assert.match(appJs, /LIVE_LOCATION_DURATIONS = \[/);
+  assert.match(appJs, /15 \* 60000/);
+  assert.match(appJs, /8 \* 3600000/);
+  // Permission: asked plainly first, a denial toasts the exact fix.
+  assert.match(appJs, /getCurrentPosition/);
+  assert.match(appJs, /LOCATION_DENIED_MESSAGE = 'Location permission is off/);
+  assert.match(appJs, /err\.code === 1/);
+  assert.match(appJs, /Settings → Apps → Ksri → Permissions → Location/);
+  // Sender: watchPosition with a ~10 s / 25 m throttle, clean stop.
+  assert.match(appJs, /watchPosition\(onLiveLocationPosition/);
+  assert.match(appJs, /LIVE_LOCATION_WRITE_MS = 10000/);
+  assert.match(appJs, /LIVE_LOCATION_MIN_MOVE_M = 25/);
+  assert.match(appJs, /clearWatch\(share\.watchId\)/);
+  assert.match(appJs, /function stopLiveLocation\(silent, expired\) \{/);
+  // Logout stops the share while still signed in. logout() delegates
+  // to signOutNow() (app-lock extraction), so the stop lives there.
+  assert.match(appJs, /function signOutNow\(\)[\s\S]{0,1500}stopLiveLocation\(true\)/);
+  assert.match(appJs, /function logout\(\)[\s\S]{0,200}?signOutNow/);
+  // Receiver: listener + bubble + free map + external open + expiry.
+  for (const s of ['startLiveLocationsListener', 'listenToLiveLocations', 'liveLocationHtml', 'live-loc-map', 'Live until', 'Live location ended', 'liveLocationUntil', 'liveLocationUid', 'staticmap.openstreetmap.de', 'openstreetmap.org']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // Expiry is enforced, not just promised: never read past expiresAt.
+  assert.match(appJs, /d\.expiresAt > Date\.now\(\)/);
+  assert.match(appJs, /expiresAt <= Date\.now\(\)/);
+  assert.match(appJs, /stopLiveLocation\(false, true\)/);
+  // Firebase adapter: the liveLocations collection + message fields.
+  for (const s of ['startLiveLocation', 'updateLiveLocation', 'stopLiveLocation', 'listenToLiveLocations', 'liveLocations', 'liveLocationUid', 'liveLocationUntil', "data.type === 'live-location'"]) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  assert.match(firebaseJs, /📍 Live location/);
+  // Rules: owner-only writes, participants-only reads, numeric coords.
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  assert.match(rules, /match \/liveLocations\/\{locId\} \{/);
+  assert.match(rules, /request\.resource\.data\.lat is number/);
+  assert.match(rules, /request\.resource\.data\.lng is number/);
+  assert.match(rules, /request\.resource\.data\.expiresAt is number/);
+  assert.match(rules, /request\.auth\.uid == request\.resource\.data\.userId/);
+  assert.match(rules, /request\.auth\.uid == resource\.data\.userId/);
+  // CSS + icon.
+  assert.match(css, /\.live-loc-map\{/);
+  assert.match(css, /\.live-loc-fallback\{/);
+  assert.ok(indexHtml.includes('<symbol id="i-pin"'), 'sprite has the pin icon');
+
+  // Drive the pure helpers in the VM.
+  const ctx = loadAppVm();
+  assert.equal(ctx.liveLocationDistanceM(17.385, 78.4867, 17.385, 78.4867), 0);
+  const moved = ctx.liveLocationDistanceM(17.385, 78.4867, 17.388, 78.4867);
+  assert.ok(moved > 300 && moved < 400, '0.003 deg latitude is ~333 m, got ' + moved);
+  const mapUrl = ctx.liveLocationStaticMapUrl(17.385, 78.4867);
+  assert.ok(mapUrl.indexOf('staticmap.openstreetmap.de') !== -1);
+  assert.ok(mapUrl.indexOf('17.38500,78.48670') !== -1);
+  assert.ok(mapUrl.indexOf('red-pushpin') !== -1);
+  const osmUrl = ctx.liveLocationOsmUrl(17.385, 78.4867);
+  assert.ok(osmUrl.indexOf('openstreetmap.org') !== -1);
+  assert.ok(osmUrl.indexOf('mlat=17.38500') !== -1);
+  // The bubble renders a live map while sharing, and ends after expiry.
+  const until = Date.now() + 60000;
+  ctx.liveLocationsByUid = { u2: { userId: 'u2', lat: 17.385, lng: 78.4867, expiresAt: until } };
+  const liveHtml = ctx.liveLocationHtml({ id: 'dm' }, { from: 'Friend', senderId: 'u2', liveLocationUid: 'u2', liveLocationUntil: until });
+  assert.ok(liveHtml.indexOf('live-loc-map') !== -1);
+  assert.ok(liveHtml.indexOf('Live until') !== -1);
+  assert.ok(liveHtml.indexOf('openExternalLink') !== -1);
+  ctx.liveLocationsByUid = {};
+  const endedHtml = ctx.liveLocationHtml({ id: 'dm' }, { from: 'Friend', senderId: 'u2', liveLocationUid: 'u2', liveLocationUntil: until });
+  assert.ok(endedHtml.indexOf('Live location ended') !== -1);
+  assert.ok(endedHtml.indexOf('live-loc-map') === -1);
+});
+
+test('app lock: PIN + fingerprint, grace re-lock, forgot-PIN sign-out', () => {
+  // Free biometrics plugin: Capgo native-biometric v8 (Capacitor 8
+  // peer, Android BiometricPrompt), pinned to the 8.x line because
+  // v9 needs Capacitor 9.
+  assert.equal(pkg.dependencies['@capgo/capacitor-native-biometric'], '^8.9.3');
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.ok(lock.packages['node_modules/@capgo/capacitor-native-biometric'], 'lockfile should carry the biometric plugin');
+  // Wiring: lock state, PIN setup, biometric gate, grace, overlay.
+  for (const s of ['APP_LOCK_GRACE_MS = 30000', 'appLockEnabled', 'appLockBiometricOn', 'appLockNeedsUnlock', 'showAppLock', 'checkAppLockPin', 'unlockAppLock', 'lockAppNow', 'appLockWentBackground', 'appLockCameForeground', 'setupAppStateListener', 'openAppLockSetup', 'saveAppLockPin', 'toggleAppLock', 'toggleAppLockBiometric', 'forgotAppLockPin', 'clearAppLockSettings', 'signOutNow', 'getNativeBiometricPlugin', 'biometricAvailable', 'tryBiometricUnlock', 'KSRI_APP_LOCK_GRACE_MS']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // The plugin is reached through the same getCapacitorPlugin seam as
+  // every other native plugin — no bundler, no import.
+  assert.match(appJs, /getCapacitorPlugin\('NativeBiometric'\)/);
+  assert.match(appJs, /isAvailable\(\{ useFallback: false \}\)/);
+  assert.match(appJs, /verifyIdentity\(\{ reason: 'Unlock Ksri'/);
+  // PIN is required before biometrics can be switched on — never a
+  // biometrics-only setup that could lock the user out.
+  assert.match(appJs, /function toggleAppLockBiometric\(\)[\s\S]{0,400}?Set an App Lock PIN first/);
+  // Single entry funnel: every sign-in path ends in enterApp, and
+  // enterApp raises the lock before any content is shown.
+  assert.match(appJs, /if \(appLockNeedsUnlock\(\)\) showAppLock\(\);/);
+  // Background return: the App plugin's appStateChange plus the
+  // visibilitychange fallback both feed the grace clock.
+  assert.match(appJs, /addListener\('appStateChange'/);
+  assert.match(appJs, /appLockWentBackground\(\);/);
+  assert.match(appJs, /appLockCameForeground\(\);/);
+  // Forgot PIN signs out through the shared sign-out, which clears
+  // the lock settings so a fresh sign-in starts unlocked.
+  assert.match(appJs, /function forgotAppLockPin\(\)[\s\S]{0,400}?signOutNow\(\);/);
+  assert.match(appJs, /function signOutNow\(\)[\s\S]{0,400}?clearAppLockSettings\(\);/);
+  // Back is inert while the lock is up.
+  assert.match(appJs, /function handleBackButton\(\)[\s\S]{0,200}?if \(appLockIsShowing\(\)\) return;/);
+  // Settings rows: App Lock toggle, fingerprint row only once a PIN exists.
+  assert.match(appJs, /App Lock', appLockEnabled\(\)/);
+  assert.match(appJs, /toggleAppLockBiometric\(\)/);
+  // Overlay element + opaque top-most styling (above modal 50, call
+  // screen 60, toast 99).
+  assert.match(indexHtml, /<div id="app-lock" class="app-lock hidden"><\/div>/);
+  assert.match(css, /\.app-lock\{[^}]*z-index:200/);
+  assert.match(css, /\.app-lock\{[^}]*background:var\(--bg\)/);
+  // Lock state lives in settings with the rest of the settings, and
+  // the seed carries it off by default.
+  assert.match(appJs, /appLockEnabled: false/);
+  assert.match(appJs, /appLockPin: null/);
+  assert.match(appJs, /appLockBiometric: false/);
+});
+
+test('real status sync: Firestore API, rules, visibility, expiry', () => {
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  // firebase.js API mirrors the existing listeners (listenToMyChats /
+  // listenToUserProfile style): post, live listen, delete.
+  for (const s of ['F.postStatus = function', 'F.listenToStatuses = function', 'F.deleteStatus = function']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  assert.match(firebaseJs, /collection\(F\._db, 'statuses'\)/);
+  assert.match(firebaseJs, /where\('userId', 'in'/);
+  assert.match(firebaseJs, /expiresAt: fs\.Timestamp\.fromMillis\(Date\.now\(\) \+ STATUS_TTL_MS\)/);
+  assert.match(firebaseJs, /statusVisibility !== undefined/);
+  // The `in` query caps at 30 values, so a long contact list chunks.
+  assert.match(firebaseJs, /i \+= 30/);
+  // No Storage anywhere in the status path (blocked on the free plan).
+  assert.doesNotMatch(firebaseJs, /postStatus[\s\S]*?uploadBytes/);
+  // Rules live right after the `calls` block: only the owner writes,
+  // reads follow the owner's visibility, expired docs never read,
+  // and statuses are immutable (delete to remove).
+  assert.ok(rules.indexOf('match /statuses/{statusId}') > rules.indexOf('match /calls/{callId}'), 'statuses block should follow the calls block');
+  assert.match(rules, /match \/statuses\/\{statusId\}/);
+  assert.match(rules, /statusVisibility/);
+  assert.match(rules, /resource\.data\.expiresAt > request\.time/);
+  assert.match(rules, /ownerVisibility\(\) == 'My contacts' && isDmContact\(resource\.data\.userId\)/);
+  assert.match(rules, /function dmChatId\(a, b\)/);
+  assert.match(rules, /allow update: if false;/);
+  assert.match(rules, /allow delete: if isMe\(resource\.data\.userId\);/);
+  assert.match(rules, /request\.resource\.data\.expiresAt <= request\.time \+ duration\.value\(25, 'h'\)/);
+  assert.match(rules, /request\.resource\.data\.dataUrl\.size\(\) < 300000/);
+  // app.js: visibility helper (photo-privacy pattern), live sync,
+  // privacy setting in the Privacy modal, delete affordance.
+  for (const s of ['function canSeeStatus', 'function startRealStatuses', 'function stopRealStatuses', 'function deleteMyStatus', 'function refreshRealStatuses', 'privacy-status', 'statusVisibility', 'listenToStatuses', 'postStatus', 'deleteStatus']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(appJs, /startRealStatuses\(\);\n    startIncomingCallListener/);
+  // signOutNow stops the status listener next to the chat listener
+  // (f7's extraction re-indented the block, so match any indent).
+  assert.match(appJs, /stopRealStatuses\(\);\n\s+stopRealMessages/);
+  // Posting in real mode goes to Firestore (no local duplicate);
+  // the photo goes through the same 200 KB compressor as avatars.
+  assert.match(appJs, /window\.KsriFirebase\.postStatus\(text \|\| '', dataUrl \|\| null\)/);
+  assert.match(appJs, /compressAvatarDataUrl\(String\(r\.result\)/);
+
+  // Drive the visibility rule in the VM: no profile yet means
+  // Everyone; Nobody hides; My contacts needs a real 1:1 DM.
+  const ctx = loadAppVm();
+  assert.equal(ctx.canSeeStatus('u2', null), true);
+  assert.equal(ctx.canSeeStatus('u2', { statusVisibility: 'Nobody' }), false);
+  assert.equal(ctx.canSeeStatus('u2', { statusVisibility: 'Everyone' }), true);
+  assert.equal(ctx.canSeeStatus('u2', {}), true);
+  assert.equal(ctx.canSeeStatus('u2', { statusVisibility: 'My contacts' }), false);
+  ctx.state.chats.push({ id: 'dm-x', name: 'Friend', color: '#29B6F6', real: true, isGroup: false, otherUid: 'u2', messages: [], unread: 0 });
+  assert.equal(ctx.canSeeStatus('u2', { statusVisibility: 'My contacts' }), true);
+  assert.equal(ctx.canSeeStatus('u3', { statusVisibility: 'My contacts' }), false);
+  // Your own status in the viewer offers Delete (wired to
+  // deleteMyStatus); a peer's does not.
+  ctx.state.statuses.unshift({ id: 'mine-del', user: 'You', color: '#BC6C4A', text: 'DEL-ME', image: null, time: Date.now(), viewed: false, mine: true });
+  ctx.viewStatus('mine-del');
+  var viewerHtml = ctx.document.getElementById('status-viewer').innerHTML;
+  assert.ok(viewerHtml.indexOf('Delete status') !== -1);
+  assert.ok(viewerHtml.indexOf("deleteMyStatus('mine-del')") !== -1);
+  ctx.deleteMyStatus('mine-del');
+  assert.equal(ctx.state.statuses.some(function (s) { return s.id === 'mine-del'; }), false);
+  assert.ok(ctx.document.getElementById('status-viewer').classList.contains('hidden'));
 });
