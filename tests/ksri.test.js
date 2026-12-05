@@ -3665,6 +3665,24 @@ test('live location sharing: durations, permission path, map bubble, rules', () 
   assert.match(appJs, /LOCATION_DENIED_MESSAGE = 'Location permission is off/);
   assert.match(appJs, /err\.code === 1/);
   assert.match(appJs, /Settings → Apps → Ksri → Permissions → Location/);
+  // Native path: the Geolocation plugin (its runtime permission prompt)
+  // with the web navigator.geolocation fallback kept for web/preview.
+  assert.ok(pkg.dependencies['@capacitor/geolocation'], 'package.json should depend on @capacitor/geolocation');
+  assert.match(appJs, /function getGeolocationPlugin\(\) \{/);
+  assert.match(appJs, /getCapacitorPlugin\('Geolocation'\)/);
+  assert.match(appJs, /checkPermissions\(\)/);
+  assert.match(appJs, /requestPermissions\(\)/);
+  assert.match(appJs, /geoPlugin\.watchPosition\(\{/);
+  assert.match(appJs, /clearWatch\(\{ id: share\.watchId \}\)/);
+  assert.match(appJs, /navigator\.geolocation\.watchPosition\(onLiveLocationPosition/);
+  // The plugin does NOT declare the permissions itself (its README says
+  // the app must) — without them Ksri never appears in Settings →
+  // Location at all. They ride in the keep-alive plugin manifest, whose
+  // merge into the app manifest is already proven by the foreground
+  // service declarations — no workflow change needed.
+  const kaManifest = fs.readFileSync(path.join(root, 'plugins', 'ksri-keep-alive', 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(kaManifest, /android\.permission\.ACCESS_FINE_LOCATION/);
+  assert.match(kaManifest, /android\.permission\.ACCESS_COARSE_LOCATION/);
   // Sender: watchPosition with a ~10 s / 25 m throttle, clean stop.
   assert.match(appJs, /watchPosition\(onLiveLocationPosition/);
   assert.match(appJs, /LIVE_LOCATION_WRITE_MS = 10000/);

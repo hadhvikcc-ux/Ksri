@@ -2576,8 +2576,19 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.currentChatId = 'dm_u1_u2';
 
   // ---- Live location sharing ----
-  // Fake geolocation: permission granted, fixed position; watchPosition
-  // holds the callback so the test can drive movement.
+  // Fake Geolocation plugin (native path — the one the installed app
+  // uses): permission granted, fixed position; watchPosition holds
+  // the callback so the test can drive movement. The navigator fake
+  // below stays for the web-fallback checks.
+  let geoWatchCb = null;
+  const fakeGeo = {
+    checkPermissions: () => Promise.resolve({ location: 'granted', coarseLocation: 'granted' }),
+    requestPermissions: () => Promise.resolve({ location: 'granted', coarseLocation: 'granted' }),
+    getCurrentPosition: () => Promise.resolve({ coords: { latitude: 17.385, longitude: 78.4867, accuracy: 12 }, timestamp: Date.now() }),
+    watchPosition: (opts, cb) => { geoWatchCb = cb; return Promise.resolve('watch-1'); },
+    clearWatch: (opts) => { calls.push(['clearWatch', opts && opts.id]); return Promise.resolve(); }
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { Geolocation: fakeGeo } };
   let watchCb = null;
   ctx.navigator.geolocation = {
     getCurrentPosition: (ok, err) => { ok({ coords: { latitude: 17.385, longitude: 78.4867, accuracy: 12 } }); },
@@ -2611,16 +2622,16 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('map tap opens OpenStreetMap externally', (els['messages'].innerHTML || '').indexOf('openstreetmap.org') !== -1 && (els['messages'].innerHTML || '').indexOf('openExternalLink') !== -1);
   // Movement: a small move inside 10 s writes nothing; a 25 m+ move writes.
   const locUpdatesBefore = calls.filter((c) => c[0] === 'updateLiveLocation').length;
-  watchCb({ coords: { latitude: 17.3851, longitude: 78.4867, accuracy: 12 } });
+  geoWatchCb({ coords: { latitude: 17.3851, longitude: 78.4867, accuracy: 12 } });
   await sleep(10);
   check('tiny move inside the throttle writes nothing', calls.filter((c) => c[0] === 'updateLiveLocation').length === locUpdatesBefore);
-  watchCb({ coords: { latitude: 17.388, longitude: 78.4867, accuracy: 12 } });
+  geoWatchCb({ coords: { latitude: 17.388, longitude: 78.4867, accuracy: 12 } });
   await sleep(10);
   check('significant move updates the location doc', calls.some((c) => c[0] === 'updateLiveLocation' && c[1] === 'dm_u1_u2' && c[2] === 17.388));
-  // Stop: watch cleared, doc deleted, bubble ends.
+  // Stop: watch cleared via the plugin, doc deleted, bubble ends.
   ctx.stopLiveLocation();
   await sleep(10);
-  check('stop clears the position watch', calls.some((c) => c[0] === 'clearWatch' && c[1] === 7));
+  check('stop clears the position watch', calls.some((c) => c[0] === 'clearWatch' && c[1] === 'watch-1'));
   check('stop deletes the live location doc', calls.some((c) => c[0] === 'stopLiveLocation' && c[1] === 'dm_u1_u2'));
   check('stop ends the share', !ctx.liveLocationActive);
   ctx._liveLocCb([]);
@@ -2632,13 +2643,27 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('expiry deletes the live location doc', calls.filter((c) => c[0] === 'stopLiveLocation' && c[1] === 'dm_u1_u2').length >= 2);
   check('expiry ends the share', !ctx.liveLocationActive);
   check('expiry tells the sender plainly', (els['toast'].textContent || '').indexOf('Live location sharing ended') !== -1);
-  // Permission denied: exact guidance, no silent failure, no share.
+  // Permission denied (plugin path): exact guidance, no silent failure, no share.
   const startsBeforeDeny = calls.filter((c) => c[0] === 'startLiveLocation').length;
-  ctx.navigator.geolocation.getCurrentPosition = (ok, err) => { err({ code: 1 }); };
+  fakeGeo.checkPermissions = () => Promise.resolve({ location: 'denied', coarseLocation: 'denied' });
+  fakeGeo.requestPermissions = () => Promise.resolve({ location: 'denied', coarseLocation: 'denied' });
   ctx.requestLiveLocation('dm_u1_u2', 15 * 60000);
   await sleep(10);
   check('denied permission toasts the exact fix', (els['toast'].textContent || '').indexOf('Location permission is off') !== -1 && (els['toast'].textContent || '').indexOf('Settings') !== -1);
   check('denied permission starts no share', !ctx.liveLocationActive && calls.filter((c) => c[0] === 'startLiveLocation').length === startsBeforeDeny);
+  fakeGeo.checkPermissions = () => Promise.resolve({ location: 'granted', coarseLocation: 'granted' });
+  fakeGeo.requestPermissions = () => Promise.resolve({ location: 'granted', coarseLocation: 'granted' });
+  // Web fallback: with no plugin the navigator path still shares.
+  delete ctx.Capacitor.Plugins.Geolocation;
+  const startsBeforeFallback = calls.filter((c) => c[0] === 'startLiveLocation').length;
+  ctx.requestLiveLocation('dm_u1_u2', 15 * 60000);
+  await sleep(10);
+  check('no plugin falls back to navigator geolocation', calls.filter((c) => c[0] === 'startLiveLocation').length === startsBeforeFallback + 1 && !!ctx.liveLocationActive);
+  check('fallback watch uses the navigator watch id', ctx.liveLocationActive.watchId === 7);
+  ctx.stopLiveLocation();
+  await sleep(10);
+  check('fallback stop clears the navigator watch', calls.some((c) => c[0] === 'clearWatch' && c[1] === 7));
+  ctx.Capacitor.Plugins.Geolocation = fakeGeo;
 
   // ---- APP LOCK (PIN + fingerprint) ----
   // Setup flow: a PIN must be set and confirmed before the lock turns on.

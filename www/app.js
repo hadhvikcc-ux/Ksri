@@ -2589,6 +2589,15 @@ function getNativeBiometricPlugin() {
   if (p) nativeBiometricPluginCache = p;
   return p;
 }
+function getGeolocationPlugin() {
+  /* The @capacitor/geolocation plugin: its native side requests the
+     runtime permission properly, and the keep-alive plugin manifest
+     declares ACCESS_COARSE_LOCATION + ACCESS_FINE_LOCATION (the
+     Geolocation plugin does NOT declare them itself — without them
+     Ksri never appears in Settings → Location). Null on web/preview,
+     where callers fall back to navigator.geolocation. */
+  return getCapacitorPlugin('Geolocation');
+}
 function biometricAvailable() {
   /* Async: the native check needs the plugin. Resolves false on web,
      on a phone with no biometrics enrolled, or on any error — the
@@ -7900,9 +7909,31 @@ function requestLiveLocation(chatId, durationMs) {
     toast('Live location needs a real chat — sign in to share it live.');
     return;
   }
+  var plugin = getGeolocationPlugin();
+  if (plugin && plugin.getCurrentPosition) {
+    /* Native path: check the permission first so a denial toasts the
+       exact fix instead of failing silently. */
+    var ensurePerm = (plugin.checkPermissions ? plugin.checkPermissions() : Promise.resolve({ location: 'prompt' })).then(function (st) {
+      if (st && (st.location === 'granted' || st.coarseLocation === 'granted')) return true;
+      if (!plugin.requestPermissions) return false;
+      return plugin.requestPermissions().then(function (st2) {
+        return !!(st2 && (st2.location === 'granted' || st2.coarseLocation === 'granted'));
+      });
+    }).catch(function () { return false; });
+    ensurePerm.then(function (ok) {
+      if (!ok) { toast(LOCATION_DENIED_MESSAGE); return; }
+      plugin.getCurrentPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }).then(function (pos) {
+        beginLiveLocation(chatId, pos, durationMs);
+      }).catch(function (err) {
+        if (err && /denied|permission/i.test(err.message || '')) toast(LOCATION_DENIED_MESSAGE);
+        else toast('Could not get your location — check GPS is on and try again.');
+      });
+    });
+    return;
+  }
   if (!navigator.geolocation) { toast('Location is not available on this device.'); return; }
-  /* Ask permission plainly first: getCurrentPosition is the prompt.
-     A denial toasts the exact fix instead of failing silently. */
+  /* Web fallback: getCurrentPosition is the prompt. A denial toasts
+     the exact fix instead of failing silently. */
   navigator.geolocation.getCurrentPosition(function (pos) {
     beginLiveLocation(chatId, pos, durationMs);
   }, function (err) {
@@ -7935,8 +7966,18 @@ function beginLiveLocation(chatId, pos, durationMs) {
       type: 'live-location', liveLocationUid: myUid(), liveLocationUntil: expiresAt
     }).catch(function () { /* best effort — the location doc is the share */ });
     /* Keep the position fresh: watchPosition fires on movement; the
-       handler throttles writes to ~10 s (or 25 m sooner). */
-    if (navigator.geolocation && navigator.geolocation.watchPosition) {
+       handler throttles writes to ~10 s (or 25 m sooner). The plugin
+       returns a promise of a watch id; the web fallback returns the
+       id directly. */
+    var geoPlugin = getGeolocationPlugin();
+    if (geoPlugin && geoPlugin.watchPosition) {
+      liveLocationActive.usePlugin = true;
+      try {
+        geoPlugin.watchPosition({ enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }, onLiveLocationPosition).then(function (id) {
+          if (liveLocationActive) liveLocationActive.watchId = id;
+        }).catch(function () { /* watch unavailable — the first position still stands */ });
+      } catch (e) { /* watch unavailable — the first position still stands */ }
+    } else if (navigator.geolocation && navigator.geolocation.watchPosition) {
       try {
         liveLocationActive.watchId = navigator.geolocation.watchPosition(onLiveLocationPosition, function () { /* a later fix retries */ }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
       } catch (e) { /* watch unavailable — the first position still stands */ }
@@ -7965,8 +8006,15 @@ function stopLiveLocation(silent, expired) {
   if (!liveLocationActive) return;
   var share = liveLocationActive;
   liveLocationActive = null;
-  if (share.watchId !== null && share.watchId !== undefined && navigator.geolocation && navigator.geolocation.clearWatch) {
-    try { navigator.geolocation.clearWatch(share.watchId); } catch (e) { /* ignore */ }
+  if (share.watchId !== null && share.watchId !== undefined) {
+    if (share.usePlugin) {
+      var geoPlugin = getGeolocationPlugin();
+      if (geoPlugin && geoPlugin.clearWatch) {
+        try { var r = geoPlugin.clearWatch({ id: share.watchId }); if (r && r.catch) r.catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
+      }
+    } else if (navigator.geolocation && navigator.geolocation.clearWatch) {
+      try { navigator.geolocation.clearWatch(share.watchId); } catch (e) { /* ignore */ }
+    }
   }
   if (share.expiryTimer) { try { clearTimeout(share.expiryTimer); } catch (e) { /* ignore */ } }
   if (window.KsriFirebase && window.KsriFirebase.stopLiveLocation) {

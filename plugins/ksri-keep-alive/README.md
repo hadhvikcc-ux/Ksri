@@ -25,6 +25,18 @@ that rang while backgrounded and ended unanswered as a **missed
 call**. Still no server, no Blaze, no paid plan — the same free
 Firebase (Spark) the app already uses.
 
+## Location permissions live in this manifest too
+
+Live location sharing uses the `@capacitor/geolocation` plugin,
+but that plugin does **not** declare the location permissions
+itself — its README says the app must. So this plugin's
+`AndroidManifest.xml` declares `ACCESS_COARSE_LOCATION` and
+`ACCESS_FINE_LOCATION`. Without them Ksri never appears in
+Settings → Location at all, so the user cannot turn location on
+for the app — that was the bug. The manifest merger carries them
+into the app manifest at build time, exactly like the foreground
+service declarations above, so no workflow change is needed.
+
 ## How it works, end to end
 
 1. The user signs in (or reopens the app with a saved session).

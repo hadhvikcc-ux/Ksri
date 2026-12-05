@@ -7,6 +7,13 @@
          on plugins/**. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <!-- Live location sharing (Geolocation plugin): the plugin does
+         NOT declare these itself — its README says the app must. Without
+         them Ksri never appears in Settings → Location at all, so the
+         user cannot turn location on for the app. The manifest merger
+         carries them into the app manifest — no workflow change needed. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- The service raises a full-screen incoming-call notification
          while the app is closed (Android 14+ needs this permission
          for setFullScreenIntent), and the boot receiver restarts it
