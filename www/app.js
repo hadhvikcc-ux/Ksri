@@ -190,19 +190,23 @@ function photoForUid(uid) {
   return canSeePhoto(uid, p) ? p.avatarPhoto : null;
 }
 /* One avatar renderer for every screen: a round photo (object-fit
-   cover) when one is allowed, otherwise the coloured initials.
-   `extra` is extra HTML inside the circle (e.g. the online dot). */
+   cover) when one is allowed, otherwise the ink initials — a
+   thin-ring monogram (see .avatar in styles.css). The per-user
+   colour still travels in state, it is just never painted as a
+   big colour blob. `extra` is extra HTML inside the circle
+   (e.g. the online dot). */
 function avatarHtml(color, name, photo, cls, extra) {
   var c = 'avatar' + (cls ? ' ' + cls : '');
-  if (photo) return '<div class="' + c + '" style="background:' + color + '"><img src="' + esc(photo) + '" alt="">' + (extra || '') + '</div>';
-  return '<div class="' + c + '" style="background:' + color + '">' + esc(initials(name)) + (extra || '') + '</div>';
+  if (photo) return '<div class="' + c + '"><img src="' + esc(photo) + '" alt="">' + (extra || '') + '</div>';
+  return '<div class="' + c + '">' + esc(initials(name)) + (extra || '') + '</div>';
 }
 /* Same, for the static avatar elements in index.html (chat header,
    floating window, Settings, Status) — swaps the photo in or out. */
 function setAvatarEl(el, color, name, photo) {
   if (!el) return;
-  if (photo) { el.innerHTML = '<img src="' + esc(photo) + '" alt="">'; el.style.background = color; }
-  else { el.textContent = initials(name); el.style.background = color; }
+  el.style.background = '';
+  if (photo) { el.innerHTML = '<img src="' + esc(photo) + '" alt="">'; }
+  else { el.textContent = initials(name); }
 }
 /* One toast at a time, with a single timer: the old version started a
    fresh 2.2s timer on every call and never cleared the previous one,
@@ -768,7 +772,7 @@ function verifyOtp() {
 function cycleAvatarColor() {
   avatarColorIdx = (avatarColorIdx + 1) % AVATAR_COLORS.length;
   var av = $('profile-avatar');
-  av.style.background = AVATAR_COLORS[avatarColorIdx];
+  av.style.background = ''; /* ink monogram: the colour still saves to state, it is just never painted as a blob */
   var name = $('profile-name').value.trim();
   av.textContent = name ? initials(name) : 'K';
 }
@@ -859,6 +863,10 @@ function enterApp() {
   }
   applyTheme(); applyFontSize();
   renderAll();
+  /* Premium minimal: hide the header/pill while scrolling, swipe
+     between spaces, stagger the chat rows in on first render. */
+  wireChromeHideAndSwipe();
+  armChatStagger();
   /* Keep listening while backgrounded: start the keep-alive
      foreground service (installed app only, setting on). */
   maybeStartKeepAlive();
@@ -877,7 +885,10 @@ function enterApp() {
 
 /* ---------- TABS & CHAT LIST ---------- */
 function switchTab(tab) {
-  document.querySelectorAll('.nav-btn').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
+  document.querySelectorAll('.pill-btn[data-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
+  /* A tab switch brings the chrome back and replays the row stagger. */
+  var app = $('app-screen'); if (app) app.classList.remove('chrome-hidden');
+  if (tab === 'chats') armChatStagger();
   ['chats', 'status', 'calls', 'channels', 'calendar', 'tasks', 'settings'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== tab); });
   if (tab === 'status') renderStatus();
   if (tab === 'calls') renderCalls();
@@ -892,6 +903,54 @@ function setFolder(f) {
   document.querySelectorAll('#folder-chips .chip').forEach(function (c) { c.classList.toggle('active', c.dataset.folder === f); });
   renderChats();
 }
+
+/* Row stagger: on first render of the chat list (entering the app
+   or switching back to Chats), rows drift in one by one — CSS-only,
+   capped at ~8 rows. The class is removed after the entrance so
+   later re-renders (a new message, a rename) never replay it. */
+function armChatStagger() {
+  var cl = $('chat-list'); if (!cl) return;
+  cl.classList.add('stagger-in');
+  setTimeout(function () { cl.classList.remove('stagger-in'); }, 1100);
+}
+var chromeWired = false, chromeLastY = 0, swipeX0 = 0, swipeY0 = 0;
+/* Chrome that disappears: the home header and the pill fade/slide
+   away on a downward scroll and return on an upward one — transform
+   + opacity only, so the list never jumps. Horizontal swipe between
+   the seven spaces, from a list page only (never from a chat, a
+   call, a modal or a floating window, and never on a mostly-vertical
+   drag). Wired once, from enterApp. */
+function wireChromeHideAndSwipe() {
+  if (chromeWired) return; chromeWired = true;
+  var app = $('app-screen'); if (!app) return;
+  var tabs = ['chats', 'status', 'calls', 'channels', 'calendar', 'tasks', 'settings'];
+  document.querySelectorAll('.tab-page').forEach(function (p) {
+    p.addEventListener('scroll', function () {
+      var y = p.scrollTop || 0;
+      if (y > chromeLastY && y > 60) app.classList.add('chrome-hidden');
+      else if (y < chromeLastY - 8 || y <= 0) app.classList.remove('chrome-hidden');
+      chromeLastY = y;
+    }, { passive: true });
+  });
+  app.addEventListener('touchstart', function (e) {
+    if (!e.touches || !e.touches[0]) return;
+    swipeX0 = e.touches[0].clientX; swipeY0 = e.touches[0].clientY;
+  }, { passive: true });
+  app.addEventListener('touchend', function (e) {
+    if (!e.changedTouches || !e.changedTouches[0]) return;
+    var dx = e.changedTouches[0].clientX - swipeX0, dy = e.changedTouches[0].clientY - swipeY0;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    if (!$('chat-screen').classList.contains('hidden')) return;
+    if (document.querySelector && document.querySelector('.modal:not(.hidden)')) return;
+    var cur = -1;
+    tabs.forEach(function (t, i) { if (!$('tab-' + t).classList.contains('hidden')) cur = i; });
+    if (cur < 0) return;
+    var next = cur + (dx < 0 ? 1 : -1);
+    if (next < 0 || next >= tabs.length) return;
+    switchTab(tabs[next]);
+  }, { passive: true });
+}
+
 function toggleGlobalSearch() {
   var el = $('global-search');
   el.classList.toggle('hidden');
@@ -927,11 +986,11 @@ function renderChats() {
 
   var ls = $('locked-section');
   if (locked.length && !state.unlocked) {
-    ls.innerHTML = '<div class="row" onclick="unlockLockedChats()"><div class="avatar" style="background:#667781">' + ic('lock') + '</div>' +
+    ls.innerHTML = '<div class="row" onclick="unlockLockedChats()"><div class="avatar">' + ic('lock') + '</div>' +
       '<div class="body"><div class="top"><span class="name">Locked chats</span></div>' +
       '<div class="sub">' + locked.length + ' locked chat' + (locked.length > 1 ? 's' : '') + ' · tap to unlock with PIN</div></div></div>';
   } else if (locked.length && state.unlocked) {
-    ls.innerHTML = '<div class="row" onclick="lockAllChats()"><div class="avatar" style="background:#667781">' + ic('unlock') + '</div>' +
+    ls.innerHTML = '<div class="row" onclick="lockAllChats()"><div class="avatar">' + ic('unlock') + '</div>' +
       '<div class="body"><div class="top"><span class="name">Locked chats (unlocked)</span></div>' +
       '<div class="sub">Tap to lock again</div></div></div>';
   } else ls.innerHTML = '';
@@ -949,7 +1008,47 @@ function renderChats() {
   var badge = $('nav-unread');
   badge.textContent = totalUnread;
   badge.classList.toggle('hidden', totalUnread === 0);
+  renderToday(totalUnread);
 }
+
+/* TODAY HOME: one calm section at the top of the Chats home — who's
+   online now, today's events, pinned chats, unread in one line.
+   Built from existing state only (presence, state.events, pinned
+   chats, unread counts); every line has an honest empty state, and
+   in real mode only real chats are counted, so no demo content
+   leaks into real mode. Names and counts are tappable shortcuts
+   to the chat, the calendar, or the Unread filter. */
+function renderToday(totalUnread) {
+  var el = $('today-section'); if (!el) return;
+  var list = state.chats.filter(function (c) { return !c.archived; });
+  if (realMode) list = list.filter(function (c) { return c.real || c.isAI || c.isNotes; });
+  var online = list.filter(function (c) { return !c.isGroup && !c.isAI && !c.isNotes && chatIsOnline(c); }).slice(0, 3);
+  var today = fmtDateStr(new Date());
+  var todaysEvents = (state.events || []).filter(function (e) { return e.date === today; }).slice(0, 3);
+  var pinned = list.filter(function (c) { return c.pinned; }).slice(0, 3);
+  var unread = (typeof totalUnread === 'number') ? totalUnread : list.reduce(function (s, c) { return s + (c.unread || 0); }, 0);
+  var h = new Date().getHours();
+  var greet = h < 12 ? 'Good morning' : (h < 18 ? 'Good afternoon' : 'Good evening');
+  var firstName = state.user && state.user.name ? esc(state.user.name.split(' ')[0]) : '';
+  var onlineLine = online.length ? online.map(function (c) {
+    return '<button class="today-name today-tap" onclick="openChat(\'' + c.id + '\')">' + esc(c.name) + '</button>';
+  }).join(', ') : '<span class="muted">Nobody online right now</span>';
+  var eventsLine = todaysEvents.length ? todaysEvents.map(function (e) {
+    return '<button class="today-name today-tap" onclick="switchTab(\'calendar\')">' + esc(e.title) + (e.time ? ' · ' + esc(e.time) : '') + '</button>';
+  }).join(', ') : '<span class="muted">Nothing scheduled today</span>';
+  var pinnedLine = pinned.length ? pinned.map(function (c) {
+    return '<button class="today-name today-tap" onclick="openChat(\'' + c.id + '\')">' + esc(c.name) + '</button>';
+  }).join(', ') : '<span class="muted">Nothing pinned</span>';
+  var unreadLine = unread > 0
+    ? '<button class="today-name today-tap" onclick="setFolder(\'unread\')">' + unread + ' unread message' + (unread > 1 ? 's' : '') + '</button>'
+    : '<span class="muted">All caught up</span>';
+  el.innerHTML = '<div class="today-hello">' + greet + (firstName ? ', ' + firstName : '') + '</div>' +
+    '<div class="micro-label">Online now</div><div class="today-line">' + onlineLine + '</div>' +
+    '<div class="micro-label">Today</div><div class="today-line">' + eventsLine + '</div>' +
+    '<div class="micro-label">Pinned</div><div class="today-line">' + pinnedLine + '</div>' +
+    '<div class="micro-label">Unread</div><div class="today-line">' + unreadLine + '</div>';
+}
+
 function chatRow(c) {
   var lm = lastMsg(c);
   var preview = '';
@@ -2637,20 +2736,43 @@ function selectNoteCalDay(ds) {
 }
 
 /* ---------- STATUS ---------- */
+/* Statuses live 24 hours, as the UI promises ("expires in 24h") —
+   prune anything older whenever the list renders, so expired updates
+   stop showing instead of lingering forever. Entries without a
+   timestamp are kept (never prune what we cannot date). */
+var STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+function pruneStatuses() {
+  if (!Array.isArray(state.statuses)) return;
+  var fresh = state.statuses.filter(function (s) { return typeof s.time !== 'number' || (Date.now() - s.time) <= STATUS_TTL_MS; });
+  if (fresh.length !== state.statuses.length) { state.statuses = fresh; save(); }
+}
 function renderStatus() {
+  pruneStatuses();
   var mine = state.statuses.filter(function (s) { return s.mine; });
   $('my-status-sub').textContent = mine.length ? mine.length + ' update' + (mine.length > 1 ? 's' : '') + ' · expires in 24h' : 'Tap to add a status update';
   var recent = state.statuses.filter(function (s) { return !s.mine && !s.viewed; });
   var viewed = state.statuses.filter(function (s) { return !s.mine && s.viewed; });
   var row = function (s) {
-    return '<div class="row" onclick="viewStatus(\'' + s.id + '\')"><div class="avatar status-ring' + (s.viewed ? ' viewed' : '') + '" style="background:' + s.color + '">' + esc(initials(s.user)) + '</div>' +
+    return '<div class="row" onclick="viewStatus(\'' + s.id + '\')"><div class="avatar status-ring' + (s.viewed ? ' viewed' : '') + '">' + esc(initials(s.user)) + '</div>' +
       '<div class="body"><div class="top"><span class="name">' + esc(s.user) + '</span><span class="time">' + nowTime(s.time) + '</span></div>' +
       '<div class="sub">' + esc(s.text || 'Photo') + '</div></div></div>';
   };
   $('status-list').innerHTML = recent.map(row).join('') || '<p class="muted center" style="padding:16px">No new updates</p>';
   $('status-viewed-list').innerHTML = viewed.map(row).join('') || '<p class="muted center" style="padding:16px">Nothing viewed yet</p>';
 }
+/* "My status" (Status tab): show what you posted — WhatsApp behaviour.
+   With updates of your own, tapping opens the viewer on the most
+   recent one (statuses are unshifted, so mine[0] is the newest);
+   with none posted yet, it opens the composer. Before, it always
+   opened the composer, so there was no way to view your own status
+   at all — "I cant view my status". */
 function openMyStatus() {
+  pruneStatuses();
+  var mine = state.statuses.filter(function (s) { return s.mine; });
+  if (mine.length) { viewStatus(mine[0].id); return; }
+  openStatusComposer();
+}
+function openStatusComposer() {
   var html = '<h3>Post a status</h3><p class="muted small">Visible to your contacts for 24 hours, then it disappears.</p>' +
     '<label>Status text</label><input id="status-text" type="text" placeholder="What\'s on your mind?">' +
     '<label>Or add a photo</label><input id="status-photo" type="file" accept="image/*">' +
@@ -2674,13 +2796,20 @@ function viewStatus(id) {
   s.viewed = true; save(); renderStatus();
   var v = $('status-viewer');
   var statusImg = s.image ? safeMediaSrc(s.image, 'image') : null;
-  v.innerHTML = '<div style="display:flex;gap:10px;align-items:center"><div class="avatar" style="background:' + s.color + '">' + esc(initials(s.user)) + '</div>' +
+  /* Your own status: no reply row (replying to yourself is nonsense),
+     and a way to post another one. The composer is a separate
+     function, so this button never routes back into the viewer. */
+  var replyRow = s.mine ? '' :
+    '<div style="display:flex;gap:8px"><input id="status-reply-input" type="text" placeholder="Reply to ' + esc(s.user.split(' ')[0]) + '…" style="flex:1">' +
+    '<button class="send-btn" onclick="replyToStatus(\'' + s.id + '\')">' + ic('send') + '</button></div>';
+  var postAnother = s.mine ?
+    '<div style="margin-top:12px"><button class="btn-outline" style="width:100%" onclick="closeStatusViewer();openStatusComposer()">+ Post another status</button></div>' : '';
+  v.innerHTML = '<div style="display:flex;gap:10px;align-items:center"><div class="avatar">' + esc(initials(s.user)) + '</div>' +
     '<div><b>' + esc(s.user) + '</b><div class="small" style="opacity:.8">' + nowTime(s.time) + ' · expires in 24h</div></div>' +
     '<button class="icon-btn" style="margin-left:auto" onclick="closeStatusViewer()">✕</button></div>' +
     '<div class="progress"><i></i></div>' +
     '<div class="status-content">' + (statusImg ? '<img src="' + statusImg + '" alt="status">' : '') + '<div class="big">' + esc(s.text || '') + '</div></div>' +
-    '<div style="display:flex;gap:8px"><input id="status-reply-input" type="text" placeholder="Reply to ' + esc(s.user.split(' ')[0]) + '…" style="flex:1">' +
-    '<button class="send-btn" onclick="replyToStatus(\'' + s.id + '\')">' + ic('send') + '</button></div>';
+    postAnother + replyRow;
   v.classList.remove('hidden');
 }
 function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('status-viewer').innerHTML = ''; }
@@ -2927,7 +3056,7 @@ function startCall(name, type, opts) {
   screenShare.sharer = state.user ? state.user.name : 'You';
   var cs = $('call-screen');
   cs.innerHTML = '<button class="call-float-btn" onclick="floatCall()" title="Float call">' + ic('window') + '</button>' +
-    '<div class="avatar call-avatar" style="background:' + color + '">' + esc(initials(name)) + '</div>' +
+    '<div class="avatar call-avatar">' + esc(initials(name)) + '</div>' +
     '<h2 style="margin-top:14px">' + esc(name) + '</h2>' +
     '<div class="muted" style="color:#F2D3B8">' + (type === 'video' ? ic('video') + ' Video call' : ic('phone') + ' Voice call') + (isGroup ? ' · ' + ic('users') + ' Group' : '') + '</div>' +
     '<div class="call-timer" id="call-timer">Calling…</div>' +
@@ -2962,7 +3091,7 @@ function groupTilesHtml(name) {
   var members = ['You', 'Rahul Sharma', 'Priya Nair', 'Arjun Mehta', 'Sneha Reddy'];
   return members.map(function (m, i) {
     return '<div class="participant-tile' + (screenShare.active && m === screenShare.sharer ? ' sharing' : '') + '" id="tile-' + i + '">' +
-      '<div class="avatar" style="background:' + AVATAR_COLORS[i % AVATAR_COLORS.length] + '">' + esc(initials(m)) + '</div>' +
+      '<div class="avatar">' + esc(initials(m)) + '</div>' +
       '<div class="small">' + esc(m) + (screenShare.active && m === screenShare.sharer ? ' · ' + ic('screen') + ' sharing screen' : '') + '</div></div>';
   }).join('');
 }
@@ -5133,7 +5262,7 @@ function dismissIncomingGroupCall() {
 function showIncomingGroupCall(doc) {
   incomingGroupCallDoc = doc;
   var cs = $('call-screen');
-  cs.innerHTML = '<div class="avatar call-avatar" style="background:#BC6C4A">' + ic('users') + '</div>' +
+  cs.innerHTML = '<div class="avatar call-avatar">' + ic('users') + '</div>' +
     '<h2 style="margin-top:14px">' + esc(doc.groupName || 'Group') + '</h2>' +
     '<div style="color:#F2D3B8">' + ic('users') + ' Incoming group ' + (doc.type === 'video' ? 'video' : 'voice') + ' call…</div>' +
     '<div class="muted small" style="color:#F2D3B8">from <span id="incoming-group-host">' + esc(groupPeerName(doc.hostUid)) + '</span> · ' + (doc.participants ? doc.participants.length : 0) + ' members</div>' +
@@ -5200,7 +5329,7 @@ function joinGroupCall(doc) {
 function simulateIncomingCall() {
   var name = 'Rahul Sharma';
   var cs = $('call-screen');
-  cs.innerHTML = '<div class="avatar call-avatar" style="background:#29B6F6">RS</div>' +
+  cs.innerHTML = '<div class="avatar call-avatar">RS</div>' +
     '<h2 style="margin-top:14px">' + name + '</h2><div style="color:#F2D3B8">' + ic('phone') + ' Incoming voice call…</div>' +
     '<div class="call-controls"><button class="call-ctrl end" onclick="declineCall()">✕<small>Decline</small></button>' +
     '<button class="call-ctrl" style="background:#BC6C4A" onclick="acceptCall(\'' + name + '\')">' + ic('phone') + '<small>Accept</small></button></div>';
@@ -5224,7 +5353,7 @@ function renderChannels() {
   var mine = state.channels.filter(function (c) { return c.followed; });
   var discover = state.channels.filter(function (c) { return !c.followed; });
   var row = function (ch) {
-    return '<div class="row"><div class="avatar" style="background:' + ch.color + '">' + esc(initials(ch.name)) + '</div>' +
+    return '<div class="row"><div class="avatar">' + esc(initials(ch.name)) + '</div>' +
       '<div class="body"><div class="top"><span class="name">' + esc(ch.name) + '</span><span class="time">' + esc(ch.followers) + ' followers</span></div>' +
       '<div class="sub">' + esc(ch.posts[0] ? ch.posts[0].text : '') + '</div></div>' +
       '<button class="btn-outline" style="margin:0;padding:7px 14px" onclick="toggleFollowChannel(\'' + ch.id + '\')">' + (ch.followed ? 'Following ✓' : 'Follow') + '</button></div>';
@@ -5556,7 +5685,7 @@ function renderCalendar() {
   $('event-list').innerHTML = (calView.selected ? '<p class="muted small" style="padding:4px 14px">Showing events for <b>' + esc(calView.selected) + '</b> · <a href="#" onclick="clearCalDay();return false">Show all upcoming</a></p>' : '') +
     (list.length ? list.map(function (ev) {
       var c = getChat(ev.chatId);
-      return '<div class="row"><div class="avatar" style="background:' + (c ? c.color : '#BC6C4A') + '">' + ic('calendar') + '</div>' +
+      return '<div class="row"><div class="avatar">' + ic('calendar') + '</div>' +
         '<div class="body"><div class="top"><span class="name">' + esc(ev.title) + '</span><span class="time">' + esc(ev.date) + ' · ' + esc(ev.time || '') + '</span></div>' +
         '<div class="sub">' + ic('chat') + ' ' + esc(chatNameOf(ev.chatId)) + (ev.notes ? ' · ' + esc(ev.notes) : '') + '</div>' +
         '<div class="sub">' + ic('bell') + ' Reminds 1 day before · ' + new Date(eventDateTime(ev).getTime() - 24 * 3600000).toLocaleString() + '</div></div>' +
@@ -6661,7 +6790,7 @@ document.addEventListener('DOMContentLoaded', function () {
      visual — it changes no handler and no layout. */
   if (document.addEventListener) document.addEventListener('pointerdown', function (e) {
     var t = e.target;
-    var b = t && t.closest ? t.closest('.btn-primary,.btn-outline,.btn-danger-outline,.btn-google,.fab,.send-btn,.mic-btn,.call-ctrl,.icon-btn,.chip,.method-btn,.nav-btn,.menu-item,.cal-day,.row') : null;
+    var b = t && t.closest ? t.closest('.btn-primary,.btn-outline,.btn-danger-outline,.btn-google,.pill-btn,.send-btn,.mic-btn,.call-ctrl,.icon-btn,.chip,.method-btn,.menu-item,.cal-day,.row') : null;
     if (!b || !b.getBoundingClientRect) return;
     var r = b.getBoundingClientRect();
     var d = Math.max(r.width, r.height) * 2.2;
@@ -6773,6 +6902,7 @@ try {
     acceptRealCall: acceptRealCall,
     addMember: addMember,
     addNote: addNote,
+    armChatStagger: armChatStagger,
     attachFile: attachFile,
     attachPhoto: attachPhoto,
     autoSaveNewAttachments: autoSaveNewAttachments,
@@ -6886,6 +7016,7 @@ try {
     openInChatSearch: openInChatSearch,
     openMessageMenu: openMessageMenu,
     openMyStatus: openMyStatus,
+    openStatusComposer: openStatusComposer,
     openNewChat: openNewChat,
     openNoteCreator: openNoteCreator,
     openNotesChat: openNotesChat,
@@ -6909,6 +7040,7 @@ try {
     removeGroupMember: removeGroupMember,
     removeProfilePhoto: removeProfilePhoto,
     renderChats: renderChats,
+    renderToday: renderToday,
     renderGroupCallScreen: renderGroupCallScreen,
     renderMessages: renderMessages,
     replyToStatus: replyToStatus,
@@ -6989,6 +7121,7 @@ try {
     stopVoiceNote: stopVoiceNote,
     submitEmailLinkEmail: submitEmailLinkEmail,
     switchTab: switchTab,
+    wireChromeHideAndSwipe: wireChromeHideAndSwipe,
     toast: toast,
     toastError: toastError,
     toggleArchive: toggleArchive,

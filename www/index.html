@@ -155,8 +155,7 @@
       <h2>Your profile</h2>
       <p class="muted">This is how people will see you on Ksri.</p>
       <div class="profile-preview">
-        <div id="profile-avatar" class="avatar lg" style="background:#BC6C4A">K</div>
-        <button class="btn-link" onclick="cycleAvatarColor()">Change colour</button>
+        <div id="profile-avatar" class="avatar lg">K</div>
       </div>
       <label for="profile-name">Display name</label>
       <input id="profile-name" type="text" placeholder="e.g. Hadhvik" maxlength="30">
@@ -192,6 +191,7 @@
 
     <!-- Chats -->
     <main id="tab-chats" class="tab-page">
+      <section id="today-section" aria-label="Today"></section>
       <div class="folder-chips" id="folder-chips">
         <button class="chip active" data-folder="all" onclick="setFolder('all')">All</button>
         <button class="chip" data-folder="unread" onclick="setFolder('unread')">Unread</button>
@@ -203,13 +203,12 @@
       <div id="chat-list" class="list"></div>
       <div id="archived-row" class="archived-row" onclick="toggleArchived()"></div>
       <div id="archived-list" class="list hidden"></div>
-      <button class="fab" title="New chat" onclick="openNewChat()"><svg class="ic"><use href="#i-chat"/></svg></button>
     </main>
 
     <!-- Status -->
     <main id="tab-status" class="tab-page hidden">
       <div class="status-my" onclick="openMyStatus()">
-        <div class="avatar" id="my-status-avatar" style="background:#BC6C4A">K</div>
+        <div class="avatar" id="my-status-avatar">K</div>
         <div><b>My status</b><div class="muted small" id="my-status-sub">Tap to add a status update</div></div>
         <span class="plus-badge"><svg class="ic"><use href="#i-plus"/></svg></span>
       </div>
@@ -282,7 +281,7 @@
     <!-- Settings -->
     <main id="tab-settings" class="tab-page hidden">
       <div class="settings-profile" onclick="editMyProfile()">
-        <div class="avatar lg" id="settings-avatar" style="background:#BC6C4A">K</div>
+        <div class="avatar lg" id="settings-avatar">K</div>
         <div><b id="settings-name">—</b><div class="muted small" id="settings-bio">—</div><div class="muted tiny" id="settings-id">—</div></div>
       </div>
       <div class="settings-group" id="settings-list"></div>
@@ -291,14 +290,22 @@
       <p class="tiny muted center">Ksri v1.0.0 · Offline-first demo · Data stays on your device (localStorage)</p>
     </main>
 
-    <nav id="bottom-nav">
-      <button class="nav-btn active" data-tab="chats" onclick="switchTab('chats')"><svg class="ic"><use href="#i-chat"/></svg><span>Chats</span><i class="nav-badge hidden" id="nav-unread"></i></button>
-      <button class="nav-btn" data-tab="status" onclick="switchTab('status')"><svg class="ic"><use href="#i-status"/></svg><span>Status</span></button>
-      <button class="nav-btn" data-tab="calls" onclick="switchTab('calls')"><svg class="ic"><use href="#i-phone"/></svg><span>Calls</span></button>
-      <button class="nav-btn" data-tab="channels" onclick="switchTab('channels')"><svg class="ic"><use href="#i-megaphone"/></svg><span>Channels</span></button>
-      <button class="nav-btn" data-tab="calendar" onclick="switchTab('calendar')"><svg class="ic"><use href="#i-calendar"/></svg><span>Calendar</span><i class="nav-badge hidden" id="nav-events"></i></button>
-      <button class="nav-btn" data-tab="tasks" onclick="switchTab('tasks')"><svg class="ic"><use href="#i-check-square"/></svg><span>Tasks</span><i class="nav-badge hidden" id="nav-tasks"></i></button>
-      <button class="nav-btn" data-tab="settings" onclick="switchTab('settings')"><svg class="ic"><use href="#i-settings"/></svg><span>Settings</span></button>
+    <!-- One floating pill replaces the old 7-tab bottom bar: icon-only,
+         glass, centred. It hides while scrolling and returns on an
+         upward scroll (see wireChromeHideAndSwipe); the + starts a new
+         chat, so the old floating action button is gone. Badges keep
+         their ids (nav-unread / nav-events / nav-tasks) so the badge
+         writers keep working. -->
+    <nav id="space-pill" aria-label="Spaces">
+      <button class="pill-btn active" data-tab="chats" title="Chats" onclick="switchTab('chats')"><svg class="ic"><use href="#i-chat"/></svg><i class="pill-badge hidden" id="nav-unread"></i></button>
+      <button class="pill-btn" data-tab="status" title="Status" onclick="switchTab('status')"><svg class="ic"><use href="#i-status"/></svg></button>
+      <button class="pill-btn" data-tab="calls" title="Calls" onclick="switchTab('calls')"><svg class="ic"><use href="#i-phone"/></svg></button>
+      <button class="pill-btn" data-tab="channels" title="Channels" onclick="switchTab('channels')"><svg class="ic"><use href="#i-megaphone"/></svg></button>
+      <button class="pill-btn" data-tab="calendar" title="Calendar" onclick="switchTab('calendar')"><svg class="ic"><use href="#i-calendar"/></svg><i class="pill-badge hidden" id="nav-events"></i></button>
+      <button class="pill-btn" data-tab="tasks" title="Tasks" onclick="switchTab('tasks')"><svg class="ic"><use href="#i-check-square"/></svg><i class="pill-badge hidden" id="nav-tasks"></i></button>
+      <button class="pill-btn" data-tab="settings" title="Settings" onclick="switchTab('settings')"><svg class="ic"><use href="#i-settings"/></svg></button>
+      <span class="pill-div" aria-hidden="true"></span>
+      <button class="pill-btn pill-new" title="New chat" onclick="openNewChat()"><svg class="ic"><use href="#i-plus"/></svg></button>
     </nav>
   </div>
 

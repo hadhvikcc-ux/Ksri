@@ -1,25 +1,25 @@
-/* Ksri — liquid glass: minimal vector art, poster palette
-   (cream, dark brown, taupe, terracotta, dark teal), every surface a
-   translucent liquid-glass panel — specular top light + rim light +
-   soft inner glow — with backdrop blur only on the fixed/overlay
-   surfaces (headers, nav, composer, modal, floating window).
-   One terracotta accent in both themes; one type scale; one radius
-   scale (8/12/16/24/999); one soft shadow for floating things only. */
+/* Ksri — premium minimal: ink and paper, one terracotta accent.
+   No cards, no boxes: rows are flat, separation comes from
+   whitespace and the type scale. Glass survives only where it is a
+   true overlay (modal, floating windows, the pill, the fixed
+   headers/composer) — and there it is flat frosted glass, no sheen,
+   no gold glow. The one glossy hero left is the auth logo/motif.
+   One type scale (11/12/13/15/17/20/28/34/40); motion is slow and
+   springy (transform/opacity only); chrome hides while scrolling. */
 :root{
   --green:#BC6C4A; --green-dark:#43302A; --teal:#3E5050; --blue:#8A7B66;
   --bg:#F1EBDD; --card:#FBF8F0; --text:#2E2822; --muted:#7A7268; --border:#E3DCCB;
   --bubble-out:#EBC9AF; --bubble-in:#FDFBF6; --bubble-out-hi:#F2D3B8; --bubble-in-hi:#FFFFFF; --header:#43302A; --header-hi:#54402F; --card-hi:#FFFDF8; --nav:#FBF8F0; --glass:rgba(251,248,240,.72); --glass-hi:rgba(255,253,248,.85); --glass-border:rgba(67,48,42,.12); --header-glass:rgba(67,48,42,.82); --nav-glass:rgba(251,248,240,.78); --bubble-out-glass:rgba(235,201,175,.85); --bubble-in-glass:rgba(253,251,246,.85); --bubble-out-top:rgba(242,211,184,.88); --bubble-in-top:rgba(255,255,255,.9);
   --input-bg:#FFFDF8; --chat-bg:#F1EBDD; --danger:#A4442C; --shadow:0 12px 32px rgba(67,48,42,.18);
-  --spec:rgba(255,255,255,.55); --spec-soft:rgba(255,255,255,.3);
   --gloss-hi:rgba(255,255,255,.85); --gold:#D9A441; --gold-rgb:217,164,65; --gold-glow:rgba(var(--gold-rgb),.45); --glow:0 0 18px rgba(var(--gold-rgb),.35);
   --sheen:linear-gradient(115deg, rgba(255,255,255,.32) 0%, rgba(255,255,255,.06) 28%, rgba(255,255,255,0) 45%);
-  --fs-12:12px; --fs-13:13px; --fs-15:15px; --fs-17:17px; --fs-20:20px; --fs-28:28px; --fs-34:34px;
+  --fs-11:11px; --fs-12:12px; --fs-13:13px; --fs-15:15px; --fs-17:17px; --fs-20:20px; --fs-28:28px; --fs-34:34px; --fs-40:40px;
+  --spring:cubic-bezier(.22,1.15,.36,1); --ease-out:cubic-bezier(.2,.8,.3,1);
 }
 body.dark{
   --bg:#0b141a; --card:#111b21; --text:#e9edef; --muted:#8696a0; --border:#222d34;
   --bubble-out:#6E3B28; --bubble-in:#202c33; --bubble-out-hi:#8A4A33; --bubble-in-hi:#2A3B44; --header:#1f2c34; --header-hi:#2A3B44; --card-hi:#1A2630; --nav:#111b21; --glass:rgba(17,27,33,.72); --glass-hi:rgba(26,38,48,.85); --glass-border:rgba(255,255,255,.1); --header-glass:rgba(31,44,52,.82); --nav-glass:rgba(17,27,33,.78); --bubble-out-glass:rgba(110,59,40,.85); --bubble-in-glass:rgba(32,44,51,.85); --bubble-out-top:rgba(138,74,51,.9); --bubble-in-top:rgba(42,59,68,.9);
   --input-bg:#202c33; --chat-bg:#0b141a; --shadow:0 12px 32px rgba(0,0,0,.5);
-  --spec:rgba(255,255,255,.14); --spec-soft:rgba(255,255,255,.08);
   --gloss-hi:rgba(255,255,255,.3); --gold:#D9A441; --gold-rgb:217,164,65; --gold-glow:rgba(var(--gold-rgb),.55); --glow:0 0 22px rgba(var(--gold-rgb),.45);
   --sheen:linear-gradient(115deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.04) 30%, rgba(255,255,255,0) 48%);
 }
@@ -42,11 +42,9 @@ button{font-family:inherit; cursor:pointer; border:none; background:none; color:
    per context — never emoji in the chrome. */
 .ic{width:20px; height:20px; flex-shrink:0; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; vertical-align:-4px}
 .ic-end{transform:rotate(135deg)}
-.nav-btn .ic{width:22px; height:22px}
 .icon-btn .ic{width:20px; height:20px}
 .call-ctrl .ic{width:26px; height:26px; filter:drop-shadow(0 0 4px rgba(255,255,255,.4))}
 .send-btn .ic,.mic-btn .ic{width:20px; height:20px}
-.fab .ic{width:26px; height:26px}
 .avatar .ic{width:22px; height:22px}
 .call-screen .avatar .ic{width:44px; height:44px}
 .modal-card h3 .ic{width:20px; height:20px}
@@ -66,26 +64,26 @@ button{font-family:inherit; cursor:pointer; border:none; background:none; color:
 .group-tile-state .ic{width:12px; height:12px}
 .call-top .ic{width:18px; height:18px}
 .share-banner .ic{width:16px; height:16px}
-.file-ic{display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:12px; background:var(--glass); border:1px solid var(--glass-border); flex-shrink:0}
+.file-ic{display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:12px; background:transparent; border:1px solid var(--border); flex-shrink:0}
 .file-ic .ic{width:20px; height:20px}
 /* Motion: every button and row answers a tap the same way — a soft
    press, a lift on hover, and a ripple where the finger landed
    (see the ripple listener in app.js). Transform/opacity only, so
    taps stay smooth on a phone. This rule sits early so later rules
-   that set position (like .fab's absolute) still win. */
-.btn-primary,.btn-outline,.btn-danger-outline,.btn-google,.fab,.send-btn,.mic-btn,.call-ctrl,.icon-btn,.chip,.method-btn,.nav-btn,.menu-item,.cal-day,.row{position:relative; overflow:hidden; transition:transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease, color .18s ease}
-.ripple{position:absolute; border-radius:50%; background:rgba(255,255,255,.45); transform:scale(0); animation:rippleIn .22s ease-out forwards; pointer-events:none}
+   that set position (like .pill-btn's absolute) still win. */
+.btn-primary,.btn-outline,.btn-danger-outline,.btn-google,.pill-btn,.send-btn,.mic-btn,.call-ctrl,.icon-btn,.chip,.method-btn,.menu-item,.cal-day,.row{position:relative; overflow:hidden; transition:transform .35s var(--spring), background-color .35s ease, border-color .35s ease, color .35s ease}
+.ripple{position:absolute; border-radius:50%; background:rgba(255,255,255,.45); transform:scale(0); animation:rippleIn .3s ease-out forwards; pointer-events:none}
 .btn-outline .ripple,.btn-danger-outline .ripple,.chip .ripple,.method-btn .ripple,.menu-item .ripple,.cal-day .ripple,.row .ripple{background:rgba(67,48,42,.18)}
 @keyframes rippleIn{to{transform:scale(1); opacity:0}}
 input,textarea,select{font-family:inherit; font-size:15px; padding:11px 12px; border:1px solid var(--border);
   border-radius:12px; background:var(--input-bg); color:var(--text); width:100%; outline:none}
 input:focus{border-color:var(--green)}
 label{display:block; font-size:13px; color:var(--muted); margin:14px 0 5px}
-.btn-primary{background:linear-gradient(180deg,#E8926B,var(--green) 55%,#9C4E33); color:#fff; font-weight:600; padding:12px; border-radius:24px; width:100%; margin-top:16px; font-size:15px; border:1px solid rgba(var(--gold-rgb),.45); box-shadow:inset 0 1px 0 var(--gloss-hi), 0 0 0 1px rgba(var(--gold-rgb),.28), 0 0 14px rgba(var(--gold-rgb),.25)}
-.btn-primary:hover{transform:translateY(-1px); box-shadow:inset 0 1px 0 var(--gloss-hi), 0 0 0 1px rgba(var(--gold-rgb),.35), 0 0 18px rgba(var(--gold-rgb),.35)}
+.btn-primary{background:var(--green); color:#fff; font-weight:600; padding:12px; border-radius:24px; width:100%; margin-top:16px; font-size:15px}
+.btn-primary:hover{transform:translateY(-1px); filter:brightness(1.08)}
 .btn-primary:active{transform:scale(.97)}
-.btn-outline{border:1px solid var(--green); color:var(--green); background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); font-weight:600; padding:10px 14px; border-radius:24px; margin:6px 0; box-shadow:inset 0 1px 0 var(--gloss-hi)}
-.btn-outline:hover{background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass-hi)}
+.btn-outline{border:1px solid var(--green); color:var(--green); background:transparent; font-weight:600; padding:10px 14px; border-radius:24px; margin:6px 0}
+.btn-outline:hover{background:rgba(188,108,74,.08)}
 .btn-outline:active{transform:scale(.97)}
 .btn-link{color:var(--green-dark); font-size:15px; margin-top:10px; display:block; width:100%; text-align:center}
 body.dark .btn-link{color:var(--green)}
@@ -96,8 +94,8 @@ body.dark .btn-link{color:var(--green)}
    sign-in button. Works in both themes. */
 .auth-divider{display:flex;align-items:center;gap:10px;margin:18px 0 4px;color:var(--muted);font-size:13px}
 .auth-divider:before,.auth-divider:after{content:'';flex:1;height:1px;background:var(--border)}
-.btn-google{background:linear-gradient(180deg,#fff,#F1F3F4);color:#1f1f1f;border:1px solid #dadce0;font-weight:600;padding:12px;border-radius:24px;width:100%;margin-top:10px;font-size:15px;display:flex;align-items:center;justify-content:center;gap:10px; box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
-.btn-google:hover{transform:translateY(-1px); box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+.btn-google{background:#fff;color:#1f1f1f;border:1px solid #dadce0;font-weight:600;padding:12px;border-radius:24px;width:100%;margin-top:10px;font-size:15px;display:flex;align-items:center;justify-content:center;gap:10px}
+.btn-google:hover{transform:translateY(-1px)}
 .btn-google:active{transform:scale(.97)}
 .google-g{font-weight:700;font-size:17px;color:#4285F4}
 body.dark .btn-google{background:linear-gradient(180deg,#333,#2a2a2a);color:#fff;border-color:#444}
@@ -110,31 +108,33 @@ body.dark .btn-google{background:linear-gradient(180deg,#333,#2a2a2a);color:#fff
 #auth-screen{overflow-y:auto; background:linear-gradient(180deg,#F8F2E4,var(--bg) 60%); color:var(--text)}
 body.dark #auth-screen{background:linear-gradient(180deg,#16242E,var(--bg) 60%)}
 .auth-hero{text-align:center; padding:calc(44px + env(safe-area-inset-top)) 20px 18px}
-.logo{width:84px; height:84px; margin:0 auto 12px; border-radius:50%; background:radial-gradient(circle at 32% 22%, rgba(255,255,255,.55), transparent 42%), linear-gradient(180deg,#6B5138,var(--green-dark) 60%,#2E1F18); color:#F1EBDD;
+.logo{width:84px; height:84px; margin:0 auto 12px; border-radius:50%; background:var(--sheen), radial-gradient(circle at 32% 22%, rgba(255,255,255,.55), transparent 42%), linear-gradient(180deg,#6B5138,var(--green-dark) 60%,#2E1F18); color:#F1EBDD;
   font-size:48px; font-weight:700; display:flex; align-items:center; justify-content:center; box-shadow:inset 0 1px 0 var(--gloss-hi), inset 0 -3px 6px rgba(0,0,0,.35), 0 0 20px rgba(var(--gold-rgb),.35)}
 .logo.sm{width:34px; height:34px; font-size:20px; margin:0}
 .auth-hero h1{font-size:34px; letter-spacing:-0.01em; text-shadow:0 1px 0 rgba(255,255,255,.5), 0 0 24px rgba(var(--gold-rgb),.3)}
 .tagline{opacity:.9; margin-top:6px; font-size:15px}
-.auth-card{background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass-hi); color:var(--text); margin:10px 16px 30px; padding:22px; border-radius:16px; border:1px solid var(--glass-border); box-shadow:var(--shadow)}
+.auth-card{background:transparent; color:var(--text); margin:10px 16px 30px; padding:22px 6px}
 .auth-card h2{font-size:20px; margin-bottom:6px}
 .method-row{display:flex; gap:10px; margin:14px 0 4px}
-.method-btn{flex:1; padding:12px; border:2px solid var(--border); border-radius:12px; font-size:15px; font-weight:600; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); box-shadow:inset 0 1px 0 var(--gloss-hi)}
-.method-btn.active{border-color:var(--green); background:linear-gradient(180deg, var(--spec), transparent 45%), #F3E6D8; color:var(--green-dark); box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.method-btn{flex:1; padding:12px; border:1px solid var(--border); border-radius:12px; font-size:15px; font-weight:600; background:transparent}
+.method-btn.active{border-color:var(--green); background:rgba(188,108,74,.08); color:var(--green-dark)}
 .method-btn:active{transform:scale(.97)}
-body.dark .method-btn.active{background:linear-gradient(180deg, var(--spec), transparent 45%), #3A241A; color:var(--green)}
-.demo-otp{background:var(--sheen), linear-gradient(180deg, rgba(255,255,255,.5), transparent 45%), #fff3cd; color:#664d03; border:2px solid #e6a700; border-radius:12px; padding:12px; margin:12px 0; font-size:17px; text-align:center; box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
-body.dark .demo-otp{background:linear-gradient(180deg, rgba(255,255,255,.08), transparent 45%), #3a2f00; color:#ffe08a}
+body.dark .method-btn.active{background:rgba(188,108,74,.14); color:var(--green)}
+.demo-otp{background:#fff3cd; color:#664d03; border:1px solid #e6a700; border-radius:12px; padding:12px; margin:12px 0; font-size:17px; text-align:center}
+body.dark .demo-otp{background:#3a2f00; color:#ffe08a}
 .demo-otp-big{border-width:3px; padding:16px; font-size:17px}
 .demo-otp-code{font-size:34px; font-weight:700; letter-spacing:6px; display:block; margin:4px 0}
-.info-note{background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), #F3E6D8; color:#43302A; border:1px solid #BC6C4A; border-radius:12px; padding:10px 12px; margin:10px 0; font-size:15px; box-shadow:inset 0 1px 0 var(--gloss-hi)}
-body.dark .info-note{background:linear-gradient(180deg, var(--spec), transparent 45%), #3A241A; color:#F2D3B8}
+.info-note{background:#F3E6D8; color:#43302A; border:1px solid #BC6C4A; border-radius:12px; padding:10px 12px; margin:10px 0; font-size:15px}
+body.dark .info-note{background:#3A241A; color:#F2D3B8}
 #otp-input{text-align:center; font-size:28px; letter-spacing:8px}
 .profile-preview{display:flex; align-items:center; gap:14px; margin:14px 0 4px}
-.avatar{width:48px; height:48px; border-radius:50%; color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; font-size:17px; flex-shrink:0; position:relative; overflow:hidden; box-shadow:inset 0 1px 0 var(--gloss-hi), 0 2px 8px rgba(67,48,42,.2); outline:1px solid rgba(255,255,255,.4); outline-offset:-1px}
+.avatar{width:48px; height:48px; border-radius:50%; color:var(--text); font-weight:700; display:flex; align-items:center; justify-content:center; font-size:17px; flex-shrink:0; position:relative; overflow:hidden; background:transparent; border:1px solid var(--border)}
 .avatar img{width:100%; height:100%; object-fit:cover; border-radius:50%; display:block}
 .avatar.lg{width:64px; height:64px; font-size:28px}
 .avatar .dot{position:absolute; right:0; bottom:0; width:12px; height:12px; border-radius:50%; background:#BC6C4A; border:2px solid var(--card)}
-body.dark .avatar{box-shadow:inset 0 1px 0 var(--gloss-hi), 0 2px 8px rgba(0,0,0,.45)}
+/* Avatars on dark surfaces (call screen, dark headers, tiles):
+   a translucent white ring, so the ink monogram stays legible. */
+.call-screen .avatar,.participant-tile .avatar,#float-header .avatar,#call-float-header .avatar,.status-viewer .avatar,#chat-header .avatar{background:rgba(255,255,255,.12); color:#fff; border-color:rgba(255,255,255,.3)}
 
 /* Header / nav */
 /* The app runs edge-to-edge under the Android status bar
@@ -142,74 +142,79 @@ body.dark .avatar{box-shadow:inset 0 1px 0 var(--gloss-hi), 0 2px 8px rgba(0,0,0
    or the phone's status icons sit on top of the logo/title — exactly
    what the user's screenshot showed. The bottom nav and composer
    already used env(safe-area-inset-bottom); the top was missed. */
-#app-header{background:linear-gradient(180deg, rgba(var(--gold-rgb),.16), transparent 35%), linear-gradient(180deg,rgba(84,64,47,.88),var(--header-glass)); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 14px 12px; display:flex; justify-content:space-between; align-items:center; backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); border-bottom:1px solid rgba(255,255,255,.08); box-shadow:inset 0 1px 0 var(--gloss-hi)}
+#app-screen{position:relative}
+#app-header{position:absolute; top:0; left:0; right:0; z-index:20; background:var(--header-glass); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 14px 12px; display:flex; justify-content:space-between; align-items:center; backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); border-bottom:1px solid rgba(255,255,255,.08); transition:transform .45s var(--spring), opacity .45s ease}
 .brand{display:flex; align-items:center; gap:9px; font-size:20px; font-weight:700; letter-spacing:-0.01em}
 .header-actions{display:flex; gap:2px; flex-shrink:0}
 .header-actions .icon-btn{flex:0 0 auto}
-#global-search{display:flex; gap:8px; padding:8px 12px; background:linear-gradient(180deg,var(--glass-hi),var(--glass)); border:1px solid var(--glass-border); border-radius:999px; margin:10px 12px 0; backdrop-filter:blur(10px) saturate(1.2); -webkit-backdrop-filter:blur(10px) saturate(1.2); box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
-.tab-page{flex:1; overflow-y:auto; position:relative; padding-bottom:8px}
+#global-search{display:flex; gap:8px; padding:8px 12px; background:var(--glass); border:1px solid var(--glass-border); border-radius:999px; margin:calc(58px + env(safe-area-inset-top)) 12px 0; backdrop-filter:blur(10px) saturate(1.2); -webkit-backdrop-filter:blur(10px) saturate(1.2)}
+.tab-page{flex:1; overflow-y:auto; position:relative; padding-top:calc(58px + env(safe-area-inset-top)); padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 .folder-chips{display:flex; gap:8px; padding:10px 12px 4px; overflow-x:auto}
-.chip{padding:7px 14px; border-radius:999px; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border:1px solid var(--glass-border); font-size:13px; white-space:nowrap; color:var(--text); box-shadow:inset 0 1px 0 var(--gloss-hi)}
-.chip.active{background:var(--green); color:#fff; border-color:var(--green); box-shadow:inset 0 1px 0 var(--gloss-hi), 0 0 10px rgba(var(--gold-rgb),.3)}
+.chip{padding:8px 12px; border-radius:0; background:transparent; border:none; border-bottom:2px solid transparent; font-size:13px; white-space:nowrap; color:var(--muted); font-weight:600}
+.chip.active{background:transparent; color:var(--green); border-bottom-color:var(--green)}
 .chip:active{transform:scale(.94)}
-#bottom-nav{display:flex; background:linear-gradient(180deg, rgba(var(--gold-rgb),.1), transparent 40%), var(--nav-glass); border-top:1px solid var(--border); padding:4px 0 calc(6px + env(safe-area-inset-bottom)); backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); box-shadow:inset 0 1px 0 var(--gloss-hi)}
-.nav-btn{flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:17px; color:var(--muted); position:relative; padding:4px 0}
-.nav-btn span{font-size:12px}
-.nav-btn.active{color:var(--green); animation:navPop .2s ease}
-.nav-btn.active .ic{background:rgba(188,108,74,.14); border-radius:12px; padding:3px; filter:drop-shadow(0 0 6px rgba(var(--gold-rgb),.6))}
-@keyframes navPop{0%{transform:scale(.85)} 100%{transform:scale(1)}}
-.nav-badge{position:absolute; top:2px; right:calc(50% - 22px); background:var(--green); color:#fff; font-size:12px; font-style:normal; min-width:17px; height:17px; border-radius:12px; display:flex; align-items:center; justify-content:center; padding:0 4px; box-shadow:inset 0 1px 0 var(--gloss-hi)}
+/* One floating pill replaces the old 7-tab bottom bar: icon-only,
+   centred, frosted glass. It hides (with the header) while the
+   user scrolls down a list and returns on an upward scroll — the
+   hiding is transform + opacity only, so the list never jumps. */
+#space-pill{position:absolute; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom)); z-index:30; display:flex; align-items:center; gap:2px; padding:6px; border-radius:999px; background:var(--glass); backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); border:1px solid var(--glass-border); box-shadow:var(--shadow); transition:transform .45s var(--spring), opacity .45s ease}
+.pill-btn{position:relative; width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:var(--muted); flex-shrink:0}
+.pill-btn .ic{width:20px; height:20px}
+.pill-btn.active{color:var(--green); background:rgba(188,108,74,.12); animation:pillPop .45s var(--spring)}
+.pill-btn.active .ic{filter:drop-shadow(0 0 6px rgba(var(--gold-rgb),.6))}
+@keyframes pillPop{0%{transform:scale(.8)} 100%{transform:scale(1)}}
+.pill-div{width:1px; height:22px; background:var(--border); margin:0 4px; flex-shrink:0}
+.pill-new{color:#fff; background:var(--green)}
+.pill-badge{position:absolute; top:-2px; right:-2px; background:var(--green); color:#fff; font-size:10px; font-style:normal; min-width:15px; height:15px; border-radius:12px; display:flex; align-items:center; justify-content:center; padding:0 3px}
+#app-screen.chrome-hidden #app-header{transform:translateY(-110%); opacity:0}
+#app-screen.chrome-hidden #space-pill{transform:translateX(-50%) translateY(160%); opacity:0}
 
-/* Lists — one liquid-glass card treatment for every row: a
-   translucent fill, a specular top light, a hairline rim. No drop
-   shadows on inline rows; the single soft shadow is for floating
-   surfaces only. */
-.list{padding:10px 12px; display:flex; flex-direction:column; gap:10px}
-.row{display:flex; gap:12px; padding:12px 14px; align-items:center; cursor:pointer; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border:1px solid var(--glass-border); border-radius:16px; box-shadow:inset 0 1px 0 var(--gloss-hi)}
-.row:hover{background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass-hi)}
+/* Lists — flat rows, no cards, no boxes. Separation comes from
+   whitespace (generous row padding) and the type scale, not from
+   backgrounds, borders or shadows. */
+.list{padding:4px 0; display:flex; flex-direction:column; gap:2px}
+.row{display:flex; gap:12px; padding:16px 20px; align-items:center; cursor:pointer; background:transparent; border:none; border-radius:0; box-shadow:none}
+.row:hover{background:rgba(67,48,42,.04)}
+body.dark .row:hover{background:rgba(255,255,255,.05)}
 .row .body{flex:1; min-width:0}
 .row .top{display:flex; justify-content:space-between; gap:8px}
-.row .name{font-weight:600; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.row .name{font-weight:600; font-size:var(--fs-17); letter-spacing:-0.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .row .time{font-size:12px; color:var(--muted); flex-shrink:0}
 .row .sub{font-size:14px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px}
 .row .sub .ticks{color:var(--blue); margin-right:3px}
-.unread-badge{background:var(--green); color:#fff; font-size:12px; font-weight:700; min-width:20px; height:20px; border-radius:12px; display:inline-flex; align-items:center; justify-content:center; padding:0 6px; flex-shrink:0; box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.unread-badge{background:var(--green); color:#fff; font-size:12px; font-weight:700; min-width:20px; height:20px; border-radius:12px; display:inline-flex; align-items:center; justify-content:center; padding:0 6px; flex-shrink:0}
 .row .meta{display:flex; flex-direction:column; align-items:flex-end; gap:4px}
 .pin{font-size:13px} .mute-ico{font-size:13px; color:var(--muted)}
-.section-title{padding:16px 14px 6px; font-size:15px; color:var(--green-dark)}
-body.dark .section-title{color:var(--green)}
-.archived-row{padding:12px 16px; color:var(--muted); font-size:15px; cursor:pointer; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border:1px solid var(--glass-border); border-radius:16px; box-shadow:inset 0 1px 0 var(--gloss-hi); margin:0 12px}
-.fab{position:absolute; right:16px; bottom:18px; width:56px; height:56px; border-radius:50%; background:linear-gradient(180deg,#E8926B,var(--green) 55%,#9C4E33); color:#fff; font-size:28px; box-shadow:inset 0 1px 0 var(--gloss-hi), 0 0 0 1px rgba(var(--gold-rgb),.3), var(--shadow), var(--glow)}
-.fab:hover{transform:scale(1.06)}
-.fab:active{transform:scale(.94)}
-.status-my{display:flex; gap:12px; padding:14px; align-items:center; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border:1px solid var(--glass-border); cursor:pointer; position:relative; border-radius:16px; margin:10px 12px 0; box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.section-title{padding:20px 20px 8px; font-size:var(--fs-11); font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+.archived-row{padding:14px 20px; color:var(--muted); font-size:15px; cursor:pointer; background:transparent; border:none; border-radius:0; box-shadow:none; margin:0}
+.status-my{display:flex; gap:12px; padding:16px 20px; align-items:center; background:transparent; border:none; cursor:pointer; position:relative; border-radius:0; margin:0; box-shadow:none}
 .plus-badge{position:absolute; left:46px; bottom:12px; width:20px; height:20px; border-radius:50%; background:var(--green); color:#fff; font-size:15px; display:flex; align-items:center; justify-content:center; border:2px solid var(--card)}
-.status-ring{border:3px solid var(--green); padding:2px; border-radius:50%}
+.status-ring{border:1px solid var(--green); padding:2px; border-radius:50%}
 .status-ring.viewed{border-color:var(--muted)}
 .call-actions{display:flex; flex-wrap:wrap; gap:8px; padding:14px}
 .call-actions .btn-primary{width:auto; margin:0; padding:10px 16px}
-.settings-profile{display:flex; gap:14px; padding:18px 14px; align-items:center; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border:1px solid var(--glass-border); cursor:pointer; border-radius:16px; margin:10px 12px 0; box-shadow:inset 0 1px 0 var(--gloss-hi)}
-.settings-group{background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); margin:10px 12px 0; border-radius:16px; overflow:hidden; border:1px solid var(--glass-border); box-shadow:inset 0 1px 0 var(--gloss-hi)}
-.settings-row{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:14px; border-bottom:1px solid var(--border); cursor:pointer}
+.settings-profile{display:flex; gap:14px; padding:18px 20px; align-items:center; background:transparent; border:none; cursor:pointer; border-radius:0; margin:0; box-shadow:none}
+.settings-group{background:transparent; margin:4px 0 0; border-radius:0; overflow:visible; border:none; box-shadow:none}
+.settings-row{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:16px 20px; border-bottom:none; cursor:pointer}
 .settings-row:last-child{border-bottom:none}
 .settings-row .lbl{font-weight:600; font-size:15px}
 .settings-row .val{font-size:13px; color:var(--muted); margin-top:2px}
-.toggle{width:48px; height:28px; border-radius:999px; background:linear-gradient(180deg,#D8D8D8,#C4C4C4); position:relative; flex-shrink:0; transition:.2s; box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
-.toggle.on{background:var(--green); box-shadow:inset 0 1px 0 var(--gloss-hi), 0 0 12px rgba(var(--gold-rgb),.4)}
-.toggle::after{content:""; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; transition:.2s}
+.toggle{width:48px; height:28px; border-radius:999px; background:#C4C4C4; position:relative; flex-shrink:0; transition:.35s var(--spring)}
+.toggle.on{background:var(--green)}
+.toggle::after{content:""; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; transition:.35s var(--spring)}
 .toggle.on::after{left:23px}
 
 /* Chat view */
 #chat-screen{background:var(--chat-bg); will-change:transform}
-#chat-screen:not(.hidden){animation:chatIn .2s cubic-bezier(.2,.8,.3,1)}
-@keyframes chatIn{from{transform:translateX(40px); opacity:0} to{transform:translateX(0); opacity:1}}
-#chat-header{background:linear-gradient(180deg, rgba(var(--gold-rgb),.16), transparent 35%), linear-gradient(180deg,rgba(84,64,47,.88),var(--header-glass)); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; display:flex; align-items:center; gap:6px; backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); border-bottom:1px solid rgba(255,255,255,.08); box-shadow:inset 0 1px 0 var(--gloss-hi)}
+#chat-screen:not(.hidden){animation:chatIn .55s var(--spring)}
+@keyframes chatIn{from{transform:translateX(28px) scale(.985); opacity:0} to{transform:translateX(0) scale(1); opacity:1}}
+#chat-header{background:var(--header-glass); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; display:flex; align-items:center; gap:6px; backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); border-bottom:1px solid rgba(255,255,255,.08)}
 .chat-head-info{flex:1; min-width:0; cursor:pointer}
 .chat-head-info b{display:block; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-#in-chat-search{display:flex; gap:8px; padding:8px 12px; background:linear-gradient(180deg,var(--glass-hi),var(--glass)); backdrop-filter:blur(10px) saturate(1.2); -webkit-backdrop-filter:blur(10px) saturate(1.2)}
-.wallpaper-note{text-align:center; font-size:12px; color:var(--muted); padding:6px; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border-top:1px solid var(--glass-border)}
+#in-chat-search{display:flex; gap:8px; padding:8px 12px; background:var(--glass); backdrop-filter:blur(10px) saturate(1.2); -webkit-backdrop-filter:blur(10px) saturate(1.2)}
+.wallpaper-note{text-align:center; font-size:12px; color:var(--muted); padding:6px; background:transparent; border-top:1px solid var(--border)}
 .messages{flex:1; overflow-y:auto; padding:14px 12px 8px; display:flex; flex-direction:column; gap:3px}
-.day-chip{align-self:center; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border:1px solid var(--glass-border); color:var(--muted); font-size:12px; padding:5px 12px; border-radius:8px; margin:8px 0; box-shadow:inset 0 1px 0 var(--gloss-hi); animation:fadeIn .2s ease}
+.day-chip{align-self:center; background:transparent; border:none; color:var(--muted); font-size:var(--fs-11); font-weight:600; letter-spacing:.08em; text-transform:uppercase; padding:12px 0 4px; margin:8px 0; animation:fadeIn .45s ease}
 @keyframes fadeIn{from{opacity:0} to{opacity:1}}
 .msg{max-width:78%; padding:7px 10px 5px; border-radius:12px; position:relative; font-size:15px; line-height:1.35; word-break:break-word; cursor:pointer}
 /* Links inside a message: underlined (the affordance), inherits the
@@ -219,10 +224,10 @@ body.dark .section-title{color:var(--green)}
 /* A message that just arrived slides up into place. Only messages
    added since the last render get this class (see renderMessages) —
    re-rendering the whole list on a tick update must NOT replay it. */
-.msg-new{animation:msgIn .2s cubic-bezier(.2,.9,.3,1.15)}
-@keyframes msgIn{from{opacity:0; transform:translateY(10px) scale(.96)} to{opacity:1; transform:translateY(0) scale(1)}}
-.msg.out{align-self:flex-end; background:var(--sheen), linear-gradient(180deg, var(--gloss-hi), transparent 40%), var(--bubble-out-glass); border:1px solid rgba(255,255,255,.35); border-top-right-radius:2px; box-shadow:inset 0 1px 0 var(--gloss-hi), inset 0 0 14px rgba(var(--gold-rgb),.16)}
-.msg.in{align-self:flex-start; background:var(--sheen), linear-gradient(180deg, var(--gloss-hi), transparent 40%), var(--bubble-in-glass); border:1px solid var(--glass-border); border-top-left-radius:2px; box-shadow:inset 0 1px 0 var(--gloss-hi), inset 0 0 14px rgba(255,255,255,.12)}
+.msg-new{animation:msgIn .45s var(--spring)}
+@keyframes msgIn{from{opacity:0; transform:translateY(12px) scale(.97)} to{opacity:1; transform:translateY(0) scale(1)}}
+.msg.out{align-self:flex-end; background:var(--bubble-out); border:none; border-top-right-radius:2px; box-shadow:none}
+.msg.in{align-self:flex-start; background:var(--bubble-in); border:none; border-top-left-radius:2px; box-shadow:none}
 .msg .sender{font-size:13px; font-weight:700; margin-bottom:2px}
 .msg .meta{float:right; font-size:12px; color:var(--muted); margin:6px 0 0 8px}
 .msg .ticks{color:var(--blue)}
@@ -231,34 +236,34 @@ body.dark .section-title{color:var(--green)}
 .msg .reactions{position:absolute; bottom:-13px; left:6px; background:var(--card); border-radius:12px; padding:1px 7px; font-size:13px; box-shadow:var(--shadow)}
 .msg .reply-box{border-left:3px solid var(--green); background:rgba(0,0,0,.06); padding:5px 8px; border-radius:8px; font-size:13px; margin-bottom:5px}
 .msg .translated{font-style:italic; color:var(--muted); font-size:13px; border-top:1px dashed var(--border); margin-top:5px; padding-top:4px}
-.msg .star{color:#f5a623}
+.msg .star{color:var(--green)}
 .poll-bar{height:8px; background:var(--border); border-radius:4px; overflow:hidden; margin:4px 0}
 .poll-bar i{display:block; height:100%; background:var(--green)}
-.poll-opt{padding:8px; border:1px solid var(--glass-border); border-radius:8px; margin:6px 0; cursor:pointer; font-size:15px; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.poll-opt{padding:8px; border:1px solid var(--border); border-radius:8px; margin:6px 0; cursor:pointer; font-size:15px; background:transparent; box-shadow:none}
 .poll-opt.voted{border-color:var(--green)}
-.typing{display:flex; gap:4px; padding:10px 14px; align-self:flex-start; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--bubble-in-glass); border:1px solid var(--glass-border); border-radius:12px; box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.typing{display:flex; gap:4px; padding:10px 14px; align-self:flex-start; background:var(--bubble-in); border:none; border-radius:12px; box-shadow:none}
 .typing i{width:7px; height:7px; background:var(--muted); border-radius:50%; animation:typingBounce 1.2s infinite}
 .typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
 @keyframes typingBounce{0%,60%,100%{transform:translateY(0); opacity:.35} 30%{transform:translateY(-4px); opacity:1}}
 .smart-replies{display:flex; gap:8px; padding:6px 10px; overflow-x:auto; background:var(--chat-bg)}
-.smart-replies button{border:1px solid var(--green); color:var(--green-dark); border-radius:16px; padding:6px 12px; font-size:13px; white-space:nowrap; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.smart-replies button{border:1px solid var(--green); color:var(--green-dark); border-radius:16px; padding:6px 12px; font-size:13px; white-space:nowrap; background:transparent; box-shadow:none}
 body.dark .smart-replies button{color:var(--green)}
-#composer{display:flex; gap:4px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:linear-gradient(180deg, rgba(var(--gold-rgb),.12), transparent 35%), linear-gradient(180deg,var(--glass-hi),var(--glass)); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border-top:1px solid var(--glass-border); box-shadow:inset 0 1px 0 var(--gloss-hi)}
+#composer{display:flex; gap:4px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--glass); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border-top:1px solid var(--glass-border)}
 #composer .icon-btn{color:var(--muted)}
 #msg-input{flex:1; border-radius:24px; background:var(--glass); border:1px solid var(--glass-border)}
-.send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:linear-gradient(180deg,#E8926B,var(--green) 55%,#9C4E33); color:#fff; font-size:17px; flex-shrink:0; border:1px solid rgba(var(--gold-rgb),.45); box-shadow:inset 0 1px 0 var(--gloss-hi), 0 0 0 1px rgba(var(--gold-rgb),.3)}
+.send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:var(--green); color:#fff; font-size:17px; flex-shrink:0}
 .send-btn:hover,.mic-btn:hover{transform:scale(1.06)}
 .send-btn:active,.mic-btn:active{transform:scale(.9)}
 /* The send button pops in each time it appears (it swaps with the
    mic when the user starts typing — display none -> block restarts
    the animation). */
-.send-btn{animation:sendPop .2s cubic-bezier(.2,.9,.3,1.4)}
+.send-btn{animation:sendPop .45s var(--spring)}
 @keyframes sendPop{0%{transform:scale(.4)} 100%{transform:scale(1)}}
 .mic-btn.recording{background:var(--danger); animation:pulse 1s infinite}
 @keyframes pulse{50%{transform:scale(1.1)}}
-.emoji-picker{display:flex; flex-wrap:wrap; gap:4px; padding:10px; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border-top:1px solid var(--glass-border); max-height:150px; overflow-y:auto}
+.emoji-picker{display:flex; flex-wrap:wrap; gap:4px; padding:10px; background:var(--glass); border-top:1px solid var(--glass-border); max-height:150px; overflow-y:auto}
 .emoji-picker button{font-size:24px; padding:4px}
-.reaction-bar{position:absolute; bottom:90px; left:50%; transform:translateX(-50%); background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass-hi); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border:1px solid var(--glass-border); border-radius:24px; padding:8px 12px; display:flex; gap:10px; font-size:28px; box-shadow:var(--shadow), 0 0 18px rgba(var(--gold-rgb),.25); z-index:20}
+.reaction-bar{position:absolute; bottom:90px; left:50%; transform:translateX(-50%); background:var(--glass-hi); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border:1px solid var(--glass-border); border-radius:24px; padding:8px 12px; display:flex; gap:10px; font-size:28px; box-shadow:var(--shadow); z-index:20}
 .reply-preview{background:linear-gradient(180deg, rgba(255,255,255,.5), transparent 45%), rgba(255,248,214,.9); color:#664d03; padding:8px 12px; font-size:13px; display:flex; justify-content:space-between; align-items:center; border-top:1px solid rgba(230,167,0,.3)}
 body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .voice-note{display:flex; align-items:center; gap:8px}
@@ -266,9 +271,9 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 
 /* Modal / overlays */
 .modal{position:absolute; inset:0; background:rgba(0,0,0,.5); display:flex; align-items:flex-end; justify-content:center; z-index:50}
-.modal-card{background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3); border:1px solid var(--glass-border); border-bottom:none; width:100%; max-width:480px; max-height:82%; overflow-y:auto; border-radius:16px 16px 0 0; padding:20px; box-shadow:var(--shadow), 0 0 28px rgba(var(--gold-rgb),.2); will-change:transform}
-.modal-in{animation:modalIn .2s cubic-bezier(.2,.8,.3,1)}
-@keyframes modalIn{from{transform:translateY(24px); opacity:0} to{transform:translateY(0); opacity:1}}
+.modal-card{background:var(--glass); backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3); border:1px solid var(--glass-border); border-bottom:none; width:100%; max-width:480px; max-height:82%; overflow-y:auto; border-radius:16px 16px 0 0; padding:20px; box-shadow:var(--shadow); will-change:transform}
+.modal-in{animation:modalIn .5s var(--spring)}
+@keyframes modalIn{from{transform:translateY(28px) scale(.98); opacity:0} to{transform:translateY(0) scale(1); opacity:1}}
 .modal-card h3{margin-bottom:10px; font-size:17px}
 .modal-card .btn-primary{margin-top:14px}
 .modal-actions{display:flex; gap:8px; margin-top:14px}
@@ -280,8 +285,8 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
    white-space:nowrap with no max-width, so a long error ran off both
    edges of the screen and could not be read at all. It now wraps,
    fits the screen, and (via toastError) stays up 6s for errors. */
-.toast{position:absolute; bottom:90px; left:50%; transform:translateX(-50%); background:linear-gradient(180deg, rgba(255,255,255,.16), transparent 40%), rgba(50,50,50,.82); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border:1px solid rgba(255,255,255,.14); color:#fff; padding:12px 18px; border-radius:24px; font-size:15px; line-height:1.45; text-align:center; z-index:99; box-shadow:var(--shadow), 0 0 18px rgba(var(--gold-rgb),.3); pointer-events:none; max-width:calc(100% - 32px); white-space:normal; word-break:break-word}
-.toast-in{animation:toastIn .2s ease}
+.toast{position:absolute; bottom:90px; left:50%; transform:translateX(-50%); background:rgba(50,50,50,.82); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border:1px solid rgba(255,255,255,.14); color:#fff; padding:12px 18px; border-radius:24px; font-size:15px; line-height:1.45; text-align:center; z-index:99; box-shadow:var(--shadow); pointer-events:none; max-width:calc(100% - 32px); white-space:normal; word-break:break-word}
+.toast-in{animation:toastIn .45s var(--spring)}
 @keyframes toastIn{from{opacity:0; transform:translate(-50%,8px)} to{opacity:1; transform:translate(-50%,0)}}
 /* Boot "Signing you in…" overlay (session restore wait). */
 .boot-loading{position:absolute; inset:0; background:var(--bg); color:var(--text); z-index:40; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; font-size:17px}
@@ -290,10 +295,10 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
    (see .video-on below); your video is a floating card above the
    controls dock. */
 .call-video-remote{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:0; background:#000; z-index:1}
-.call-video-local{position:absolute; right:16px; bottom:134px; width:112px; height:152px; z-index:3; border-radius:16px; background:#000; object-fit:cover; border:2px solid rgba(255,255,255,.65); box-shadow:var(--shadow); animation:popIn .2s cubic-bezier(.2,.9,.3,1.4)}
+.call-video-local{position:absolute; right:16px; bottom:134px; width:112px; height:152px; z-index:3; border-radius:16px; background:#000; object-fit:cover; border:2px solid rgba(255,255,255,.65); box-shadow:var(--shadow); animation:popIn .45s var(--spring)}
 @keyframes popIn{0%{transform:scale(.6); opacity:0} 100%{transform:scale(1); opacity:1}}
 .call-screen{position:absolute; inset:0; background:linear-gradient(180deg,#1B130E,#3A241A); color:#fff; z-index:60; display:flex; flex-direction:column; align-items:center; padding:60px 20px 40px}
-.call-screen:not(.hidden){animation:callScreenIn .3s cubic-bezier(.2,.8,.3,1)}
+.call-screen:not(.hidden){animation:callScreenIn .55s var(--spring)}
 @keyframes callScreenIn{from{opacity:0; transform:scale(.97)} to{opacity:1; transform:scale(1)}}
 .call-screen .avatar{width:110px; height:110px; font-size:44px}
 /* Ringing avatar: a soft terracotta ring that breathes while the call
@@ -303,11 +308,11 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 @keyframes ringPulse{0%{box-shadow:0 0 0 4px rgba(188,108,74,.5)} 70%{box-shadow:0 0 0 20px rgba(188,108,74,0)} 100%{box-shadow:0 0 0 4px rgba(188,108,74,0)}}
 .call-timer{font-size:20px; margin-top:14px; opacity:.9}
 /* Controls live in a frosted-glass dock at the bottom. */
-.call-controls{margin-top:auto; display:flex; gap:12px; align-items:center; position:relative; z-index:3; background:linear-gradient(180deg, rgba(255,255,255,.12), transparent 45%), rgba(0,0,0,.35); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,.14); border-radius:999px; padding:10px 12px; box-shadow:var(--shadow)}
-.call-ctrl{width:56px; height:56px; border-radius:50%; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.14); font-size:28px; color:#fff; display:flex; align-items:center; justify-content:center; flex-direction:column; box-shadow:inset 0 1px 0 var(--gloss-hi)}
-.call-ctrl:hover{background:linear-gradient(180deg, var(--spec), transparent 45%), rgba(255,255,255,.28)}
+.call-controls{margin-top:auto; display:flex; gap:12px; align-items:center; position:relative; z-index:3; background:rgba(0,0,0,.35); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,.14); border-radius:999px; padding:10px 12px; box-shadow:var(--shadow)}
+.call-ctrl{width:56px; height:56px; border-radius:50%; background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.14); font-size:28px; color:#fff; display:flex; align-items:center; justify-content:center; flex-direction:column}
+.call-ctrl:hover{background:rgba(255,255,255,.28)}
 .call-ctrl:active{transform:scale(.92)}
-.call-ctrl.end{width:62px; height:62px; background:linear-gradient(180deg,#F26D5F,#ea4335 55%,#C22E20); box-shadow:inset 0 1px 0 var(--gloss-hi), 0 0 0 1px rgba(255,255,255,.2)}
+.call-ctrl.end{width:62px; height:62px; background:#ea4335; box-shadow:0 0 0 1px rgba(255,255,255,.2)}
 .call-ctrl small{font-size:12px; margin-top:2px}
 /* Video call: name and timer sit over a top scrim, a bottom scrim
    keeps the dock readable over the video. */
@@ -325,11 +330,11 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .status-content .big{font-size:28px; line-height:1.4}
 .status-content img{max-width:100%; max-height:60vh; border-radius:12px}
 .wallpaper-opt{display:inline-block; width:56px; height:56px; border-radius:12px; margin:4px; cursor:pointer; border:3px solid transparent}
-.wallpaper-opt.sel{border-color:var(--green); box-shadow:0 0 10px rgba(var(--gold-rgb),.45)}
+.wallpaper-opt.sel{border-color:var(--green)}
 /* Screen sharing */
-.share-banner{display:flex; gap:10px; align-items:center; justify-content:space-between; background:var(--sheen), linear-gradient(180deg, rgba(255,255,255,.5), transparent 45%), rgba(255,243,205,.85); color:#664d03; border:1px solid rgba(230,167,0,.4); border-radius:12px; padding:10px 12px; margin-top:16px; width:100%; max-width:420px; font-size:15px; box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
-body.dark .share-banner{background:linear-gradient(180deg, rgba(255,255,255,.08), transparent 45%), rgba(58,47,0,.85); color:#ffe08a}
-.share-stop{background:linear-gradient(180deg,#F26D5F,#ea4335 55%,#C22E20); color:#fff; font-weight:700; padding:8px 12px; border-radius:16px; font-size:13px; flex-shrink:0; box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.share-banner{display:flex; gap:10px; align-items:center; justify-content:space-between; background:rgba(255,243,205,.85); color:#664d03; border:1px solid rgba(230,167,0,.4); border-radius:12px; padding:10px 12px; margin-top:16px; width:100%; max-width:420px; font-size:15px}
+body.dark .share-banner{background:rgba(58,47,0,.85); color:#ffe08a}
+.share-stop{background:#ea4335; color:#fff; font-weight:700; padding:8px 12px; border-radius:16px; font-size:13px; flex-shrink:0}
 .share-tile{margin-top:14px; width:100%; max-width:420px; border-radius:16px; overflow:hidden; background:#000; border:1px solid rgba(255,255,255,.14)}
 .share-tile video{width:100%; max-height:240px; display:block; background:#000}
 .share-label{padding:8px 12px; font-size:13px; color:#fff; background:rgba(0,0,0,.55)}
@@ -352,7 +357,7 @@ body.dark .share-demo-tag{color:var(--green)}
 .group-tiles.tiles-2{grid-template-columns:1fr 1fr; grid-template-rows:1fr}
 .group-tiles.tiles-3, .group-tiles.tiles-4{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr}
 .group-tiles.tiles-5{grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr 1fr}
-.participant-tile{background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.14); border-radius:16px; padding:10px; min-width:0; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:#fff; box-shadow:inset 0 1px 0 var(--gloss-hi); animation:tileIn .2s ease}
+.participant-tile{background:rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.14); border-radius:16px; padding:10px; min-width:0; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:#fff; animation:tileIn .5s var(--spring)}
 @keyframes tileIn{from{opacity:0} to{opacity:1}}
 .participant-tile .avatar{width:44px; height:44px; font-size:16px; flex-shrink:0}
 .participant-tile.sharing{outline:3px solid var(--green)}
@@ -362,7 +367,7 @@ body.dark .share-demo-tag{color:var(--green)}
 .group-tile-name{font-size:12px; font-weight:600; text-align:center; word-break:break-word; flex-shrink:0; background:rgba(0,0,0,.5); padding:3px 10px; border-radius:999px; border:1px solid rgba(255,255,255,.14); box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
 .group-tile-state{font-size:12px; color:#E8DCC8; text-align:center; flex-shrink:0; background:rgba(0,0,0,.4); padding:2px 8px; border-radius:999px; border:1px solid rgba(255,255,255,.12); box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
 .group-tile-dim{opacity:.55}
-.call-ctrl.active{background:var(--green); box-shadow:inset 0 1px 0 var(--gloss-hi), 0 0 12px rgba(var(--gold-rgb),.4)}
+.call-ctrl.active{background:var(--green)}
 /* Calendar + Tasks planner */
 .planner-head{display:flex; justify-content:space-between; align-items:center; padding:14px 14px 0; gap:8px}
 .planner-head .btn-outline{flex-shrink:0}
@@ -371,28 +376,27 @@ body.dark .share-demo-tag{color:var(--green)}
 .cal-nav-btn{color:var(--text); font-size:28px}
 .cal-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:4px; padding:4px 14px 10px}
 .cal-weekday{text-align:center; font-size:12px; font-weight:700; color:var(--muted); padding:4px 0}
-.cal-day{aspect-ratio:1; display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:12px; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border:1px solid var(--glass-border); font-size:15px; cursor:pointer; position:relative; box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.cal-day{aspect-ratio:1; display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:12px; background:transparent; border:1px solid transparent; font-size:15px; cursor:pointer; position:relative}
 .cal-day.empty{background:transparent; cursor:default; border-color:transparent; box-shadow:none}
-.cal-day.today{outline:2px solid var(--green)}
-.cal-day.selected{background:var(--green); color:#fff; box-shadow:inset 0 1px 0 var(--gloss-hi), 0 0 10px rgba(var(--gold-rgb),.35)}
+.cal-day.today{color:var(--green); font-weight:700}
+.cal-day.selected{background:var(--green); color:#fff}
 .cal-day.selected .cal-dot{background:#fff}
 .cal-dot{width:7px; height:7px; border-radius:50%; background:var(--green); margin-top:3px}
-.reminder-banner{display:flex; gap:8px; align-items:center; background:var(--sheen), linear-gradient(180deg, rgba(255,255,255,.5), transparent 45%), rgba(255,243,205,.85); color:#664d03; border-bottom:1px solid rgba(230,167,0,.4); padding:10px 12px; box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
-body.dark .reminder-banner{background:linear-gradient(180deg, rgba(255,255,255,.08), transparent 45%), rgba(58,47,0,.85); color:#ffe08a}
+.reminder-banner{display:flex; gap:8px; align-items:center; background:rgba(255,243,205,.85); color:#664d03; border-bottom:1px solid rgba(230,167,0,.4); padding:10px 12px; margin-top:calc(58px + env(safe-area-inset-top))}
+body.dark .reminder-banner{background:rgba(58,47,0,.85); color:#ffe08a}
 .reminder-banner .body{flex:1; min-width:0}
 .pri{font-size:12px; font-weight:700; padding:3px 8px; border-radius:12px; flex-shrink:0}
-.pri-high{background:#fde8e8; color:#b3261e}
-.pri-med{background:#fff3cd; color:#664d03}
-.pri-low{background:#F3E6D8; color:#43302A}
-body.dark .pri-high{background:#5c1a1a; color:#ffb4a8}
-body.dark .pri-med{background:#3a2f00; color:#ffe08a}
-body.dark .pri-low{background:#3A241A; color:#E8B48F}
-.nav-btn span{font-size:12px}
+.pri-high{background:transparent; color:var(--green); border:1px solid var(--green)}
+.pri-med{background:transparent; color:var(--muted); border:1px solid var(--border)}
+.pri-low{background:transparent; color:var(--muted); border:1px solid var(--border)}
+body.dark .pri-high{background:transparent; color:var(--green); border:1px solid var(--green)}
+body.dark .pri-med{background:transparent; color:var(--muted); border:1px solid var(--border)}
+body.dark .pri-low{background:transparent; color:var(--muted); border:1px solid var(--border)}
 /* Notes: target date from the calendar */
 .note-date-row{display:flex; gap:8px}
 .note-date-row input[type="date"]{flex:1.4}
 .note-date-row input[type="time"]{flex:1}
-.mini-cal-wrap{margin-top:10px; border:1px solid var(--glass-border); border-radius:12px; background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.mini-cal-wrap{margin-top:10px; border:1px solid var(--border); border-radius:12px; background:transparent}
 .mini-cal-wrap .cal-grid{padding:4px 8px 10px}
 .mini-cal-wrap .cal-nav{padding:6px 8px}
 .note-target{color:var(--green-dark)}
@@ -408,10 +412,10 @@ body.dark .note-target{color:var(--green)}
 
 /* ---------- REAL MODE (Firebase) ---------- */
 .mode-badge{display:inline-block;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;margin-top:8px}
-.mode-badge.demo{background:linear-gradient(180deg, rgba(255,255,255,.5), transparent 45%), #fff3e0;color:#8d6e00;border:1px solid #ffe0a3}
-.mode-badge.real{background:linear-gradient(180deg, var(--spec), transparent 45%), #F3E6D8;color:#43302A;border:1px solid #D8C4A8}
+.mode-badge.demo{background:#fff3e0;color:#8d6e00;border:1px solid #ffe0a3}
+.mode-badge.real{background:#F3E6D8;color:#43302A;border:1px solid #D8C4A8}
 body.dark .mode-badge.demo{background:#3a2f00;color:#ffe08a}
-body.dark .mode-badge.real{background:linear-gradient(180deg, var(--spec), transparent 45%), #3A241A;color:#E8B48F}
+body.dark .mode-badge.real{background:#3A241A;color:#E8B48F}
 #recaptcha-container{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 /* Respect reduced motion: no animation, no transition. */
 @media (prefers-reduced-motion:reduce){
@@ -445,15 +449,15 @@ body.dark .mode-badge.real{background:linear-gradient(180deg, var(--spec), trans
 .tagline{color:var(--muted)}
 /* Chat canvas: a faint geometric dot grid, like the poster's
    background texture. Wallpapers (inline style) still win. */
-#chat-screen{background-image:radial-gradient(130% 55% at 50% 0%, rgba(255,255,255,.6), rgba(255,255,255,0) 60%), radial-gradient(rgba(67,48,42,.08) 1px, transparent 1px); background-size:100% 100%, 22px 22px}
-body.dark #chat-screen{background-image:radial-gradient(130% 55% at 50% 0%, rgba(255,255,255,.14), rgba(255,255,255,0) 60%), radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px); background-size:100% 100%, 22px 22px}
+#chat-screen{background-image:radial-gradient(rgba(67,48,42,.08) 1px, transparent 1px); background-size:22px 22px}
+body.dark #chat-screen{background-image:radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px); background-size:22px 22px}
 
 /* ---------- FLOATING CHAT WINDOW ----------
    A chat that floats above the app like a desktop window — drag it
    by its dark header, minimise it to a round bubble, close it to
    dismiss. It sits above the modal (z-index 50) and the call
    screen (60), below the toast (99). */
-#float-window{position:absolute; right:12px; bottom:76px; width:min(340px,86vw); height:min(430px,62vh); background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border:1px solid var(--glass-border); border-radius:16px; backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3); box-shadow:var(--shadow), 0 0 28px rgba(var(--gold-rgb),.2); z-index:70; display:flex; flex-direction:column; overflow:hidden; animation:floatIn .2s cubic-bezier(.2,.9,.3,1.15)}
+#float-window{position:absolute; right:12px; bottom:76px; width:min(340px,86vw); height:min(430px,62vh); background:var(--glass); border:1px solid var(--glass-border); border-radius:16px; backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3); box-shadow:var(--shadow); z-index:70; display:flex; flex-direction:column; overflow:hidden; animation:floatIn .5s var(--spring)}
 @keyframes floatIn{from{opacity:0; transform:translateY(14px) scale(.96)} to{opacity:1; transform:translateY(0) scale(1)}}
 #float-header{display:flex; align-items:center; gap:8px; padding:10px 12px; background:linear-gradient(180deg,var(--header-hi),var(--green-dark)); color:#F1EBDD; cursor:grab; user-select:none; touch-action:none; box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 #float-header:active{cursor:grabbing}
@@ -461,7 +465,7 @@ body.dark #chat-screen{background-image:radial-gradient(130% 55% at 50% 0%, rgba
 #float-title{flex:1; font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 #float-header .icon-btn{color:#F1EBDD; font-size:17px; padding:4px 6px}
 #float-messages{flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:3px; background:var(--chat-bg)}
-#float-composer{display:flex; gap:6px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:linear-gradient(180deg, rgba(var(--gold-rgb),.12), transparent 35%), linear-gradient(180deg,var(--glass-hi),var(--glass)); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border-top:1px solid var(--glass-border); box-shadow:inset 0 1px 0 var(--gloss-hi)}
+#float-composer{display:flex; gap:6px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--glass); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border-top:1px solid var(--glass-border)}
 #float-input{flex:1; border-radius:24px; background:var(--glass); border:1px solid var(--glass-border)}
 #float-bubble{position:absolute; right:16px; bottom:76px; width:58px; height:58px; border-radius:50%; background:linear-gradient(180deg,var(--header-hi),var(--green-dark)); color:#F1EBDD; font-size:20px; font-weight:700; z-index:70; box-shadow:inset 0 1px 0 rgba(255,255,255,.25),var(--shadow); display:flex; align-items:center; justify-content:center}
 
@@ -473,9 +477,9 @@ body.dark #chat-screen{background-image:radial-gradient(130% 55% at 50% 0%, rgba
    (99). The dock keeps its six buttons — the Float control is a
    small round button in the call screen's top-right corner instead
    of a seventh dock button, which would not fit a narrow phone. */
-.call-float-btn{position:absolute; top:calc(12px + env(safe-area-inset-top, 0px)); right:12px; z-index:4; width:44px; height:44px; border-radius:50%; background:linear-gradient(180deg, var(--spec), transparent 45%), rgba(0,0,0,.35); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,.25); color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:inset 0 1px 0 var(--gloss-hi)}
+.call-float-btn{position:absolute; top:calc(12px + env(safe-area-inset-top, 0px)); right:12px; z-index:4; width:44px; height:44px; border-radius:50%; background:rgba(0,0,0,.35); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,.25); color:#fff; display:flex; align-items:center; justify-content:center}
 .call-float-btn:active{transform:scale(.92)}
-#call-float{position:absolute; right:12px; top:calc(12px + env(safe-area-inset-top)); width:min(220px,60vw); background:var(--sheen), linear-gradient(180deg, var(--spec), transparent 45%), var(--glass); border:1px solid var(--glass-border); border-radius:16px; backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3); box-shadow:var(--shadow), 0 0 28px rgba(var(--gold-rgb),.2); z-index:75; overflow:hidden; animation:floatIn .2s cubic-bezier(.2,.9,.3,1.15)}
+#call-float{position:absolute; right:12px; top:calc(12px + env(safe-area-inset-top)); width:min(220px,60vw); background:var(--glass); border:1px solid var(--glass-border); border-radius:16px; backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3); box-shadow:var(--shadow); z-index:75; overflow:hidden; animation:floatIn .5s var(--spring)}
 #call-float-header{display:flex; align-items:center; gap:8px; padding:8px 10px; background:linear-gradient(180deg,var(--header-hi),var(--green-dark)); color:#F1EBDD; cursor:grab; user-select:none; touch-action:none; box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 #call-float-header:active{cursor:grabbing}
 #call-float-header .avatar{width:28px; height:28px; font-size:13px; flex-shrink:0}
@@ -495,10 +499,36 @@ body.dark #chat-screen{background-image:radial-gradient(130% 55% at 50% 0%, rgba
    avatar + name (the head is not in .call-top for voice). Tapping
    the system PiP expand control brings the full app back; JS
    removes this class when it sees PiP end (see startPipPoll). */
-body.pip #app-header, body.pip #bottom-nav, body.pip #chat-screen, body.pip #float-window, body.pip #float-bubble, body.pip #call-float, body.pip .toast, body.pip .modal{display:none !important}
+body.pip #app-header, body.pip #space-pill, body.pip #chat-screen, body.pip #float-window, body.pip #float-bubble, body.pip #call-float, body.pip .toast, body.pip .modal{display:none !important}
 body.pip .call-controls, body.pip .call-top, body.pip .call-float-btn, body.pip .call-video-local{display:none !important}
 body.pip #call-screen{padding:0}
 body.pip .call-video-remote{position:absolute; inset:0}
+
+
+/* ---------- TODAY HOME + STAGGER ----------
+   The Chats home opens with one calm section: who's online now,
+   today's events, pinned chats, unread in one line — all from
+   existing state, rendered by renderToday() in app.js. */
+#today-section{padding:6px 20px 10px}
+.today-hello{font-size:var(--fs-40); font-weight:700; letter-spacing:-0.02em; line-height:1.05}
+.micro-label{font-size:var(--fs-11); font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:18px 0 6px}
+.today-line{font-size:var(--fs-15); line-height:1.55}
+.today-name{font-size:inherit; font-weight:600; padding:0}
+.today-tap{cursor:pointer}
+/* List rows stagger in one by one on first render only: the
+   .stagger-in class is armed by switchTab/enterApp and removed
+   after the entrance, so later re-renders never replay it. */
+#chat-list.stagger-in .row{animation:rowIn .55s var(--spring) both}
+#chat-list.stagger-in .row:nth-child(1){animation-delay:.03s}
+#chat-list.stagger-in .row:nth-child(2){animation-delay:.08s}
+#chat-list.stagger-in .row:nth-child(3){animation-delay:.13s}
+#chat-list.stagger-in .row:nth-child(4){animation-delay:.18s}
+#chat-list.stagger-in .row:nth-child(5){animation-delay:.23s}
+#chat-list.stagger-in .row:nth-child(6){animation-delay:.28s}
+#chat-list.stagger-in .row:nth-child(7){animation-delay:.33s}
+#chat-list.stagger-in .row:nth-child(8){animation-delay:.38s}
+#chat-list.stagger-in .row:nth-child(n+9){animation-delay:.42s}
+@keyframes rowIn{from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:translateY(0)}}
 
 /* Older or low-power devices, or an OS that asks for less
    transparency: the glass turns solid and the blur switches off,
@@ -506,5 +536,5 @@ body.pip .call-video-remote{position:absolute; inset:0}
 @media (prefers-reduced-transparency:reduce){
   :root{--glass:#FBF8F0; --glass-hi:#FFFDF8; --header-glass:#43302A; --nav-glass:#FBF8F0; --bubble-out-glass:#EBC9AF; --bubble-in-glass:#FDFBF6; --bubble-out-top:#F2D3B8; --bubble-in-top:#FFFFFF; --sheen:none}
   body.dark{--glass:#111b21; --glass-hi:#1A2630; --header-glass:#1f2c34; --nav-glass:#111b21; --bubble-out-glass:#6E3B28; --bubble-in-glass:#202c33; --bubble-out-top:#8A4A33; --bubble-in-top:#2A3B44; --sheen:none}
-  #app-header,#chat-header,#bottom-nav,#composer,#float-composer,.modal-card,#float-window,#global-search,#in-chat-search{backdrop-filter:none; -webkit-backdrop-filter:none}
+  #app-header,#chat-header,#space-pill,#composer,#float-composer,.modal-card,#float-window,#global-search,#in-chat-search{backdrop-filter:none; -webkit-backdrop-filter:none}
 }

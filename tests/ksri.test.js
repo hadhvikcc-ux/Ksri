@@ -2389,26 +2389,26 @@ test('group conference tiles auto-adjust: equal-share grid per member count', ()
   assert.match(css, /\.share-tile\{margin-top:14px; width:100%; max-width:420px;/);
 });
 
-test('button look + chat motion: gradients, press, ripple, entrance', () => {
-  // Buttons: glossy terracotta gradient, hover lift, press scale, tap ripple.
-  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\);[^}]*inset 0 1px 0 var\(--gloss-hi\)/);
+test('button look + chat motion: flat terracotta, press, ripple, spring entrance', () => {
+  // Buttons: flat terracotta, hover lift, press scale, tap ripple.
+  assert.match(css, /\.btn-primary\{background:var\(--green\); color:#fff;/);
   assert.match(css, /\.btn-primary:hover\{transform:translateY\(-1px\)/);
   assert.match(css, /\.btn-primary:active\{transform:scale\(\.97\)\}/);
   assert.match(css, /\.ripple\{position:absolute; border-radius:50%;/);
   assert.match(css, /@keyframes rippleIn\{to\{transform:scale\(1\); opacity:0\}\}/);
-  assert.match(appJs, /closest\('\.btn-primary,\.btn-outline,\.btn-danger-outline,\.btn-google,\.fab,\.send-btn,\.mic-btn,\.call-ctrl,\.icon-btn,\.chip,\.method-btn,\.nav-btn,\.menu-item,\.cal-day,\.row'\)/);
+  assert.match(appJs, /closest\('\.btn-primary,\.btn-outline,\.btn-danger-outline,\.btn-google,\.pill-btn,\.send-btn,\.mic-btn,\.call-ctrl,\.icon-btn,\.chip,\.method-btn,\.menu-item,\.cal-day,\.row'\)/);
   // Send button pops in when it swaps with the mic.
   assert.match(css, /\.send-btn\{animation:sendPop/);
   assert.match(css, /@keyframes sendPop\{0%\{transform:scale\(\.4\)\}/);
   // Chat windows: screen slides in, only new messages animate in,
   // typing dots bounce, toast and modal slide up.
-  assert.match(css, /#chat-screen:not\(\.hidden\)\{animation:chatIn/);
-  assert.match(css, /@keyframes chatIn\{from\{transform:translateX\(40px\); opacity:0\}/);
-  assert.match(css, /\.msg-new\{animation:msgIn/);
-  assert.match(css, /@keyframes msgIn\{from\{opacity:0; transform:translateY\(10px\) scale\(\.96\)\}/);
+  assert.match(css, /#chat-screen:not\(\.hidden\)\{animation:chatIn \.55s var\(--spring\)\}/);
+  assert.match(css, /@keyframes chatIn\{from\{transform:translateX\(28px\) scale\(\.985\); opacity:0\}/);
+  assert.match(css, /\.msg-new\{animation:msgIn \.45s var\(--spring\)\}/);
+  assert.match(css, /@keyframes msgIn\{from\{opacity:0; transform:translateY\(12px\) scale\(\.97\)\}/);
   assert.match(css, /@keyframes typingBounce\{0%,60%,100%\{transform:translateY\(0\); opacity:\.35\}/);
-  assert.match(css, /\.toast-in\{animation:toastIn/);
-  assert.match(css, /\.modal-in\{animation:modalIn/);
+  assert.match(css, /\.toast-in\{animation:toastIn \.45s var\(--spring\)\}/);
+  assert.match(css, /\.modal-in\{animation:modalIn \.5s var\(--spring\)\}/);
   assert.match(appJs, /lastMsgShown/);
   assert.match(appJs, /messageHtml\(chat, m, prevShown >= 0 && shown > prevShown\)/);
   assert.match(appJs, /t\.classList\.remove\('toast-in'\); void t\.offsetWidth; t\.classList\.add\('toast-in'\)/);
@@ -2416,7 +2416,7 @@ test('button look + chat motion: gradients, press, ripple, entrance', () => {
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)/);
 });
 
-test('video calling look: full-bleed video, glass dock, ringing avatar', () => {
+test('video calling look: full-bleed video, frosted dock, ringing avatar', () => {
   // The call screen fades in; the ringing avatar breathes.
   assert.match(css, /\.call-screen:not\(\.hidden\)\{animation:callScreenIn/);
   assert.match(css, /@keyframes callScreenIn\{from\{opacity:0; transform:scale\(\.97\)\}/);
@@ -2428,9 +2428,9 @@ test('video calling look: full-bleed video, glass dock, ringing avatar', () => {
   assert.match(css, /\.call-screen\.video-on::before\{content:''; position:absolute;/);
   assert.match(css, /\.call-top\{position:relative; z-index:3;/);
   assert.match(css, /\.call-video-local\{position:absolute; right:16px; bottom:134px;/);
-  // Controls live in a frosted-glass dock; End is bigger and glows.
+  // Controls live in a frosted-glass dock; End is bigger and flat red.
   assert.match(css, /\.call-controls\{[^}]*backdrop-filter:blur\(12px\)/);
-  assert.match(css, /\.call-ctrl\.end\{width:62px; height:62px; background:linear-gradient\(180deg,#F26D5F,#ea4335 55%,#C22E20\);/);
+  assert.match(css, /\.call-ctrl\.end\{width:62px; height:62px; background:#ea4335;/);
   // Group tiles: rounded, shadowed, name and state as dark pills.
   assert.match(css, /\.participant-tile\{[^}]*border-radius:16px/);
   assert.match(css, /\.group-tile-name\{[^}]*background:rgba\(0,0,0,\.5\)/);
@@ -2444,7 +2444,7 @@ test('video calling look: full-bleed video, glass dock, ringing avatar', () => {
   assert.match(appJs, /<div class="call-top">/);
 });
 
-test('real group members, presence and bento cards', () => {
+test('real group members, presence and flat lists', () => {
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
   // Rules: a current participant may change ONLY the participants
   // list of a GROUP chat; outsiders and 1:1 chats stay locked.
@@ -2469,10 +2469,10 @@ test('real group members, presence and bento cards', () => {
   assert.match(appJs, /function storageSetupMessage\(m\)/);
   assert.match(appJs, /function uploadBigFile\(chat, meta, file\)/);
   assert.match(appJs, /chatIsOnline\(c\) \? '<span class="dot"><\/span>'/);
-  // Bento: lists are spaced cards.
-  assert.match(css, /\.list\{padding:10px 12px; display:flex; flex-direction:column; gap:10px\}/);
-  assert.match(css, /\.row\{[^}]*border-radius:16px/);
-  assert.match(css, /\.settings-group\{[^}]*border-radius:16px/);
+  // Flat lists: no cards, no boxes — rows are full-width, separated by whitespace.
+  assert.match(css, /\.list\{padding:4px 0; display:flex; flex-direction:column; gap:2px\}/);
+  assert.match(css, /\.row\{[^}]*background:transparent; border:none; border-radius:0/);
+  assert.match(css, /\.settings-group\{background:transparent;[^}]*border-radius:0/);
 });
 
 test('screen-share disconnect, relogin, profile sync, voice duration', () => {
@@ -2597,53 +2597,69 @@ test('minimal vector art palette + floating chat window', () => {
   assert.match(appJs, /if \(floatChatId\) \{ closeFloatingChat\(\); return; \}/);
 });
 
-test('liquid glass finish: specular glass everywhere, one accent, one soft shadow', () => {
-  // Same poster palette, but every surface is liquid glass: a
-  // specular top light fading out + a translucent fill + a rim
-  // light, instead of the old flat glossy gradient.
+test('premium minimal: flat rows, ink monograms, one accent, spring motion', () => {
+  // Same poster palette, but no cards, no boxes: rows are flat,
+  // separation comes from whitespace and the type scale.
   assert.match(css, /--bubble-out-hi:#F2D3B8/);
   assert.match(css, /--bubble-in-hi:#FFFFFF/);
   assert.match(css, /--header-hi:#54402F/);
   assert.match(css, /--card-hi:#FFFDF8/);
-  // Specular + shadow tokens.
-  assert.match(css, /--spec:rgba\(255,255,255,\.55\)/);
-  assert.match(css, /--shadow:0 12px 32px rgba\(67,48,42,\.18\)/);
+  // Spring token; the old specular token is gone.
+  assert.match(css, /--spring:cubic-bezier\(\.22,1\.15,\.36,1\)/);
+  assert.ok(!/--spec:/.test(css), 'specular token is gone');
   // Dark mode bubbles are deep terracotta-brown, not WhatsApp green.
   assert.match(css, /--bubble-out:#6E3B28/);
   assert.match(css, /--bubble-out-hi:#8A4A33/);
   assert.match(css, /--card-hi:#1A2630/);
-  // Buttons: terracotta gradient, light on top, inset highlight.
-  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\);[^}]*inset 0 1px 0 var\(--gloss-hi\)/);
-  assert.match(css, /\.fab\{[^}]*linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\)/);
-  assert.match(css, /\.send-btn,\.mic-btn\{[^}]*linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\)/);
-  // Cards and headers: specular light over translucent glass.
-  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
-  assert.match(css, /\.settings-group\{background:var\(--sheen\), linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
-  assert.match(css, /#app-header\{background:[^}]*linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
-  assert.match(css, /#chat-header\{background:[^}]*linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
-  // Chat bubbles: specular light over the bubble glass.
-  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-out-glass\)/);
-  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-in-glass\)/);
-  // Badges and toggles are solid terracotta, no gradient.
+  // Buttons: flat terracotta, no gradient, no gold rim.
+  assert.match(css, /\.btn-primary\{background:var\(--green\); color:#fff;/);
+  assert.match(css, /\.send-btn,\.mic-btn\{[^}]*background:var\(--green\);/);
+  // The tab bar is gone: one floating pill calls the same showTab().
+  assert.ok(indexHtml.indexOf('bottom-nav') === -1, 'no bottom nav markup');
+  assert.ok(!/class="nav-btn/.test(indexHtml), 'no nav buttons');
+  assert.ok(css.indexOf('#bottom-nav') === -1 && css.indexOf('.nav-btn') === -1, 'no tab-bar CSS');
+  assert.match(indexHtml, /id="space-pill"/);
+  assert.match(indexHtml, /class="pill-btn active" data-tab="chats"/);
+  assert.match(indexHtml, /class="pill-btn pill-new"[^>]*onclick="openNewChat\(\)"/);
+  assert.match(css, /#space-pill\{[^}]*backdrop-filter:blur\(14px\) saturate\(1\.3\)/);
+  // Rows, settings groups and bubbles are flat: no background,
+  // no border, no radius, no shadow.
+  assert.match(css, /\.row\{[^}]*background:transparent; border:none; border-radius:0; box-shadow:none/);
+  assert.match(css, /\.row:hover\{background:rgba\(67,48,42,\.04\)\}/);
+  assert.match(css, /\.settings-group\{background:transparent;[^}]*border-radius:0/);
+  assert.match(css, /\.msg\.out\{[^}]*background:var\(--bubble-out\); border:none;/);
+  assert.match(css, /\.msg\.in\{[^}]*background:var\(--bubble-in\); border:none;/);
+  // Headers are flat frosted glass, no gold wash.
+  assert.match(css, /#app-header\{[^}]*background:var\(--header-glass\);/);
+  assert.match(css, /#chat-header\{[^}]*background:var\(--header-glass\);/);
+  assert.ok(!/#app-header\{[^}]*rgba\(var\(--gold-rgb\)/.test(css), 'no gold wash on the app header');
+  // Avatars are ink monograms: ink text, hairline ring, no colour blob.
+  assert.match(css, /\.avatar\{[^}]*color:var\(--text\)/);
+  assert.match(css, /\.avatar\{[^}]*border:1px solid var\(--border\)/);
+  assert.ok(!/\.avatar\{[^}]*outline:1px solid rgba\(255,255,255,\.4\)/.test(css), 'no glossy avatar ring');
+  // Badges and toggles stay solid terracotta; chips are text + underline.
   assert.match(css, /\.unread-badge\{background:var\(--green\)/);
-  assert.match(css, /\.chip\.active\{background:var\(--green\)/);
   assert.match(css, /\.toggle\.on\{background:var\(--green\)/);
+  assert.match(css, /\.chip\.active\{[^}]*color:var\(--green\); border-bottom-color:var\(--green\)/);
   // No WhatsApp green anywhere in the theme.
   assert.ok(!/#005c4b|#0b6b58|#075e54|#0b3d2e/i.test(css), 'no WhatsApp green left in the theme');
-  // The vector motif itself is glossy: a diagonal sheen on the
-  // split circle, a top-lit dome.
+  // The vector motif itself stays glossy — it is the one hero surface.
   assert.match(css, /\.va-split\{[^}]*linear-gradient\(135deg,rgba\(255,255,255,\.28\)/);
   assert.match(css, /\.va-dome\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\)\)/);
+  assert.match(css, /\.logo\{[^}]*var\(--sheen\)/);
+  assert.equal(css.split('var(--sheen)').length - 1, 1, 'sheen is used only by the hero logo');
+  // Chrome hides while scrolling; rows stagger in on first render.
+  assert.match(css, /#app-screen\.chrome-hidden #app-header\{transform:translateY\(-110%\); opacity:0\}/);
+  assert.match(css, /#app-screen\.chrome-hidden #space-pill\{transform:translateX\(-50%\) translateY\(160%\); opacity:0\}/);
+  assert.match(css, /#chat-list\.stagger-in \.row\{animation:rowIn \.55s var\(--spring\) both\}/);
+  assert.match(css, /@keyframes rowIn\{from\{opacity:0; transform:translateY\(14px\)\}/);
   // The palette itself is unchanged.
   assert.match(css, /--green:#BC6C4A/);
   assert.match(css, /--bg:#F1EBDD/);
 });
 
-test('glossy crystal: gold gloss tokens, sheen on surfaces, fast motion', () => {
-  // New gloss tokens, light and dark: a strong specular white, one
-  // warm gold (hex + rgb triplet for alpha glows), a soft glow
-  // shadow, and a diagonal crystal sheen. Dark mode gets brighter
-  // speculars against the dark glass and a warmer gold glow.
+test('gloss dialled back: gold only on the hero + active states, slow spring motion', () => {
+  // The gold tokens still exist, light and dark, single-sourced.
   assert.match(css, /--gloss-hi:rgba\(255,255,255,\.85\)/);
   assert.match(css, /--gold:#D9A441/);
   assert.match(css, /--gold-rgb:217,164,65/);
@@ -2654,53 +2670,52 @@ test('glossy crystal: gold gloss tokens, sheen on surfaces, fast motion', () => 
   assert.match(css, /--sheen:linear-gradient\(115deg, rgba\(255,255,255,\.16\)/);
   // The gold is single-sourced: no raw 217,164,65 literals left.
   assert.ok(!/rgba\(217,164,65/.test(css), 'gold only via --gold-rgb');
-  // Buttons: brighter top, deeper base, gold rim, gloss highlight.
-  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\);[^}]*0 0 0 1px rgba\(var\(--gold-rgb\),\.28\)/);
-  assert.match(css, /\.fab\{[^}]*var\(--glow\)/);
-  assert.match(css, /\.call-ctrl\.end\{[^}]*linear-gradient\(180deg,#F26D5F,#ea4335 55%,#C22E20\)/);
-  // Sheen + stronger specular top edge on the glass surfaces.
-  assert.match(css, /\.row\{[^}]*var\(--sheen\), linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
-  assert.match(css, /\.settings-group\{background:var\(--sheen\), linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
-  assert.match(css, /\.chip\{[^}]*var\(--sheen\)/);
-  assert.match(css, /\.msg\.out\{[^}]*var\(--sheen\), linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-out-glass\)/);
-  assert.match(css, /\.msg\.in\{[^}]*box-shadow:inset 0 1px 0 var\(--gloss-hi\), inset 0 0 14px/);
-  // Headers, nav and composer: warm light wash at the top.
-  assert.match(css, /#app-header\{background:linear-gradient\(180deg, rgba\(var\(--gold-rgb\),\.16\), transparent 35%\)/);
-  assert.match(css, /#bottom-nav\{[^}]*rgba\(var\(--gold-rgb\),\.1\)/);
-  assert.match(css, /#composer\{[^}]*rgba\(var\(--gold-rgb\),\.12\)/);
-  // Icons glow: active nav icons gold, call-dock icons soft white.
-  assert.match(css, /\.nav-btn\.active \.ic\{[^}]*filter:drop-shadow\(0 0 6px rgba\(var\(--gold-rgb\),\.6\)\)/);
+  // Buttons are flat now: no gradient, no gold rim, no gloss highlight.
+  assert.match(css, /\.btn-primary\{background:var\(--green\); color:#fff;/);
+  assert.ok(!/\.btn-primary\{[^}]*rgba\(var\(--gold-rgb\)/.test(css), 'no gold on the primary button');
+  assert.match(css, /\.call-ctrl\.end\{[^}]*background:#ea4335/);
+  // Sheen is gone from rows, groups, chips and bubbles.
+  assert.ok(!/\.row\{[^}]*var\(--sheen\)/.test(css), 'no sheen on rows');
+  assert.ok(!/\.settings-group\{[^}]*var\(--sheen\)/.test(css), 'no sheen on settings groups');
+  assert.ok(!/\.chip\{[^}]*var\(--sheen\)/.test(css), 'no sheen on chips');
+  assert.ok(!/\.msg\.out\{[^}]*var\(--sheen\)/.test(css), 'no sheen on outgoing bubbles');
+  assert.ok(!/\.msg\.in\{[^}]*var\(--sheen\)/.test(css), 'no sheen on incoming bubbles');
+  // Headers, pill and composer: no warm gold wash at the top.
+  assert.ok(!/#app-header\{[^}]*rgba\(var\(--gold-rgb\)/.test(css), 'no gold wash on the app header');
+  assert.ok(!/#space-pill\{[^}]*rgba\(var\(--gold-rgb\)/.test(css), 'no gold wash on the pill');
+  assert.ok(!/#composer\{[^}]*rgba\(var\(--gold-rgb\)/.test(css), 'no gold wash on the composer');
+  // Gold survives in exactly two places: the hero motif/logo and
+  // the active pill icon.
+  assert.match(css, /\.pill-btn\.active \.ic\{[^}]*filter:drop-shadow\(0 0 6px rgba\(var\(--gold-rgb\),\.6\)\)/);
   assert.match(css, /\.call-ctrl \.ic\{[^}]*filter:drop-shadow\(0 0 4px rgba\(255,255,255,\.4\)\)/);
-  // Logo and motif are crystal: radial highlight, gold glow.
   assert.match(css, /\.logo\{[^}]*radial-gradient\(circle at 32% 22%, rgba\(255,255,255,\.55\)/);
   assert.match(css, /\.va-split\{[^}]*radial-gradient\(circle at 30% 22%, rgba\(255,255,255,\.65\)/);
   assert.match(css, /\.va-dome\{[^}]*radial-gradient\(130% 90% at 50% 0%, #F2B183/);
-  // Avatars: thin glossy light ring, no layout change (outline).
-  assert.match(css, /\.avatar\{[^}]*outline:1px solid rgba\(255,255,255,\.4\); outline-offset:-1px/);
-  // Chat canvas: a light bloom at the top over the dot grid, both themes.
-  assert.match(css, /#chat-screen\{background-image:radial-gradient\(130% 55% at 50% 0%, rgba\(255,255,255,\.6\)/);
-  assert.match(css, /body\.dark #chat-screen\{background-image:radial-gradient\(130% 55% at 50% 0%, rgba\(255,255,255,\.14\)/);
-  // Modal, floats, toast, reaction bar: gloss + a touch of gold glow.
-  assert.match(css, /\.modal-card\{[^}]*0 0 28px rgba\(var\(--gold-rgb\),\.2\)/);
-  assert.match(css, /#float-window\{[^}]*0 0 28px rgba\(var\(--gold-rgb\),\.2\)/);
-  assert.match(css, /\.toast\{[^}]*0 0 18px rgba\(var\(--gold-rgb\),\.3\)/);
-  // Motion: every UI animation is 150-220ms, transform/opacity
-  // only. The ambient loops (ring, typing, recording pulse) and
-  // the call-screen entry at exactly 300ms are the only slower
-  // ones allowed.
+  // Avatars are ink monograms, not glossy rings.
+  assert.match(css, /\.avatar\{[^}]*border:1px solid var\(--border\)/);
+  assert.ok(!/\.avatar\{[^}]*outline:1px solid rgba\(255,255,255,\.4\)/.test(css), 'no glossy avatar ring');
+  // Chat canvas: dot grid only, no light bloom, both themes.
+  assert.match(css, /#chat-screen\{background-image:radial-gradient\(rgba\(67,48,42,\.08\) 1px, transparent 1px\)/);
+  assert.ok(!/radial-gradient\(130% 55%/.test(css), 'no light bloom on the chat canvas');
+  // Modal, floats and toast: flat glass, no gold glow.
+  assert.ok(!/\.modal-card\{[^}]*rgba\(var\(--gold-rgb\)/.test(css), 'no gold glow on the modal');
+  assert.ok(!/#float-window\{[^}]*rgba\(var\(--gold-rgb\)/.test(css), 'no gold glow on the float window');
+  assert.ok(!/\.toast\{[^}]*rgba\(var\(--gold-rgb\)/.test(css), 'no gold glow on the toast');
+  // Motion: slow and springy now, not 150-220ms. Every UI animation
+  // is .3-.55s on a spring curve, transform/opacity only. The
+  // ambient loops (ring, typing, recording pulse) are the only
+  // slower ones allowed.
   const anims = [...css.matchAll(/animation:([a-zA-Z]+) ([\d.]+)s/g)];
   assert.ok(anims.length > 10, 'animations found, got ' + anims.length);
   for (const [, name, secs] of anims) {
     const s = parseFloat(secs);
-    assert.ok(s <= 0.3 || ['ringPulse', 'typingBounce', 'pulse'].includes(name),
-      name + ' is ' + secs + 's, over the 300ms cap');
-    assert.ok(s <= 0.22 || ['ringPulse', 'typingBounce', 'pulse', 'callScreenIn'].includes(name),
-      name + ' is ' + secs + 's, over the 220ms UI target');
+    assert.ok(s <= 0.6 || ['ringPulse', 'typingBounce', 'pulse'].includes(name),
+      name + ' is ' + secs + 's, over the 600ms cap');
   }
-  assert.match(css, /#chat-screen:not\(\.hidden\)\{animation:chatIn \.2s/);
-  assert.match(css, /\.modal-in\{animation:modalIn \.2s/);
-  assert.match(css, /\.toast-in\{animation:toastIn \.2s/);
-  assert.match(css, /\.ripple\{[^}]*animation:rippleIn \.22s/);
+  assert.match(css, /#chat-screen:not\(\.hidden\)\{animation:chatIn \.55s var\(--spring\)\}/);
+  assert.match(css, /\.modal-in\{animation:modalIn \.5s var\(--spring\)\}/);
+  assert.match(css, /\.toast-in\{animation:toastIn \.45s var\(--spring\)\}/);
+  assert.match(css, /\.ripple\{[^}]*animation:rippleIn \.3s/);
   // will-change only on the sliding screens, never globally.
   assert.match(css, /#chat-screen\{background:var\(--chat-bg\); will-change:transform\}/);
   assert.match(css, /\.modal-card\{[^}]*will-change:transform\}/);
@@ -2742,9 +2757,10 @@ test('profile sync: an identity-less doc is not a finished profile', () => {
 });
 
 test('transparent glass UI: semi-transparent surfaces, backdrop blur, thin borders', () => {
-  // Same poster palette and glossy finish, but the surfaces are
-  // frosted glass: translucent rgba fills, backdrop blur on the
-  // fixed surfaces, thin translucent borders, soft elevation.
+  // Same poster palette, but glass lives only where it is a true
+  // overlay: translucent rgba fills, backdrop blur on the fixed
+  // surfaces, thin translucent borders, soft elevation. Rows and
+  // bubbles are flat now — no glass on scrolling lists.
   assert.match(css, /--glass:rgba\(251,248,240,\.72\)/);
   assert.match(css, /--glass-hi:rgba\(255,253,248,\.85\)/);
   assert.match(css, /--glass-border:rgba\(67,48,42,\.12\)/);
@@ -2758,16 +2774,15 @@ test('transparent glass UI: semi-transparent surfaces, backdrop blur, thin borde
   // which would tax older phones.
   assert.match(css, /#app-header\{[^}]*backdrop-filter:blur\(14px\) saturate\(1\.3\)/);
   assert.match(css, /#chat-header\{[^}]*backdrop-filter:blur\(14px\) saturate\(1\.3\)/);
-  assert.match(css, /#bottom-nav\{[^}]*backdrop-filter:blur\(14px\) saturate\(1\.3\)/);
+  assert.match(css, /#space-pill\{[^}]*backdrop-filter:blur\(14px\) saturate\(1\.3\)/);
   assert.match(css, /#composer\{[^}]*backdrop-filter:blur\(12px\) saturate\(1\.2\)/);
   assert.match(css, /\.modal-card\{[^}]*backdrop-filter:blur\(16px\) saturate\(1\.3\)/);
   assert.match(css, /#float-window\{[^}]*backdrop-filter:blur\(16px\) saturate\(1\.3\)/);
-  // Cards and bubbles are translucent with a thin light edge, no blur.
-  assert.match(css, /\.row\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
-  assert.match(css, /\.row\{[^}]*border:1px solid var\(--glass-border\)/);
-  assert.match(css, /\.settings-group\{background:var\(--sheen\), linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
-  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-out-glass\)/);
-  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-in-glass\)/);
+  // Rows and bubbles are flat now (no glass on scrolling lists), still no blur.
+  assert.match(css, /\.row\{[^}]*background:transparent; border:none; border-radius:0/);
+  assert.match(css, /\.settings-group\{background:transparent;[^}]*border-radius:0/);
+  assert.match(css, /\.msg\.out\{[^}]*background:var\(--bubble-out\); border:none;/);
+  assert.match(css, /\.msg\.in\{[^}]*background:var\(--bubble-in\); border:none;/);
   assert.ok(!/\.msg\.(out|in)\{[^}]*backdrop-filter/.test(css), 'bubbles carry no backdrop blur');
   // Reduced transparency: glass turns solid, blur switches off.
   assert.match(css, /@media \(prefers-reduced-transparency:reduce\)/);
@@ -2775,7 +2790,7 @@ test('transparent glass UI: semi-transparent surfaces, backdrop blur, thin borde
   // The palette and the gloss are unchanged.
   assert.match(css, /--green:#BC6C4A/);
   assert.match(css, /--bg:#F1EBDD/);
-  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\)/);
+  assert.match(css, /\.btn-primary\{background:var\(--green\); color:#fff;/);
 });
 
 test('one icon set: ic() helper returns SVG, every icon used has a sprite symbol', () => {
@@ -2806,19 +2821,22 @@ test('one icon set: no emoji pictographs in the static chrome', () => {
 });
 
 test('type scale: tokens present, scattered sizes gone', () => {
-  // One scale: 12 / 13 / 15 / 17 / 20 / 28 / 34, weights 400/600/700.
-  for (const s of ['--fs-12:12px', '--fs-13:13px', '--fs-15:15px', '--fs-17:17px', '--fs-20:20px', '--fs-28:28px', '--fs-34:34px']) {
+  // One scale: 11 / 12 / 13 / 15 / 17 / 20 / 28 / 34 / 40, weights 400/600/700.
+  for (const s of ['--fs-11:11px', '--fs-12:12px', '--fs-13:13px', '--fs-15:15px', '--fs-17:17px', '--fs-20:20px', '--fs-28:28px', '--fs-34:34px', '--fs-40:40px']) {
     assert.ok(css.includes(s), 'missing type token ' + s);
   }
   assert.ok(!/15\.5px|13\.5px|12\.5px/.test(css), 'scattered sizes (15.5/13.5/12.5px) are gone');
   assert.ok(!/font-weight:800/.test(css), 'no 800 weights — 400/600/700 only');
-  // Chat list polish, explicit spec: name 16px/600, preview 14px, time 12px.
-  assert.match(css, /\.row \.name\{[^}]*font-size:16px/);
+  // Chat list polish, explicit spec: name 17px/600, preview 14px, time 12px.
+  assert.match(css, /\.row \.name\{[^}]*font-size:var\(--fs-17\)/);
   assert.match(css, /\.row \.name\{[^}]*font-weight:600/);
   assert.match(css, /\.row \.sub\{[^}]*font-size:14px/);
   assert.match(css, /\.row \.time\{[^}]*font-size:12px/);
   // Avatars are 48px.
   assert.match(css, /\.avatar\{width:48px; height:48px/);
+  // Micro-labels: tiny uppercase labels for ONLINE / TODAY / counts.
+  assert.match(css, /\.micro-label\{[^}]*font-size:var\(--fs-11\); font-weight:600; letter-spacing:\.08em; text-transform:uppercase/);
+  assert.match(css, /\.section-title\{[^}]*font-size:var\(--fs-11\)/);
 });
 
 test('one accent, both themes: dark mode is terracotta, not WhatsApp green', () => {
@@ -2859,8 +2877,10 @@ test('profile photo: avatarHtml renders the photo when allowed, initials otherwi
   // Photo present → <img>, round, object-fit cover via CSS.
   assert.match(ctx.avatarHtml('#BC6C4A', 'Friend', photo, ''), /<img src="data:image\/jpeg;base64,AAAA"/);
   assert.match(css, /\.avatar img\{[^}]*object-fit:cover/);
-  // No photo → coloured initials.
-  assert.equal(ctx.avatarHtml('#BC6C4A', 'Renamed Friend', null, ''), '<div class="avatar" style="background:#BC6C4A">RF</div>');
+  // No photo → ink initials: a thin-ring monogram, no colour blob, no inline style at all.
+  assert.equal(ctx.avatarHtml('#BC6C4A', 'Renamed Friend', null, ''), '<div class="avatar">RF</div>');
+  assert.ok(!/style=/.test(ctx.avatarHtml('#BC6C4A', 'Renamed Friend', null, '')), 'no inline style on the monogram');
+  assert.ok(!/style=/.test(ctx.avatarHtml('#BC6C4A', 'Friend', photo, '')), 'no inline style behind the photo either');
   // Privacy rule (canSeePhoto): no photo → false; 'Nobody' → false;
   // 'Everyone' (or unset, for older profiles) → true.
   assert.equal(ctx.canSeePhoto('u2', null), false);
@@ -2885,6 +2905,78 @@ test('profile photo: avatarHtml renders the photo when allowed, initials otherwi
   assert.match(el.innerHTML, /<img src="data:image\/jpeg/);
   ctx.setAvatarEl(el, '#BC6C4A', 'Renamed Friend', null);
   assert.equal(el.textContent, 'RF');
+  assert.equal(el.style.background, '', 'setAvatarEl clears any old colour blob');
+});
+
+
+test('premium minimal navigation: pill, swipe, disappearing chrome', () => {
+  // The pill is the only navigation: seven spaces + New chat, all
+  // calling the same showTab() destinations as the old tab bar.
+  assert.match(indexHtml, /<nav id="space-pill" aria-label="Spaces">/);
+  for (const t of ['chats', 'status', 'calls', 'channels', 'calendar', 'tasks', 'settings']) {
+    assert.ok(indexHtml.includes('data-tab="' + t + '"') && indexHtml.includes("switchTab('" + t + "')"), 'pill has ' + t);
+  }
+  assert.match(indexHtml, /class="pill-btn pill-new"[^>]*onclick="openNewChat\(\)"/);
+  assert.match(indexHtml, /id="today-section"/);
+  // switchTab toggles the pill, brings the chrome back, and replays
+  // the row stagger on Chats.
+  assert.match(appJs, /document\.querySelectorAll\('\.pill-btn\[data-tab\]'\)\.forEach/);
+  assert.match(appJs, /app\.classList\.remove\('chrome-hidden'\)/);
+  assert.match(appJs, /if \(tab === 'chats'\) armChatStagger\(\);/);
+  assert.ok(appJs.indexOf('.nav-btn') === -1, 'no nav-btn references left in app.js');
+  // Chrome-hide + swipe are wired once from enterApp.
+  assert.match(appJs, /function wireChromeHideAndSwipe\(\)/);
+  assert.match(appJs, /wireChromeHideAndSwipe\(\);/);
+  assert.match(appJs, /chromeWired = false/);
+  assert.match(appJs, /Math\.abs\(dx\) < 70/);
+  assert.match(appJs, /Math\.abs\(dx\) < Math\.abs\(dy\) \* 1\.4/);
+  assert.match(appJs, /if \(\!\$\('chat-screen'\)\.classList\.contains\('hidden'\)\) return;/);
+  assert.match(appJs, /switchTab\(tabs\[next\]\)/);
+  // The stagger armer adds the class and removes it after the entrance.
+  assert.match(appJs, /function armChatStagger\(\)/);
+  assert.match(appJs, /cl\.classList\.add\('stagger-in'\)/);
+  assert.match(appJs, /cl\.classList\.remove\('stagger-in'\)/);
+  // Published for the harnesses.
+  assert.match(appJs, /renderToday: renderToday/);
+  assert.match(appJs, /armChatStagger: armChatStagger/);
+  assert.match(appJs, /wireChromeHideAndSwipe: wireChromeHideAndSwipe/);
+});
+
+test('Today home: renders online, events, pinned, unread from state, with empty states', () => {
+  const ctx = loadAppVm();
+  // Seeded demo state: an online contact, a pinned chat, unread,
+  // and an event today.
+  ctx.state.chats = [
+    { id: 'c-a', name: 'Amma', color: '#BC6C4A', online: true, pinned: false, unread: 2, archived: false, messages: [] },
+    { id: 'c-b', name: 'Rahul', color: '#BC6C4A', online: false, pinned: true, unread: 0, archived: false, messages: [] },
+    { id: 'c-c', name: 'Team', color: '#BC6C4A', online: false, pinned: false, unread: 0, archived: false, isGroup: true, messages: [] },
+  ];
+  ctx.state.events = [{ id: 'e1', title: 'Sprint review', date: ctx.fmtDateStr(new Date()), time: '15:00' }];
+  ctx.renderToday(2);
+  const html = ctx.document.getElementById('today-section').innerHTML;
+  assert.match(html, /Good (morning|afternoon|evening)/);
+  assert.match(html, /Amma/);
+  assert.match(html, /Sprint review · 15:00/);
+  assert.match(html, /Rahul/);
+  assert.match(html, /2 unread messages/);
+  assert.match(html, /class="micro-label">Online now</);
+  // Empty states: nobody online, nothing today, nothing pinned, caught up.
+  ctx.state.chats = [{ id: 'c-d', name: 'Priya', color: '#BC6C4A', online: false, pinned: false, unread: 0, archived: false, messages: [] }];
+  ctx.state.events = [];
+  ctx.renderToday(0);
+  const empty = ctx.document.getElementById('today-section').innerHTML;
+  assert.match(empty, /Nobody online right now/);
+  assert.match(empty, /Nothing scheduled today/);
+  assert.match(empty, /Nothing pinned/);
+  assert.match(empty, /All caught up/);
+  // Real mode: demo-only chats are filtered out, so no demo content leaks.
+  ctx.realMode = true;
+  ctx.state.chats = [{ id: 'c-a', name: 'Amma', color: '#BC6C4A', online: true, pinned: true, unread: 5, archived: false, messages: [] }];
+  ctx.renderToday(0);
+  const real = ctx.document.getElementById('today-section').innerHTML;
+  assert.match(real, /Nobody online right now/);
+  assert.match(real, /Nothing pinned/);
+  assert.match(real, /All caught up/);
 });
 
 test('profile photo: edit-profile modal has the picker, save writes the photo + visibility live', () => {
@@ -3042,4 +3134,48 @@ test('floating call window: Float button on all three call screens, floating nev
   assert.match(appJs, /function enterPipFromFloat\(\)/);
   assert.match(appJs, /function startPipPoll\(\)/);
   assert.match(css, /body\.pip \.call-controls/);
+});
+
+test('my status: tapping My status views your posted status, not just the composer', () => {
+  // The rendered row must carry the complete handler (the Accept-button
+  // lesson: tests calling the function directly missed a broken
+  // rendered button).
+  assert.match(indexHtml, /<div class="status-my" onclick="openMyStatus\(\)">/);
+  // Routing: with one of your own, openMyStatus views it; with none,
+  // it opens the composer.
+  assert.match(appJs, /function openMyStatus\(\) \{[\s\S]*?if \(mine\.length\) \{ viewStatus\(mine\[0\]\.id\); return; \}[\s\S]*?openStatusComposer\(\);/);
+  assert.match(appJs, /function openStatusComposer\(\) \{/);
+  // The composer is published so the viewer's "Post another" button
+  // can call it from inline HTML.
+  assert.match(appJs, /openStatusComposer: openStatusComposer,/);
+  // Your own status in the viewer: no reply row, and a way to post
+  // another one.
+  assert.match(appJs, /var replyRow = s\.mine \? '' :/);
+  assert.match(appJs, /onclick="closeStatusViewer\(\);openStatusComposer\(\)">\+ Post another status/);
+  // 24h expiry is enforced, not just promised.
+  assert.match(appJs, /STATUS_TTL_MS = 24 \* 60 \* 60 \* 1000/);
+  assert.match(appJs, /function pruneStatuses\(\) \{/);
+  assert.match(appJs, /function renderStatus\(\) \{\n  pruneStatuses\(\);/);
+
+  // Drive it in the VM: no mine status -> composer; mine status ->
+  // viewer on your status with no reply row; old statuses pruned.
+  const ctx = loadAppVm();
+  ctx.state.statuses = ctx.state.statuses.filter(function (s) { return !s.mine; });
+  ctx.closeModal();
+  ctx.openMyStatus();
+  assert.ok(ctx.document.getElementById('modal-card').innerHTML.indexOf('status-text') !== -1);
+  ctx.closeModal();
+  ctx.state.statuses.unshift({ id: 'mine-vm', user: 'You', color: '#BC6C4A', text: 'VM-MY-STATUS', image: null, time: Date.now(), viewed: false, mine: true });
+  ctx.closeStatusViewer();
+  ctx.openMyStatus();
+  var viewerHtml = ctx.document.getElementById('status-viewer').innerHTML;
+  assert.ok(viewerHtml.indexOf('VM-MY-STATUS') !== -1);
+  assert.ok(viewerHtml.indexOf('status-reply-input') === -1);
+  assert.ok(viewerHtml.indexOf('Post another status') !== -1);
+  assert.equal(ctx.document.getElementById('modal-card').innerHTML, '');
+  // An update older than 24h disappears on render; a fresh one stays.
+  ctx.state.statuses.push({ id: 'old-vm', user: 'Old Friend', color: '#29B6F6', text: 'OLD-VM-STATUS', image: null, time: Date.now() - 25 * 60 * 60 * 1000, viewed: false, mine: false });
+  ctx.renderStatus();
+  assert.equal(ctx.state.statuses.some(function (s) { return s.id === 'old-vm'; }), false);
+  assert.equal(ctx.state.statuses.some(function (s) { return s.id === 'mine-vm'; }), true);
 });

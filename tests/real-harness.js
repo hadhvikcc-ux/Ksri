@@ -1954,6 +1954,41 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.handleBackButton();
   check('back closes the floating window', els['float-window']._cls.has('hidden') && ctx.floatChatId === null);
 
+  // ---- My status: tapping it views your posted status ----
+  // No status of your own yet -> the composer opens.
+  ctx.state.statuses = ctx.state.statuses.filter(function (s) { return !s.mine; });
+  ctx.closeModal();
+  ctx.openMyStatus();
+  check('my status with none posted opens the composer', !els['modal']._cls.has('hidden') && (els['modal-card'].innerHTML || '').indexOf('status-text') !== -1);
+  ctx.closeModal();
+  // Post one (as saveMyStatus would), then tap again -> the viewer
+  // shows YOUR status, with no reply row and a Post another button.
+  ctx.state.statuses.unshift({ id: 'mine1', user: 'You', color: '#BC6C4A', text: 'MY-STATUS-TEXT', image: null, time: Date.now(), viewed: false, mine: true });
+  ctx.closeStatusViewer();
+  ctx.openMyStatus();
+  var myViewerHtml = els['status-viewer'].innerHTML || '';
+  check('my status with one posted opens the viewer on it', !els['status-viewer']._cls.has('hidden') && myViewerHtml.indexOf('MY-STATUS-TEXT') !== -1);
+  check('viewing your own status has no reply row', myViewerHtml.indexOf('status-reply-input') === -1);
+  check('viewing your own status offers Post another', myViewerHtml.indexOf('Post another status') !== -1);
+  check('viewing your own status does not open the composer', (els['modal-card'].innerHTML || '') === '');
+  // The Post another button's path: close viewer, open composer.
+  ctx.closeStatusViewer();
+  ctx.openStatusComposer();
+  check('post another opens the composer', (els['modal-card'].innerHTML || '').indexOf('status-text') !== -1);
+  ctx.closeModal();
+  // Other people's statuses still show the reply row.
+  ctx.closeStatusViewer();
+  ctx.viewStatus(ctx.state.statuses.find(function (s) { return !s.mine; }).id);
+  check('viewing someone else keeps the reply row', (els['status-viewer'].innerHTML || '').indexOf('status-reply-input') !== -1);
+  ctx.closeStatusViewer();
+  // 24h expiry: an update older than a day is pruned on render.
+  ctx.state.statuses.push({ id: 'old1', user: 'Old Friend', color: '#29B6F6', text: 'OLD-STATUS-XYZ', image: null, time: Date.now() - 25 * 60 * 60 * 1000, viewed: false, mine: false });
+  ctx.state.statuses.push({ id: 'oldmine', user: 'You', color: '#BC6C4A', text: 'OLD-MINE-XYZ', image: null, time: Date.now() - 25 * 60 * 60 * 1000, viewed: false, mine: true });
+  ctx.renderStatus();
+  check('a status older than 24h is pruned', !ctx.state.statuses.some(function (s) { return s.id === 'old1' || s.id === 'oldmine'; }));
+  check('a fresh status survives the prune', ctx.state.statuses.some(function (s) { return s.id === 'mine1'; }));
+  check('a pruned status no longer lists', (els['status-list'].innerHTML || '').indexOf('OLD-STATUS-XYZ') === -1);
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
