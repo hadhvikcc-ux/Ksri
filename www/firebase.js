@@ -483,8 +483,32 @@ window.KsriFirebase = (function () {
      download URL + file details go in the message. If Storage never
      loaded (no internet, SDK blocked, rules unpublished), this
      rejects with ONE plain sentence — never a raw SDK error, and
-     never a silent failure. */
-  F.uploadChatFile = function (chatId, file, fileId) {
+     never a silent failure. Uploads are RESUMABLE (a dropped
+     connection resumes instead of restarting) and report live
+     progress through the optional onProgress callback (0–100). */
+  /* Android's file picker often reports an empty file.type — but the
+     Storage rules check request.resource.contentType, so an empty
+     type is rejected even for an allowed file. Derive the MIME from
+     the extension when the picker gives us nothing; a real type
+     from the picker always wins. */
+  var EXT_MIME = {
+    mp4: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', webm: 'video/webm', avi: 'video/x-msvideo',
+    mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac',
+    pdf: 'application/pdf',
+    doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv',
+    ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    zip: 'application/zip', rar: 'application/x-rar-compressed', '7z': 'application/x-7z-compressed',
+    txt: 'text/plain',
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', bmp: 'image/bmp'
+  };
+  function mimeForFile(file) {
+    if (file && file.type) return file.type;
+    var name = String((file && file.name) || '').toLowerCase();
+    var ext = name.indexOf('.') !== -1 ? name.split('.').pop() : '';
+    return EXT_MIME[ext] || 'application/octet-stream';
+  }
+  F.uploadChatFile = function (chatId, file, fileId, onProgress) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to send a file.'));
     var attempt = function () {
@@ -492,7 +516,19 @@ window.KsriFirebase = (function () {
         return Promise.reject(new Error('Could not send this file — file storage is not set up yet'));
       var st = F._fns.storage;
       var ref = st.ref(F._storage, 'chat-files/' + chatId + '/' + fileId + '/' + (file.name || 'file'));
-      return st.uploadBytes(ref, file).then(function () { return st.getDownloadURL(ref); });
+      var task = st.uploadBytesResumable(ref, file, { contentType: mimeForFile(file) });
+      return new Promise(function (resolve, reject) {
+        task.on('state_changed',
+          function (snap) {
+            if (typeof onProgress === 'function') {
+              var total = (snap && snap.totalBytes) || 0;
+              var done = (snap && snap.bytesTransferred) || 0;
+              onProgress(total > 0 ? Math.round(done / total * 100) : 0);
+            }
+          },
+          function (err) { reject(err); },
+          function () { st.getDownloadURL(ref).then(resolve, reject); });
+      });
     };
     /* Wait for the storage SDK to settle first: attaching a file in
        the first second after boot must not fail just because the
@@ -522,6 +558,11 @@ window.KsriFirebase = (function () {
     if (extra && extra.fileType) data.fileType = extra.fileType;
     if (extra && extra.fileKind) data.fileKind = extra.fileKind;
     if (extra && extra.fileUrl) data.fileUrl = extra.fileUrl;
+    /* Direct (P2P) transfer: the message carries the transfer id +
+       its live status so both phones can find the message from the
+       transfer doc (progress, delivered mark) and render it. */
+    if (extra && extra.p2pTransferId) data.p2pTransferId = extra.p2pTransferId;
+    if (extra && extra.p2pStatus) data.p2pStatus = extra.p2pStatus;
     /* Voice-note length in seconds (the audio file itself carries no
        usable duration — MediaRecorder webm shows 00:00 — so the
        sender stores it and the player shows it). */
@@ -634,6 +675,103 @@ window.KsriFirebase = (function () {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
     var unsub = fs.onSnapshot(fs.collection(F._db, 'calls', callId, 'candidates'), function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      cb(docs);
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  /* ---------- direct (P2P) file transfers (WebRTC data channel) ----
+     Big files travel phone-to-phone over a data channel — no server
+     storage, no paid plan. Firestore only carries the transfer invite
+     (offer/answer) and ICE candidates, exactly like the 1:1 calls.
+     The file itself never touches Firestore. Signalling model:
+       transfers/{transferId}     { from, to, chatId,
+                                   fileName, fileSize, fileType, fileKind,
+                                   status: 'offered' | 'accepted' |
+                                     'declined' | 'done' | 'failed' |
+                                     'expired',
+                                   offer, answer, createdAt, answeredAt,
+                                   endedAt }
+       transfers/{transferId}/candidates/{id}
+                                   { from, candidate, createdAt }
+     The chat message is written FIRST (app.js: the message carries
+     p2pTransferId + p2pStatus 'sending'), then the offer is created
+     and attached with updateTransferOffer — so the chat shows the
+     file immediately instead of waiting for the handshake. */
+  F.createTransfer = function (toUid, chatId, meta) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to send a file.'));
+    var fs = F._fns.fs;
+    return fs.addDoc(fs.collection(F._db, 'transfers'), {
+      from: F.user.uid, to: toUid, chatId: chatId || null,
+      fileName: (meta && meta.fileName) || 'file',
+      fileSize: (meta && meta.fileSize) || 0,
+      fileType: (meta && meta.fileType) || '',
+      fileKind: (meta && meta.fileKind) || 'other',
+      status: 'offered', offer: null, answer: null,
+      createdAt: fs.serverTimestamp()
+    }).then(function (ref) { return ref.id; });
+  };
+  F.updateTransferOffer = function (transferId, offer) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { offer: offer || null });
+  };
+  F.answerTransfer = function (transferId, answer) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), {
+      answer: answer || null, status: 'accepted', answeredAt: fs.serverTimestamp()
+    });
+  };
+  F.declineTransfer = function (transferId) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { status: 'declined' });
+  };
+  F.endTransfer = function (transferId, status) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { status: status || 'done', endedAt: fs.serverTimestamp() });
+  };
+  F.listenToTransfer = function (transferId, cb) {
+    if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.doc(F._db, 'transfers', transferId), function (snap) {
+      cb(snap.exists() ? snap.data() : null);
+    }, function (err) { cb(null, err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  F.listenForIncomingTransfers = function (cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var q = fs.query(fs.collection(F._db, 'transfers'),
+      fs.where('to', '==', F.user.uid),
+      fs.where('status', '==', 'offered'));
+    var unsub = fs.onSnapshot(q, function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      cb(docs);
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  F.sendTransferCandidate = function (transferId, candidate) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to send a file.'));
+    var fs = F._fns.fs;
+    var c = (candidate && candidate.toJSON) ? candidate.toJSON() : candidate;
+    return fs.addDoc(fs.collection(F._db, 'transfers', transferId, 'candidates'), {
+      from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
+    }).then(function () { return true; });
+  };
+  F.listenToTransferCandidates = function (transferId, cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.collection(F._db, 'transfers', transferId, 'candidates'), function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);

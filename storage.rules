@@ -12,9 +12,9 @@ rules_version = '2';
 // - Only signed-in users can read or write files. Download URLs are
 //   unguessable token URLs, and every file lives under
 //   chat-files/{chatId}/{fileId}/{filename}.
-// - Writes are capped at 25 MB per file and limited to the file
+// - Writes are capped at 500 MB per file and limited to the file
 //   types Ksri can attach: images, videos, audio, PDF, Word, Excel,
-//   PowerPoint, plain text, ZIP.
+//   PowerPoint, plain text, ZIP (incl. RAR and 7z archives).
 // - Files can never be overwritten in place or deleted through the
 //   app (update/delete are denied); a new version is a new file.
 service firebase.storage {
@@ -35,11 +35,13 @@ service firebase.storage {
           || request.resource.contentType == 'text/plain'
           || request.resource.contentType == 'text/csv'
           || request.resource.contentType == 'application/zip'
-          || request.resource.contentType == 'application/x-zip-compressed';
+          || request.resource.contentType == 'application/x-zip-compressed'
+          || request.resource.contentType == 'application/x-rar-compressed'
+          || request.resource.contentType == 'application/x-7z-compressed';
       }
       allow read: if signedIn();
       allow create: if signedIn()
-        && request.resource.size < 25 * 1024 * 1024
+        && request.resource.size < 500 * 1024 * 1024
         && allowedType();
       allow update, delete: if false;
     }

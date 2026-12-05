@@ -1292,7 +1292,7 @@ test('file attachments: sendChatMessage carries file fields + chat preview label
   assert.equal(updated[1].lastMessage, '🎥 Video');
 });
 
-test('file attachments: uploadChatFile uses Storage path, fails plainly when Storage is missing', async () => {
+test('file attachments: uploadChatFile is resumable, reports progress, and fills in the MIME from the extension', async () => {
   const vm = require('node:vm');
   const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
   function boot(storage) {
@@ -1310,39 +1310,231 @@ test('file attachments: uploadChatFile uses Storage path, fails plainly when Sto
     return FB;
   }
   const uploaded = [];
+  const events = [];
   const fakeStorage = {
     ref: (storage, path) => ({ __path: path }),
-    uploadBytes: (ref, file) => { uploaded.push([ref.__path, file.name]); return Promise.resolve({}); },
+    uploadBytesResumable: (ref, file, meta) => {
+      uploaded.push([ref.__path, file.name, meta && meta.contentType]);
+      return {
+        on: (event, next, error, complete) => {
+          events.push(event);
+          next({ bytesTransferred: 250, totalBytes: 1000 });
+          next({ bytesTransferred: 1000, totalBytes: 1000 });
+          complete();
+        }
+      };
+    },
     getDownloadURL: (ref) => Promise.resolve('https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/' + encodeURIComponent(ref.__path))
   };
   const FB = boot(fakeStorage);
-  const url = await FB.uploadChatFile('dm_u1_u2', { name: 'report.pdf', size: 3000000 }, 'f1');
+  // A file with a real type keeps it, and progress reaches the callback.
+  const seen = [];
+  const url = await FB.uploadChatFile('dm_u1_u2', { name: 'report.pdf', type: 'application/pdf', size: 3000000 }, 'f1', (p) => seen.push(p));
   assert.equal(uploaded[0][0], 'chat-files/dm_u1_u2/f1/report.pdf');
+  assert.equal(uploaded[0][2], 'application/pdf');
+  assert.deepEqual(events, ['state_changed']);
+  assert.deepEqual(seen, [25, 100]);
   assert.match(url, /firebasestorage\.googleapis\.com/);
+  // A file with an EMPTY type (Android picker) gets its MIME from
+  // the extension, so the Storage rules accept it — same when the
+  // type property is missing entirely.
+  await FB.uploadChatFile('dm_u1_u2', { name: 'clip.mov', type: '', size: 5000000 }, 'f2', () => {});
+  assert.equal(uploaded[1][2], 'video/quicktime');
+  await FB.uploadChatFile('dm_u1_u2', { name: 'slides.pptx', size: 100 }, 'f3', () => {});
+  assert.equal(uploaded[2][2], 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  await FB.uploadChatFile('dm_u1_u2', { name: 'notes.rar', type: '', size: 100 }, 'f4', () => {});
+  assert.equal(uploaded[3][2], 'application/x-rar-compressed');
   // No Storage SDK: one plain sentence, never a raw SDK error.
   const FB2 = boot(null);
   await assert.rejects(FB2.uploadChatFile('dm_u1_u2', { name: 'a.pdf' }, 'f1'), /file storage is not set up yet/);
 });
 
-test('file attachments: storage.rules exist and cap files at 25 MB for signed-in users', () => {
+test('file attachments: storage.rules exist and cap files at 500 MB for signed-in users', () => {
   const rulesPath = path.join(root, 'storage.rules');
   assert.ok(fs.existsSync(rulesPath), 'storage.rules should exist');
   const rules = fs.readFileSync(rulesPath, 'utf8');
   assert.match(rules, /rules_version = '2'/);
   assert.match(rules, /service firebase\.storage/);
   assert.match(rules, /match \/chat-files\/\{chatId\}\/\{fileId\}\/\{fileName\}/);
-  assert.match(rules, /request\.resource\.size < 25 \* 1024 \* 1024/);
+  assert.match(rules, /request\.resource\.size < 500 \* 1024 \* 1024/);
   assert.match(rules, /request\.auth != null/);
   assert.match(rules, /application\/pdf/);
   assert.match(rules, /wordprocessingml/);
   assert.match(rules, /spreadsheetml/);
   assert.match(rules, /application\/zip/);
+  assert.match(rules, /application\/x-rar-compressed/);
+  assert.match(rules, /application\/x-7z-compressed/);
   assert.match(rules, /allow update, delete: if false/);
   // firebase.js loads the Storage SDK (non-blocking) and exposes uploadChatFile.
   const fb = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
   assert.match(fb, /firebase-storage\.js/);
   assert.match(fb, /uploadChatFile/);
   assert.match(fb, /Could not send this file — file storage is not set up yet/);
+});
+
+test('file attachments: resumable upload wiring, pending bubble, audio player', () => {
+  // firebase.js: resumable upload, state_changed listener, progress
+  // callback, and the extension -> MIME fallback.
+  assert.match(firebaseJs, /uploadBytesResumable/);
+  assert.match(firebaseJs, /state_changed/);
+  assert.match(firebaseJs, /onProgress/);
+  assert.match(firebaseJs, /function mimeForFile\(file\)/);
+  assert.match(firebaseJs, /video\/quicktime/);
+  assert.match(firebaseJs, /application\/x-7z-compressed/);
+  // app.js: 500 MB cap + wording, pending bubble with live % and a
+  // progress bar, audio files get an inline player like video does.
+  assert.match(appJs, /FILE_MAX_BYTES = 500 \* 1024 \* 1024/);
+  assert.match(appJs, /That file is over 500 MB — too large to send\./);
+  assert.match(appJs, /pendingUpload: true/);
+  assert.match(appJs, /uploadPct/);
+  assert.match(appJs, /upload-progress/);
+  assert.match(appJs, /function removePendingUpload\(chat, pending\)/);
+  assert.match(appJs, /function renderUploadChat\(chat\)/);
+  assert.match(appJs, /<audio controls preload="metadata"/);
+  // styles.css: the progress bar rule.
+  assert.match(css, /\.upload-progress/);
+  assert.match(css, /\.file-card audio/);
+});
+
+test('direct file transfer: firestore.rules has a transfers branch mirroring calls', () => {
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  assert.match(rules, /match \/transfers\/\{transferId\}/);
+  assert.match(rules, /request\.resource\.data\.status == 'offered'/);
+  assert.match(rules, /request\.resource\.data\.fileSize > 0/);
+  assert.match(rules, /request\.resource\.data\.fileSize < 500 \* 1024 \* 1024/);
+  // from/to/chatId/fileSize are immutable on update.
+  assert.match(rules, /request\.resource\.data\.from == resource\.data\.from/);
+  assert.match(rules, /request\.resource\.data\.to == resource\.data\.to/);
+  assert.match(rules, /request\.resource\.data\.chatId == resource\.data\.chatId/);
+  assert.match(rules, /request\.resource\.data\.fileSize == resource\.data\.fileSize/);
+  // ICE candidates under the transfer, same shape as calls.
+  assert.match(rules, /inParentTransfer/);
+  assert.match(rules, /transfers\/\$\(transferId\)/);
+  // The calls branch is untouched by the addition.
+  assert.match(rules, /match \/calls\/\{callId\}/);
+});
+
+test('direct file transfer: firebase.js transfer signalling mirrors the calls API', async () => {
+  const vm = require('node:vm');
+  const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  const added = [];
+  const updated = [];
+  const snapCbs = [];
+  const fakeFs = {
+    collection: (db, ...parts) => ({ __path: parts.join('/') }),
+    doc: (db, ...parts) => ({ __path: parts.join('/') }),
+    addDoc: (coll, data) => { added.push([coll.__path, data]); return Promise.resolve({ id: 'tr_1' }); },
+    updateDoc: (ref, patch) => { updated.push([ref.__path, patch]); return Promise.resolve(); },
+    query: (...args) => ({ __query: args }),
+    where: (f, op, v) => ({ __where: [f, op, v] }),
+    onSnapshot: (ref, cb, errCb) => { snapCbs.push([ref, cb]); return () => {}; },
+    serverTimestamp: () => 'ts'
+  };
+  const ctx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
+  ctx.window = ctx;
+  ctx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(fbSrc, ctx, { filename: 'firebase.js' });
+  const FB = ctx.KsriFirebase;
+  FB._fns = { fs: fakeFs };
+  FB.user = { uid: 'u1' };
+  // createTransfer writes the invite with status 'offered' and no offer yet.
+  const id = await FB.createTransfer('u2', 'dm_u1_u2', { fileName: 'clip.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video' });
+  assert.equal(id, 'tr_1');
+  assert.equal(added[0][0], 'transfers');
+  assert.equal(added[0][1].from, 'u1');
+  assert.equal(added[0][1].to, 'u2');
+  assert.equal(added[0][1].chatId, 'dm_u1_u2');
+  assert.equal(added[0][1].fileName, 'clip.mp4');
+  assert.equal(added[0][1].fileSize, 3000000);
+  assert.equal(added[0][1].status, 'offered');
+  assert.equal(added[0][1].offer, null);
+  // updateTransferOffer attaches the offer; answerTransfer answers + accepts.
+  await FB.updateTransferOffer('tr_1', { type: 'offer', sdp: 'x' });
+  assert.equal(updated[0][0], 'transfers/tr_1');
+  assert.equal(updated[0][1].offer.type, 'offer');
+  await FB.answerTransfer('tr_1', { type: 'answer', sdp: 'y' });
+  assert.equal(updated[1][1].status, 'accepted');
+  assert.equal(updated[1][1].answer.type, 'answer');
+  // decline / end move the status only.
+  await FB.declineTransfer('tr_1');
+  assert.equal(updated[2][1].status, 'declined');
+  await FB.endTransfer('tr_1', 'expired');
+  assert.equal(updated[3][1].status, 'expired');
+  // listenForIncomingTransfers queries to == me and status == offered.
+  FB.listenForIncomingTransfers(() => {});
+  const q = snapCbs[snapCbs.length - 1][0];
+  assert.equal(q.__query[0].__path, 'transfers');
+  assert.deepEqual(q.__query[1].__where, ['to', '==', 'u1']);
+  assert.deepEqual(q.__query[2].__where, ['status', '==', 'offered']);
+  // sendTransferCandidate labels the candidate with its sender.
+  await FB.sendTransferCandidate('tr_1', { candidate: 'cand', toJSON: () => ({ candidate: 'cand' }) });
+  assert.equal(added[1][0], 'transfers/tr_1/candidates');
+  assert.equal(added[1][1].from, 'u1');
+  assert.deepEqual(added[1][1].candidate, { candidate: 'cand' });
+  // The chat message carries the transfer id + status.
+  await FB.sendChatMessage('dm_u1_u2', 'big-video.mp4', {
+    type: 'file', fileName: 'big-video.mp4', fileSize: 3000000,
+    fileType: 'video/mp4', fileKind: 'video',
+    p2pTransferId: 'tr_1', p2pStatus: 'sending'
+  });
+  assert.equal(added[2][1].p2pTransferId, 'tr_1');
+  assert.equal(added[2][1].p2pStatus, 'sending');
+});
+
+test('direct file transfer: data-channel protocol, routing, and rendering', () => {
+  // firebase.js: the transfer signalling API.
+  for (const fn of ['F.createTransfer = function (toUid, chatId, meta)', 'F.updateTransferOffer = function (transferId, offer)', 'F.answerTransfer = function (transferId, answer)', 'F.declineTransfer = function (transferId)', 'F.endTransfer = function (transferId, status)', 'F.listenToTransfer = function (transferId, cb)', 'F.listenForIncomingTransfers = function (cb)', 'F.sendTransferCandidate = function (transferId, candidate)', 'F.listenToTransferCandidates = function (transferId, cb)']) {
+    assert.ok(firebaseJs.includes(fn), 'firebase.js should contain ' + fn);
+  }
+  // app.js: 16 KB chunks, 1 MB backpressure, 'ksri-file' channel,
+  // header + done markers, 60 s expiry.
+  assert.match(appJs, /var P2P_CHUNK_BYTES = 16 \* 1024/);
+  assert.match(appJs, /var P2P_BUFFERED_MAX = 1024 \* 1024/);
+  assert.match(appJs, /createDataChannel\('ksri-file'\)/);
+  assert.match(appJs, /type: 'header', transferId/);
+  assert.match(appJs, /type: 'done', transferId/);
+  assert.match(appJs, /bufferedamountlow/);
+  assert.match(appJs, /function transferOfferTimeoutMs\(\) \{[\s\S]*?60000/);
+  // Routing: big files go direct when the peer is online; offline,
+  // group, and local chats are refused plainly; Storage is dormant.
+  assert.match(appJs, /function sendBigFile\(chat, meta, file\)/);
+  assert.match(appJs, /startP2pFileSend\(chat, meta, file\)/);
+  assert.match(appJs, /is offline — direct transfer needs them online/);
+  assert.match(appJs, /too large to send in a group — direct transfer works in 1:1 chats for now/);
+  assert.match(appJs, /No answer — they may be offline/);
+  assert.match(appJs, /They declined the file\./);
+  assert.match(appJs, /DORMANT: the UI no\s+longer routes big files here/);
+  // The picker no longer calls uploadBigFile for big files (one
+  // occurrence left: the function definition itself).
+  assert.equal((appJs.match(/uploadBigFile\(chat, meta, file\)/g) || []).length, 1);
+  // Incoming listener + prompt + accept/decline, with complete
+  // onclick handlers (the Accept-button bug lesson: a truncated
+  // handler is a dead button).
+  assert.match(appJs, /function startIncomingTransferListener\(\)/);
+  assert.match(appJs, /function showIncomingTransfer\(doc\)/);
+  assert.match(appJs, /function acceptTransfer\(transferId\)/);
+  assert.match(appJs, /function declineTransfer\(transferId\)/);
+  assert.match(appJs, /onclick="acceptTransfer\(\\?'/);
+  assert.match(appJs, /onclick="declineTransfer\(\\?'/);
+  assert.match(appJs, /acceptTransfer: acceptTransfer/);
+  assert.match(appJs, /declineTransfer: declineTransfer/);
+  // Rendering: blob URL for received files, Receiving label, and the
+  // transfer id flows from Firestore docs into local messages.
+  assert.match(appJs, /function p2pBlobUrl\(m\)/);
+  assert.match(appJs, /p2pDirection === 'receiving' \? 'Receiving… '/);
+  assert.match(appJs, /p2pTransferId: d\.p2pTransferId/);
+  assert.match(appJs, /p2pStatus: d\.p2pStatus/);
+  // The prompt lifts above the call screen (z-60) so a file can be
+  // accepted mid-call.
+  assert.match(css, /\.modal\.modal-above-call\{z-index:80\}/);
+  // Docs: the honest limits are written down.
+  const fireDocs = fs.readFileSync(path.join(root, 'docs', 'FIREBASE.md'), 'utf8');
+  assert.match(fireDocs, /Direct \(P2P\) file transfer/);
+  assert.match(fireDocs, /Both phones must be online at the same time/);
+  assert.match(fireDocs, /No offline delivery/);
+  assert.match(fireDocs, /must be re-sent from the start/);
 });
 
 test('file attachments: picker accepts any file, auto-save toggle exists and defaults on', () => {

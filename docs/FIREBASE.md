@@ -260,13 +260,28 @@ Tap 📎 in a chat to attach any file. How each file travels:
   limit — about 650 KB of raw file) also travel inside the message
   as a data URL, and play/show straight in the chat. Small videos
   play with a video player.
-- **Bigger files (up to 25 MB)** upload to Firebase Storage at
-  `chat-files/{chatId}/{messageId}/{filename}` and only the download
-  link + name/size/type travel in the message. The other phone opens
-  or downloads it from that link. **This needs the Blaze plan:**
-  Firebase Storage is not available on the free Spark plan, so on
-  Spark a file too big to fit inline is refused with one plain
-  sentence instead of uploading.
+- **Bigger files (up to 500 MB)** in a 1:1 chat are sent **direct
+  phone-to-phone** — see "Direct (P2P) file transfer" below. No
+  server storage, no paid plan; both phones must be online.
+  (The Firebase Storage upload path still exists in the code —
+  resumable upload with a live progress bar, files at
+  `chat-files/{chatId}/{messageId}/{filename}` — but the UI no
+  longer routes big files to it. It stays dormant for a possible
+  future Blaze decision, when it would give offline delivery.
+  **It needs the Blaze plan:** Firebase Storage is not available
+  on the free Spark plan, so turning it on would need the two
+  console steps below, done by you (the project owner) — nobody
+  else can do them for you:
+  1. **Billing → upgrade `ksri-8974b` to Blaze** (pay-as-you-go,
+     card on file).
+  2. **Build → Storage** — create the default bucket if it asks —
+     then the **Rules** tab → paste the entire contents of
+     `storage.rules` from this repo → **Publish**.
+  Cost is roughly **$0.026 per GB stored per month** and **$0.12 per
+  GB downloaded**, with Firebase's free allowances still applying
+  first — a few large videos a month costs a few rupees. The Storage
+  path stays dormant until the upgrade and the rules publish are
+  both done; big files do not need it — they go direct (see below).
 **Auto-save on the phone (installed app):** every photo, video or
 file you *receive* in a real chat is quietly saved into the
 **Documents/Ksri** folder, so it shows up in the phone's Files app
@@ -279,12 +294,49 @@ on any file always stays). If Android refuses the direct save to
 Documents, the file is saved to the app's private cache instead, and
 the manual Save button still works. On the web there is no silent
 auto-save — browsers forbid silent downloads — so use the 💾 Save
-button on the file.
+button on the file. Direct-transfer files are saved the same way on
+receipt (Documents/Ksri, deduped by message id).
 
 **Storage rules (must be published):** the rules in
-`storage.rules` allow only signed-in users, cap each file at 25 MB,
+`storage.rules` allow only signed-in users, cap each file at 500 MB,
 and allow only images, videos, audio, PDF, Word, Excel, PowerPoint,
-plain text and ZIP. Publish them as in Step 4 above.
+plain text and ZIP (including RAR and 7z archives). Publish them as in Step 4 above.
+
+## Direct (P2P) file transfer — no paid plan
+
+Big files (over ~675 KB, up to **500 MB**) in a **1:1 real chat**
+travel **directly phone-to-phone over a WebRTC data channel** — the
+same peer connection as a call, but carrying file bytes instead of
+voice/video. **No server storage, no Blaze plan, no cost.** The file
+is sent in 16 KB chunks with a live progress bar on both phones; the
+receiver's copy is saved to **Documents/Ksri** when it arrives, and
+the file plays in the chat from the received copy.
+
+Honest limits — these are by design, not bugs:
+
+- **Both phones must be online at the same time.** A file has
+  nowhere to wait for an offline peer: if the other person is
+  offline, the app says so plainly ("…is offline — direct transfer
+  needs them online") instead of pretending to send. The receiver
+  gets an Accept / Decline prompt; no answer in 60 seconds expires
+  the transfer.
+- **No offline delivery.** Unlike Storage, there is no "send now,
+  they download later". If you need that, the Blaze Storage path
+  (above) is the way — its code stays in the app, dormant, for a
+  future decision.
+- **If the connection needs the Metered relay**, the relayed bytes
+  count toward Metered's free 500 MB/month (direct phone-to-phone
+  uses none). A relayed transfer of a very large file can eat that
+  allowance — the call-connection test (Settings → Test call
+  connection) shows whether the direct path works.
+- **A transfer that fails mid-way must be re-sent from the start**
+  (no resume in v1). Group chats cannot use it yet (they need a
+  relay/fan-out design) — a big file in a group is refused plainly.
+
+**Rules:** the `transfers` branch of `firestore.rules` (same shape
+as the `calls` branch — only the two parties can read or update a
+transfer) must be published with the rest of that file (Step 4)
+before transfers work.
 
 ## Screen sharing
 

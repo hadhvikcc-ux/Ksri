@@ -238,7 +238,18 @@ function plainError(err, fallback) {
   if (msg.length > 140) msg = msg.slice(0, 137) + '…';
   return msg;
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('Storage full — some media was not saved'); } }
+function save() {
+  /* Pending upload bubbles are local-only UI — never persist them:
+     a reload mid-upload would otherwise resurrect a stuck
+     "Uploading…" bubble for a file that already sent (or failed). */
+  var pending = [];
+  state.chats.forEach(function (c) {
+    (c.messages || []).forEach(function (m, i) { if (m.pendingUpload) pending.push([c, m, i]); });
+  });
+  pending.forEach(function (p) { p[0].messages.splice(p[2], 1); });
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('Storage full — some media was not saved'); }
+  pending.forEach(function (p) { p[0].messages.splice(p[2], 0, p[1]); });
+}
 /* Demo-seed migration: older installs saved the fake seeded chats,
    channels and statuses in localStorage. They are not real data, so a
    saved state is purged of them on load — exact seed ids/names only.
@@ -387,6 +398,20 @@ var incomingCallShown = null; /* callId of the incoming prompt on screen */
 var incomingCallDoc = null; /* the ringing doc, for the caller's name */
 var incomingCallRetryTimer = null; /* resubscribe timer after a listener error */
 var incomingCallRetries = 0; /* capped so a dead listener does not spin forever */
+
+/* ---------- DIRECT (P2P) FILE TRANSFERS (WebRTC data channel) ----------
+   Big files travel phone-to-phone with no server storage (see the
+   P2P section below). Session-only state: p2pBlobs holds the received
+   file bytes for this session, keyed by message id; the durable copy
+   is the Documents/Ksri auto-save made on receipt. */
+var p2pTransfers = {}; /* transferId -> active transfer state */
+var p2pBlobs = {}; /* message id -> { blob, url, fileName, fileSize } */
+var p2pBlobByTransfer = {}; /* transferId -> blob entry, until the message echo lands */
+var incomingTransferUnsub = null;
+var incomingTransferShown = null; /* transferId of the incoming prompt on screen */
+var incomingTransferDoc = null; /* the offered doc, for the sender + file */
+var incomingTransferRetryTimer = null; /* resubscribe timer after a listener error */
+var incomingTransferRetries = 0; /* capped so a dead listener does not spin forever */
 
 /* ---------- REAL GROUP CALLS (mesh WebRTC) ---------- */
 var realGroupCall = null; /* active real group call: { groupCallId,
@@ -542,6 +567,7 @@ function logout() {
     exitPipMode();
     stopIncomingCallListener();
     stopIncomingGroupCallListener();
+    stopIncomingTransferListener();
     /* A signed-out account must not keep listening: stop the
        keep-alive service (its notification goes away too). */
     stopKeepAlive();
@@ -591,6 +617,7 @@ function enterApp() {
     startRealChats();
     startIncomingCallListener();
     startIncomingGroupCallListener();
+    startIncomingTransferListener();
     /* Presence: tell the other phones we are online. */
     startPresenceHeartbeat();
   }
@@ -918,22 +945,38 @@ function messageHtml(chat, m, isNew) {
     var icon = FILE_ICONS[m.fileKind] || ic('file');
     var fname = esc(m.fileName || 'File');
     var fsize = m.fileSize ? formatFileSize(m.fileSize) : '';
+    /* A received direct-transfer file plays from the in-memory blob
+       for this session (p2pBlobUrl) — after a restart the blob is
+       gone and the durable Documents/Ksri copy is the file. */
+    var p2pUrl = p2pBlobUrl(m);
     var open = '';
-    if (m.fileKind === 'image' && m.dataUrl) {
-      var fImg = safeMediaSrc(m.dataUrl, 'image');
+    if (m.fileKind === 'image' && (m.dataUrl || p2pUrl)) {
+      var fImg = p2pUrl || safeMediaSrc(m.dataUrl, 'image');
       if (fImg) open = '<img class="attached" src="' + fImg + '" alt="photo">';
     } else if (m.fileKind === 'video') {
-      var fVid = safeMediaSrc(m.dataUrl, 'video') || safeFileUrl(m.fileUrl);
+      var fVid = p2pUrl || safeMediaSrc(m.dataUrl, 'video') || safeFileUrl(m.fileUrl);
       if (fVid) open = '<video class="attached-video" controls preload="metadata" src="' + fVid + '"></video>';
+    } else if (m.fileKind === 'audio') {
+      var fAud = p2pUrl || safeMediaSrc(m.dataUrl, 'audio') || safeFileUrl(m.fileUrl);
+      if (fAud) open = '<audio controls preload="metadata" src="' + fAud + '"></audio>';
+      else if (m.fileUrl) {
+        var fAudUrl = safeFileUrl(m.fileUrl);
+        if (fAudUrl) open = '<a class="btn-link" style="display:block;margin:2px 0" href="' + fAudUrl + '" target="_blank" rel="noopener">' + ic('download') + ' Open / download</a>';
+      }
     } else if (m.fileUrl) {
       var fUrl = safeFileUrl(m.fileUrl);
       if (fUrl) open = '<a class="btn-link" style="display:block;margin:2px 0" href="' + fUrl + '" target="_blank" rel="noopener">' + ic('download') + ' Open / download</a>';
     } else if (m.dataUrl) {
       open = ''; /* small inline file — the Save button below downloads it */
     }
-    if (!open && !m.dataUrl && !m.fileUrl) open = '<span class="muted tiny">File unavailable</span>';
-    body = '<div class="file-card"><span class="file-ic">' + icon + '</span> <b>' + fname + '</b> <span class="muted tiny">' + esc(fsize) + '</span>' + open +
-      '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">' + ic('download') + ' Save file</button>' +
+    if (!open && !m.dataUrl && !m.fileUrl && !p2pUrl && !m.pendingUpload) open = '<span class="muted tiny">File unavailable</span>';
+    /* A file still uploading — or still arriving over a direct
+       transfer — shows a live progress bar instead of the Save
+       button: there is nothing to save yet. */
+    var prog = m.pendingUpload ? '<div class="upload-progress"><i style="width:' + (m.uploadPct || 0) + '%"></i></div><span class="tiny muted">' + (m.p2pDirection === 'receiving' ? 'Receiving… ' : 'Uploading… ') + (m.uploadPct || 0) + '%</span>' : '';
+    var saveBtn = m.pendingUpload ? '' : '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">' + ic('download') + ' Save file</button>';
+    body = '<div class="file-card"><span class="file-ic">' + icon + '</span> <b>' + fname + '</b> <span class="muted tiny">' + esc(fsize) + '</span>' + open + prog +
+      saveBtn +
       (m._autoSaved ? '<span class="tiny muted"> ✓ Saved to Ksri folder</span>' : '') + '</div>' + linkifyHtml(esc(m.text || ''));
   }
   else if (m.type === 'voice') {
@@ -1232,11 +1275,16 @@ function sendPhoto(chat, dataUrl) {
    goes through attachFile:
    - Small enough to fit the Firestore ~1 MB message budget: inline
      as a data URL, exactly like a photo (videos play in the message).
-   - Bigger: uploaded to Firebase Storage (real mode only) and only
-     the download URL travels in the message.
-   - Demo mode has no Storage: a big file is refused with one plain
-     sentence instead of a faked upload. */
-var FILE_MAX_BYTES = 25 * 1024 * 1024; /* Storage rules cap: 25 MB */
+   - Bigger: sent DIRECT phone-to-phone over a WebRTC data channel
+     (sendBigFile) — no server storage, no paid plan. Both phones
+     must be online at the same time.
+   - The Firebase Storage path (uploadBigFile) stays in the code for
+     a possible future Blaze decision, but the UI no longer routes
+     big files to it. */
+var FILE_MAX_BYTES = 500 * 1024 * 1024; /* Storage rules cap: 500 MB (Blaze plan) */
+var P2P_CHUNK_BYTES = 16 * 1024; /* data-channel chunk: 16 KB */
+var P2P_BUFFERED_MAX = 1024 * 1024; /* pause sending while >1 MB is buffered */
+var P2P_BUFFERED_LOW = 256 * 1024; /* resume once the buffer drains below this */
 var FILE_ICONS = { image: ic('image'), video: ic('video'), pdf: ic('file-text'), doc: ic('file-text'), sheet: ic('chart'), slide: ic('file'), zip: ic('archive'), text: ic('file-text'), audio: ic('music'), other: ic('file') };
 function fileKindFor(name, mime) {
   var n = String(name || '').toLowerCase();
@@ -1286,38 +1334,104 @@ function attachFile(ev) {
   ev.target.value = '';
   var name = file.name || 'file';
   var kind = fileKindFor(name, file.type);
-  if (file.size > FILE_MAX_BYTES) { toastError('That file is over 25 MB — too large to send.'); return; }
+  if (file.size > FILE_MAX_BYTES) { toastError('That file is over 500 MB — too large to send.'); return; }
   var meta = { fileName: name, fileSize: file.size, fileType: file.type || '', fileKind: kind };
   if (fitsInline(file.size)) {
     readFileAsDataURL(file, function (dataUrl) {
       if (!dataUrl) { toastError('Could not read that file — try again.'); return; }
       /* A file from a cloud provider can report size 0 and still read
-         bigger than the budget — send it via Storage instead of
-         blaming the read. */
-      if (estimateDataUrlBytes(dataUrl) > PHOTO_MAX_BYTES) { uploadBigFile(chat, meta, file); return; }
+         bigger than the budget — send it direct instead of blaming
+         the read. */
+      if (estimateDataUrlBytes(dataUrl) > PHOTO_MAX_BYTES) { sendBigFile(chat, meta, file); return; }
       sendFileMessage(chat, meta, dataUrl, null);
     });
     return;
   }
-  uploadBigFile(chat, meta, file);
+  sendBigFile(chat, meta, file);
 }
-/* Too big to inline: Firebase Storage (real mode only). */
+/* Big files travel DIRECT phone-to-phone (WebRTC data channel) — no
+   server storage, no paid plan. Both phones must be online at the
+   same time: the file has nowhere to wait for an offline peer.
+   1:1 real chats only for v1 — groups need a relay/fan-out design
+   and local chats have no real peer. */
+function sendBigFile(chat, meta, file) {
+  if (!chat.real) {
+    toastError('That file is too large to send inline — check your connection and try again.');
+    return;
+  }
+  if (chat.isGroup) {
+    toastError('That file is too large to send in a group — direct transfer works in 1:1 chats for now.');
+    return;
+  }
+  if (!firebaseReady || !window.KsriFirebase) {
+    toastError('That file is too large to send inline — check your connection and try again.');
+    return;
+  }
+  if (!p2pSupported()) {
+    toastError('Direct transfer is not supported in this WebView — use the installed app.');
+    return;
+  }
+  if (!chatIsOnline(chat)) {
+    toastError((chat.name || 'They') + " is offline — direct transfer needs them online. Try again when they're online.");
+    return;
+  }
+  startP2pFileSend(chat, meta, file);
+}
+/* Too big to inline: Firebase Storage (real mode only), resumable
+   with a live progress bubble in the open chat. DORMANT: the UI no
+   longer routes big files here (direct transfer instead) — this
+   stays for a possible future Blaze decision, when Storage would
+   give offline delivery. The upload keeps running if the user
+   navigates away — the message still sends when it finishes. The
+   pending bubble is local-only UI: it is never persisted (see
+   save()) and a fresh message snapshot from Firestore replaces the
+   chat's messages, which also clears it. */
 function uploadBigFile(chat, meta, file) {
   if (!(chat.real && firebaseReady && window.KsriFirebase)) {
     toastError('That file is too large to send inline — check your connection and try again.');
     return;
   }
-  toast('Uploading ' + meta.fileName + '…');
+  var pending = msg('me', meta.fileKind === 'video' ? 'Video' : meta.fileName, 0, {
+    type: 'file', fileName: meta.fileName, fileSize: meta.fileSize,
+    fileType: meta.fileType, fileKind: meta.fileKind,
+    uploadPct: 0, pendingUpload: true, ticks: 1
+  });
+  chat.messages.push(pending);
+  var lastRender = 0;
+  renderUploadChat(chat);
   var fileId = uid();
-  window.KsriFirebase.uploadChatFile(chat.id, file, fileId).then(function (url) {
+  window.KsriFirebase.uploadChatFile(chat.id, file, fileId, function (pct) {
+    pending.uploadPct = pct;
+    /* Throttle re-renders to at most one every 200 ms — the SDK can
+       fire progress many times a second on a fast connection. */
+    var now = Date.now();
+    if (now - lastRender < 200) return;
+    lastRender = now;
+    renderUploadChat(chat);
+  }).then(function (url) {
+    removePendingUpload(chat, pending);
     sendFileMessage(chat, meta, null, url);
     toast('File sent');
   }).catch(function (e) {
+    removePendingUpload(chat, pending);
     var m = plainError(e);
     var plain = storageSetupMessage(m);
     if (plain) { toastError(plain); return; }
     toastError(m.indexOf('Could not send this file') === 0 ? m : 'Could not send this file: ' + m);
   });
+}
+/* Drop the pending upload bubble (success or failure) and re-render
+   wherever the chat is currently open — main screen or floating
+   window. If the user already navigated away, there is nothing to
+   re-render; the upload itself is unaffected. */
+function removePendingUpload(chat, pending) {
+  var i = chat.messages.indexOf(pending);
+  if (i !== -1) chat.messages.splice(i, 1);
+  renderUploadChat(chat);
+}
+function renderUploadChat(chat) {
+  if (currentChatId === chat.id) renderMessages();
+  else if (floatChatId === chat.id) renderFloatMessages();
 }
 /* A storage failure means the bucket is not set up (free plan, no
    Blaze) — say so plainly instead of the raw server error, which
@@ -1328,7 +1442,7 @@ function storageSetupMessage(m) {
   if (/storage|bucket|not found|unknown error|set up yet/i.test(m || '')) return 'That file is too big to send inline (over ~675 KB) and file storage is not set up yet.';
   return null;
 }
-function sendFileMessage(chat, meta, dataUrl, fileUrl) {
+function sendFileMessage(chat, meta, dataUrl, fileUrl, p2p) {
   var isVideo = meta.fileKind === 'video';
   var label = isVideo ? 'Video' : meta.fileName;
   var extra = {
@@ -1338,6 +1452,10 @@ function sendFileMessage(chat, meta, dataUrl, fileUrl) {
   };
   if (dataUrl) extra.dataUrl = dataUrl;
   if (fileUrl) extra.fileUrl = fileUrl;
+  /* Direct transfer: the message carries the transfer id + status so
+     both phones can find it from the transfer doc (progress on the
+     sender/receiver, the delivered mark). */
+  if (p2p && p2p.transferId) { extra.p2pTransferId = p2p.transferId; extra.p2pStatus = p2p.status || 'sending'; }
   if (chat.real && firebaseReady && window.KsriFirebase) {
     window.KsriFirebase.sendChatMessage(chat.id, label, extra).catch(function (e) {
       toastError('Could not send this file: ' + plainError(e));
@@ -1584,6 +1702,16 @@ function saveSharedFile(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   if (m.type === 'image') { saveSharedPhoto(mid); return; }
+  /* A received direct-transfer file lives in memory as a blob this
+     session: Save downloads it from the blob URL. After a restart
+     the blob is gone and the durable copy is the Documents/Ksri
+     auto-save made on receipt — say so instead of failing. */
+  if (p2pBlobs[m.id]) {
+    closeModal();
+    downloadBlobUrl(p2pBlobs[m.id].url, safeFileName(m.fileName || 'file'));
+    return;
+  }
+  if (m.p2pTransferId && loadSavedFileIds()[m.id]) { toast('Already saved in Documents/Ksri'); return; }
   if ((m.type !== 'video' && m.type !== 'file') || (!m.dataUrl && !m.fileUrl)) { toast('Nothing to save here'); return; }
   if (m.dataUrl && !safeMediaSrc(m.dataUrl, m.type === 'video' ? 'video' : 'image') && !/^data:[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+;base64,[A-Za-z0-9+/=]+$/.test(String(m.dataUrl))) { toastError('Could not save this file'); return; }
   if (m.fileUrl && !safeFileUrl(m.fileUrl)) { toastError('Could not save this file'); return; }
@@ -1648,6 +1776,19 @@ function downloadFileUrl(url, name) {
   try {
     var a = document.createElement('a');
     a.href = url; a.download = name; a.target = '_blank'; a.rel = 'noopener';
+    if (document.body && document.body.appendChild) {
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    } else if (a.click) { a.click(); }
+    toast('File downloaded');
+  } catch (e) { toastError('Could not save this file'); }
+}
+/* Download an in-memory blob (a received direct transfer) through
+   its object URL — same anchor trick as a data URL / Storage link. */
+function downloadBlobUrl(url, name) {
+  if (!url) { toastError('Could not save this file'); return; }
+  try {
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
     if (document.body && document.body.appendChild) {
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
     } else if (a.click) { a.click(); }
@@ -1936,7 +2077,7 @@ function openModal(html) {
   var c = $('modal-card');
   c.classList.remove('modal-in'); void c.offsetWidth; c.classList.add('modal-in');
 }
-function closeModal() { openInfoChatId = null; $('modal').classList.add('hidden'); $('modal-card').innerHTML = ''; }
+function closeModal() { openInfoChatId = null; $('modal').classList.add('hidden'); $('modal-card').innerHTML = ''; $('modal').classList.remove('modal-above-call'); }
 /* In-page confirmation, replacing the native confirm() dialog. A
    sandboxed iframe without allow-modals makes confirm() return false
    immediately, so the button silently does nothing. This opens the
@@ -4434,6 +4575,552 @@ function acceptRealCall(callId, type) {
     showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
   });
 }
+/* ---------- DIRECT (P2P) FILE TRANSFERS ----------
+   Big files travel phone-to-phone over a WebRTC data channel — no
+   server storage, no paid plan. Firestore only carries the transfer
+   invite (offer/answer) and ICE candidates, exactly like the 1:1
+   calls (firebase.js: transfers/{id} + candidates). 1:1 real chats
+   only for v1.
+   Protocol (channel 'ksri-file', ordered + reliable):
+   - JSON header {type:'header', transferId, fileName, fileSize,
+     fileType, fileKind}, then the file in 16 KB ArrayBuffer chunks,
+     then JSON {type:'done', transferId}. Backpressure: pause while
+     more than 1 MB is buffered, resume on bufferedamountlow.
+   Honest limits (also in docs/FIREBASE.md): both phones must be
+   online at the same time — a file has nowhere to wait for an
+   offline peer; a transfer that fails mid-way must be re-sent from
+   the start (no resume in v1); 500 MB cap (FILE_MAX_BYTES). */
+function p2pSupported() { return typeof RTCPeerConnection !== 'undefined'; }
+function transferOfferTimeoutMs() {
+  return (typeof window !== 'undefined' && window.KSRI_TRANSFER_OFFER_TIMEOUT_MS) || 60000;
+}
+/* A received direct-transfer file plays from its in-memory blob URL
+   for this session. The URL is created once on receipt — a fresh
+   object URL per render would leak one per re-render. */
+function p2pBlobUrl(m) {
+  if (!m || !m.id) return null;
+  var e = p2pBlobs[m.id];
+  return e ? (e.url || null) : null;
+}
+function wireTransferConnection(t) {
+  var pc = t.pc;
+  pc.onicecandidate = function (e) {
+    if (e && e.candidate && t.transferId && window.KsriFirebase) {
+      window.KsriFirebase.sendTransferCandidate(t.transferId, e.candidate).catch(function () { /* best effort */ });
+    }
+  };
+  pc.onconnectionstatechange = function () {
+    if (!pc || t.ended) return;
+    if (pc.connectionState === 'connected') { t.connected = true; return; }
+    if (pc.connectionState === 'failed') {
+      failP2pTransfer(t, 'Transfer failed — the connection could not be established. Check your connection and try again.');
+      return;
+    }
+    if (pc.connectionState === 'disconnected' && !t.connected) {
+      failP2pTransfer(t, 'Transfer failed — the connection dropped. Try again.');
+    }
+  };
+}
+function addTransferCandidates(t, docs) {
+  if (!t.pc || t.ended) return;
+  (docs || []).forEach(function (d) {
+    if (!d || d.from === myUid()) return;
+    var key = JSON.stringify(d.candidate || d);
+    if (t.seenCandidates[key]) return;
+    t.seenCandidates[key] = true;
+    try {
+      var p = t.pc.addIceCandidate(d.candidate);
+      if (p && p.catch) p.catch(function () { /* stale candidate — ignore */ });
+    } catch (e) { /* ignore */ }
+  });
+}
+/* Live % on the file message, sender and receiver alike. The message
+   itself is found by p2pTransferId — it is the real Firestore message
+   (written first so the chat shows the file immediately), and a fresh
+   snapshot rebuilds it, so the stamp is re-applied from the transfer
+   state on every message load (see stampAllP2pProgress). */
+function stampP2pProgress(chat, t) {
+  /* A blob that arrived before the message echo moves onto the
+     message once it lands, with the saved mark if the durable copy
+     is already written. */
+  if (t.role === 'receiver' && p2pBlobByTransfer[t.transferId]) {
+    var mm = chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; });
+    if (mm) {
+      p2pBlobs[mm.id] = p2pBlobByTransfer[t.transferId];
+      delete p2pBlobByTransfer[t.transferId];
+      if (t.savedWhere) { markFileSaved(mm.id); mm._autoSaved = true; }
+    }
+  }
+  var m = chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; });
+  if (!m) return;
+  var total = t.meta.fileSize || 0;
+  var done = t.role === 'sender' ? t.sentBytes : t.received;
+  m.uploadPct = total > 0 ? Math.round(done / total * 100) : 0;
+  m.pendingUpload = true;
+  m.p2pDirection = t.role === 'sender' ? 'sending' : 'receiving';
+}
+function stampAllP2pProgress(chat) {
+  if (!chat) return;
+  Object.keys(p2pTransfers).forEach(function (id) {
+    var t = p2pTransfers[id];
+    if (t.chatId === chat.id) stampP2pProgress(chat, t);
+  });
+}
+function onP2pProgress(t) {
+  var chat = getChat(t.chatId); if (!chat) return;
+  var now = Date.now();
+  var total = t.meta.fileSize || 0;
+  var done = t.role === 'sender' ? t.sentBytes : t.received;
+  /* Throttle re-renders to at most one every 200 ms — chunks arrive
+     many times a second. The final chunk always renders. */
+  if (now - (t.lastRender || 0) < 200 && done < total) return;
+  t.lastRender = now;
+  stampP2pProgress(chat, t);
+  renderUploadChat(chat);
+}
+function clearP2pExpiry(t) {
+  if (t.expiryTimer) { try { clearTimeout(t.expiryTimer); } catch (e) { /* ignore */ } t.expiryTimer = null; }
+}
+function startP2pExpiry(t) {
+  clearP2pExpiry(t);
+  t.expiryTimer = setTimeout(function () {
+    if (t.ended || t.answered) return;
+    t.ended = true;
+    if (window.KsriFirebase) window.KsriFirebase.endTransfer(t.transferId, 'expired').catch(function () { /* best effort */ });
+    toast("No answer — they may be offline. Try again when they're online.");
+    cleanupP2pTransfer(t);
+  }, transferOfferTimeoutMs());
+}
+/* Sender: create the transfer doc, write the chat message first (so
+   the file shows immediately), then the offer. The receiver answers
+   through the transfer doc; ICE flows through the candidates
+   subcollection, exactly like a call. */
+function startP2pFileSend(chat, meta, file) {
+  if (!p2pSupported()) {
+    toastError('Direct transfer is not supported in this WebView — use the installed app.');
+    return;
+  }
+  var pc = newPeerConnection();
+  if (!pc) {
+    toastError('Direct transfer is not supported in this WebView — use the installed app.');
+    return;
+  }
+  var t = {
+    transferId: null, chatId: chat.id, peerUid: chat.otherUid, peerName: chat.name,
+    role: 'sender', pc: pc, dc: null, file: file, meta: meta,
+    sentBytes: 0, received: 0, chunks: [], seenCandidates: {},
+    answered: false, connected: false, ended: false,
+    expiryTimer: null, unsubs: [], lastRender: 0, headerSent: false
+  };
+  var dc;
+  try {
+    dc = pc.createDataChannel('ksri-file');
+    dc.binaryType = 'arraybuffer';
+    try { dc.bufferedAmountLowThreshold = P2P_BUFFERED_LOW; } catch (e) { /* older WebView */ }
+  } catch (e) {
+    try { pc.close(); } catch (e2) { /* ignore */ }
+    toastError('Direct transfer is not supported in this WebView — use the installed app.');
+    return;
+  }
+  t.dc = dc;
+  wireTransferConnection(t);
+  dc.onopen = function () { sendP2pChunks(t); };
+  dc.onclose = function () {
+    if (!t.ended && t.sentBytes < (file.size || 0)) failP2pTransfer(t, 'Transfer interrupted — the connection closed. Try again.');
+  };
+  dc.onerror = function () {
+    if (!t.ended) failP2pTransfer(t, 'Transfer failed. Check your connection and try again.');
+  };
+  window.KsriFirebase.createTransfer(chat.otherUid, chat.id, meta).then(function (transferId) {
+    t.transferId = transferId;
+    p2pTransfers[transferId] = t;
+    sendFileMessage(chat, meta, null, null, { transferId: transferId, status: 'sending' });
+    return pc.createOffer();
+  }).then(function (offer) {
+    return pc.setLocalDescription(offer).then(function () { return offer; });
+  }).then(function (offer) {
+    return window.KsriFirebase.updateTransferOffer(t.transferId, offer);
+  }).then(function () {
+    startP2pExpiry(t);
+    t.unsubs.push(window.KsriFirebase.listenToTransfer(t.transferId, function (doc, err) { onTransferDoc(t, doc, err); }));
+    t.unsubs.push(window.KsriFirebase.listenToTransferCandidates(t.transferId, function (docs) { addTransferCandidates(t, docs); }));
+  }).catch(function (e) {
+    failP2pTransfer(t, 'Could not start the transfer: ' + plainError(e));
+  });
+}
+/* Sender: header, then 16 KB chunks with backpressure, then the done
+   marker. Reads one slice at a time so a 500 MB file never sits
+   whole in memory. */
+function sendP2pChunks(t) {
+  var dc = t.dc, file = t.file;
+  if (!dc || dc.readyState !== 'open' || t.ended) return;
+  if (!t.headerSent) {
+    try {
+      dc.send(JSON.stringify({ type: 'header', transferId: t.transferId, fileName: t.meta.fileName, fileSize: t.meta.fileSize, fileType: t.meta.fileType, fileKind: t.meta.fileKind }));
+    } catch (e) { failP2pTransfer(t, 'Transfer failed. Check your connection and try again.'); return; }
+    t.headerSent = true;
+  }
+  var offset = t.sentBytes;
+  var step = function () {
+    if (t.ended || !t.dc || t.dc.readyState !== 'open') return;
+    if (offset >= file.size) {
+      try { dc.send(JSON.stringify({ type: 'done', transferId: t.transferId })); }
+      catch (e) { failP2pTransfer(t, 'Transfer failed. Check your connection and try again.'); return; }
+      finishP2pSend(t);
+      return;
+    }
+    /* Backpressure: the channel buffers faster than the network
+       drains it — wait for it to drain instead of queueing the
+       whole file in memory. */
+    if (dc.bufferedAmount > P2P_BUFFERED_MAX) { waitForBufferLow(dc).then(step); return; }
+    var end = Math.min(offset + P2P_CHUNK_BYTES, file.size);
+    var slice = null;
+    try { slice = file.slice(offset, end); } catch (e) { failP2pTransfer(t, 'Could not read that file — try again.'); return; }
+    if (!slice || typeof slice.arrayBuffer !== 'function') { failP2pTransfer(t, 'Could not read that file — try again.'); return; }
+    slice.arrayBuffer().then(function (buf) {
+      if (t.ended) return;
+      try { dc.send(buf); } catch (e) { failP2pTransfer(t, 'Transfer failed. Check your connection and try again.'); return; }
+      offset += buf.byteLength || 0;
+      t.sentBytes = offset;
+      onP2pProgress(t);
+      step();
+    }).catch(function () { failP2pTransfer(t, 'Could not read that file — try again.'); });
+  };
+  step();
+}
+function waitForBufferLow(dc) {
+  return new Promise(function (resolve) {
+    var done = false;
+    var finish = function () { if (done) return; done = true; resolve(); };
+    var prev = dc.onbufferedamountlow;
+    dc.onbufferedamountlow = function () {
+      if (typeof prev === 'function') { try { prev(); } catch (e) { /* ignore */ } }
+      finish();
+    };
+    /* Never stall forever on a channel that never fires the event. */
+    setTimeout(finish, 2000);
+  });
+}
+/* Sender: the done marker is sent — wait for the channel to drain so
+   the last chunks actually leave, then mark the message delivered
+   and close up. (No ack in v1: the ordered reliable channel + the
+   drain is the delivery guarantee.) */
+function finishP2pSend(t) {
+  if (t.ended) return;
+  var waited = 0;
+  var drain = function () {
+    if (t.ended) return;
+    if (!t.dc || t.dc.bufferedAmount === 0 || waited >= 10000) { complete(); return; }
+    waited += 100;
+    setTimeout(drain, 100);
+  };
+  var complete = function () {
+    if (t.ended) return;
+    t.ended = true;
+    clearP2pExpiry(t);
+    if (window.KsriFirebase) window.KsriFirebase.endTransfer(t.transferId, 'done').catch(function () { /* best effort */ });
+    var chat = getChat(t.chatId);
+    var m = chat ? chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; }) : null;
+    if (m) {
+      m.p2pStatus = 'delivered';
+      m.pendingUpload = false;
+      if (window.KsriFirebase && window.KsriFirebase.updateMessageFields) {
+        window.KsriFirebase.updateMessageFields(t.chatId, m.id, { p2pStatus: 'delivered' }).catch(function () { /* best effort */ });
+      }
+    }
+    closeP2pTransfer(t);
+    toast('File sent');
+    if (chat) renderUploadChat(chat);
+  };
+  drain();
+}
+function onTransferDoc(t, doc, err) {
+  if (t.ended) return;
+  if (err) { failP2pTransfer(t, 'Transfer failed: ' + plainError(err)); return; }
+  if (!doc) { failP2pTransfer(t, 'Transfer ended.'); return; }
+  if (doc.status === 'declined') {
+    t.ended = true;
+    clearP2pExpiry(t);
+    toast('They declined the file.');
+    cleanupP2pTransfer(t);
+    return;
+  }
+  if (doc.status === 'failed' || doc.status === 'expired') {
+    t.ended = true;
+    clearP2pExpiry(t);
+    toastError(doc.status === 'expired' ? "No answer — they may be offline. Try again when they're online." : 'Transfer failed. Check your connection and try again.');
+    cleanupP2pTransfer(t);
+    return;
+  }
+  if (doc.status === 'done') {
+    /* The other side finished first — close up quietly. */
+    t.ended = true;
+    clearP2pExpiry(t);
+    cleanupP2pTransfer(t);
+    return;
+  }
+  if (doc.answer && !t.answered) {
+    t.answered = true;
+    clearP2pExpiry(t);
+    t.pc.setRemoteDescription(doc.answer).catch(function () {
+      failP2pTransfer(t, 'Could not connect for the transfer. Check your connection and try again.');
+    });
+  }
+}
+function failP2pTransfer(t, message) {
+  if (t.ended) return;
+  t.ended = true;
+  clearP2pExpiry(t);
+  if (t.transferId && window.KsriFirebase && window.KsriFirebase.endTransfer) {
+    window.KsriFirebase.endTransfer(t.transferId, 'failed').catch(function () { /* best effort */ });
+  }
+  toastError(message || 'Transfer failed. Check your connection and try again.');
+  cleanupP2pTransfer(t);
+}
+/* Drop the progress stamp from the message (the file row stays) and
+   re-render wherever the chat is open, then close the connection. */
+function cleanupP2pTransfer(t) {
+  var chat = t.chatId ? getChat(t.chatId) : null;
+  if (chat) {
+    var m = chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; });
+    if (m) m.pendingUpload = false;
+    renderUploadChat(chat);
+  }
+  closeP2pTransfer(t);
+}
+function closeP2pTransfer(t) {
+  if (t.unsubs) t.unsubs.forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
+  t.unsubs = [];
+  try { if (t.dc) t.dc.close(); } catch (e) { /* ignore */ }
+  try { if (t.pc) t.pc.close(); } catch (e) { /* ignore */ }
+  if (t.transferId && p2pTransfers[t.transferId] === t) delete p2pTransfers[t.transferId];
+}
+/* ---------- INCOMING DIRECT TRANSFERS ---------- */
+function startIncomingTransferListener() {
+  if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user) return;
+  if (!window.KsriFirebase.listenForIncomingTransfers) return;
+  stopIncomingTransferListener();
+  try {
+    incomingTransferUnsub = window.KsriFirebase.listenForIncomingTransfers(function (docs, err) {
+      /* A listener error used to kill incoming calls silently for the
+         whole session — transfers retry the same way, up to 5 times. */
+      if (err || !docs) {
+        incomingTransferUnsub = null;
+        if (incomingTransferRetries < 5) {
+          incomingTransferRetries++;
+          if (incomingTransferRetryTimer) { try { clearTimeout(incomingTransferRetryTimer); } catch (e) { /* ignore */ } }
+          incomingTransferRetryTimer = setTimeout(function () {
+            incomingTransferRetryTimer = null;
+            var n = incomingTransferRetries; /* stop() inside start resets the count — keep it */
+            startIncomingTransferListener();
+            incomingTransferRetries = n;
+          }, incomingRetryMs());
+        }
+        return;
+      }
+      incomingTransferRetries = 0;
+      /* The sender's offer expired or was withdrawn while the prompt
+         was on screen: dismiss it. */
+      if (incomingTransferShown && !docs.some(function (d) { return d && d._id === incomingTransferShown; })) {
+        dismissIncomingTransfer();
+        return;
+      }
+      docs.forEach(function (doc) {
+        if (!doc || doc._id === incomingTransferShown) return;
+        /* No "already handling" skip here: this query only returns
+           transfers addressed TO me, and I am never the sender of
+           one of those — the sender's own entry lives on their
+           phone, not in this list. */
+        incomingTransferShown = doc._id;
+        showIncomingTransfer(doc);
+      });
+    });
+  } catch (e) { /* best effort */ }
+}
+function stopIncomingTransferListener() {
+  if (incomingTransferRetryTimer) { try { clearTimeout(incomingTransferRetryTimer); } catch (e) { /* ignore */ } incomingTransferRetryTimer = null; }
+  incomingTransferRetries = 0;
+  if (incomingTransferUnsub) { try { incomingTransferUnsub(); } catch (e) { /* ignore */ } incomingTransferUnsub = null; }
+  incomingTransferShown = null;
+  incomingTransferDoc = null;
+}
+function dismissIncomingTransfer() {
+  incomingTransferShown = null;
+  incomingTransferDoc = null;
+  closeModal();
+}
+function showIncomingTransfer(doc) {
+  incomingTransferDoc = doc;
+  var name = (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Unknown sender';
+  var size = doc.fileSize ? formatFileSize(doc.fileSize) : '';
+  /* The modal sits under the call screen (z-60) — lift this prompt
+     above it so a file can be accepted during a call too. */
+  openModal(
+    avatarHtml((realUserCache[doc.from] && realUserCache[doc.from].avatarColor) || '#29B6F6', name, photoForUid(doc.from), 'call-avatar') +
+    '<h3 style="margin-top:12px">' + esc(name) + ' wants to send you a file</h3>' +
+    '<p><b>' + esc(doc.fileName || 'File') + '</b>' + (size ? ' · ' + esc(size) : '') + '</p>' +
+    '<p class="muted small">Direct transfer — both phones must stay online until it finishes. The file is saved to Documents/Ksri when it arrives.</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="declineTransfer(\'' + doc._id + '\')">Decline</button>' +
+    '<button class="btn-primary" onclick="acceptTransfer(\'' + doc._id + '\')">Accept</button></div>');
+  $('modal').classList.add('modal-above-call');
+  /* Resolve the sender's name (async) — the prompt updates when it loads. */
+  if (!realUserCache[doc.from] && window.KsriFirebase) {
+    window.KsriFirebase.getUserProfile(doc.from).then(function (p) {
+      if (!p) return;
+      realUserCache[doc.from] = p;
+      if (incomingTransferShown === doc._id) showIncomingTransfer(doc);
+    }).catch(function () { /* name stays generic */ });
+  }
+}
+function declineTransfer(transferId) {
+  closeModal();
+  incomingTransferShown = null;
+  incomingTransferDoc = null;
+  if (window.KsriFirebase) window.KsriFirebase.declineTransfer(transferId).catch(function () { /* best effort */ });
+  toast('Transfer declined');
+}
+function acceptTransfer(transferId) {
+  closeModal();
+  var doc = incomingTransferDoc;
+  incomingTransferShown = null;
+  incomingTransferDoc = null;
+  if (!doc || doc._id !== transferId || (doc.status && doc.status !== 'offered')) {
+    toastError('That transfer is no longer available.');
+    return;
+  }
+  if (!p2pSupported()) {
+    toastError('Direct transfer is not supported in this WebView — use the installed app.');
+    return;
+  }
+  var pc = newPeerConnection();
+  if (!pc) {
+    toastError('Direct transfer is not supported in this WebView — use the installed app.');
+    return;
+  }
+  var t = {
+    transferId: transferId, chatId: doc.chatId, peerUid: doc.from,
+    peerName: (realUserCache[doc.from] && realUserCache[doc.from].displayName) || 'Ksri user',
+    role: 'receiver', pc: pc, dc: null, file: null,
+    meta: { fileName: doc.fileName, fileSize: doc.fileSize, fileType: doc.fileType, fileKind: doc.fileKind },
+    sentBytes: 0, received: 0, chunks: [], seenCandidates: {},
+    answered: false, connected: false, ended: false,
+    expiryTimer: null, unsubs: [], lastRender: 0, headerSeen: false, savedWhere: null
+  };
+  p2pTransfers[transferId] = t;
+  wireTransferConnection(t);
+  pc.ondatachannel = function (e) {
+    var ch = e && e.channel;
+    if (!ch) return;
+    t.dc = ch;
+    onTransferDataChannel(t, ch);
+  };
+  /* The offer lives on the transfer doc — apply it, then answer. */
+  var offerP = doc.offer ? pc.setRemoteDescription(doc.offer) : Promise.resolve();
+  offerP.then(function () { return pc.createAnswer(); }).then(function (answer) {
+    return pc.setLocalDescription(answer).then(function () { return answer; });
+  }).then(function (answer) {
+    return window.KsriFirebase.answerTransfer(transferId, answer);
+  }).then(function () {
+    t.answered = true;
+    t.unsubs.push(window.KsriFirebase.listenToTransfer(transferId, function (d, err) { onTransferDoc(t, d, err); }));
+    t.unsubs.push(window.KsriFirebase.listenToTransferCandidates(transferId, function (docs) { addTransferCandidates(t, docs); }));
+  }).catch(function (e) {
+    failP2pTransfer(t, 'Could not accept the transfer: ' + plainError(e));
+  });
+}
+function onTransferDataChannel(t, dc) {
+  dc.binaryType = 'arraybuffer';
+  dc.onmessage = function (e) {
+    if (t.ended) return;
+    var data = e && e.data;
+    if (typeof data === 'string') {
+      var msg = null;
+      try { msg = JSON.parse(data); } catch (err) { /* ignore */ }
+      if (!msg || msg.transferId !== t.transferId) return;
+      if (msg.type === 'header') {
+        if (t.headerSeen) return;
+        t.headerSeen = true;
+        /* Trust the header for the file details — it mirrors the doc. */
+        t.meta = { fileName: msg.fileName || t.meta.fileName, fileSize: msg.fileSize || t.meta.fileSize, fileType: msg.fileType || '', fileKind: msg.fileKind || t.meta.fileKind };
+        return;
+      }
+      if (msg.type === 'done') { finishP2pReceive(t); return; }
+      return;
+    }
+    if (!data) return;
+    /* Some WebViews deliver Blobs even with binaryType arraybuffer. */
+    if (typeof data.arrayBuffer === 'function' && typeof data.byteLength === 'undefined') {
+      data.arrayBuffer().then(function (buf) {
+        if (t.ended) return;
+        t.chunks.push(buf);
+        t.received += buf.byteLength || 0;
+        onP2pProgress(t);
+      });
+      return;
+    }
+    t.chunks.push(data);
+    t.received += data.byteLength || 0;
+    onP2pProgress(t);
+  };
+  dc.onclose = function () {
+    if (!t.ended && t.received < (t.meta.fileSize || 0)) failP2pTransfer(t, 'Transfer interrupted — the connection closed. Ask them to send it again.');
+  };
+  dc.onerror = function () {
+    if (!t.ended) failP2pTransfer(t, 'Transfer failed. Check your connection and try again.');
+  };
+}
+function finishP2pReceive(t) {
+  if (t.ended) return;
+  var blob = null;
+  try { blob = new Blob(t.chunks, { type: t.meta.fileType || 'application/octet-stream' }); } catch (e) { blob = null; }
+  if (!blob) { failP2pTransfer(t, 'Could not assemble the received file. Ask them to send it again.'); return; }
+  t.ended = true;
+  clearP2pExpiry(t);
+  var url = null;
+  try { if (typeof URL !== 'undefined' && URL.createObjectURL) url = URL.createObjectURL(blob); } catch (e) { url = null; }
+  var chat = getChat(t.chatId);
+  var m = chat ? chat.messages.find(function (x) { return x.p2pTransferId === t.transferId; }) : null;
+  var entry = { blob: blob, url: url, fileName: t.meta.fileName, fileSize: t.meta.fileSize };
+  if (m) { p2pBlobs[m.id] = entry; m.p2pStatus = 'delivered'; m.pendingUpload = false; }
+  else { p2pBlobByTransfer[t.transferId] = entry; }
+  /* Durable copy: Documents/Ksri, same folder + dedupe as received
+     attachments (markFileSaved). On the web there is no silent save —
+     the blob plays in the chat and Save downloads it. */
+  saveP2pBlob(chat, m, blob, t.meta).then(function (where) {
+    t.savedWhere = where;
+    if (m && where) { markFileSaved(m.id); m._autoSaved = true; }
+    if (window.KsriFirebase) window.KsriFirebase.endTransfer(t.transferId, 'done').catch(function () { /* best effort */ });
+    closeP2pTransfer(t);
+    toast(where === 'documents' ? 'File received — saved to Documents/Ksri' : where === 'cache' ? 'File received — saved to app storage' : 'File received');
+    if (chat) renderUploadChat(chat);
+  });
+}
+/* Write one received direct-transfer blob to the phone. Returns a
+   promise of 'documents' | 'cache' | null — the same destinations as
+   saveAttachmentBytes, but from a Blob instead of a data URL. */
+function saveP2pBlob(chat, m, blob, meta) {
+  var native = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+  var Filesystem = native ? getCapacitorPlugin('Filesystem') : null;
+  if (!native || !Filesystem) return Promise.resolve(null);
+  return new Promise(function (resolve) {
+    if (typeof FileReader === 'undefined') { resolve(null); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var base64 = String(reader.result || '').split(',')[1] || '';
+      if (!base64) { resolve(null); return; }
+      var name = safeFileName((meta && meta.fileName) || 'file');
+      Filesystem.writeFile({ path: 'Ksri/' + name, data: base64, directory: 'DOCUMENTS', recursive: true }).then(function () {
+        resolve('documents');
+      }).catch(function () {
+        Filesystem.writeFile({ path: name, data: base64, directory: 'CACHE' }).then(function () {
+          resolve('cache');
+        }).catch(function () { resolve(null); });
+      });
+    };
+    reader.onerror = function () { resolve(null); };
+    try { reader.readAsDataURL(blob); } catch (e) { resolve(null); }
+  });
+}
 /* ---------- REAL GROUP CALLS (mesh WebRTC over Firestore) ----------
    One peer connection per pair of members (mesh), signalled through
    groupCalls/{groupCallId} + pairs/{pairId} + candidates (firebase.js).
@@ -5800,7 +6487,8 @@ function mapRealMessage(d) {
     dataUrl: d.dataUrl || null, poll: d.poll || null,
     fileName: d.fileName || null, fileSize: d.fileSize || 0,
     fileType: d.fileType || '', fileKind: d.fileKind || null,
-    fileUrl: d.fileUrl || null, voiceSecs: d.voiceSecs || null
+    fileUrl: d.fileUrl || null, voiceSecs: d.voiceSecs || null,
+    p2pTransferId: d.p2pTransferId || null, p2pStatus: d.p2pStatus || null
   };
   if (d.reactions) Object.keys(d.reactions).forEach(function (k) { if (d.reactions[k]) m.reactions[k] = true; });
   if (d.deletedFor && d.deletedFor.indexOf(me) !== -1) m._hiddenForMe = true;
@@ -6143,6 +6831,10 @@ function startRealMessages(chatId) {
     if (err) { toast('Could not load messages'); return; }
     var chat = getChat(chatId); if (!chat) return;
     chat.messages = docs.map(mapRealMessage).filter(function (m) { return !m._hiddenForMe; });
+    /* A direct transfer in progress stamps its live % back onto the
+       fresh message objects (the snapshot rebuilds them, dropping
+       the local progress flags). */
+    stampAllP2pProgress(chat);
     /* Auto-save new incoming attachments to the phone (installed
        app only; quiet, deduped — see autoSaveNewAttachments). */
     autoSaveNewAttachments(chat);
@@ -6460,6 +7152,7 @@ try {
     acceptCall: acceptCall,
     acceptGroupCall: acceptGroupCall,
     acceptRealCall: acceptRealCall,
+    acceptTransfer: acceptTransfer,
     addMember: addMember,
     addNote: addNote,
     armChatStagger: armChatStagger,
@@ -6495,6 +7188,7 @@ try {
     declineCall: declineCall,
     declineGroupCall: declineGroupCall,
     declineRealCall: declineRealCall,
+    declineTransfer: declineTransfer,
     deleteChat: deleteChat,
     deleteEvent: deleteEvent,
     deleteMessage: deleteMessage,
@@ -6584,6 +7278,8 @@ try {
     openWallpaperPicker: openWallpaperPicker,
     photoForUid: photoForUid,
     pickProfilePhoto: pickProfilePhoto,
+    p2pBlobUrl: p2pBlobUrl,
+    p2pSupported: p2pSupported,
     pipAvailable: pipAvailable,
     plainError: plainError,
     primeAudio: primeAudio,
@@ -6627,7 +7323,9 @@ try {
     searchRealUser: searchRealUser,
     selectCalDay: selectCalDay,
     selectNoteCalDay: selectNoteCalDay,
+    sendBigFile: sendBigFile,
     sendMessage: sendMessage,
+    uploadBigFile: uploadBigFile,
     sendSmartReply: sendSmartReply,
     setDisappearing: setDisappearing,
     setAvatarEl: setAvatarEl,
@@ -6656,16 +7354,19 @@ try {
     startDemoScreenShare: startDemoScreenShare,
     startGroupCall: startGroupCall,
     startIncomingGroupCallListener: startIncomingGroupCallListener,
+    startIncomingTransferListener: startIncomingTransferListener,
     startRealCall: startRealCall,
     startRealGroupCall: startRealGroupCall,
     startRealChatWith: startRealChatWith,
     startNativeScreenCapture: startNativeScreenCapture,
+    startP2pFileSend: startP2pFileSend,
     startRealScreenShare: startRealScreenShare,
     startRingtone: startRingtone,
     startScreenShareCallPrompt: startScreenShareCallPrompt,
     startVoiceNote: startVoiceNote,
     stopScreenShare: stopScreenShare,
     stopIncomingGroupCallListener: stopIncomingGroupCallListener,
+    stopIncomingTransferListener: stopIncomingTransferListener,
     stopRealScreenShare: stopRealScreenShare,
     stopRingtone: stopRingtone,
     stopVoiceNote: stopVoiceNote,
@@ -6709,6 +7410,7 @@ try {
     toggleReadReceipts: toggleReadReceipts,
     toggleRealCallMute: toggleRealCallMute,
     toggleRealCallVideo: toggleRealCallVideo,
+    transferOfferTimeoutMs: transferOfferTimeoutMs,
     toggleRealCallScreenShare: toggleRealCallScreenShare,
     toggleRingtone: toggleRingtone,
     toggleScreenShare: toggleScreenShare,

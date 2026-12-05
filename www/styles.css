@@ -267,6 +267,9 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 
 /* Modal / overlays */
 .modal{position:absolute; inset:0; background:rgba(0,0,0,.5); display:flex; align-items:flex-end; justify-content:center; z-index:50}
+/* An incoming direct-transfer prompt must stay visible even during a
+   call (call screen is z-60) so a file can be accepted mid-call. */
+.modal.modal-above-call{z-index:80}
 .modal-card{background:var(--glass); backdrop-filter:blur(16px) saturate(1.3); -webkit-backdrop-filter:blur(16px) saturate(1.3); border:1px solid var(--glass-border); border-bottom:none; width:100%; max-width:480px; max-height:82%; overflow-y:auto; border-radius:16px 16px 0 0; padding:20px; box-shadow:var(--shadow); will-change:transform}
 .modal-in{animation:modalIn .5s var(--spring)}
 @keyframes modalIn{from{transform:translateY(28px) scale(.98); opacity:0} to{transform:translateY(0) scale(1); opacity:1}}
@@ -322,6 +325,11 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .status-viewer{position:absolute; inset:0; background:#000; color:#fff; z-index:60; display:flex; flex-direction:column; padding:calc(20px + env(safe-area-inset-top)) 20px 20px}
 .status-viewer .progress{height:4px; background:rgba(255,255,255,.3); border-radius:2px; margin-top:14px}
 .status-viewer .progress i{display:block; height:100%; width:60%; background:#fff; border-radius:2px}
+/* File-upload progress bar (same 4px bar language as the status
+   viewer) + the inline audio player inside a file card. */
+.upload-progress{height:4px; background:rgba(67,48,42,.15); border-radius:2px; margin-top:6px; overflow:hidden}
+.upload-progress i{display:block; height:100%; background:var(--green); border-radius:2px}
+.file-card audio{width:100%; max-width:280px; display:block; margin:4px 0 2px}
 .status-content{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:14px; padding:20px}
 .status-content .big{font-size:28px; line-height:1.4}
 .status-content img{max-width:100%; max-height:60vh; border-radius:12px}

@@ -44,6 +44,10 @@ const ctx = {
   console,
   setTimeout, clearTimeout, setInterval, clearInterval,
   Date, JSON, Math, Object, Array, Promise, RegExp, Error,
+  // The transfer code uses these browser globals; the VM context
+  // does not provide them, so take them from Node.
+  ArrayBuffer, Uint8Array, Blob,
+  URL: { createObjectURL: (b) => 'blob:fake-' + ((b && b.size) || 0), revokeObjectURL: () => {} },
   navigator: {},
   location: { href: 'file://' + path.join(__dirname, '..', 'www', 'index.html') },
   localStorage: {
@@ -53,7 +57,17 @@ const ctx = {
   },
   CustomEvent: function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; },
   // Fake FileReader for attachPhoto tests: files carry a _dataUrl.
-  FileReader: function () { this.readAsDataURL = (f) => { this.result = f._dataUrl || ''; if (this.onload) this.onload(); }; },
+  // A real Blob (received P2P file) is read via arrayBuffer instead.
+  FileReader: function () {
+    this.readAsDataURL = (f) => {
+      if (f && f._dataUrl !== undefined) { this.result = f._dataUrl; if (this.onload) this.onload(); return; }
+      if (f && typeof f.arrayBuffer === 'function') {
+        f.arrayBuffer().then((ab) => { this.result = 'data:application/octet-stream;base64,' + Buffer.from(ab).toString('base64'); if (this.onload) this.onload(); });
+        return;
+      }
+      this.result = ''; if (this.onload) this.onload();
+    };
+  },
 };
 ctx.window = ctx;
 ctx.document = {
@@ -128,11 +142,12 @@ ctx.KsriFirebase = {
     return () => {};
   },
   listenToMessages: (chatId, cb) => {
+    ctx._messagesCb = cb; // tests re-fire this to simulate message echoes
     cb([{ _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' }]);
     return () => {};
   },
   stopAllListeners: () => {},
-  sendChatMessage: (chatId, text, extra) => { calls.push(['sendChatMessage', chatId, text, extra && extra.type, extra && extra.fileName ? extra.fileName : '']); return Promise.resolve(); },
+  sendChatMessage: (chatId, text, extra) => { calls.push(['sendChatMessage', chatId, text, extra && extra.type, extra && extra.fileName ? extra.fileName : '', extra && extra.p2pTransferId ? extra.p2pTransferId : '']); return Promise.resolve(); },
   uploadChatFile: (chatId, file, fileId) => { calls.push(['uploadChatFile', chatId, file.name, fileId]); return Promise.resolve('https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/' + encodeURIComponent('chat-files/' + chatId + '/' + fileId + '/' + file.name)); },
   // ---- Real 1:1 calls (WebRTC signalling) ----
   createCall: (peerUid, type, offer) => { calls.push(['createCall', peerUid, type]); return Promise.resolve('call_123'); },
@@ -145,6 +160,17 @@ ctx.KsriFirebase = {
   listenForIncomingCalls: (cb) => { ctx._incomingCb = cb; return () => {}; },
   sendIceCandidate: (callId, candidate) => { calls.push(['sendIceCandidate', callId]); return Promise.resolve(true); },
   listenToIceCandidates: (callId, cb) => { ctx._iceCb = cb; return () => {}; },
+  // ---- Direct (P2P) file transfers (WebRTC data channel) ----
+  // Transfer ids increment so a test can run several transfers.
+  createTransfer: (toUid, chatId, meta) => { calls.push(['createTransfer', toUid, chatId, meta && meta.fileName]); return Promise.resolve('tr_' + (calls.filter((c) => c[0] === 'createTransfer').length)); },
+  updateTransferOffer: (transferId, offer) => { calls.push(['updateTransferOffer', transferId, offer && offer.type]); return Promise.resolve(); },
+  answerTransfer: (transferId, answer) => { calls.push(['answerTransfer', transferId, answer && answer.type]); return Promise.resolve(); },
+  declineTransfer: (transferId) => { calls.push(['declineTransfer', transferId]); return Promise.resolve(); },
+  endTransfer: (transferId, status) => { calls.push(['endTransfer', transferId, status]); return Promise.resolve(); },
+  listenToTransfer: (transferId, cb) => { ctx._transferDocCb = cb; return () => {}; },
+  listenForIncomingTransfers: (cb) => { ctx._incomingTransferCb = cb; return () => {}; },
+  sendTransferCandidate: (transferId, candidate) => { calls.push(['sendTransferCandidate', transferId]); return Promise.resolve(true); },
+  listenToTransferCandidates: (transferId, cb) => { ctx._transferCandCb = cb; return () => {}; },
   // ---- Real group calls (mesh WebRTC signalling) ----
   createGroupCall: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length]); return Promise.resolve('gcall_1'); },
   updateGroupCallMember: (groupCallId, uid, state) => { calls.push(['updateGroupCallMember', groupCallId, uid, state]); return Promise.resolve(); },
@@ -162,7 +188,7 @@ ctx.KsriFirebase = {
   editMessage: () => Promise.resolve(),
   deleteMessageForEveryone: () => Promise.resolve(),
   deleteMessageForMe: () => Promise.resolve(),
-  updateMessageFields: () => Promise.resolve(),
+  updateMessageFields: (chatId, msgId, patch) => { calls.push(['updateMessageFields', chatId, msgId, patch]); return Promise.resolve(); },
 };
 
 run('www/app.js');
@@ -572,10 +598,19 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // Fake WebRTC: a stub peer connection + a stub media stream.
   const fakeTrack = { enabled: true, kind: 'video', stop() {} };
   const videoSender = { track: fakeTrack, replaced: [], replaceTrack(t) { this.replaced.push(t); this.track = t; return Promise.resolve(); } };
+  // Fake WebRTC data channel: send() delivers straight to the linked
+  // peer channel's onmessage, so a sender/receiver pair can be
+  // looped back in the tests with dc.peer = otherDc.
+  class FakeDC {
+    constructor(label) { this.label = label; this.readyState = 'connecting'; this.bufferedAmount = 0; this.binaryType = 'blob'; this.peer = null; this.sent = []; }
+    send(data) { this.sent.push(data); if (this.peer && this.peer.onmessage) this.peer.onmessage({ data }); }
+    close() { this.readyState = 'closed'; if (this.onclose) this.onclose(); }
+  }
   class FakePC {
     constructor(config) { this.config = config; this.tracks = []; this.ice = []; this.closed = false; this.connectionState = 'new'; this.restartCalls = 0; }
     addTrack(t) { this.tracks.push(t); }
     getSenders() { return [videoSender]; }
+    createDataChannel(label) { this.dc = new FakeDC(label); return this.dc; }
     createOffer() { return Promise.resolve({ type: 'offer', sdp: 'fake-offer' }); }
     createAnswer() { return Promise.resolve({ type: 'answer', sdp: 'fake-answer' }); }
     setLocalDescription(d) { this.localDescription = d; return Promise.resolve(); }
@@ -1400,17 +1435,25 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.attachFile({ target: { files: [{ name: 'clip.mp4', size: 1000, type: 'video/mp4', _dataUrl: 'data:video/mp4;base64,AAAA' }], value: 'x' } });
   await sleep(10);
   check('small video sent as video message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'video').length === videoBefore + 1 && calls.some((c) => c[0] === 'sendChatMessage' && c[3] === 'video' && c[4] === 'clip.mp4'));
-  // Large PDF: Storage upload under chat-files/{chatId}/{msgId}/{name}, then a file message carrying the URL.
+  // Large PDF: big files no longer go to Storage — they go direct
+  // (P2P), and only when the peer is online. The peer is offline
+  // here (no presence heartbeat in the harness), so the send is
+  // refused plainly with the offline wording and nothing is
+  // uploaded or sent.
   const upBefore = calls.filter((c) => c[0] === 'uploadChatFile').length;
+  const trBefore = calls.filter((c) => c[0] === 'createTransfer').length;
   ctx.attachFile({ target: { files: [{ name: 'big-report.pdf', size: 3000000, type: 'application/pdf' }], value: 'x' } });
   await sleep(20);
-  check('large pdf uploaded to Storage', calls.some((c) => c[0] === 'uploadChatFile' && c[1] === 'dm_u1_u2' && c[2] === 'big-report.pdf'));
-  check('large pdf sent as file message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length === fileBefore + 2);
-  // Over 25 MB: refused plainly, nothing uploaded or sent.
-  ctx.attachFile({ target: { files: [{ name: 'huge.zip', size: 30 * 1024 * 1024, type: 'application/zip' }], value: 'x' } });
+  check('large pdf to an offline peer refused plainly', (els['toast'].textContent || '').indexOf('is offline — direct transfer needs them online') !== -1);
+  check('large pdf to an offline peer not sent direct', calls.filter((c) => c[0] === 'createTransfer').length === trBefore);
+  check('large pdf to an offline peer not uploaded to Storage', calls.filter((c) => c[0] === 'uploadChatFile').length === upBefore);
+  check('large pdf to an offline peer not sent as file message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length === fileBefore + 1);
+  // Over 500 MB: refused plainly, nothing uploaded or sent.
+  ctx.attachFile({ target: { files: [{ name: 'huge.zip', size: 600 * 1024 * 1024, type: 'application/zip' }], value: 'x' } });
   await sleep(10);
-  check('oversize file refused plainly', (els['toast'].textContent || '').indexOf('25 MB') !== -1);
-  check('oversize file not uploaded', calls.filter((c) => c[0] === 'uploadChatFile').length === upBefore + 1);
+  check('oversize file refused plainly', (els['toast'].textContent || '').indexOf('500 MB') !== -1);
+  check('oversize file not uploaded', calls.filter((c) => c[0] === 'uploadChatFile').length === upBefore);
+  check('oversize file not sent direct', calls.filter((c) => c[0] === 'createTransfer').length === trBefore);
   // A large file in a NON-real chat (Notes to Self) cannot go to
   // Storage: refused plainly with the connection wording, nothing
   // uploaded or sent (ported from the old demo harness's large-file
@@ -1424,6 +1467,40 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('large file in a local chat not uploaded', calls.filter((c) => c[0] === 'uploadChatFile').length === localUpBefore);
   check('large file in a local chat not sent', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length === localFileBefore);
   ctx.currentChatId = 'dm_u1_u2';
+  // ---- Large file (Storage path, dormant): live progress bubble, then the real message ----
+  // The Storage upload is no longer routed from the picker (direct
+  // transfer is), but the code stays for a future Blaze decision —
+  // exercise it directly with a deferred fake so the pending bubble
+  // can be inspected mid-upload, then let it finish.
+  const savedUpload = ctx.KsriFirebase.uploadChatFile;
+  let capturedProgress = null;
+  let resolveUpload = null;
+  ctx.KsriFirebase.uploadChatFile = (chatId, file, fileId, onProgress) => {
+    calls.push(['uploadChatFile', chatId, file.name, fileId]);
+    capturedProgress = onProgress;
+    return new Promise((r) => { resolveUpload = r; });
+  };
+  const progFileBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length;
+  ctx.uploadBigFile(ctx.getChat('dm_u1_u2'),
+    { fileName: 'big-deck.pptx', fileSize: 3000000, fileType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', fileKind: 'slide' },
+    { name: 'big-deck.pptx', size: 3000000, type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+  await sleep(20);
+  check('upload shows a pending bubble with a progress bar at 0%', (els['messages'].innerHTML || '').indexOf('upload-progress') !== -1 && (els['messages'].innerHTML || '').indexOf('Uploading… 0%') !== -1 && (els['messages'].innerHTML || '').indexOf('big-deck.pptx') !== -1);
+  check('pending bubble has no Save button yet', (els['messages'].innerHTML || '').indexOf('Save file') === -1);
+  check('progress callback is wired', typeof capturedProgress === 'function');
+  capturedProgress(42);
+  await sleep(10);
+  check('progress callback updates the bubble to 42%', (els['messages'].innerHTML || '').indexOf('Uploading… 42%') !== -1);
+  check('no file message sent while the upload is pending', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length === progFileBefore);
+  resolveUpload('https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/' + encodeURIComponent('chat-files/dm_u1_u2/f9/big-deck.pptx'));
+  await sleep(20);
+  check('pending bubble is gone once the upload finishes', (els['messages'].innerHTML || '').indexOf('upload-progress') === -1);
+  check('finished upload sends the file message', calls.some((c) => c[0] === 'sendChatMessage' && c[3] === 'file' && c[4] === 'big-deck.pptx'));
+  ctx.KsriFirebase.uploadChatFile = savedUpload;
+  // A received audio file renders an inline player, not just a card.
+  ctx.getChat('dm_u1_u2').messages.push({ id: 'aud1', from: 'u2', senderId: 'u2', text: '📎 song.mp3', time: Date.now(), type: 'file', fileName: 'song.mp3', fileSize: 4096, fileKind: 'audio', fileUrl: 'https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/chat-files%2Fdm_u1_u2%2Ff1%2Fsong.mp3?alt=media&token=x', ticks: 2, starred: false, reactions: {} });
+  ctx.renderMessages();
+  check('audio file message shows an inline player', (els['messages'].innerHTML || '').indexOf('<audio') !== -1 && (els['messages'].innerHTML || '').indexOf('song.mp3') !== -1 && (els['messages'].innerHTML || '').indexOf('Save file') !== -1);
   // A received file message renders a card with name, human size and Save.
   ctx.getChat('dm_u1_u2').messages.push({ id: 'file1', from: 'u2', senderId: 'u2', text: '📎 report.pdf', time: Date.now(), type: 'file', fileName: 'report.pdf', fileSize: 2048, fileKind: 'pdf', fileUrl: 'https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/chat-files%2Fdm_u1_u2%2Ff1%2Freport.pdf?alt=media&token=x', ticks: 2, starred: false, reactions: {} });
   ctx.renderMessages();
@@ -1916,6 +1993,133 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('a status older than 24h is pruned', !ctx.state.statuses.some(function (s) { return s.id === 'old1' || s.id === 'oldmine'; }));
   check('a fresh status survives the prune', ctx.state.statuses.some(function (s) { return s.id === 'mine1'; }));
   check('a pruned status no longer lists', (els['status-list'].innerHTML || '').indexOf('OLD-STATUS-XYZ') === -1);
+
+  // ---- Direct (P2P) file transfer ----
+  // A 3 MB video goes direct when the peer is online: transfer doc +
+  // chat message first, then the offer, then chunks over a data
+  // channel looped back to a receiving peer connection. Both sides
+  // run in this one context, so the sender state is captured before
+  // the receiver's accept overwrites the shared transfer map entry.
+  ctx.openChat('dm_u1_u2');
+  const p2pChat = ctx.getChat('dm_u1_u2');
+  // NOTE: by this point in the harness the signed-in user is u2, so
+  // the DM peer is u1 (otherUid), not u2 — drive everything off the
+  // chat's own otherUid instead of a hardcoded uid.
+  const p2pPeerUid = p2pChat.otherUid;
+  // The peer looks online: presence needs online:true + fresh lastSeen.
+  const markPeerOnline = () => { ctx.realUserCache[p2pPeerUid] = { uid: p2pPeerUid, displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user', online: true, lastSeen: Date.now() }; };
+  markPeerOnline();
+  check('peer shows online with a fresh presence heartbeat', ctx.chatIsOnline(p2pChat) === true);
+  // Fake file: slice() returns ArrayBuffers of the requested range.
+  // The second chunk waits for the test to release it, so progress
+  // can be inspected mid-transfer.
+  let releaseSecond = null;
+  function makeP2pFile(name, size, type) {
+    return {
+      name, size, type,
+      slice: (s, e) => {
+        if (s === 16384 && !releaseSecond) {
+          return { arrayBuffer: () => new Promise((r) => { releaseSecond = () => r(new Uint8Array(e - s).buffer); }) };
+        }
+        return { arrayBuffer: () => Promise.resolve(new Uint8Array(e - s).buffer) };
+      }
+    };
+  }
+  const p2pFile = makeP2pFile('big-video.mp4', 3000000, 'video/mp4');
+  ctx.attachFile({ target: { files: [p2pFile], value: 'x' } });
+  await sleep(30);
+  check('online peer: big file starts a direct transfer', calls.some((c) => c[0] === 'createTransfer' && c[1] === p2pPeerUid && c[2] === 'dm_u1_u2' && c[3] === 'big-video.mp4'));
+  check('online peer: big file is NOT uploaded to Storage', !calls.some((c) => c[0] === 'uploadChatFile' && c[2] === 'big-video.mp4'));
+  check('sender writes the chat message first with the transfer id', calls.some((c) => c[0] === 'sendChatMessage' && c[5] === 'tr_1' && c[4] === 'big-video.mp4'));
+  check('sender creates the offer after the transfer doc', calls.some((c) => c[0] === 'updateTransferOffer' && c[1] === 'tr_1' && c[2] === 'offer'));
+  const senderT = ctx.p2pTransfers['tr_1'];
+  const senderDocCb = ctx._transferDocCb;
+  check('sender holds a peer connection with a data channel', !!senderT && !!senderT.pc && !!senderT.dc && senderT.dc.label === 'ksri-file');
+  // The message echo arrives: fire the stored messages callback with
+  // the p2p message so progress has a row to stamp onto.
+  ctx._messagesCb([
+    { _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' },
+    { _id: 'm-p2p1', senderId: ctx.myUid(), text: 'big-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'file', fileName: 'big-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: 'tr_1', p2pStatus: 'sending' }
+  ]);
+  await sleep(10);
+  check('sender message echo carries the transfer id', !!p2pChat.messages.find((m) => m.p2pTransferId === 'tr_1'));
+  // Receiver side: the offer arrives, the prompt shows Accept.
+  ctx.startIncomingTransferListener();
+  ctx._incomingTransferCb([{ _id: 'tr_1', from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'big-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', status: 'offered', offer: { type: 'offer', sdp: 'fake-offer' } }]);
+  await sleep(10);
+  check('incoming transfer prompt shows file + Accept', (els['modal-card'].innerHTML || '').indexOf('big-video.mp4') !== -1 && (els['modal-card'].innerHTML || '').indexOf("acceptTransfer('tr_1')") !== -1);
+  check('incoming transfer prompt sits above the call screen', els['modal']._cls.has('modal-above-call'));
+  // The receiver's copy of the file is saved to Documents/Ksri.
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { Filesystem: { writeFile: (o) => { calls.push(['fsWriteFile', o.path, o.directory]); return Promise.resolve({ uri: 'file:///x' }); } } } };
+  ctx.acceptTransfer('tr_1');
+  await sleep(20);
+  check('accept answers with an SDP answer', calls.some((c) => c[0] === 'answerTransfer' && c[1] === 'tr_1' && c[2] === 'answer'));
+  const receiverT = ctx.p2pTransfers['tr_1'];
+  check('receiver holds its own peer connection', !!receiverT && receiverT.role === 'receiver' && !!receiverT.pc);
+  // The answer reaches the sender: remote description set, expiry cleared.
+  senderDocCb({ status: 'accepted', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  check('sender applies the answer', senderT.pc.remoteDescription && senderT.pc.remoteDescription.type === 'answer');
+  // Loop the two data channels together and open the sender's.
+  const recvDc = new FakeDC('ksri-file');
+  senderT.dc.peer = recvDc; recvDc.peer = senderT.dc;
+  receiverT.pc.ondatachannel({ channel: recvDc });
+  // Backpressure: a full buffer holds the sender at the header.
+  senderT.dc.bufferedAmount = 5 * 1024 * 1024;
+  senderT.dc.readyState = 'open';
+  senderT.dc.onopen();
+  await sleep(30);
+  check('backpressure holds the sender at the header', senderT.dc.sent.length === 1 && senderT.sentBytes === 0);
+  senderT.dc.bufferedAmount = 0;
+  senderT.dc.onbufferedamountlow();
+  await sleep(30);
+  check('first chunk sent after the buffer drains', senderT.dc.sent.length === 2 && senderT.sentBytes === 16384);
+  const p2pMsg = p2pChat.messages.find((m) => m.p2pTransferId === 'tr_1');
+  check('progress bubble shows live % mid-transfer', !!p2pMsg && p2pMsg.pendingUpload === true && p2pMsg.uploadPct === 1 && (els['messages'].innerHTML || '').indexOf('upload-progress') !== -1);
+  // Let the rest flow: the gated second chunk releases, then the
+  // transfer runs to completion on both sides.
+  releaseSecond();
+  await sleep(150);
+  check('receiver got every byte', receiverT.received === 3000000);
+  check('receiver saved the file to Documents/Ksri', calls.some((c) => c[0] === 'fsWriteFile' && c[1] === 'Ksri/big-video.mp4' && c[2] === 'DOCUMENTS'));
+  check('transfer marked done', calls.some((c) => c[0] === 'endTransfer' && c[1] === 'tr_1' && c[2] === 'done'));
+  check('sender marks the message delivered', calls.some((c) => c[0] === 'updateMessageFields' && c[2] === 'm-p2p1' && c[3] && c[3].p2pStatus === 'delivered'));
+  check('received file plays in the chat from its blob', (els['messages'].innerHTML || '').indexOf('<video') !== -1 && (els['messages'].innerHTML || '').indexOf('blob:fake-3000000') !== -1);
+  check('received file shows the Saved mark', (els['messages'].innerHTML || '').indexOf('Saved to Ksri folder') !== -1);
+  check('transfer toast confirms the save', els['toast'].textContent === 'File received — saved to Documents/Ksri');
+  delete ctx.Capacitor;
+  // Receiver declines a fresh offer: the prompt closes, Firestore told.
+  ctx._incomingTransferCb([{ _id: 'tr_9', from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'song.mp3', fileSize: 4096, fileType: 'audio/mp3', fileKind: 'audio', status: 'offered', offer: { type: 'offer', sdp: 'fake-offer' } }]);
+  await sleep(10);
+  ctx.declineTransfer('tr_9');
+  await sleep(10);
+  check('decline signals Firestore', calls.some((c) => c[0] === 'declineTransfer' && c[1] === 'tr_9'));
+  check('decline closes the prompt', els['modal']._cls.has('hidden'));
+  // Sender side: the peer declines — a plain toast, transfer cleaned up.
+  markPeerOnline();
+  ctx.attachFile({ target: { files: [makeP2pFile('declined.pdf', 3000000, 'application/pdf')], value: 'x' } });
+  await sleep(30);
+  const senderDocCb2 = ctx._transferDocCb;
+  senderDocCb2({ status: 'declined' });
+  await sleep(10);
+  check('peer declining tells the sender plainly', els['toast'].textContent === 'They declined the file.');
+  check('declined transfer is cleaned up', !ctx.p2pTransfers['tr_2']);
+  // Sender side: no answer in 60s — expired, plainly.
+  ctx.KSRI_TRANSFER_OFFER_TIMEOUT_MS = 60;
+  markPeerOnline();
+  ctx.attachFile({ target: { files: [makeP2pFile('unanswered.pdf', 3000000, 'application/pdf')], value: 'x' } });
+  await sleep(150);
+  check('unanswered transfer expires', calls.some((c) => c[0] === 'endTransfer' && c[1] === 'tr_3' && c[2] === 'expired'));
+  check('expiry tells the sender plainly', (els['toast'].textContent || '').indexOf('No answer') !== -1);
+  delete ctx.KSRI_TRANSFER_OFFER_TIMEOUT_MS;
+  // A big file in a real group chat is refused plainly — 1:1 only.
+  ctx.state.chats.push({ id: 'g-real', name: 'Family', color: '#BC6C4A', real: true, isGroup: true, participants: ['u1', 'u2'], messages: [], unread: 0 });
+  ctx.currentChatId = 'g-real';
+  ctx.attachFile({ target: { files: [makeP2pFile('group-video.mp4', 3000000, 'video/mp4')], value: 'x' } });
+  await sleep(10);
+  check('big file in a group refused plainly', (els['toast'].textContent || '').indexOf('too large to send in a group') !== -1);
+  check('big file in a group starts no transfer', calls.filter((c) => c[0] === 'createTransfer').length === 3);
+  ctx.currentChatId = 'dm_u1_u2';
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

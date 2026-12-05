@@ -96,6 +96,48 @@ service cloud.firestore {
       }
     }
 
+    // Direct (P2P) file transfers (WebRTC data-channel signalling
+    // only — no file bytes are stored). A transfer can only be read
+    // or updated by its two parties, and only the sender (from) can
+    // create it, with status 'offered' and a sane file size
+    // (0 < size < 500 MB). from/to/chatId/fileSize are immutable, so
+    // a transfer can never be hijacked into a different pair of
+    // users or a different file.
+    match /transfers/{transferId} {
+      function inTransfer() {
+        return signedIn()
+          && (request.auth.uid == resource.data.from
+            || request.auth.uid == resource.data.to);
+      }
+      allow read: if inTransfer();
+      allow create: if signedIn()
+        && request.auth.uid == request.resource.data.from
+        && request.resource.data.status == 'offered'
+        && request.resource.data.fileSize > 0
+        && request.resource.data.fileSize < 500 * 1024 * 1024;
+      allow update: if inTransfer()
+        && request.resource.data.from == resource.data.from
+        && request.resource.data.to == resource.data.to
+        && request.resource.data.chatId == resource.data.chatId
+        && request.resource.data.fileSize == resource.data.fileSize;
+      allow delete: if false;
+
+      // ICE candidates: only the two parties, and each candidate must
+      // be labelled with its sender.
+      match /candidates/{candId} {
+        function inParentTransfer() {
+          return signedIn() && (request.auth.uid ==
+            get(/databases/$(database)/documents/transfers/$(transferId)).data.from
+            || request.auth.uid ==
+            get(/databases/$(database)/documents/transfers/$(transferId)).data.to);
+        }
+        allow read: if inParentTransfer();
+        allow create: if inParentTransfer()
+          && request.resource.data.from == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
     // Real group calls (mesh WebRTC signalling only — no media is
     // stored). A group call can only be read or updated by its
     // participants, and only the host can create it. hostUid,
