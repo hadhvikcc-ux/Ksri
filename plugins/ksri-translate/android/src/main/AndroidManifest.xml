@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- ksri-translate needs no manifest entry of its own: it runs
+         no service, receiver or activity, and requests no permission
+         (models are downloaded by the app's JS into its own data
+         directory and read as plain files). This manifest exists
+         only because an Android library module requires one. -->
+</manifest>

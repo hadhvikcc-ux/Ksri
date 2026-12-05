@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ksri-video-export — minimal manifest: just the package. No
+     permissions are declared: the MP4 is written to
+     Documents/Ksri through MediaStore, which needs no storage
+     permission on modern Android for the app's own files, and the
+     export reads only URIs the app already holds (its own camera /
+     gallery files passed in by www/video-editor.js). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.hadhvik.ksri.videoexport">
+</manifest>

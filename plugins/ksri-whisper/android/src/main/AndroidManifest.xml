@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- ksri-whisper needs no manifest entries of its own: no
+         permissions (it reads model files from the app's own
+         filesDir and decodes audio in memory), no activity, no
+         service. The file exists so the module is a well-formed
+         Android library like the other ksri-* plugins. -->
+</manifest>

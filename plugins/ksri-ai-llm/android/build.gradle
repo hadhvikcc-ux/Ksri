@@ -1,0 +1,73 @@
+// ksri-ai-llm — local Capacitor plugin (on-device LLM for Ksri).
+// Modelled on plugins/ksri-pip's android/build.gradle: the app's
+// rootProject.ext values win when present, the defaults here keep
+// the module buildable on its own. Kept minimal on purpose (no
+// publishing, no test deps, no coroutines — one small plugin class
+// plus a single background thread) so a problem here cannot break
+// the rest of the Android build.
+//
+// The one dependency is the PREBUILT MediaPipe Tasks GenAI AAR:
+// com.google.mediapipe:tasks-genai:0.10.35 (latest, 2026-04-27 —
+// verified on Google Maven, dl.google.com; it is NOT on Maven
+// Central, but the google() repository below already points at
+// Google Maven, so no workflow change is needed). Gemma 4 support
+// (.task AND .litertlm from litert-community) landed in 0.10.27,
+// so 0.10.35 covers the Gemma 4 E2B model Ksri downloads. No NDK
+// and no CMake: the AAR ships its own native libs.
+//
+// The plugin imports NO androidx classes (only android.app /
+// android.os framework types + Capacitor + MediaPipe), so — unlike
+// the keep-alive plugin, which imports NotificationCompat — it
+// declares no androidx dependency of its own.
+buildscript {
+    ext.kotlin_version = project.hasProperty("kotlin_version") ? rootProject.ext.kotlin_version : '2.2.20'
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = "https://plugins.gradle.org/m2/" }
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+    }
+}
+
+apply plugin: 'com.android.library'
+if (project.extensions.findByName('kotlin') == null) {
+    apply plugin: 'kotlin-android'
+}
+
+android {
+    namespace = "com.hadhvik.ksri.aillm"
+    compileSdk = project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 35
+    defaultConfig {
+        minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 26
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 35
+        versionCode 1
+        versionName "1.0"
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    lintOptions { abortOnError false }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+
+kotlin { jvmToolchain(21) }
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+dependencies {
+    implementation project(':capacitor-android')
+    // MediaPipe LLM Inference API (prebuilt AAR, Google Maven).
+    // 0.10.35 is the latest release (2026-04-27); 0.10.27+ is the
+    // minimum for Gemma 4 (.litertlm) support. The AAR is ~42 MB
+    // and ships its own JNI libs — no NDK/CMake needed in CI.
+    implementation 'com.google.mediapipe:tasks-genai:0.10.35'
+}

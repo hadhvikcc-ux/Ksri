@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"On-device LLM for Ksri — runs a Gemma .litertlm model with the MediaPipe LLM Inference API (tasks-genai), fully offline, no cloud, no paid plan","files":["android/src/main/","android/build.gradle","index.js"],"license":"MIT","main":"index.js","name":"ksri-ai-llm","version":"1.0.0"}

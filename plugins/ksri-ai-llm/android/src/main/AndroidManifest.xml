@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- No permissions, services or receivers: the plugin only reads
+         the model file the app downloaded into its own private
+         storage and runs inference in-process. The manifest merger
+         carries this (empty) manifest into the app — no workflow
+         change is needed. -->
+</manifest>

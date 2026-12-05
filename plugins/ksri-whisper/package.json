@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"On-device speech transcription for Ksri — Whisper tiny (ONNX) through ONNX Runtime Android. No server, no cloud, no NDK.","files":["android/src/main/","android/build.gradle","index.js"],"license":"MIT","main":"index.js","name":"ksri-whisper","version":"1.0.0"}

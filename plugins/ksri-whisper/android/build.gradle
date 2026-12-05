@@ -1,0 +1,63 @@
+// ksri-whisper — local Capacitor plugin (on-device Whisper
+// transcription). Modelled on plugins/ksri-pip's android/build.gradle:
+// the app's rootProject.ext values win when present, the defaults here
+// keep the module buildable on its own. Kept minimal on purpose (no
+// publishing, no test deps, no coroutines — the plugin runs inference
+// on its own single-thread executor) so a problem here cannot break
+// the rest of the Android build.
+//
+// The ONLY extra dependency is the prebuilt ONNX Runtime Android AAR
+// from Maven Central — no NDK, no CMake, no native code of our own.
+// The model files are NOT in the repo: they download at runtime from
+// Hugging Face into the app's filesDir/ksri-models/ (see
+// www/ai-models.js, registry entry 'whisper-tiny').
+buildscript {
+    ext.kotlin_version = project.hasProperty("kotlin_version") ? rootProject.ext.kotlin_version : '2.2.20'
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = "https://plugins.gradle.org/m2/" }
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+    }
+}
+
+apply plugin: 'com.android.library'
+if (project.extensions.findByName('kotlin') == null) {
+    apply plugin: 'kotlin-android'
+}
+
+android {
+    namespace = "com.hadhvik.ksri.whisper"
+    compileSdk = project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 35
+    defaultConfig {
+        minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 26
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 35
+        versionCode 1
+        versionName "1.0"
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    lintOptions { abortOnError false }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+
+kotlin { jvmToolchain(21) }
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+dependencies {
+    implementation project(':capacitor-android')
+    // ONNX Runtime Android, prebuilt AAR (MIT licence), Maven Central.
+    // Latest verified 2026-12-06: 1.32.0 (published 2026-11-14).
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+}

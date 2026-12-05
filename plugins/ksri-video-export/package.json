@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"Media3 Transformer MP4 export for Ksri — turns an AI-edited storyboard of the user's own photos and clips into a shareable MP4 in Documents/Ksri","files":["android/src/main/","android/build.gradle","index.js"],"license":"MIT","main":"index.js","name":"ksri-video-export","version":"1.0.0"}
