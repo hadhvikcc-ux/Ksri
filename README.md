@@ -1,37 +1,37 @@
 # Ksri
 
-**Ksri** is a WhatsApp-style messenger for Android, Windows and iOS — with one big difference:
-you can register with a **phone number OR an email address**. And it goes
+**Ksri** is a WhatsApp-style messenger for Android, Windows and iOS — sign
+in with your **Google account**, and chat over Cloud Firestore. And it goes
 beyond WhatsApp with scheduled messages, an AI assistant, translation, polls,
 chat lock, channels and more.
 
 Built with [Capacitor 8](https://capacitorjs.com/): a native Android / iOS shell
-that loads a standalone, **offline** web app from `www/`. On Windows the same
-app runs in an [Electron](https://www.electronjs.org/) window. No server, no
-network — all data lives on the device in `localStorage` (key `ksri_v1`).
+that loads a standalone web app from `www/`. On Windows the same app runs in
+an [Electron](https://www.electronjs.org/) window. Chats sync live over
+Firestore and keep working offline (offline persistence); local data
+(settings, notes, todos, events, reminders) lives on the device in
+`localStorage` (key `ksri_v1`).
 
-## Real mode (Firebase) — real accounts + real chats
+## Firebase — real accounts + real chats
 
-Ksri ships in **demo mode** (offline, demo OTP `123456`, simulated chats).
-To make it function for real — real SMS codes and real messages between
-two phones — follow **[`docs/FIREBASE.md`](docs/FIREBASE.md)** (free tier,
-about 15 minutes in the Firebase console, no coding):
+Ksri signs in with **Google only** ("Continue with Google") and chats
+over Cloud Firestore. Set it up once — follow
+**[`docs/FIREBASE.md`](docs/FIREBASE.md)** (free tier, about 15 minutes
+in the Firebase console, no coding):
 
 1. Create a Firebase project called `Ksri`.
-2. Enable Phone, Email/Password and Email-link sign-in.
+2. Enable **Google** sign-in (only Google — the app has no phone or
+   email sign-in screens).
 3. Create a Firestore database (production mode).
 4. Paste `firestore.rules` into the console's Rules tab and publish.
 5. Copy the web app config into `www/firebase-config.js`.
-6. Rebuild / reinstall — the sign-up screen shows a green
-   **"Real mode — Firebase connected"** badge, and demo contacts are
-   replaced by your real chats.
+6. Rebuild / reinstall — the sign-in screen shows the Google button
+   and your real chats load.
 
-Real mode: phone sign-in sends a **real SMS code**; email sign-in is by
-**sign-in link or password** (Firebase does not send email OTP codes —
-the app never fakes one). Chats sync live over Firestore, work offline
-and sync later, and only chat participants can read a chat. If Firebase
-is not configured or cannot be reached, the app falls back to demo mode
-automatically — nothing breaks.
+Chats sync live over Firestore, work offline and sync later, and only
+chat participants can read a chat. If Firebase is not configured or
+cannot be reached, the app shows a plain connection error with a Retry
+button instead of fake chats — there is no demo mode.
 
 - App ID: `com.hadhvik.ksri`
 - App name: `Ksri`
@@ -40,22 +40,20 @@ automatically — nothing breaks.
 ## Features
 
 ### WhatsApp core (all working)
-- **Registration with phone OR email** — pick a method, get a 6-digit OTP
-  (demo: the code is shown on screen, since there is no backend yet), then
-  set up your profile (name, bio, avatar colour). Log out / switch account.
-  With Firebase configured ([`docs/FIREBASE.md`](docs/FIREBASE.md)), phone
-  sign-in sends a real SMS code and email sign-in uses a sign-in link or
-  password instead.
-- **Chats** — 10 seeded conversations (Amma, Rahul, Priya, Project Team,
-  Family Group, Ksri AI, Notes to Self…), avatars, last message, time,
-  unread badges, double-tick read receipts, online / typing indicators.
-  Search chats, archive, mute, pin, delete, mark as read.
+- **Google sign-in** — "Continue with Google", no password (web popup,
+  or the native Google account picker on Android). Then set up your
+  profile once (name, bio, avatar colour, optional photo). Log out /
+  switch account. A signed-in session stays signed in until you sign
+  off.
+- **Chats** — real chats from Firestore (DMs + groups), avatars, last
+  message, time, unread badges, double-tick read receipts, online /
+  typing indicators. Search chats, archive, mute, pin, delete, mark as
+  read. Ksri AI and Notes to Self are local spaces that start empty.
 - **Chat view** — send text, emoji picker, attach photos (stored as data
   URLs), voice notes (MediaRecorder, with playback), reply, react
   (❤️👍😂😮😢🙏), edit your own messages, delete for me / for everyone,
-  forward, star, copy. Contacts reply after 1–2 s with a typing indicator,
-  and ticks go sent → delivered → read. Disappearing messages (24h / 7d /
-  off) and a per-chat wallpaper.
+  forward, star, copy. Ticks go sent → delivered → read. Disappearing
+  messages (24h / 7d / off) and a per-chat wallpaper.
 - **Groups** — create a group (pick members, name), sender names, admin
   badge, add / remove members, group info.
 - **Status** — post text/photo status (24 h expiry label), view others'
@@ -67,7 +65,7 @@ automatically — nothing breaks.
   export/import (JSON).
 
 ### Beyond WhatsApp (all working)
-1. **Email + phone registration** (above).
+1. **Google sign-in** (above).
 2. **Scheduled messages** — schedule a message for a time, list + cancel;
    it auto-sends when the time arrives (checked on load and every 20 s).
 3. **AI Smart Replies** — 3 suggested replies under the input, tap to send;
@@ -83,7 +81,7 @@ automatically — nothing breaks.
 9. **Custom themes & wallpapers** — dark/light theme, font size, 6 chat
    wallpapers per chat.
 10. **Voice transcription** — a Transcribe button on voice notes shows a
-    transcript (demo text).
+    sample transcript (on-device).
 11. **Broadcast lists + Channels** — create broadcast lists; follow
     channels, discover new ones, create your own.
 12. **More** — starred-messages view, in-chat search, larger file sharing
@@ -97,8 +95,9 @@ automatically — nothing breaks.
 npx serve www
 ```
 
-On first run, demo chats are seeded automatically. Register with any phone
-number (10+ digits) or email — the demo OTP is shown on screen.
+On first run, sign in with your Google account — the app shows the
+Google button. Without Firebase configured or reachable, it shows a
+connection error with a Retry button instead.
 
 ## Build the Android APK
 
@@ -158,12 +157,12 @@ electron/
 www/
   index.html            App shell (auth, tabs, chat view, overlays)
   styles.css            WhatsApp-green theme, light + dark
-  app.js                All features, localStorage key ksri_v1; demo/real mode switch
-  firebase-config.js    Firebase project values (PLACEHOLDER until set up)
+  app.js                All features, localStorage key ksri_v1; Google sign-in, chats, calls, settings
+  firebase-config.js    Firebase project values (real ksri-8974b values)
   firebase.js           Real auth + Firestore (CDN SDK, no bundler)
 firestore.rules         Firestore security rules (paste into Firebase console)
 docs/FIREBASE.md        Real-mode setup guide (free Firebase project)
-tests/ksri.test.js      Node test: files exist + feature strings present
+tests/                  Node tests: static pins + no-connection harness + real-mode harness
 .github/workflows/
   ci.yml                Node 24, npm ci, npm test
   android.yml           JDK 21, v5 actions, builds the debug APK
@@ -173,17 +172,16 @@ docs/ANDROID.md         How the Android build works
 docs/WINDOWS_IOS.md     How the Windows + iOS builds work (incl. signing)
 ```
 
-## Notes / limitations (demo)
+## Notes / limitations
 
-- OTP is shown on screen — there is no SMS/email backend yet. Plug in a
-  real OTP provider (e.g. Firebase Auth) to make it production-ready.
-  **Real mode is now built in — see [`docs/FIREBASE.md`](docs/FIREBASE.md):
-  paste your Firebase config into `www/firebase-config.js` and the app
-  switches to real SMS codes and real chats automatically.**
-- Simulated replies, AI answers, translations and voice transcripts use
-  built-in canned data — they work offline by design. In real mode,
-  1:1 and group chats are real; status, channels, calls and Ksri AI are
-  still demo data.
+- Sign-in is Google only — there is no phone or email sign-in. Existing
+  accounts that signed in by phone or email can no longer sign back in
+  through the app after signing out (their data stays under their UID
+  in Firestore); a signed-in session is unaffected. See
+  [`docs/FIREBASE.md`](docs/FIREBASE.md) for setup.
+- AI answers, translations and voice transcripts run on this device
+  with built-in data. Status and channels are local. Chats and calls
+  are real (voice/video over WebRTC).
 - Voice notes and photos are stored as data URLs in localStorage, so very
   large media can fill browser storage; export a backup regularly. In
   real chats, photos/voice notes must fit Firestore's ~1 MB per-message

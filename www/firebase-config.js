@@ -1,14 +1,10 @@
-/* Ksri — Firebase configuration (REAL mode).
+/* Ksri — Firebase configuration.
  *
- * By default this file contains PLACEHOLDER values, so the app runs in
- * DEMO MODE (offline, simulated chats, demo OTP 123456) — exactly as
- * before. To switch Ksri to REAL MODE:
- *
- *   1. Follow docs/FIREBASE.md to create a free Firebase project.
- *   2. In the Firebase console: Project settings → Your apps → Web app,
- *      copy the config object it shows you.
- *   3. Replace the values below with your real ones (keep the same keys).
- *   4. Rebuild / reinstall the app.
+ * This file holds the real values from the Ksri Firebase project
+ * (ksri-8974b, Spark plan, asia-south1). If the values below are
+ * placeholders (or the Firebase CDN cannot be reached), the app shows
+ * a plain connection error with a Retry button — there is no demo
+ * fallback and no fake content.
  *
  * NOTE: a Firebase *web* apiKey is a public client identifier, not a
  * secret — it is safe to ship in the app. What actually protects your
@@ -16,8 +12,8 @@
  * Firebase Auth. Never paste a private/service-account key here.
  *
  * CONFIGURED 2026-11-27: real values from the Ksri Firebase project
- * (ksri-8974b, Spark plan, asia-south1). Phone + Email/Password + Email
- * link sign-in enabled; Firestore in production mode.
+ * (ksri-8974b, Spark plan, asia-south1). Google sign-in enabled;
+ * Firestore in production mode.
  */
 'use strict';
 
@@ -32,7 +28,7 @@ window.KSRI_FIREBASE_CONFIG = {
 };
 
 /* True only when every value above has been replaced with a real one.
-   app.js reads this to decide Demo mode vs Real mode. */
+   The app reads this at boot: false means the connection-error screen. */
 window.KSRI_FIREBASE_CONFIGURED = (function () {
   var c = window.KSRI_FIREBASE_CONFIG || {};
   var keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];

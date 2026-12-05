@@ -1,18 +1,16 @@
 # Ksri — Real mode with Firebase (free tier)
 
-By default Ksri runs in **demo mode**: no backend, the OTP is always
-`123456`, and chats are simulated on one phone only. This guide switches
-it to **real mode**: real accounts (SMS code / email link / email +
-password) and real chats that reach another phone live.
+Ksri signs in with **Google only** ("Continue with Google") and chats
+over Cloud Firestore — real accounts and real chats that reach another
+phone live. There is no demo mode: if Firebase is not configured or
+cannot be reached, the app shows a plain connection error with a Retry
+button instead of fake chats.
 
 You do this **once**, in the Firebase console (a website — no coding).
 After that, anyone who installs the app signs in for real.
 
 **Cost: free.** Everything below fits in Firebase's free (Spark) tier
-for normal personal use. Phone SMS is the only metered part: 10 free
-SMS verifications per day on the Spark plan (and 50/day if you add a
-billing card — you are only charged if you go beyond the free quota;
-see "Free-tier limits" at the end).
+for normal personal use.
 
 ---
 
@@ -28,15 +26,15 @@ see "Free-tier limits" at the end).
 ## Step 2 — Turn on sign-in methods
 
 1. In the left menu: **Build → Authentication** → **Get started**.
-2. Go to the **Sign-in method** tab and enable these three:
-   - **Phone** → Enable → Save. (This sends real SMS codes.)
-   - **Email/Password** → Enable → Save. (Email + password sign-in.)
-   - **Email link (passwordless sign-in)** → Enable → Save. (Tap-a-link
-     sign-in. Firebase does **not** send 6-digit codes by email — email
-     sign-in is by link or by password. There is no fake email OTP.)
-   - **Google** → Enable → Save. ("Continue with Google" — Gmail
-     sign-in with no password. See "Sign in with Google" below for the
-     extra Android setup: registering the app + SHA-1 + google-services.json.)
+2. Go to the **Sign-in method** tab and enable **Google** → Enable →
+   Save. ("Continue with Google" — Gmail sign-in with no password.
+   See "Sign in with Google" below for the extra Android setup:
+   registering the app + SHA-1 + google-services.json.) Sign-in is
+   Google only — do **not** enable Phone, Email/Password or Email
+   link: the app has no phone or email sign-in screens. (Existing
+   accounts that signed in by phone or email can no longer sign back
+   in through the app after signing out; their data stays under their
+   UID in Firestore.)
 3. Still in Authentication → **Settings → Authorized domains**: leave
    the defaults. If you later use a custom web domain for Ksri, add it
    here.
@@ -86,9 +84,10 @@ as "does not exist" and creates the chat instead of showing an error.
 5. In this repo, open **`www/firebase-config.js`** and replace the
    six `PASTE_YOUR_…` values with your real ones (same keys, just the
    values). Save the file.
-6. The app now detects the real config automatically — the sign-up
-   screen will say **"Real mode — Firebase connected"** (green badge)
-   instead of "Demo mode".
+6. The app now detects the real config automatically — the sign-in
+   screen shows the Google button. If the config is wrong or Firebase
+   cannot be reached, the app shows a connection error instead of
+   signing in.
 
 > **Is the apiKey a secret?** No. A Firebase *web* apiKey is a public
 > client identifier — it is safe to ship in the app. Your data is
@@ -110,20 +109,15 @@ The config is part of the app files, so rebuild after Step 5:
 
 ## Step 7 — Test with two phones
 
-1. **Phone A:** open Ksri, choose **Phone**, enter your real number,
-   tap **Send OTP**. A real SMS arrives — enter the code, set your
-   name, and you are in. The badge says "Real mode".
-   **Typing the number:** just type your 10-digit number (e.g.
-   `98765 43210`) — the app adds `+91` for you. Or type the full
-   number with the country code (`+91 98765 43210`). Both work.
+1. **Phone A:** open Ksri, tap **Continue with Google**, pick your
+   Google account, set your name, and you are in.
    **Signing in again later:** if you already have a Ksri profile,
    you go straight into your chats — profile setup is only the very
-   first time. (If an SMS does not arrive, tap **Resend** — it sends
-   a fresh real SMS. Do not use 123456 in real mode; that is demo only.)
-2. **Phone B:** do the same with a *different* number (or an email
-   account). **Important:** each phone needs its own account — two
-   phones signed in as the same account cannot message each other.
-3. **Phone A → New chat →** search for Phone B's number (or email) →
+   first time.
+2. **Phone B:** do the same with a *different* Google account.
+   **Important:** each phone needs its own account — two phones
+   signed in as the same account cannot message each other.
+3. **Phone A → New chat →** search for Phone B's name or email →
    tap the person → send "Hello from A".
 4. **Phone B** should see the chat appear and the message arrive live,
    with a double tick on Phone A once it is read. Reply from B — it
@@ -131,51 +125,35 @@ The config is part of the app files, so rebuild after Step 5:
 5. **Group test:** Phone A → New group → pick Phone B → send a
    message; B sees it in the group.
 
-If anything fails, the app shows the real Firebase error text on the
-screen (for example "SMS quota exceeded" or "reCAPTCHA check failed").
-Note the exact wording — it tells you what to fix.
+If anything fails, the app shows one plain sentence on the screen
+(for example "Couldn't reach Ksri — check your connection and try
+again"). Note the exact wording — it tells you what to fix.
 
 ---
 
 ## Free-tier limits (Spark plan, as of late 2026)
 
-- **Phone Auth:** 10 SMS verifications/day free. (Adding a billing
-  card raises this; you only pay beyond the free quota.)
 - **Firestore:** 1 GiB stored, 50,000 reads/day, 20,000 writes/day,
   20,000 deletes/day free — far more than a few friends chatting.
-- **Authentication:** unlimited email/password and email-link sign-ins
-  on the free tier.
+- **Authentication:** Google sign-in is free and unlimited on the
+  free tier.
 - If you outgrow the free tier, Firebase will tell you in the console
   — nothing silently breaks, and you can upgrade (Blaze, pay-as-you-go)
   when you choose to.
 
 ## Honest caveats
 
-- **Phone SMS in the installed Android app:** Firebase Phone Auth uses
-  an invisible reCAPTCHA in the WebView. It works on most devices, but
-  on some it can fail ("captcha-check-failed"). If SMS fails on a
-  phone, try the browser version of the app, or use email sign-in.
-  The robust native fix is the `@capacitor-firebase/authentication`
-  plugin (no reCAPTCHA) — a future step, not in this build.
-- **Email is link-or-password, never a 6-digit code.** Firebase simply
-  does not send email OTP codes. The app never fakes one.
-- **Email-link sign-in only works on the WEB (https).** In the installed
-  Android app the link opens in a browser and can never return to the
-  app, so the link button is hidden there — **on Android, use email +
-  password** (that is the primary email path on the app). On the web,
-  the link works, but open it on the **same browser/device that
-  requested it**; if the email was not saved there, the app asks you to
-  type the email and finishes sign-in with it instead of failing.
 - **Sessions stay signed in until you sign off.** The app sets
   Firebase local persistence explicitly and waits for Auth to
   restore the saved session at boot (a "Signing you in…" screen)
   before deciding which screen to show — so a returning user is
   never flashed the sign-in screen and never looks logged out.
   Nothing in the app signs you out except the Log out button.
-- **Login errors are one plain sentence.** A failed sign-in shows
-  e.g. "Wrong email or password." — never a raw code like
-  `auth/invalid-credential` and never a technical SDK message. Error
-  toasts wrap to fit the screen and stay visible for 6 seconds.
+- **Login errors are one plain sentence.** A failed Google sign-in
+  shows e.g. "Google sign-in was closed before it finished. Try
+  again." — never a raw code like `auth/popup-closed-by-user` and
+  never a technical SDK message. Error toasts wrap to fit the screen
+  and stay visible for 6 seconds.
 - **Mic / camera permissions (installed app).** Calls, voice notes
   and video need the Android permissions `CAMERA`, `RECORD_AUDIO`
   and `MODIFY_AUDIO_SETTINGS`, which the CI build injects into
@@ -188,8 +166,9 @@ Note the exact wording — it tells you what to fix.
   phones are real WebRTC: Firestore only carries the invite
   (offer/answer) and ICE candidates in the `calls` collection (see
   `firestore.rules`); the audio/video is peer-to-peer via public
-  STUN servers, so both phones need internet. Group calls are still
-  simulated. Calls need the mic/camera permissions above.
+  STUN servers, so both phones need internet. Group calls are real
+  too (mesh WebRTC — one connection per pair). Calls need the
+  mic/camera permissions above.
 - **Photos / voice notes in real chats** are stored inside the
   message (Firestore limit ~1 MB per message). Photos are now
   compressed on the phone first (downscaled to 1280px, JPEG quality
@@ -203,8 +182,9 @@ Note the exact wording — it tells you what to fix.
   (videos, PDF, documents, ZIP) save straight to Documents/Ksri on
   the phone — see "File attachments" below.
 - **Status, Channels, Ksri AI, translations and voice transcripts**
-  are still demo data in real mode — only accounts, 1:1/group chats
-  and 1:1 calls are real.
+  are local — AI replies, translations and voice transcripts run on
+  this device; status and channels are local. Only accounts, chats
+  and calls are real.
 - **Notifications:** there is no push-notification server yet, so a
   message on a phone that is not open in the app will not buzz. In-app
   reminders and the 1-day-before planner reminders still work.
@@ -265,9 +245,10 @@ needs nothing beyond enabling Google above):
    debug APK with the fixed keystore). Then push — the next Android
    build includes Google sign-in.
 
-In **demo mode** (no Firebase) the Google button does not fake an
-account: it explains that Google sign-in needs the real app with
-internet and offers the demo account instead.
+If Firebase has not initialised (no internet, or a placeholder
+config), the Google button says so plainly — "Couldn't reach Ksri —
+check your connection and try again." — instead of failing silently.
+There is no demo account.
 
 ## File attachments (photos, videos, PDF, Word, Excel, ZIP…)
 
@@ -286,9 +267,6 @@ Tap 📎 in a chat to attach any file. How each file travels:
   Firebase Storage is not available on the free Spark plan, so on
   Spark a file too big to fit inline is refused with one plain
   sentence instead of uploading.
-- **Demo mode has no Storage:** a file too big to fit inline is
-  refused with one plain sentence instead of a faked upload.
-
 **Auto-save on the phone (installed app):** every photo, video or
 file you *receive* in a real chat is quietly saved into the
 **Documents/Ksri** folder, so it shows up in the phone's Files app
@@ -299,9 +277,9 @@ short toast per chat ("Saved 3 attachments to the Ksri folder").
 Turn it off in **Settings → Auto-save attachments** (manual 💾 Save
 on any file always stays). If Android refuses the direct save to
 Documents, the file is saved to the app's private cache instead, and
-the manual Save button still works. On the web / in demo mode there
-is no silent auto-save — browsers forbid silent downloads — so use
-the 💾 Save button on the file.
+the manual Save button still works. On the web there is no silent
+auto-save — browsers forbid silent downloads — so use the 💾 Save
+button on the file.
 
 **Storage rules (must be published):** the rules in
 `storage.rules` allow only signed-in users, cap each file at 25 MB,
@@ -316,7 +294,7 @@ phone sees your screen; stopping restores your camera. See
 `docs/SCREEN_SHARING.md` for the full status, including why the
 installed Android app cannot share for real yet (Android WebView has
 no screen capture) and what the app does instead (a short plain
-message before the call starts, plus the demo preview).
+message before the call starts, plus a preview share).
 
 ## Files involved
 
@@ -326,5 +304,5 @@ message before the call starts, plus the demo preview).
 | `www/firebase.js` | Real auth + Firestore code (CDN SDK v13.4.0, no bundler). |
 | `firestore.rules` | Security rules — paste into the console (Step 4). |
 | `storage.rules` | Storage rules for file attachments — paste into Storage → Rules (Step 4). |
-| `www/app.js` | Switches between demo mode and real mode automatically. |
+| `www/app.js` | The app — Google sign-in, chats, calls, settings. |
 | `docs/FIREBASE.md` | This guide. |

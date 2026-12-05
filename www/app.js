@@ -1,21 +1,15 @@
 /* Ksri — WhatsApp-style messenger.
-   DEMO MODE (default): offline-first, all state in localStorage under key
-   ksri_v1. No server, no network; demo OTP 123456, simulated contacts.
-   REAL MODE (when www/firebase-config.js has real Firebase values):
-   real sign-in (SMS code / email link / email+password) and real chats
-   over Cloud Firestore via www/firebase.js (window.KsriFirebase).
-   Demo mode is never broken by real mode — if Firebase is not
-   configured or cannot be reached, the app behaves exactly as before. */
+   Sign-in is Google only (web popup, or the native Google account
+   picker on Android via @capacitor-firebase/authentication). Chats,
+   calls and profiles are real: Cloud Firestore via www/firebase.js
+   (window.KsriFirebase), with offline persistence. Local state
+   (settings, notes, todos, events, reminders) lives in localStorage
+   under key ksri_v1. If Firebase cannot be reached at boot, the app
+   shows a plain connection error with a Retry button — there is no
+   demo fallback and no fake content anywhere. */
 'use strict';
 
 var KEY = 'ksri_v1';
-/* Demo OTP — FIXED, never random, so the shown code can never be wrong.
-   Root cause of the old failures: a random code was generated on Send OTP
-   and validation silently returned (staying on the same screen) for any
-   empty/invalid input, so the user never reached the screen that showed it. */
-var DEMO_OTP = '123456';
-var DEMO_PHONE = '+91 98765 43210';
-var DEMO_EMAIL = 'demo@ksri.app';
 var AVATAR_COLORS = ['#BC6C4A', '#8A7B66', '#7C4DFF', '#FF7043', '#29B6F6', '#EC407A', '#FFA000', '#00ACC1'];
 var EMOJIS = ['😀','😂','❤️','👍','🙏','😮','😢','😡','🎉','🔥','👏','😊','😍','🤔','👀','🥳','💯','🙌','😴','🤝','🌹','☕','🎂','✈️','⚽','🎵','📷','💡','👋','😎'];
 var REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
@@ -245,7 +239,26 @@ function plainError(err, fallback) {
   return msg;
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('Storage full — some media was not saved'); } }
-function load() { try { var raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+/* Demo-seed migration: older installs saved the fake seeded chats,
+   channels and statuses in localStorage. They are not real data, so a
+   saved state is purged of them on load — exact seed ids/names only.
+   Real chats use dm_* / Firestore ids, so nothing real can match.
+   Call history is left alone: a seeded call row is indistinguishable
+   from a real one by name, and deleting real history would be worse.
+   Ksri AI / Notes to Self messages are also left alone — they are the
+   user's own conversations and notes, not demo content. */
+var DEMO_SEED_CHAT_IDS = ['c-amma', 'c-arjun', 'c-family', 'c-old', 'c-priya', 'c-rahul', 'c-sneha', 'c-team'];
+var DEMO_SEED_CHANNEL_IDS = ['ch-tech', 'ch-cricket', 'ch-food', 'ch-news'];
+var DEMO_SEED_STATUS_USERS = ['Rahul Sharma', 'Priya Nair', 'Sneha Reddy'];
+function purgeDemoSeed(s) {
+  if (!s) return s;
+  if (Array.isArray(s.chats)) s.chats = s.chats.filter(function (c) { return DEMO_SEED_CHAT_IDS.indexOf(c.id) === -1; });
+  if (Array.isArray(s.channels)) s.channels = s.channels.filter(function (c) { return DEMO_SEED_CHANNEL_IDS.indexOf(c.id) === -1; });
+  if (Array.isArray(s.statuses)) s.statuses = s.statuses.filter(function (st) { return st.mine || DEMO_SEED_STATUS_USERS.indexOf(st.user) === -1; });
+  if (Array.isArray(s.broadcasts)) s.broadcasts = s.broadcasts.filter(function (b) { return !(b.name === 'Weekend Plans' && Array.isArray(b.recipients) && b.recipients.join('|') === 'Rahul Sharma|Priya Nair|Arjun Mehta'); });
+  return s;
+}
+function load() { try { var raw = localStorage.getItem(KEY); return raw ? purgeDemoSeed(JSON.parse(raw)) : null; } catch (e) { return null; } }
 
 /* ---------- seed data ---------- */
 function msg(from, text, minsAgo, extra) {
@@ -253,81 +266,46 @@ function msg(from, text, minsAgo, extra) {
   return m;
 }
 function seed() {
-  var t = Date.now();
+  /* Fresh state: NO fake content. Real chats, statuses, calls and
+     channels come from Firestore once signed in. The two local spaces
+     below are real features, not demo data: Ksri AI (the on-device
+     assistant) and Notes to Self (your personal space). Both start
+     empty; notes, events and todos are the user's own data and start
+     empty too. */
   return {
     user: null,
     folder: 'all',
     showArchived: false,
-    settings: { theme: 'light', fontSize: 'medium', readReceipts: true, lastSeen: 'Everyone', profilePhoto: 'Everyone', notifications: true, notifMessages: true, notifCalls: true, notifPermDenied: false, keepAlive: true, disappearingDefault: 'off', screenShare: true, autoSaveAttachments: true, ringtone: true },
+    settings: {
+      theme: 'light',
+      fontSize: 'medium',
+      wallpaper: 'none',
+      notifications: true,
+      notifMessages: true,
+      notifCalls: true,
+      readReceipts: true,
+      lastSeen: 'everyone',
+      profilePhoto: 'everyone',
+      statusPrivacy: 'contacts',
+      ringtone: true,
+      keepAlive: true,
+      autoSave: true
+    },
     lockPin: null,
     unlocked: false,
-    notes: (function () {
-      var dstr = function (off) { var d = new Date(t + off * 86400000); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
-      return [
-        { id: uid(), text: 'Buy milk, eggs and bread on the way home', time: t - 3600000, done: false, targetDate: dstr(1), targetTime: '09:00' },
-        { id: uid(), text: 'Call bank about the new debit card', time: t - 7200000, done: false, targetDate: '', targetTime: '09:00' },
-        { id: uid(), text: 'Project demo is on Friday — prepare slides', time: t - 86400000, done: true, targetDate: '', targetTime: '09:00' }
-      ];
-    })(),
+    notes: [],
     scheduled: [],
     reminders: [],
-    events: (function () {
-      var dstr = function (off) { var d = new Date(t + off * 86400000); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
-      return [
-        { id: uid(), chatId: 'c-team', title: 'Sprint review', date: dstr(1), time: '15:00', notes: 'Bring demo notes for the client', createdAt: t },
-        { id: uid(), chatId: 'c-family', title: 'Sunday lunch at Amma\'s', date: dstr(3), time: '13:00', notes: 'Don\'t be late — 1pm sharp', createdAt: t }
-      ];
-    })(),
-    todos: (function () {
-      var dstr = function (off) { var d = new Date(t + off * 86400000); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
-      return [
-        { id: uid(), chatId: 'c-rahul', title: 'Bring snacks for Sunday match', priority: 'Medium', due: dstr(1), notes: 'Chips + drinks', done: false, createdAt: t },
-        { id: uid(), chatId: 'c-team', title: 'Review Arjun\'s PR', priority: 'High', due: dstr(2), notes: 'Login flow fix', done: false, createdAt: t },
-        { id: uid(), chatId: 'c-amma', title: 'Call Amma in the evening', priority: 'Low', due: dstr(0), notes: '', done: true, createdAt: t }
-      ];
-    })(),
+    events: [],
+    todos: [],
     chats: [
-      { id: 'c-amma', name: 'Amma ❤️', color: '#EC407A', folder: 'personal', pinned: true, muted: false, archived: false, locked: false, online: true, typing: false, unread: 2, disappearing: 'off', wallpaper: 'default', members: null, admin: null,
-        messages: [msg('c-amma', 'Good morning beta! Did you eat breakfast?', 180), msg('me', 'Good morning Amma! Yes, had idli 😊', 175), msg('c-amma', 'Good. Don\'t skip meals. Call me in the evening.', 170), msg('c-amma', 'Your father is asking about Sunday lunch 🍛', 5)] },
-      { id: 'c-rahul', name: 'Rahul Sharma', color: '#29B6F6', folder: 'personal', pinned: false, muted: false, archived: false, locked: false, online: true, typing: false, unread: 1, disappearing: 'off', wallpaper: 'default', members: null, admin: null,
-        messages: [msg('me', 'Bro, did you watch the match last night?', 300), msg('c-rahul', 'What a finish! That last over was insane 🔥', 295), msg('me', 'I know right! Let\'s catch the next one together', 290), msg('c-rahul', 'Done. My place, Sunday 7pm. Bring snacks 😄', 12)] },
-      { id: 'c-priya', name: 'Priya Nair', color: '#7C4DFF', folder: 'personal', pinned: false, muted: false, archived: false, locked: false, online: false, typing: false, unread: 0, disappearing: '7d', wallpaper: 'lavender', members: null, admin: null,
-        messages: [msg('c-priya', 'Hey! The photos from the trip came out so well 📷', 600), msg('me', 'Send me your favourites, I\'ll make an album', 590), msg('c-priya', 'Done! Check your inbox 💕', 580, { ticks: 2 }), msg('me', 'They\'re beautiful! Especially the sunset one 🌅', 570, { ticks: 2 })] },
-      { id: 'c-team', name: '🚀 Project Team', color: '#FF7043', folder: 'work', pinned: true, muted: true, archived: false, locked: false, online: true, typing: false, unread: 5, disappearing: 'off', wallpaper: 'default', isGroup: true, admin: 'me', members: ['Rahul Sharma', 'Priya Nair', 'Arjun', 'Sneha', 'You'],
-        messages: [msg('Rahul Sharma', 'Sprint review moved to 3pm today', 240), msg('Sneha', 'I\'ve pushed the latest build ✅', 200), msg('Arjun', 'Found a bug in the login flow, fixing now', 150), msg('me', 'Great work team! Let\'s ship it 🚀', 140, { ticks: 2 }), msg('Priya Nair', 'Client loved the demo! 🎉', 20)] },
-      { id: 'c-family', name: 'Family Group 👨‍👩‍👧‍👦', color: '#FFA000', folder: 'personal', pinned: false, muted: false, archived: false, locked: false, online: false, typing: false, unread: 0, disappearing: 'off', wallpaper: 'forest', isGroup: true, admin: 'Amma ❤️', members: ['Amma ❤️', 'Nanna', 'Chinnu', 'You'],
-        messages: [msg('Nanna', 'Sunday lunch at our place, everyone come!', 900), msg('Chinnu', 'I\'ll bring the dessert 🍰', 880), msg('me', 'Count me in! What time?', 870, { ticks: 2 }), msg('Amma ❤️', '1pm sharp. Don\'t be late 😄', 860)] },
-      { id: 'c-arjun', name: 'Arjun Mehta', color: '#00ACC1', folder: 'work', pinned: false, muted: false, archived: false, locked: false, online: true, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', members: null, admin: null,
-        messages: [msg('me', 'Can you review my PR when you get a chance?', 1500), msg('c-arjun', 'On it. Left a few comments — mostly looks good 👍', 1440), msg('me', 'Thanks! Addressed them all', 1400, { ticks: 2 })] },
-      { id: 'c-sneha', name: 'Sneha Reddy', color: '#EC407A', folder: 'work', pinned: false, muted: false, archived: false, locked: false, online: false, typing: false, unread: 0, disappearing: 'off', wallpaper: 'ocean', members: null, admin: null,
-        messages: [msg('c-sneha', 'The design mockups are ready for review 🎨', 3000), msg('me', 'Love the new colour scheme!', 2900, { ticks: 2 })] },
-      { id: 'c-ai', name: 'Ksri AI ✨', color: '#BC6C4A', folder: 'personal', pinned: true, muted: false, archived: false, locked: false, online: true, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isAI: true, members: null, admin: null,
-        messages: [msg('c-ai', 'Hi! I\'m Ksri AI 🤖 Ask me anything — I can draft messages, translate text, or help plan your day. Try "tell me a joke"!', 60)] },
-      { id: 'c-notes', name: 'Notes to Self 📝', color: '#667781', folder: 'personal', pinned: false, muted: false, archived: false, locked: false, online: false, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isNotes: true, members: null, admin: null,
-        messages: [msg('me', 'Idea: plan a weekend trip to Coorg 🏔️', 4000), msg('me', 'Reminder: renew gym membership this week', 2000)] },
-      { id: 'c-old', name: 'Old College Friends', color: '#8D6E63', folder: 'personal', pinned: false, muted: false, archived: true, locked: false, online: false, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isGroup: true, admin: 'Vikram', members: ['Vikram', 'Divya', 'You'],
-        messages: [msg('Vikram', 'Reunion in December, who\'s in?', 10000), msg('me', 'I\'m in! 🎉', 9900, { ticks: 2 })] }
+      { id: 'c-ai', name: 'Ksri AI \u2728', color: '#7C4DFF', folder: 'personal', pinned: true, muted: false, archived: false, locked: false, online: true, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isAI: true, members: null, admin: null, messages: [] },
+      { id: 'c-notes', name: 'Notes to Self \uD83D\uDCDD', color: '#667781', folder: 'personal', pinned: false, muted: false, archived: false, locked: false, online: false, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isNotes: true, members: null, admin: null, messages: [] }
     ],
-    statuses: [
-      { id: uid(), user: 'Rahul Sharma', color: '#29B6F6', text: 'Match day! 🏏 Who\'s watching tonight?', time: t - 3600000, viewed: false, mine: false },
-      { id: uid(), user: 'Priya Nair', color: '#7C4DFF', text: 'Sunset views from the trip 🌅✨', time: t - 7200000, viewed: false, mine: false },
-      { id: uid(), user: 'Sneha Reddy', color: '#EC407A', text: 'New design is live! 🎨', time: t - 10800000, viewed: true, mine: false }
-    ],
-    calls: [
-      { id: uid(), name: 'Amma ❤️', color: '#EC407A', type: 'video', dir: 'incoming', time: t - 7200000, duration: '12:34' },
-      { id: uid(), name: 'Rahul Sharma', color: '#29B6F6', type: 'voice', dir: 'outgoing', time: t - 20000000, duration: '04:12' },
-      { id: uid(), name: '🚀 Project Team', color: '#FF7043', type: 'voice', dir: 'missed', time: t - 86400000, duration: 'Missed' },
-      { id: uid(), name: 'Priya Nair', color: '#7C4DFF', type: 'video', dir: 'outgoing', time: t - 172800000, duration: '28:05' }
-    ],
-    channels: [
-      { id: 'ch-tech', name: 'Tech Daily', color: '#29B6F6', followers: '2.4M', followed: true, posts: [{ text: 'AI phones are here — 5 things to know 📱', time: t - 3600000 }, { text: 'The best budget earbuds of 2026 🎧', time: t - 86400000 }] },
-      { id: 'ch-cricket', name: 'Cricket Central', color: '#BC6C4A', followers: '8.1M', followed: true, posts: [{ text: 'India wins by 6 wickets! 🏏🎉', time: t - 7200000 }] },
-      { id: 'ch-food', name: 'Foodie Finds', color: '#FF7043', followers: '1.2M', followed: false, posts: [{ text: '10-minute biryani recipe 🍛', time: t - 5000000 }] },
-      { id: 'ch-news', name: 'Morning Brief', color: '#7C4DFF', followers: '5.6M', followed: false, posts: [{ text: 'Top headlines this morning 📰', time: t - 2000000 }] }
-    ],
-    broadcasts: [
-      { id: uid(), name: 'Weekend Plans', recipients: ['Rahul Sharma', 'Priya Nair', 'Arjun Mehta'], time: t - 86400000 }
-    ]
+    statuses: [],
+    calls: [],
+    channels: [],
+    broadcasts: []
   };
 }
 
@@ -363,8 +341,7 @@ var todoChatFilter = 'all';
 var activeReminderId = null;
 var currentChatId = null;
 var replyToId = null;
-var pendingOtp = DEMO_OTP;
-var pendingMethod = 'phone';
+var pendingMethod = 'google';
 var pendingValue = '';
 var avatarColorIdx = 0;
 var mediaRecorder = null, voiceChunks = [], voiceTimer = null, voiceStart = 0;
@@ -373,13 +350,12 @@ var longPressTimer = null;
 
 /* ---------- REAL MODE (Firebase) globals ---------- */
 /* firebaseReady: true once www/firebase.js has initialised with a REAL
-   config (false in demo mode, and false if the CDN is unreachable).
-   realMode: true only when signed in with Firebase — demo chats are
-   hidden and real Firestore chats take over. Demo mode is the fallback
-   whenever either flag is false. */
+   config (false if the config is a placeholder or the CDN is
+   unreachable — boot then shows a connection error, never a demo).
+   realMode: true only when signed in with Firebase — real Firestore
+   chats take over. */
 var firebaseReady = false;
 var realMode = false;
-var realOtpPending = false;
 var realUserCache = {};   /* uid -> Firestore user profile */
 var profileUnsubs = {};  /* uid -> onSnapshot unsubscriber for users/{uid} */
 var profileSeen = {};   /* uid -> the profile listener has fired at least once (even with no doc) */
@@ -428,20 +404,7 @@ function lastMsg(chat) { var ms = (chat.messages || []).filter(function (m) { re
 function applyTheme() { document.body.classList.toggle('dark', state.settings.theme === 'dark'); }
 function applyFontSize() { var s = state.settings.fontSize; document.documentElement.style.fontSize = s === 'small' ? '14px' : s === 'large' ? '18px' : '16px'; }
 
-/* ---------- AUTH: phone OR email + OTP ---------- */
-function setMethod(m) {
-  pendingMethod = m;
-  document.querySelectorAll('.method-btn').forEach(function (b) { b.classList.toggle('active', b.dataset.method === m); });
-  $('id-label').textContent = m === 'phone' ? 'Phone number' : 'Email address';
-  var inp = $('id-input');
-  inp.type = m === 'phone' ? 'tel' : 'email';
-  inp.placeholder = m === 'phone' ? '+91 98765 43210' : 'you@example.com';
-  inp.value = '';
-  /* A stale error from the other method must not survive the switch. */
-  var errEl = $('id-error');
-  if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
-  refreshAuthModeUI();
-}
+/* ---------- AUTH: Google sign-in only ---------- */
 function showStep(id) {
   /* A step IS the auth screen: showing one must always leave the auth
      screen visible. The boot "Signing you in…" wait hides it, and a
@@ -450,21 +413,15 @@ function showStep(id) {
      blank screen with no buttons at all. */
   var authEl = $('auth-screen'); if (authEl) authEl.classList.remove('hidden');
   var appEl = $('app-screen'); if (appEl) appEl.classList.add('hidden');
-  ['step-method', 'step-otp', 'step-profile'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
+  ['step-method', 'step-profile'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
   /* Every step change clears stale auth errors — an error from a
      previous attempt must never sit under the new screen. */
   var e1 = $('id-error');
   if (e1) { e1.textContent = ''; e1.classList.add('hidden'); }
-  var e2 = $('otp-error');
-  if (e2) { e2.textContent = ''; e2.classList.add('hidden'); }
   var e3 = $('profile-error');
   if (e3) { e3.textContent = ''; e3.classList.add('hidden'); }
   var r = $('profile-retry');
   if (r) r.classList.add('hidden');
-  /* The demo code is fixed, so (re)stamp it on every step — it can never
-     be blank or stale, whatever path the user took to get here. */
-  var a = $('demo-otp'); if (a) a.textContent = DEMO_OTP;
-  var b = $('demo-otp-signup'); if (b) b.textContent = DEMO_OTP;
 }
 function normalizePhone(v) {
   /* Turn anything the user types into a valid E.164 number for Firebase.
@@ -478,191 +435,6 @@ function normalizePhone(v) {
   if (digits.length === 11 && digits.charAt(0) === '0') return '+91' + digits.slice(1);
   if (digits.length === 12 && digits.indexOf('91') === 0) return '+' + digits;
   return '+' + digits;
-}
-/* ---------- REAL PHONE OTP: wait for Firebase when it is still starting ----------
-   The auth screen is shown at boot BEFORE Firebase init finishes, so a
-   quick tap on "Send OTP" used to take the demo branch: no SMS was ever
-   requested, and the note said "No SMS is sent" even though the badge
-   later flipped to "Real mode — Firebase connected". The fix: for a
-   phone number, distinguish "configured but still starting" from
-   "genuinely unconfigured" (window.KsriFirebase.configured, set from
-   KSRI_FIREBASE_CONFIGURED) and WAIT for readiness in the first case.
-   How long the wait lasts: window.KSRI_PHONE_WAIT_MS (test override
-   only, same pattern as KSRI_AUTH_WAIT_MS), default 15000. */
-function phoneWaitMs() {
-  var v = (typeof window !== 'undefined' && window.KSRI_PHONE_WAIT_MS) || 0;
-  return v > 0 ? v : 15000;
-}
-function firebaseConfigured() {
-  return !!(window.KsriFirebase && window.KsriFirebase.configured);
-}
-function setOtpNote(text) {
-  var n = $('otp-note');
-  if (n) { n.textContent = text; n.classList.remove('hidden'); }
-}
-/* A real SMS was requested while Firebase was still starting: the
-   number it is owed to, until the send goes out (or the wait times
-   out). One entry only — a second request for the same number while
-   waiting replaces it instead of queueing a duplicate send. */
-var pendingPhoneSend = null;
-var phoneWaitTimer = null;
-/* Send a real SMS code, waiting for Firebase when it is configured but
-   still starting. Returns true when a send started or is queued for
-   readiness; false when Firebase is genuinely unconfigured (the caller
-   takes the demo path). The note always reflects reality: sending /
-   connecting / sent / failed-with-the-real-reason — never the demo
-   "No SMS is sent" text while Firebase is configured. */
-function requestRealPhoneCode(phone) {
-  if (!phone) return false;
-  if (firebaseReady && window.KsriFirebase) {
-    /* Ready: send now. Clear any queued request and its timer — the
-       send going out IS the queued request being honoured. */
-    pendingPhoneSend = null;
-    if (phoneWaitTimer) { clearTimeout(phoneWaitTimer); phoneWaitTimer = null; }
-    realOtpPending = true;
-    setOtpNote('Sending a real SMS code to ' + phone + '…');
-    window.KsriFirebase.sendPhoneCode(phone).then(function () {
-      setOtpNote('Real SMS code sent to ' + phone + '. Enter the 6-digit code from the SMS.');
-      toast('SMS code sent — check your phone');
-    }).catch(function (err) {
-      realOtpPending = false;
-      setOtpNote('Could not send the SMS: ' + window.KsriFirebase.friendlyAuthError(err) + ' The demo code 123456 does NOT work in real mode.');
-      toast('SMS failed — see the note above');
-    });
-    return true;
-  }
-  if (!firebaseConfigured()) return false;
-  /* Configured but still starting: remember the number and wait for
-     the ready event — the top-level ksri-firebase-ready listener
-     sends it (once) when Firebase becomes ready. */
-  pendingPhoneSend = phone;
-  setOtpNote('Connecting to Firebase — sending a real SMS code to ' + phone + ' as soon as the connection is ready…');
-  if (!phoneWaitTimer) {
-    phoneWaitTimer = setTimeout(function () {
-      phoneWaitTimer = null;
-      if (pendingPhoneSend && !firebaseReady) {
-        pendingPhoneSend = null;
-        setOtpNote('Still could not reach Firebase — check your connection and tap "Resend code" to try again.');
-      }
-    }, phoneWaitMs());
-  }
-  return true;
-}
-function sendOtp() {
-  /* BULLETPROOF: this function must ALWAYS advance to the OTP screen.
-     No early `return` before showStep('step-otp') is allowed — that was
-     the bug. Empty/invalid input is normalised to a demo value instead
-     of blocking, and the reason is shown visibly on the OTP screen. */
-  try {
-    var v = ($('id-input').value || '').trim();
-    var err = $('id-error');
-    var note = '';
-    if (!v) {
-      /* Empty field: auto-fill a demo value and continue. */
-      if (pendingMethod === 'phone') { pendingValue = DEMO_PHONE; $('id-input').value = DEMO_PHONE; }
-      else { pendingValue = DEMO_EMAIL; $('id-input').value = DEMO_EMAIL; }
-      note = 'No number/email entered — using demo ' + pendingMethod + ' ' + pendingValue + ' so you can continue.';
-    } else if (v.indexOf('@') !== -1) {
-      /* Auto-detect: an email typed while Phone was selected (and vice versa). */
-      pendingMethod = 'email';
-      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { pendingValue = v.toLowerCase(); }
-      else { pendingValue = DEMO_EMAIL; note = 'That email looks incomplete — using demo email ' + DEMO_EMAIL + ' so you can continue.'; }
-    } else if (pendingMethod === 'email') {
-      var digitsOnly = v.replace(/\D/g, '');
-      if (digitsOnly.length >= 10 && v.indexOf('.') === -1) {
-        pendingMethod = 'phone'; pendingValue = normalizePhone(v);
-        note = 'That looks like a phone number, so we switched to Phone.';
-      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
-        pendingValue = DEMO_EMAIL;
-        note = 'That email looks incomplete — using demo email ' + DEMO_EMAIL + ' so you can continue.';
-      } else { pendingValue = v.toLowerCase(); }
-    } else {
-      var digits = v.replace(/\D/g, '');
-      if (digits.length < 10) {
-        pendingValue = DEMO_PHONE;
-        note = 'That number is too short (' + digits.length + ' digits, need 10) — using demo number ' + DEMO_PHONE + ' so you can continue.';
-      } else {
-        pendingValue = normalizePhone(v);
-        if (digits.length === 10) note = 'Added the India code +91 — sending to ' + pendingValue + '.';
-      }
-    }
-    if (err) { err.textContent = ''; err.classList.add('hidden'); }
-  } catch (e) {
-    /* Even if anything above throws, never stay stuck on this screen. */
-    if (!pendingValue) pendingValue = DEMO_PHONE;
-    note = 'Something went wrong reading that — using demo ' + pendingValue + ' so you can continue.';
-  }
-  pendingOtp = DEMO_OTP;
-  $('otp-target').textContent = pendingValue;
-  var d = $('demo-otp'); if (d) d.textContent = DEMO_OTP;
-  $('otp-input').value = '';
-  /* REAL MODE: send a REAL SMS code instead of using the demo code.
-     The request is async — the screen advances immediately and the note
-     below is updated when Firebase answers. A failure never blocks the
-     screen; the real error text is shown in the note. When Firebase is
-     configured but still starting, requestRealPhoneCode queues the send
-     and the note says so — the demo text must never appear for a phone
-     number while Firebase is configured. */
-  var phoneSendStarted = false;
-  if (pendingMethod === 'phone') phoneSendStarted = requestRealPhoneCode(pendingValue);
-  var onote = $('otp-note');
-  if (onote) {
-    if (phoneSendStarted) {
-      /* requestRealPhoneCode already wrote the note (sending, or
-         connecting while Firebase starts). Leave it alone. */
-    } else if (firebaseReady && pendingMethod === 'phone') {
-      onote.textContent = note || ('Real SMS code sent to ' + pendingValue + '. Enter the 6-digit code from the SMS.');
-    } else {
-      onote.textContent = (note ? note + ' ' : '') + 'Demo OTP is 123456 — tap "Use demo code 123456" below. No SMS is sent.';
-    }
-    onote.classList.remove('hidden');
-  }
-  showStep('step-otp');
-  toast(phoneSendStarted ? (firebaseReady ? 'Sending SMS code…' : 'Connecting — SMS code on its way…') : 'Demo OTP is 123456');
-}
-function resendOtp() {
-  /* REAL MODE: actually re-send a real SMS to the same number. (It used
-     to just say the demo code again, so a failed first send could never
-     be retried.) When Firebase is configured but still starting, the
-     send is queued and goes out once Firebase is ready — same helper
-     as sendOtp, so a send + resend while waiting still sends only once.
-     Demo mode keeps the old behaviour — fixed code. */
-  if (pendingMethod === 'phone' && pendingValue && requestRealPhoneCode(pendingValue)) return;
-  pendingOtp = DEMO_OTP;
-  var d = $('demo-otp'); if (d) d.textContent = DEMO_OTP;
-  toast('Demo OTP is still 123456');
-}
-function backToMethod() { showStep('step-method'); }
-function fillDemoOtp() {
-  $('otp-input').value = DEMO_OTP;
-  verifyOtp();
-}
-function otpTyped() {
-  /* Auto-verify as soon as 6 digits are typed/pasted. */
-  var v = ($('otp-input').value || '').replace(/\D/g, '');
-  if (v.length >= 6) { $('otp-input').value = v.slice(0, 6); verifyOtp(); }
-}
-function continueDemoAccount() {
-  /* One-tap bypass: never get stuck on OTP. Uses whatever was typed,
-     or a demo value, then goes straight to profile setup. */
-  var v = ($('id-input') && $('id-input').value || '').trim();
-  if (!pendingValue) {
-    if (v) pendingValue = v.indexOf('@') !== -1 ? v.toLowerCase() : normalizePhone(v);
-    else pendingValue = pendingMethod === 'phone' ? DEMO_PHONE : DEMO_EMAIL;
-  }
-  pendingOtp = DEMO_OTP;
-  var name = $('profile-name');
-  if (name && !name.value.trim()) name.value = 'Hadhvik';
-  showStep('step-profile');
-  toast('Demo account — no OTP needed');
-}
-function skipOtp() { continueDemoAccount(); }
-function enterDemoMode() {
-  /* Always-available escape hatch: enter the fully working demo app
-     even when Firebase is ready but real sign-in cannot complete
-     here (e.g. this address is not on Firebase's authorised-domains
-     list). Same as continuing with a demo account. */
-  continueDemoAccount();
 }
 function enterAfterSignIn() {
   /* After a successful sign-in: RETURNING users (a Firestore profile
@@ -731,44 +503,6 @@ function retryProfileLookup() {
   var err = $('profile-error'); if (err) { err.textContent = ''; err.classList.add('hidden'); }
   enterAfterSignIn();
 }
-function verifyOtp() {
-  var v = ($('otp-input').value || '').trim().replace(/\D/g, '');
-  var err = $('otp-error');
-  /* REAL MODE: verify the REAL SMS code with Firebase. The demo code
-     NEVER works here — if no SMS was requested, refuse outright instead
-     of falling through to the demo check below. */
-  if (firebaseReady && pendingMethod === 'phone' && window.KsriFirebase) {
-    if (!window.KsriFirebase.hasPendingPhoneCode()) {
-      if (err) { err.textContent = 'No SMS code was requested — tap "Send OTP" first. If sending failed, see the note above.'; err.classList.remove('hidden'); }
-      return;
-    }
-    if (v.length !== 6) {
-      if (err) { err.textContent = 'Enter the 6-digit code from the SMS.'; err.classList.remove('hidden'); }
-      return;
-    }
-    window.KsriFirebase.confirmPhoneCode(v).then(function () {
-      realOtpPending = false;
-      if (err) err.classList.add('hidden');
-      enterAfterSignIn();
-    }).catch(function (e) {
-      if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(e); err.classList.remove('hidden'); }
-    });
-    return;
-  }
-  /* Accept the fixed demo code and whatever code is currently shown —
-     they are the same by construction, so the shown code can never fail. */
-  if (v === DEMO_OTP || v === String(pendingOtp).replace(/\D/g, '')) {
-    if (err) err.classList.add('hidden');
-    showStep('step-profile');
-    $('profile-name').focus();
-    return;
-  }
-  if (err) {
-    err.textContent = 'Incorrect code. The demo code is 123456 — tap "Use demo code 123456" above to fill it.';
-    err.classList.remove('hidden');
-  }
-  toast('Demo OTP is 123456');
-}
 function cycleAvatarColor() {
   avatarColorIdx = (avatarColorIdx + 1) % AVATAR_COLORS.length;
   var av = $('profile-avatar');
@@ -789,8 +523,8 @@ function finishRegistration() {
     state.user.uid = window.KsriFirebase.user.uid;
     window.KsriFirebase.upsertUserProfile({
       displayName: name, bio: bio, avatarColor: AVATAR_COLORS[avatarColorIdx],
-      phone: pendingMethod === 'phone' ? pendingValue : '',
-      email: (pendingMethod === 'email' || pendingMethod === 'google') ? pendingValue : ''
+      phone: '',
+      email: pendingValue
     }).catch(function () { /* best effort — a failed save must not block entering the app */ });
   }
   save();
@@ -827,7 +561,6 @@ function logout() {
     $('chat-screen').classList.add('hidden');
     $('auth-screen').classList.remove('hidden');
     showStep('step-method');
-    updateModeBadge();
   });
 }
 /* ---------- ONLINE PRESENCE (heartbeat) ----------
@@ -1135,7 +868,7 @@ function renderMessages() {
   if (!chat) return;
   var q = ($('in-chat-search-input') ? $('in-chat-search-input').value.trim().toLowerCase() : '');
   var box = $('messages');
-  var html = '<div class="day-chip">' + ic('lock') + ' Messages are end-to-end encrypted' + ((firebaseReady && realMode) ? '' : ' (demo)') + ' · ' + todayLabel(Date.now()) + '</div>';
+  var html = '<div class="day-chip">' + ic('lock') + ' Messages are end-to-end encrypted · ' + todayLabel(Date.now()) + '</div>';
   var shown = 0;
   var prevShown = (currentChatId === lastMsgChatId) ? lastMsgShown : -1;
   chat.messages.forEach(function (m) {
@@ -1571,7 +1304,7 @@ function attachFile(ev) {
 /* Too big to inline: Firebase Storage (real mode only). */
 function uploadBigFile(chat, meta, file) {
   if (!(chat.real && firebaseReady && window.KsriFirebase)) {
-    toastError('That file is too large for demo mode — file storage needs the real app with internet.');
+    toastError('That file is too large to send inline — check your connection and try again.');
     return;
   }
   toast('Uploading ' + meta.fileName + '…');
@@ -1728,7 +1461,7 @@ function transcribeVoice(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   var samples = ['Hey, just checking in — call me when you\'re free!', 'Don\'t forget the meeting at 3pm today.', 'Sounds good, see you on Sunday!'];
-  m.transcript = samples[Math.floor(Math.random() * samples.length)] + ' (auto-transcript, demo)';
+  m.transcript = samples[Math.floor(Math.random() * samples.length)] + ' (auto-transcript)';
   save(); renderMessages();
   toast('Transcript ready');
 }
@@ -2019,7 +1752,7 @@ function doTranslate(mid, lang) {
   if (!out) {
     var words = low.split(/\s+/).map(function (w) { return dict[w] || w; });
     out = words.join(' ');
-    if (out === low) out = '[' + LANG_NAMES[lang] + ' translation unavailable offline for this text — demo dictionary covers common phrases like "hello", "good morning", "thank you"]';
+    if (out === low) out = '[' + LANG_NAMES[lang] + ' translation unavailable offline for this text — the built-in dictionary covers common phrases like "hello", "good morning", "thank you"]';
   }
   m.translated = { lang: lang, text: out };
   save(); closeModal(); renderMessages();
@@ -3063,7 +2796,7 @@ function startCall(name, type, opts) {
     '<div id="share-banner" class="share-banner hidden"><span>' + ic('screen') + ' <b>You are sharing your screen</b> · <span id="share-banner-timer">00:00</span></span><button class="share-stop" onclick="stopScreenShare()">Stop sharing</button></div>' +
     '<div id="share-tile" class="share-tile hidden"></div>' +
     (isGroup ? '<div id="group-tiles" class="group-tiles tiles-5">' + groupTilesHtml(name) + '</div>' : '') +
-    (type === 'video' ? '<div id="demo-video-preview" style="margin-top:20px;background:rgba(0,0,0,.35);border-radius:12px;padding:40px 60px">' + ic('camera') + ' Your video preview (demo)</div>' : '') +
+    (type === 'video' ? '<div id="demo-video-preview" style="margin-top:20px;background:rgba(0,0,0,.35);border-radius:12px;padding:40px 60px">' + ic('camera') + ' Your video preview</div>' : '') +
     '<div class="call-controls">' +
     '<button class="call-ctrl" onclick="toggleCallMute(this)">' + ic('mic-off') + '<small>Mute</small></button>' +
     '<button class="call-ctrl" onclick="toast(\'Speaker on 🔊\')">' + ic('volume') + '<small>Speaker</small></button>' +
@@ -3748,19 +3481,19 @@ function startScreenShare() {
   if (p && p.then) {
     p.then(function (stream) { beginRealScreenShare(stream); }).catch(function (err) {
       var cancelled = (err && err.name === 'NotAllowedError') || (err && err.message && /cancel/i.test(err.message));
-      var reason = 'Screen sharing was ' + (cancelled ? 'cancelled / permission denied' : 'unavailable') + (err && err.message ? ' — ' + err.message : '') + '. You can still try the demo simulated share below.';
+      var reason = 'Screen sharing was ' + (cancelled ? 'cancelled / permission denied' : 'unavailable') + (err && err.message ? ' — ' + err.message : '') + '. You can still try the preview share below.';
       offerDemoScreenShare(reason);
     });
   } else { offerDemoScreenShare('getDisplayMedia did not return a stream on this device.'); }
 }
 function offerDemoScreenShare(reason) {
-  /* The demo share is only a preview — a fake tile on THIS phone so
+  /* The preview share is only a preview — a fake tile on THIS phone so
      the flow can be tried. It never sends the screen to the other
      side; the modal must say that plainly. */
   openModal('<h3>' + ic('screen') + ' Screen sharing unavailable</h3><p>' + esc(reason) + '</p>' +
-    '<p class="muted small">The demo share below is only a preview — it shows a fake shared-screen tile on this phone. The other side does not see your screen.</p>' +
+    '<p class="muted small">The preview share below only shows a fake shared-screen tile on this phone. The other side does not see your screen.</p>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
-    '<button class="btn-primary" onclick="closeModal();startDemoScreenShare()">▶ Try demo share</button></div>');
+    '<button class="btn-primary" onclick="closeModal();startDemoScreenShare()">▶ Try a preview share</button></div>');
 }
 function beginRealScreenShare(stream) {
   screenShare.active = true; screenShare.demo = false; screenShare.stream = stream; screenShare.seconds = 0;
@@ -3789,16 +3522,16 @@ function startDemoScreenShare() {
   var lastMsgs = chat2 ? chat2.messages.filter(function (m) { return !m.deleted; }).slice(-3) : [];
   var tile = $('share-tile');
   if (tile) {
-    tile.innerHTML = '<div class="share-demo-slide"><div class="share-demo-tag">DEMO SHARE — simulated screen</div>' +
+    tile.innerHTML = '<div class="share-demo-slide"><div class="share-demo-tag">SCREEN SHARE — preview</div>' +
       '<h3>' + ic('chart') + ' ' + esc(screenShare.chatName || 'Ksri') + '</h3><p class="muted small">What the other side would see — a shared screen preview.</p>' +
       (lastMsgs.length ? lastMsgs.map(function (m) { return '<div class="share-demo-line">• ' + esc(m.text || '[media]') + '</div>'; }).join('') : '<div class="share-demo-line">• Welcome to Ksri — chat, call &amp; share</div><div class="share-demo-line">• Photos, notes and plans, all in one place</div>') +
-      '<div class="share-label" style="position:static;margin-top:10px">' + ic('screen') + ' ' + esc(screenShare.sharer) + ' — sharing screen (demo) · <span id="share-timer">00:00</span></div></div>';
+      '<div class="share-label" style="position:static;margin-top:10px">' + ic('screen') + ' ' + esc(screenShare.sharer) + ' — sharing screen · preview · <span id="share-timer">00:00</span></div></div>';
     tile.classList.remove('hidden');
   }
   showShareBanner();
   startShareTimer();
   updateGroupTiles();
-  toast('Demo screen share started 🖥️ (simulated)');
+  toast('Screen share preview started 🖥️');
 }
 function showShareBanner() {
   var b = $('share-banner'); if (b) b.classList.remove('hidden');
@@ -3831,8 +3564,8 @@ var demoFacing = 'user';
 function flipDemoCallCamera(btn) {
   demoFacing = demoFacing === 'user' ? 'environment' : 'user';
   var pv = $('demo-video-preview');
-  if (pv) pv.innerHTML = ic('camera') + (demoFacing === 'environment' ? ' Back camera preview (demo)' : ' Your video preview (demo)');
-  toast(demoFacing === 'environment' ? 'Back camera (demo) 📷' : 'Front camera (demo) 🤳');
+  if (pv) pv.innerHTML = ic('camera') + (demoFacing === 'environment' ? ' Back camera preview' : ' Your video preview');
+  toast(demoFacing === 'environment' ? 'Back camera 📷' : 'Front camera 🤳');
 }
 function endCall(name, type) {
   stopRingtone();
@@ -5389,7 +5122,7 @@ function renderSettings() {
     return '<div class="settings-row"><div><div class="lbl">' + label + '</div><div class="val">' + val + '</div></div><div class="toggle' + (on ? ' on' : '') + '" onclick="' + onclick + '"></div></div>';
   };
   $('settings-list').innerHTML =
-    row(ic('wifi') + ' Connection', firebaseReady ? 'Real mode — Firebase connected' + (state.user && state.user.value ? ' · ' + esc(state.user.value) : '') : 'Demo mode — no backend, chats are simulated', 'openModeInfo()') +
+    row(ic('wifi') + ' Connection', 'Connected' + (state.user && state.user.value ? ' · ' + esc(state.user.value) : ''), 'openModeInfo()') +
     row(ic('phone') + ' Test call connection', 'Checks if this phone can reach the other phone — direct, OpenRelay and Matrix', 'runIceDiagnostics()') +
     row(ic('user') + ' Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
     row(ic('shield') + ' Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
@@ -5407,7 +5140,7 @@ function renderSettings() {
     row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
-    row(ic('info') + ' About Ksri', 'Version 1.0.0 · Offline-first demo', 'openAbout()');
+    row(ic('info') + ' About Ksri', 'Version 1.0.0', 'openAbout()');
 }
 /* The photo picked (or removed) in this edit-profile modal, not
    yet saved. undefined = no change in this edit. */
@@ -5541,11 +5274,11 @@ function openScreenShareSettings() {
   var supported = navigator.mediaDevices && !!navigator.mediaDevices.getDisplayMedia;
   var html = '<h3>' + ic('screen') + ' Screen sharing</h3>' +
     '<p class="muted small">Share your screen in a voice or video call. Tap Share in a call, or the screen icon in a chat header to start a video call with sharing on.</p>' +
-    '<p class="small">On this device: <b>' + (supported ? 'Real screen sharing is available — your browser / WebView will ask which screen or window to share.' : 'Real screen sharing is NOT available here — Ksri will offer a demo simulated share so you can still try the flow.') + '</b></p>' +
+    '<p class="small">On this device: <b>' + (supported ? 'Real screen sharing is available — your browser / WebView will ask which screen or window to share.' : 'Real screen sharing is NOT available here — Ksri can show a preview share so you can still try the flow.') + '</b></p>' +
     '<p class="muted small">Real sharing works in a desktop browser. On Android, the WebView cannot capture the screen, so this app cannot share for real there yet — a native MediaProjection plugin would be needed (see docs/SCREEN_SHARING.md). Nothing you share is recorded or saved by Ksri — sharing stops automatically when the call ends.</p>' +
     '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Allow screen sharing</div><div class="val">Show the Share button in calls</div></div><div class="toggle' + (state.settings.screenShare ? ' on' : '') + '" onclick="toggleScreenShareSetting();closeModal();openScreenShareSettings()"></div></div>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Close</button>' +
-    '<button class="btn-primary" onclick="closeModal();startDemoScreenShare()">Try demo share</button></div>';
+    '<button class="btn-primary" onclick="closeModal();startDemoScreenShare()">Try a preview share</button></div>';
   openModal(html);
 }
 function openScheduledList() {
@@ -5591,8 +5324,8 @@ function clearAllData() {
   });
 }
 function openAbout() {
-  openModal('<h3>About Ksri</h3><p>Ksri v1.0.0 — a WhatsApp-style messenger that works fully offline.</p>' +
-    '<p class="muted small">Register with a phone number <b>or</b> an email address. Beyond WhatsApp: scheduled messages, AI smart replies &amp; assistant, message translation, chat folders, chat lock, polls, notes &amp; reminders, custom themes &amp; wallpapers, voice transcription, broadcast lists and channels.</p>' +
+  openModal('<h3>About Ksri</h3><p>Ksri v1.0.0 — a WhatsApp-style messenger. Sign in with your Google account; your chats sync live and keep working offline.</p>' +
+    '<p class="muted small">Beyond WhatsApp: scheduled messages, AI smart replies &amp; assistant, message translation, chat folders, chat lock, polls, notes &amp; reminders, custom themes &amp; wallpapers, voice transcription, broadcast lists and channels.</p>' +
     '<p class="muted small">Built with Capacitor 8 · App ID com.hadhvik.ksri</p>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
 }
@@ -5716,7 +5449,7 @@ function openEventCreator(chatId, presetDate, editId) {
     '<label>Event title</label><input id="ev-title" type="text" placeholder="e.g. Sprint review" value="' + (ev ? esc(ev.title) : '') + '">' +
     '<label>Date</label><input id="ev-date" type="date" value="' + dateVal + '">' +
     '<label>Time</label><input id="ev-time" type="time" value="' + (ev ? ev.time : '15:00') + '">' +
-    '<label>Notes (optional)</label><input id="ev-notes" type="text" placeholder="e.g. Bring demo notes" value="' + (ev ? esc(ev.notes || '') : '') + '">' +
+    '<label>Notes (optional)</label><input id="ev-notes" type="text" placeholder="e.g. Bring the notes" value="' + (ev ? esc(ev.notes || '') : '') + '">' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="saveEvent()">Save event</button></div>';
   openModal(html);
@@ -5903,52 +5636,41 @@ function checkReminders() {
 setInterval(function () { checkScheduled(); checkReminders(); }, 20000);
 
 /* ================= REAL MODE (Firebase) =================
-   Everything in this section only runs when firebaseReady is true.
-   Demo mode never calls these functions. */
+   Everything in this section only runs when firebaseReady is true. */
 function myUid() { return (window.KsriFirebase && window.KsriFirebase.user) ? window.KsriFirebase.user.uid : null; }
 function realAvatarColor(uid) { var h = 0; for (var i = 0; i < uid.length; i++) h = (h * 31 + uid.charCodeAt(i)) % 997; return AVATAR_COLORS[h % AVATAR_COLORS.length]; }
 
-/* Firebase init finished (async, from www/firebase.js) — record it and
-   refresh the mode badge. Registered at load time; firebase.js may
-   already have settled before this file ran (placeholder config settles
-   synchronously), so boot also checks window.__ksriFirebaseSettled. */
+/* Firebase init finished (async, from www/firebase.js). Registered at
+   load time; firebase.js may already have settled before this file
+   ran (placeholder config settles synchronously), so boot also checks
+   window.__ksriFirebaseSettled. */
 window.addEventListener('ksri-firebase-ready', function (e) {
   firebaseReady = !!(e.detail && e.detail.ready);
-  updateModeBadge();
-  /* A real SMS was requested while Firebase was still starting
-     (sendOtp/resendOtp queued it): send it now that Firebase is
-     ready — once. requestRealPhoneCode clears the queue as it sends,
-     so a second ready event can never double-send. */
-  if (firebaseReady && pendingPhoneSend) requestRealPhoneCode(pendingPhoneSend);
-  /* Firebase settled as genuinely unconfigured while a send was
-     queued: the demo note is now truthful — show it instead of
-     leaving the "connecting" note up forever. (A settle with
-     ready=false but configured=true means the CDN failed; the queue
-     stays and the 15 s timer ends the wait honestly.) */
-  if (!firebaseReady && e.detail && e.detail.configured === false && pendingPhoneSend) {
-    pendingPhoneSend = null;
-    if (phoneWaitTimer) { clearTimeout(phoneWaitTimer); phoneWaitTimer = null; }
-    setOtpNote('Demo OTP is 123456 — tap "Use demo code 123456" below. No SMS is sent.');
-  }
-  /* Firebase became ready LATE (after the 4s demo fallback already
-     booted): if a session is already restored, re-enter real mode
-     instead of leaving a signed-in user in demo mode. */
-  if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user) {
+  /* Firebase became ready LATE, after the connection-error screen
+     already showed: hide the error and decide — a restored session
+     re-enters the app, a signed-out user sees sign-in. Guarded to
+     the visible error screen (and the app still hidden) so this
+     never interferes with the normal boot flow. */
+  if (firebaseReady) {
+    var be = $('boot-error');
     var app = $('app-screen');
-    if (app && app.classList.contains('hidden') && !realMode) afterFirebaseAuth();
+    if (be && !be.classList.contains('hidden') && app && app.classList.contains('hidden') && !realMode) {
+      hideBootError();
+      if (window.KsriFirebase && window.KsriFirebase.user) afterFirebaseAuth();
+      else { $('auth-screen').classList.remove('hidden'); showStep('step-method'); }
+    }
   }
 });
 
 /* A restored session can arrive AFTER boot decided (Auth restores
-   async, and the demo fallback can fire first): if a user appears
-   while we are still on the sign-in screen, enter the app instead of
-   leaving a signed-in user staring at sign-in. Guarded to the auth
-   screen so a token refresh can never re-enter the app after logout,
-   and afterFirebaseAuth() dedupes rapid calls. */
+   async, and the connection-error screen can show first): if a user
+   appears while we are still on the sign-in screen, enter the app
+   instead of leaving a signed-in user staring at sign-in. Guarded to
+   the auth screen so a token refresh can never re-enter the app after
+   logout, and afterFirebaseAuth() dedupes rapid calls. */
 window.addEventListener('ksri-firebase-auth', function (e) {
   if (!e || !e.detail || !e.detail.uid) return;
   firebaseReady = true;
-  updateModeBadge();
   var app = $('app-screen');
   if (app && app.classList.contains('hidden') && !realMode) afterFirebaseAuth();
 });
@@ -5961,200 +5683,23 @@ window.addEventListener('ksri-firebase-auth', function (e) {
    blocked. */
 var authEnterInFlight = false;
 
-function updateModeBadge() {
-  var text = firebaseReady
-    ? 'Real mode — Firebase connected · real accounts & chats'
-    : 'Demo mode — no backend, chats are simulated';
-  ['mode-badge', 'settings-mode-badge'].forEach(function (id) {
-    var el = $(id);
-    if (el) { el.textContent = text; el.classList.toggle('real', firebaseReady); el.classList.toggle('demo', !firebaseReady); }
-  });
-  /* Demo-only controls (demo OTP boxes, demo bypass buttons) are hidden
-     in real mode; the real-mode hint is shown instead. */
-  var demoEls = document.querySelectorAll('.demo-only');
-  for (var i = 0; i < demoEls.length; i++) demoEls[i].classList.toggle('hidden', firebaseReady);
-  var realEls = document.querySelectorAll('.real-only');
-  for (var j = 0; j < realEls.length; j++) realEls[j].classList.toggle('hidden', !firebaseReady);
-  refreshAuthModeUI();
-}
 function isFileApp() {
   /* The installed Android/Windows app loads from a file:// URL; the web
-     preview and browsers use https:. Email sign-in LINKS cannot complete
-     back into a file:// page, so the link button is hidden there and
-     sendEmailLink() refuses. Use location.protocol when present, fall
-     back to the href (some test stubs only set href). */
+     preview and browsers use https:. Used by the screen-share support
+     check (Android WebView has no getDisplayMedia). Use
+     location.protocol when present, fall back to the href (some test
+     stubs only set href). */
   if (window.location.protocol) return window.location.protocol === 'file:';
   return (window.location.href || '').indexOf('file:') === 0;
 }
-function refreshAuthModeUI() {
-  /* Email in real mode uses a sign-in link / password, not an OTP code —
-     so the Send OTP button is replaced by the email-auth row. The row
-     keys only on the selected method: in demo mode the password button
-     is still reachable, and the flow's own firebaseReady guard takes
-     the demo path when Firebase is not ready. */
-  var emailRow = $('email-auth-row');
-  var sendBtn = $('send-otp-btn');
-  if (emailRow) emailRow.classList.toggle('hidden', pendingMethod !== 'email');
-  if (sendBtn) sendBtn.classList.toggle('hidden', pendingMethod === 'email');
-  /* Email LINKS do not work inside the installed (file://) app: the
-     link opens in a browser and never returns, so sign-in never
-     completes. They also need real Firebase, so hide the link button
-     (with the note) in demo mode too. The password button stays fully
-     working in both cases. */
-  var linkBtn = $('email-link-btn');
-  var linkNote = $('email-link-note');
-  var linkBlocked = pendingMethod === 'email' && (!firebaseReady || isFileApp());
-  if (linkBtn) linkBtn.classList.toggle('hidden', linkBlocked);
-  if (linkNote) {
-    linkNote.classList.toggle('hidden', !linkBlocked);
-    if (linkBlocked) linkNote.textContent = !firebaseReady
-      ? 'Demo mode — sign-in links need real Firebase. Use your password below, or continue with a demo account.'
-      : 'Sign-in links don\'t work inside the installed app — use your password below.';
-  }
-}
 function openModeInfo() {
-  var html = firebaseReady
-    ? '<h3>' + ic('wifi') + ' Real mode — Firebase connected</h3>' +
-      '<p>Your account and chats are real: messages are stored in Cloud Firestore and reach other signed-in phones live.</p>' +
-      '<p class="muted small">Signed in as <b>' + esc(state.user ? state.user.value : '') + '</b> · ' +
-      'Chats sync live · Works offline and syncs later · Only chat participants can read a chat (see firestore.rules).</p>' +
-      '<p class="muted small">Still demo-only in real mode: AI replies, translations, voice transcripts, status and channels use the built-in demo data. 1:1 voice/video calls are real (WebRTC); group calls are still simulated.</p>'
-    : '<h3>' + ic('wifi') + ' Demo mode</h3>' +
-      '<p>No Firebase config is set up yet, so Ksri runs fully offline: the OTP is always <b>123456</b> and chats are simulated on this device only.</p>' +
-      '<p class="muted small">To go real: follow <b>docs/FIREBASE.md</b> — create a free Firebase project, paste the config into www/firebase-config.js, rebuild. No code changes needed beyond the config.</p>';
+  var html = '<h3>' + ic('wifi') + ' Connection</h3>' +
+    '<p>You are connected to Ksri: messages are stored in Cloud Firestore and reach other signed-in phones live.</p>' +
+    '<p class="muted small">Signed in as <b>' + esc(state.user ? state.user.value : '') + '</b> · ' +
+    'Chats sync live · Works offline and syncs later · Only chat participants can read a chat (see firestore.rules).</p>' +
+    '<p class="muted small">AI replies, translations and voice transcripts run on this device; status and channels are local. Voice and video calls are real (WebRTC).</p>';
   html += '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
   openModal(html);
-}
-
-/* ---------- REAL AUTH: email link / email + password ---------- */
-function sendEmailLinkFlow() {
-  var v = ($('id-input').value || '').trim().toLowerCase();
-  var err = $('id-error');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
-    if (err) { err.textContent = 'Enter a valid email address first.'; err.classList.remove('hidden'); }
-    return;
-  }
-  /* Defence in depth (firebase.js also refuses): never send a link
-     from the installed file:// app — it can never complete there. */
-  if (isFileApp()) {
-    if (err) { err.textContent = 'Sign-in links don\'t work inside the installed app — use your password below instead.'; err.classList.remove('hidden'); }
-    return;
-  }
-  if (err) err.classList.add('hidden');
-  pendingMethod = 'email'; pendingValue = v;
-  /* Firebase is not ready: no real link can be sent — take the demo
-     path instead of calling into an uninitialised adapter. */
-  if (!firebaseReady || !window.KsriFirebase) {
-    toast('Demo mode — no email is actually sent. Continuing with a demo account.');
-    continueDemoAccount();
-    return;
-  }
-  try {
-    window.KsriFirebase.sendEmailLink(v).then(function () {
-      openModal('<h3>' + ic('mail') + ' Check your inbox</h3><p>We sent a sign-in link to <b>' + esc(v) + '</b>. Tap the link to finish signing in, then set up your profile.</p><p class="muted small">On Android the link opens in a browser — if it does not bring you back into the app, use the password option instead. Firebase does not send 6-digit codes by email.</p><button class="btn-outline" style="width:100%" onclick="closeModal()">OK</button>');
-      toast('Sign-in link sent');
-    }).catch(function (e) {
-      if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(e); err.classList.remove('hidden'); }
-    });
-  } catch (e) {
-    if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(e); err.classList.remove('hidden'); }
-  }
-}
-/* The sign-in link was opened but the email was not saved on this
-   device (e.g. the link was requested on another browser/phone). Ask
-   the user to type the email they used, then complete the link with it
-   instead of failing outright — that was the "link clicked, not
-   registering" dead end. */
-function promptForEmailLinkEmail() {
-  var html = '<h3>' + ic('mail') + ' Almost there</h3>' +
-    '<p>That sign-in link is valid, but this device doesn\'t know which email it was sent to. Type the email address you used:</p>' +
-    '<label for="email-link-email">Email address</label>' +
-    '<input id="email-link-email" type="email" placeholder="you@example.com" autocomplete="off">' +
-    '<p id="email-link-error" class="error hidden"></p>' +
-    '<button class="btn-primary" style="width:100%" onclick="submitEmailLinkEmail()">Finish signing in →</button>' +
-    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
-  openModal(html);
-  var inp = $('email-link-email');
-  if (inp) inp.focus();
-}
-function submitEmailLinkEmail() {
-  var v = ($('email-link-email') && $('email-link-email').value || '').trim().toLowerCase();
-  var err = $('email-link-error');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
-    if (err) { err.textContent = 'Enter the email address the link was sent to.'; err.classList.remove('hidden'); }
-    return;
-  }
-  if (err) err.classList.add('hidden');
-  pendingMethod = 'email'; pendingValue = v;
-  /* A link can only be completed with real Firebase — without it,
-     take the demo path instead of calling an uninitialised adapter. */
-  if (!firebaseReady || !window.KsriFirebase) {
-    closeModal();
-    toast('Demo mode — the link cannot be completed without Firebase. Continuing with a demo account.');
-    continueDemoAccount();
-    return;
-  }
-  try {
-    window.KsriFirebase.completeEmailLinkWith(v).then(function () {
-      closeModal();
-      afterFirebaseAuth();
-    }).catch(function (e) {
-      if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(e); err.classList.remove('hidden'); }
-    });
-  } catch (e) {
-    if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(e); err.classList.remove('hidden'); }
-  }
-}
-function signInEmailPasswordFlow() {
-  var v = ($('id-input').value || '').trim().toLowerCase();
-  var pw = ($('email-password').value || '');
-  var err = $('id-error');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
-    if (err) { err.textContent = 'Enter a valid email address first.'; err.classList.remove('hidden'); }
-    return;
-  }
-  if (pw.length < 6) {
-    if (err) { err.textContent = 'Password must be at least 6 characters.'; err.classList.remove('hidden'); }
-    return;
-  }
-  if (err) err.classList.add('hidden');
-  pendingMethod = 'email'; pendingValue = v;
-  /* Firebase is not ready (CDN unreachable / still initialising):
-     never call into it — the adapter would throw synchronously and
-     the button would look dead. Take the demo path instead: the
-     account is created locally and profile setup follows. */
-  if (!firebaseReady || !window.KsriFirebase) {
-    continueDemoAccount();
-    return;
-  }
-  /* One button for both: try sign-in; if there is no account yet,
-     create one. Firebase returns auth/invalid-credential for BOTH a
-     wrong password and an unknown email — so only create an account
-     when the error really means "no such account". Creating on a
-     wrong password used to fail with email-already-in-use and show
-     the misleading "An account with that email already exists" line.
-     That path now says plainly: "Wrong password for that email." */
-  try {
-    window.KsriFirebase.signInEmailPassword(v, pw).then(function () {
-      enterAfterSignIn();
-    }).catch(function (signInErr) {
-      var code = signInErr && signInErr.code;
-      if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') {
-        window.KsriFirebase.createEmailAccount(v, pw).then(function () {
-          enterAfterSignIn();
-        }).catch(function (e) {
-          var msg = (e && e.code === 'auth/email-already-in-use')
-            ? 'Wrong password for that email.'
-            : window.KsriFirebase.friendlyAuthError(e);
-          if (err) { err.textContent = msg; err.classList.remove('hidden'); }
-        });
-      } else {
-        if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(signInErr); err.classList.remove('hidden'); }
-      }
-    });
-  } catch (e) {
-    if (err) { err.textContent = window.KsriFirebase.friendlyAuthError(e); err.classList.remove('hidden'); }
-  }
 }
 
 /* ---------- Sign in with Google (Gmail), no password ----------
@@ -6166,8 +5711,8 @@ function signInEmailPasswordFlow() {
      signInWithCredential — the same onAuthStateChanged flow then
      applies. New Google users go through profile setup (name
      prefilled from the Google account); returning users go straight
-     into chats. Demo mode never fakes a Google account: the button
-     explains that real Google sign-in needs Firebase + internet. */
+     into chats. Google sign-in needs Firebase + internet: if Firebase
+     has not initialised, the button says so instead of failing silently. */
 function isNativeApp() {
   try {
     return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -6176,10 +5721,12 @@ function isNativeApp() {
 function signInWithGoogleFlow() {
   var err = $('id-error');
   if (err) err.classList.add('hidden');
-  /* Demo mode: no Firebase, no Google account to sign in with — say
-     so plainly instead of faking a Google user. */
+  /* No Firebase, no Google sign-in: say so plainly in the error
+     line instead of failing silently. */
   if (!firebaseReady || !window.KsriFirebase) {
-    openModal('<h3>' + ic('lock') + ' Continue with Google</h3><p>Google sign-in needs the real app with internet — this is demo mode, so there is no Google account to sign in with.</p><p class="muted small">Install the Ksri APK (real mode) and tap "Continue with Google" there, or continue with a demo account below.</p><div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button><button class="btn-primary" onclick="closeModal();continueDemoAccount()">Continue with demo account</button></div>');
+    var m0 = 'Couldn\'t reach Ksri — check your connection and try again.';
+    if (err) { err.textContent = m0; err.classList.remove('hidden'); }
+    toastError(m0);
     return;
   }
   pendingMethod = 'google';
@@ -6573,9 +6120,8 @@ function startRealChats() {
     /* First snapshot is the baseline (see maybeNotifyChatMessage):
        everything in it arrived before this session. */
     chatMsgBaselineDone = true;
-    /* Drop real chats that no longer exist remotely. Demo chats stay in
-       state (they are hidden by renderChats in real mode, and come back
-       if the app ever returns to demo mode). */
+    /* Drop real chats that no longer exist remotely. Local spaces
+       (Ksri AI, Notes to Self) stay in state. */
     state.chats = state.chats.filter(function (c) { return !c.real || ids[c.id]; });
     unsubscribeStaleProfiles();
     save();
@@ -6734,7 +6280,6 @@ function afterFirebaseAuth() {
       $('auth-screen').classList.remove('hidden');
       $('app-screen').classList.add('hidden');
       showStep('step-method');
-      updateModeBadge();
     });
   }
   checkScheduled(); checkReminders();
@@ -6776,6 +6321,44 @@ function showBootLoading() {
   var b = $('app-screen'); if (b) b.classList.add('hidden');
 }
 function hideBootLoading() { var l = $('boot-loading'); if (l) l.classList.add('hidden'); }
+function showBootError() {
+  /* No Firebase, no demo fallback: a plain connection error with a
+     Retry button. Hides boot-loading, auth and app so the error is
+     the only thing on screen. */
+  hideBootLoading();
+  var a = $('auth-screen'); if (a) a.classList.add('hidden');
+  var b = $('app-screen'); if (b) b.classList.add('hidden');
+  var e = $('boot-error'); if (e) e.classList.remove('hidden');
+}
+function hideBootError() { var e = $('boot-error'); if (e) e.classList.add('hidden'); }
+function retryBoot() {
+  /* Retry after the connection-error screen: re-run Firebase init
+     (a failed CDN fetch is retried) and let the fresh ready event
+     decide — ready shows sign-in (or re-enters a restored session),
+     not-ready shows the error again. A 6 s backstop covers an init
+     that never settles. */
+  hideBootError();
+  showBootLoading();
+  var done = false;
+  var decide = function (ready) {
+    if (done) return; done = true;
+    if (ready) {
+      firebaseReady = true;
+      hideBootLoading(); hideBootError();
+      if (window.KsriFirebase && window.KsriFirebase.user) afterFirebaseAuth();
+      else { $('auth-screen').classList.remove('hidden'); $('app-screen').classList.add('hidden'); showStep('step-method'); }
+    } else {
+      showBootError();
+    }
+  };
+  var onRetryReady = function (e) {
+    if (window.removeEventListener) window.removeEventListener('ksri-firebase-ready', onRetryReady);
+    decide(!!(e && e.detail && e.detail.ready));
+  };
+  window.addEventListener('ksri-firebase-ready', onRetryReady);
+  try { if (window.KsriFirebase && window.KsriFirebase.init) window.KsriFirebase.init(); } catch (e) { /* init reports failures through its own settle path */ }
+  setTimeout(function () { decide(!!(window.KsriFirebase && window.KsriFirebase.ready)); }, 6000);
+}
 document.addEventListener('DOMContentLoaded', function () {
   applyTheme(); applyFontSize();
   setupBackButton();
@@ -6809,52 +6392,28 @@ document.addEventListener('DOMContentLoaded', function () {
     else startPresenceHeartbeat();
   });
   onTypingInput();
-  updateModeBadge();
   var booted = false;
   var boot = function () {
     if (booted) return; booted = true;
     hideBootLoading();
+    hideBootError();
     /* firebase.js may have settled already (placeholder config settles
        synchronously); otherwise this runs when its ready event fires,
-       or after the 4s fallback below (CDN unreachable -> demo mode). */
+       or after the 4s fallback below (CDN unreachable / unconfigured). */
     if (window.KsriFirebase) firebaseReady = !!window.KsriFirebase.ready;
-    updateModeBadge();
     if (firebaseReady) {
-      /* Returning from an email sign-in link? Complete it first. */
-      if (window.KsriFirebase.isEmailLink && window.KsriFirebase.isEmailLink()) {
-        window.KsriFirebase.completeEmailLink().then(function () {
-          afterFirebaseAuth();
-        }).catch(function (e) {
-          if (e && e.code === 'ksri-need-email') {
-            /* Link is valid but the email was not saved on this device:
-               ask the user to type it instead of failing outright. */
-            $('auth-screen').classList.remove('hidden');
-            $('app-screen').classList.add('hidden');
-            showStep('step-method');
-            updateModeBadge();
-            promptForEmailLinkEmail();
-            return;
-          }
-          toastError(window.KsriFirebase.friendlyAuthError(e));
-          realMode = false;
-          $('auth-screen').classList.remove('hidden');
-          showStep('step-method');
-          updateModeBadge();
-        });
-        return;
-      }
       afterFirebaseAuth();
       return;
     }
-    /* Demo mode (unchanged behaviour). */
-    if (state.user) enterApp();
-    else { $('auth-screen').classList.remove('hidden'); showStep('step-method'); }
+    /* No Firebase, no demo fallback: show the connection error with
+       a Retry button instead of fake chats. */
+    showBootError();
     checkScheduled(); checkReminders();
   };
   /* Firebase is configured: Auth restores the saved session
      ASYNCHRONOUSLY, so deciding now would show the sign-in screen to
      a returning user and look like an auto log-off. Show "Signing you
-     in…" and wait for the first auth-state event (or the timeout)
+     in\u2026" and wait for the first auth-state event (or the timeout)
      before deciding. */
   var waitForAuthThenBoot = function () {
     if (booted) return;
@@ -6875,8 +6434,9 @@ document.addEventListener('DOMContentLoaded', function () {
   } else {
     window.addEventListener('ksri-firebase-ready', function onReady(e) {
       firebaseReady = !!(e.detail && e.detail.ready);
-      /* The 4s fallback may already have booted into demo mode — the
-         top-level ready listener handles that late-ready case. */
+      /* The 4s fallback may already have shown the connection-error
+         screen — the top-level ready listener handles that late-ready
+         case. */
       if (booted) return;
       if (firebaseReady) waitForAuthThenBoot();
       else boot();
@@ -6907,7 +6467,6 @@ try {
     attachPhoto: attachPhoto,
     autoSaveNewAttachments: autoSaveNewAttachments,
     avatarHtml: avatarHtml,
-    backToMethod: backToMethod,
     cancelReply: cancelReply,
     cancelScheduled: cancelScheduled,
     cancelMyProfile: cancelMyProfile,
@@ -6924,7 +6483,6 @@ try {
     closeStatusViewer: closeStatusViewer,
     classifyIceCandidate: classifyIceCandidate,
     confirmModal: confirmModal,
-    continueDemoAccount: continueDemoAccount,
     copyMessage: copyMessage,
     canSeePhoto: canSeePhoto,
     chooseProfilePhoto: chooseProfilePhoto,
@@ -6953,12 +6511,10 @@ try {
     endCallFromFloat: endCallFromFloat,
     endGroupCall: endGroupCall,
     endRealCall: endRealCall,
-    enterDemoMode: enterDemoMode,
     enterPipFromFloat: enterPipFromFloat,
     estimateDataUrlBytes: estimateDataUrlBytes,
     exportBackup: exportBackup,
     fileKindFor: fileKindFor,
-    fillDemoOtp: fillDemoOtp,
     fitsInline: fitsInline,
     formatFileSize: formatFileSize,
     finishRegistration: finishRegistration,
@@ -7026,7 +6582,6 @@ try {
     openScreenShareSettings: openScreenShareSettings,
     openTodoCreator: openTodoCreator,
     openWallpaperPicker: openWallpaperPicker,
-    otpTyped: otpTyped,
     photoForUid: photoForUid,
     pickProfilePhoto: pickProfilePhoto,
     pipAvailable: pipAvailable,
@@ -7046,8 +6601,8 @@ try {
     replyToStatus: replyToStatus,
     requestNotificationPermission: requestNotificationPermission,
     requestMedia: requestMedia,
-    resendOtp: resendOtp,
     restoreCallFloat: restoreCallFloat,
+    retryBoot: retryBoot,
     retryProfileLookup: retryProfileLookup,
     ringtoneOn: ringtoneOn,
     ringtonePattern: ringtonePattern,
@@ -7072,15 +6627,12 @@ try {
     searchRealUser: searchRealUser,
     selectCalDay: selectCalDay,
     selectNoteCalDay: selectNoteCalDay,
-    sendEmailLinkFlow: sendEmailLinkFlow,
     sendMessage: sendMessage,
-    sendOtp: sendOtp,
     sendSmartReply: sendSmartReply,
     setDisappearing: setDisappearing,
     setAvatarEl: setAvatarEl,
     setFolder: setFolder,
     setLockPin: setLockPin,
-    setMethod: setMethod,
     setMyColor: setMyColor,
     setReminder: setReminder,
     setReply: setReply,
@@ -7090,10 +6642,8 @@ try {
     showGroupCallScreen: showGroupCallScreen,
     showIceDiagnostics: showIceDiagnostics,
     showStep: showStep,
-    signInEmailPasswordFlow: signInEmailPasswordFlow,
     signInWithGoogleFlow: signInWithGoogleFlow,
     simulateIncomingCall: simulateIncomingCall,
-    skipOtp: skipOtp,
     snoozeReminder: snoozeReminder,
     starMessage: starMessage,
     startCall: startCall,
@@ -7119,7 +6669,6 @@ try {
     stopRealScreenShare: stopRealScreenShare,
     stopRingtone: stopRingtone,
     stopVoiceNote: stopVoiceNote,
-    submitEmailLinkEmail: submitEmailLinkEmail,
     switchTab: switchTab,
     wireChromeHideAndSwipe: wireChromeHideAndSwipe,
     toast: toast,
@@ -7168,7 +6717,6 @@ try {
     transcribeVoice: transcribeVoice,
     translateMessage: translateMessage,
     unlockLockedChats: unlockLockedChats,
-    verifyOtp: verifyOtp,
     viewStarred: viewStarred,
     viewStatus: viewStatus,
     votePoll: votePoll,

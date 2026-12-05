@@ -58,13 +58,7 @@ const ctx = {
 ctx.window = ctx;
 ctx.document = {
   getElementById: (id) => { if (!els[id]) els[id] = makeEl(id); return els[id]; },
-  // The stub does not parse HTML, so model the class-based queries the
-  // app actually makes: .demo-only = the demo OTP boxes/buttons.
-  querySelectorAll: (sel) => {
-    if (sel === '.demo-only') return ['demo-otp', 'demo-otp-signup'].map((id) => els[id]).filter(Boolean);
-    if (sel === '.real-only') return [];
-    return [];
-  },
+  querySelectorAll: () => [],
   createElement: () => makeEl('created'),
   addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
   documentElement: { style: {} },
@@ -82,41 +76,15 @@ function run(file) {
   vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), ctx, { filename: file });
 }
 run('www/firebase-config.js');
-// Pre-create the demo-only elements (in a real browser they exist in
-// the HTML, so querySelectorAll('.demo-only') finds them).
-ctx.document.getElementById('demo-otp');
-ctx.document.getElementById('demo-otp-signup');
 
 // ---- FAKE Firebase backend (same API surface as www/firebase.js) ----
 const fakeUser = { uid: 'u1', phoneNumber: '+919999999999', email: null };
-let linkEmailSaved = true; // whether the requesting email is in "localStorage"
 let googleNewUser = false; // whether the next Google sign-in is a brand-new user
 ctx.KsriFirebase = {
   ready: true,
   configured: true,
   user: null, // starts signed OUT; sign-in flows set it
-  _phonePending: false,
   friendlyAuthError: (e) => (e && e.message) || 'error',
-  sendPhoneCode: (phone) => { calls.push(['sendPhoneCode', phone]); ctx.KsriFirebase._phonePending = true; return Promise.resolve(true); },
-  hasPendingPhoneCode: () => ctx.KsriFirebase._phonePending,
-  confirmPhoneCode: (code) => { calls.push(['confirmPhoneCode', code]); ctx.KsriFirebase.user = fakeUser; return Promise.resolve(fakeUser); },
-  sendEmailLink: (email) => { calls.push(['sendEmailLink', email]); linkEmailSaved = true; return Promise.resolve(); },
-  isEmailLink: () => false,
-  completeEmailLink: () => {
-    if (!linkEmailSaved) { const e = new Error('need email'); e.code = 'ksri-need-email'; return Promise.reject(e); }
-    ctx.KsriFirebase.user = fakeUser; return Promise.resolve(fakeUser);
-  },
-  completeEmailLinkWith: (email) => { calls.push(['completeEmailLinkWith', email]); linkEmailSaved = true; ctx.KsriFirebase.user = { uid: 'u1', email }; return Promise.resolve(ctx.KsriFirebase.user); },
-  createEmailAccount: (e, p) => {
-    if (e === 'wrongpass@ksri.app') { calls.push(['createEmailAccount', e]); return Promise.reject({ code: 'auth/email-already-in-use', message: 'Firebase: Error (auth/email-already-in-use).' }); }
-    ctx.KsriFirebase.user = { uid: e === 'new@ksri.app' ? 'u9' : 'u1', email: e }; return Promise.resolve(ctx.KsriFirebase.user);
-  },
-  signInEmailPassword: (e, p) => {
-    // Only the returning user can sign in; anyone else is "no account".
-    if (e === 'returning@ksri.app') { ctx.KsriFirebase.user = { uid: 'u1', email: e }; calls.push(['signInEmailPassword', e]); return Promise.resolve(ctx.KsriFirebase.user); }
-    if (e === 'wrongpass@ksri.app') { calls.push(['signInEmailPassword', e]); return Promise.reject({ code: 'auth/invalid-credential', message: 'Firebase: Error (auth/invalid-credential).' }); }
-    calls.push(['signInEmailPassword', e]); return Promise.reject({ code: 'auth/user-not-found', message: 'no user' });
-  },
   signOut: () => { calls.push(['signOut']); ctx.KsriFirebase.user = null; return Promise.resolve(); },
   // Google sign-in (Task 1): popup on web, ID-token bridge on native.
   signInWithGoogle: () => {
@@ -210,9 +178,8 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.window.dispatchEvent(new ctx.CustomEvent('ksri-firebase-ready', { detail: { ready: true, configured: true } }));
   await sleep(20);
   check('firebaseReady true after event', ctx.firebaseReady === true);
-  check('mode badge says Real mode', (els['mode-badge'].textContent || '').indexOf('Real mode') !== -1);
+  check('boot-error stays hidden when Firebase is ready', els['boot-error']._cls.has('hidden'));
   check('not signed in -> auth screen shown', !els['auth-screen']._cls.has('hidden'));
-  check('demo OTP boxes hidden in real mode', els['demo-otp'] ? els['demo-otp']._cls.has('hidden') : true);
 
   // normalizePhone: bare 10-digit Indian numbers get +91 before Firebase.
   check('normalizePhone 10 digits -> +91', ctx.normalizePhone('9876543210') === '+919876543210');
@@ -221,97 +188,16 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('normalizePhone 0-prefixed 11 digits', ctx.normalizePhone('09876543210') === '+919876543210');
   check('normalizePhone empty -> empty', ctx.normalizePhone('') === '');
 
-  // Real phone sign-up: bare 10-digit number must be sent as +91…
-  ctx.document.getElementById('id-input').value = '9999999999';
-  ctx.sendOtp();
-  await sleep(10);
-  check('sendOtp normalised bare number to +91', calls.some((c) => c[0] === 'sendPhoneCode' && c[1] === '+919999999999'));
-  check('OTP target shows normalised number', els['otp-target'].textContent === '+919999999999');
-  check('sendOtp advanced to OTP step (real)', !els['step-otp']._cls.has('hidden'));
-  check('OTP note mentions real SMS', (els['otp-note'].textContent || '').indexOf('Real SMS') !== -1);
-  // Resend in real mode re-sends a real SMS (not the demo code).
-  ctx.resendOtp();
-  await sleep(10);
-  check('resendOtp re-sent real SMS', calls.filter((c) => c[0] === 'sendPhoneCode' && c[1] === '+919999999999').length >= 2);
-  // Verify the SMS code.
-  els['otp-input'].value = '123456';
-  ctx.verifyOtp();
-  await sleep(10);
-  check('verifyOtp called confirmPhoneCode', calls.some((c) => c[0] === 'confirmPhoneCode' && c[1] === '123456'));
-  // Returning user (Firestore profile exists for u1) goes straight in —
-  // NO profile setup screen after sign-in.
-  check('returning phone user enters app directly', !els['app-screen']._cls.has('hidden'));
-  check('returning phone user skips profile step', els['step-profile']._cls.has('hidden'));
-
-  // ---- Phone OTP waits for Firebase readiness (race fix) ----
-  // Configured but not ready: sendOtp queues the SMS, the note says
-  // Connecting (never the demo text), and the send goes out once
-  // Firebase becomes ready — even if Resend was tapped while waiting.
-  const smsBefore = calls.filter((c) => c[0] === 'sendPhoneCode').length;
-  ctx.firebaseReady = false;
-  ctx.KsriFirebase.ready = false;
-  ctx.document.getElementById('id-input').value = '9999999999';
-  ctx.sendOtp();
-  await sleep(10);
-  check('sendOtp while not ready waits (no SMS yet)', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore);
-  check('waiting note says Connecting, not demo', (els['otp-note'].textContent || '').indexOf('Connecting') !== -1 && (els['otp-note'].textContent || '').indexOf('No SMS is sent') === -1);
-  ctx.resendOtp();
-  await sleep(10);
-  check('resend while waiting still sends nothing yet', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore);
-  ctx.KsriFirebase.ready = true;
-  ctx.window.dispatchEvent(new ctx.CustomEvent('ksri-firebase-ready', { detail: { ready: true, configured: true } }));
-  await sleep(10);
-  check('SMS sent exactly once when ready (send + resend queued)', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore + 1);
-  check('note says real SMS sent after ready', (els['otp-note'].textContent || '').indexOf('Real SMS code sent') !== -1);
-  // Wait timeout: still not ready after the (shortened) wait -> honest
-  // note, no send, no demo text; and no send when ready arrives late
-  // after the queue was dropped.
-  ctx.firebaseReady = false;
-  ctx.KsriFirebase.ready = false;
-  ctx.KSRI_PHONE_WAIT_MS = 10;
-  ctx.document.getElementById('id-input').value = '9999999999';
-  ctx.sendOtp();
-  await sleep(40);
-  check('wait timeout note is honest, not demo', (els['otp-note'].textContent || '').indexOf('Still could not reach Firebase') !== -1 && (els['otp-note'].textContent || '').indexOf('No SMS is sent') === -1);
-  check('wait timeout sent no SMS', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore + 1);
-  delete ctx.KSRI_PHONE_WAIT_MS;
-  ctx.KsriFirebase.ready = true;
-  ctx.window.dispatchEvent(new ctx.CustomEvent('ksri-firebase-ready', { detail: { ready: true, configured: true } }));
-  await sleep(10);
-  check('late ready after timeout does not send', calls.filter((c) => c[0] === 'sendPhoneCode').length === smsBefore + 1);
-
-  // ---- Failed phone-code send names its cause (diagnostic) ----
-  // The OTP note is built from friendlyAuthError: wire the REAL one
-  // from www/firebase.js into the fake (loaded in its own minimal vm
-  // context, same pattern as the static test) so the note below is
-  // produced by the production code, not the stub. Restored after.
-  const fbCtx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
-  fbCtx.window = fbCtx;
-  fbCtx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
-  fbCtx.window.dispatchEvent = () => true;
-  vm.createContext(fbCtx);
-  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8'), fbCtx, { filename: 'firebase.js' });
-  const realFriendlyAuthError = fbCtx.KsriFirebase.friendlyAuthError;
-  const stubFriendlyAuthError = ctx.KsriFirebase.friendlyAuthError;
-  const okSendPhoneCode = ctx.KsriFirebase.sendPhoneCode;
-  ctx.KsriFirebase.friendlyAuthError = realFriendlyAuthError;
-  // The user's live failure: the send is refused and the note used to
-  // show only the generic sentence. It must now show the code.
-  ctx.KsriFirebase.sendPhoneCode = (phone) => { calls.push(['sendPhoneCode', phone]); return Promise.reject({ code: 'auth/invalid-app-credential', message: 'Firebase: Error (auth/invalid-app-credential).' }); };
-  ctx.document.getElementById('id-input').value = '9999999999';
-  ctx.sendOtp();
-  await sleep(10);
-  check('failed send note names auth/invalid-app-credential', (els['otp-note'].textContent || '').indexOf('(auth/invalid-app-credential)') !== -1);
-  check('failed send note keeps the plain sentence', (els['otp-note'].textContent || '').indexOf('The phone check did not pass') !== -1);
-  check('failed send note still says Could not send the SMS', (els['otp-note'].textContent || '').indexOf('Could not send the SMS') !== -1);
-  // An unmapped code falls back to the generic sentence + its code.
-  ctx.KsriFirebase.sendPhoneCode = (phone) => { calls.push(['sendPhoneCode', phone]); return Promise.reject({ code: 'auth/operation-not-allowed', message: 'Firebase: Error (auth/operation-not-allowed).' }); };
-  ctx.resendOtp();
-  await sleep(10);
-  check('failed resend note names the unmapped code', (els['otp-note'].textContent || '').indexOf('(auth/operation-not-allowed)') !== -1);
-  check('failed resend note keeps the generic sentence', (els['otp-note'].textContent || '').indexOf('Sign-in failed. Check your details and try again.') !== -1);
-  ctx.KsriFirebase.friendlyAuthError = stubFriendlyAuthError;
-  ctx.KsriFirebase.sendPhoneCode = okSendPhoneCode;
+  // Sign-in is Google only now: phone OTP and email sign-in were
+  // removed with demo mode. Sign in here (returning Google user with
+  // a Firestore profile goes straight in, no profile setup) so the
+  // signed-in sections below have a session; the Google flows
+  // themselves are exercised in the 'Sign in with Google' section.
+  ctx.signInWithGoogleFlow();
+  await sleep(20);
+  check('google sign-in called', calls.some((c) => c[0] === 'signInWithGoogle'));
+  check('returning google user enters app directly', !els['app-screen']._cls.has('hidden'));
+  check('returning google user skips profile step', els['step-profile']._cls.has('hidden'));
 
   // ---- Keep-alive foreground service (backgrounded listening) ----
   // Fake the KsriKeepAlive bridge; the app reaches it through
@@ -618,70 +504,10 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('logout called Firebase signOut', calls.some((c) => c[0] === 'signOut'));
   check('realMode false after logout', ctx.realMode === false);
 
-  // Email: RETURNING user signs in with password -> straight into the
-  // app, no "create account" / profile screen again.
-  ctx.document.getElementById('id-input').value = 'returning@ksri.app';
-  ctx.document.getElementById('email-password').value = 'secret123';
-  ctx.signInEmailPasswordFlow();
-  await sleep(10);
-  check('email sign-in called signInEmailPassword', calls.some((c) => c[0] === 'signInEmailPassword' && c[1] === 'returning@ksri.app'));
-  check('returning email user enters app directly', !els['app-screen']._cls.has('hidden'));
-  check('returning email user skips profile step', els['step-profile']._cls.has('hidden'));
-
-  // Email: NEW user (no profile yet) -> profile setup, as before.
-  ctx.logout();
-  ctx.document.getElementById('id-input').value = 'new@ksri.app';
-  ctx.document.getElementById('email-password').value = 'secret123';
-  ctx.signInEmailPasswordFlow();
-  await sleep(10);
-  check('new email user sees profile setup', !els['step-profile']._cls.has('hidden'));
-  ctx.document.getElementById('profile-name').value = 'New User';
-  ctx.finishRegistration();
-  await sleep(10);
-  check('new user upserted profile', calls.some((c) => c[0] === 'upsertUserProfile' && c[1] === 'New User'));
-  check('new user enters app after setup', !els['app-screen']._cls.has('hidden'));
-
-  // ---- Email LINK fixes: file:// can never complete a link ----
-  // The harness runs from file:// (like the installed app): the link
-  // button must be hidden and the note shown for email in real mode.
-  ctx.logout();
-  ctx.setMethod('email');
-  await sleep(10);
-  check('file:// link button hidden', els['email-link-btn']._cls.has('hidden'));
-  check('file:// link note shown', !els['email-link-note']._cls.has('hidden'));
-  // Sending a link from file:// is refused — no Firebase call at all.
-  const linkCallsBefore = calls.filter((c) => c[0] === 'sendEmailLink').length;
-  ctx.document.getElementById('id-input').value = 'link@ksri.app';
-  ctx.sendEmailLinkFlow();
-  await sleep(10);
-  check('file:// sendEmailLinkFlow blocked', calls.filter((c) => c[0] === 'sendEmailLink').length === linkCallsBefore);
-  check('file:// link error shown', !els['id-error']._cls.has('hidden'));
-  // On https the same flow sends the link.
-  ctx.location.href = 'https://ksri.example/';
-  ctx.sendEmailLinkFlow();
-  await sleep(10);
-  check('https sendEmailLinkFlow sends link', calls.some((c) => c[0] === 'sendEmailLink' && c[1] === 'link@ksri.app'));
-  ctx.location.href = 'file://' + path.join(__dirname, '..', 'www', 'index.html');
-  // Link clicked with NO saved email -> ksri-need-email -> prompt modal.
-  linkEmailSaved = false;
-  let needEmail = null;
-  try { await ctx.KsriFirebase.completeEmailLink(); } catch (e) { needEmail = e; }
-  check('complete without saved email -> ksri-need-email', needEmail && needEmail.code === 'ksri-need-email');
-  ctx.promptForEmailLinkEmail();
-  check('prompt modal asks for the email', !els['modal']._cls.has('hidden') && (els['modal-card'].innerHTML || '').indexOf('email-link-email') !== -1);
-  ctx.document.getElementById('email-link-email').value = 'returning@ksri.app';
-  ctx.submitEmailLinkEmail();
-  await sleep(10);
-  check('submit with typed email completes link', calls.some((c) => c[0] === 'completeEmailLinkWith' && c[1] === 'returning@ksri.app'));
-  check('link user with existing profile enters app', !els['app-screen']._cls.has('hidden'));
-  // Link clicked WITH saved email -> completes directly, straight in.
-  ctx.logout();
-  linkEmailSaved = true;
-  await ctx.KsriFirebase.completeEmailLink();
-  ctx.enterAfterSignIn();
-  await sleep(10);
-  check('saved-email link completes', ctx.KsriFirebase.user && ctx.KsriFirebase.user.uid === 'u1');
-  check('saved-email link user enters app', !els['app-screen']._cls.has('hidden'));
+  // Email sign-in (password + link) was removed with demo mode:
+  // sign-in is Google only now. The Google flows are exercised in
+  // the 'Sign in with Google' section below; the next section picks
+  // up from this signed-out state.
 
   // ---- Failed profile lookup: never a blank screen ----
   // The boot "Signing you in…" wait hides the auth screen; if the
@@ -1062,6 +888,92 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.declineRealCall('call_13');
   ctx.toggleRingtone();
   check('ringtone toggle turns back on', ctx.state.settings.ringtone === true);
+
+  // ---- Simulated calls (no real chat by that name) ----
+  // Ported from the old demo harness: with no seeded chats, calling a
+  // name that matches no chat still falls through to the simulated
+  // call screen — ringtone, accept/decline, Speaker, flip and the
+  // in-call chat guard all still work there.
+  ctx.startCall('Rahul Sharma', 'voice');
+  check('simulated call shows the call screen', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Calling') !== -1);
+  check('simulated outgoing call plays the ringback tone', ctx.ringtoneKind === 'ringback' && !!ctx.ringtoneCtx && ctx.ringtoneCtx.createdOscs.some((o) => o.frequency.value === 440));
+  ctx.endCall('Rahul Sharma', 'voice');
+  check('simulated call ends and adds history', els['call-screen']._cls.has('hidden') && ctx.state.calls[0].name === 'Rahul Sharma' && ctx.state.calls[0].dir === 'outgoing');
+  check('simulated end stops the ringtone', ctx.ringtoneKind === null && ctx.ringtoneCtx.createdOscs.every((o) => o.stopped));
+
+  // Incoming simulated call rings (double-ring + vibration); accept
+  // stops it and dials out with the ringback; decline stops it and
+  // logs Missed.
+  const simOscsBefore = ctx.ringtoneCtx.createdOscs.length;
+  ctx.simulateIncomingCall();
+  check('simulated incoming call shows prompt', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming voice call') !== -1);
+  check('simulated incoming call rings two tones', ctx.ringtoneKind === 'incoming' && ctx.ringtoneCtx.createdOscs.length === simOscsBefore + 2 && ctx.ringtoneCtx.createdOscs.slice(-2).map((o) => o.frequency.value).join(',') === '880,1320');
+  check('simulated incoming call vibrates', vibrateCalls.some((p) => Array.isArray(p) && p.join(',') === '400,400,400,2000'));
+  ctx.acceptCall('Rahul Sharma');
+  check('simulated accept stops the incoming ring and starts ringback', ctx.ringtoneKind === 'ringback');
+  ctx.endCall('Rahul Sharma', 'voice');
+  check('simulated end after accept stops the ringback', ctx.ringtoneKind === null);
+  ctx.simulateIncomingCall();
+  ctx.declineCall();
+  check('simulated decline stops the ring and logs missed', ctx.ringtoneKind === null && ctx.state.calls[0].dir === 'missed');
+
+  // Call screen Speaker button: its onclick is toast('Speaker on 🔊'),
+  // so toast must be a published global — otherwise the button throws
+  // "toast is not defined" and does nothing.
+  ctx.startCall('Rahul Sharma', 'voice');
+  check('simulated call screen has a Speaker button', (els['call-screen'].innerHTML || '').indexOf('Speaker') !== -1);
+  check('Speaker button calls toast', (els['call-screen'].innerHTML || '').indexOf("toast('Speaker on") !== -1);
+  check('Speaker handler (toast) is callable', typeof ctx.toast === 'function');
+  ctx.toast('Speaker on 🔊');
+  check('Speaker toast shows', els['toast'] && els['toast'].textContent === 'Speaker on 🔊');
+  ctx.endCall('Rahul Sharma', 'voice');
+
+  // Simulated camera flip: the video call screen has a Flip button,
+  // and flipping swaps the preview between front and back — the
+  // labels no longer carry "(demo)".
+  ctx.startCall('Rahul Sharma', 'video');
+  check('simulated video call has a Flip button', (els['call-screen'].innerHTML || '').indexOf('flipDemoCallCamera') !== -1);
+  ctx.flipDemoCallCamera();
+  check('simulated flip shows the back camera preview', els['demo-video-preview'] && (els['demo-video-preview'].innerHTML || '').indexOf('Back camera preview') !== -1 && (els['demo-video-preview'].innerHTML || '').indexOf('(demo)') === -1);
+  check('simulated flip toasts Back camera', els['toast'] && (els['toast'].textContent || '').indexOf('Back camera') !== -1);
+  ctx.flipDemoCallCamera();
+  check('simulated flip back shows the front preview', els['demo-video-preview'] && (els['demo-video-preview'].innerHTML || '').indexOf('Your video preview') !== -1);
+  // In-call chat on a chat-less simulated call: no chat resolves, so
+  // the dock has no Chat button, and calling it directly says so
+  // plainly instead of crashing or ending the call.
+  check('simulated call with no chat has no Chat button', (els['call-screen'].innerHTML || '').indexOf('openInCallChat()') === -1);
+  ctx.openInCallChat();
+  check('in-call chat with no chat says so plainly', (els['toast'].textContent || '').indexOf('No chat for this call') !== -1);
+  check('in-call chat with no chat does not end the call', !els['call-screen']._cls.has('hidden'));
+  check('in-call chat with no chat opens no window', els['float-window']._cls.has('hidden'));
+  // Floating the simulated call: the small window appears, the call
+  // keeps going, Back restores it, and ending from the float ends it.
+  check('simulated call screen has a Float button', (els['call-screen'].innerHTML || '').indexOf('floatCall()') !== -1);
+  ctx.floatCall();
+  check('simulated float hides the call screen and shows the window', els['call-screen']._cls.has('hidden') && !els['call-float']._cls.has('hidden'));
+  check('simulated float shows the caller name', (els['call-float-name'].textContent || '') === 'Rahul Sharma');
+  check('simulated float shows the voice strip (no real stream)', !els['call-float-voice']._cls.has('hidden'));
+  ctx.callFloatDragStart({ clientX: 300, clientY: 200, preventDefault: function () {} });
+  (listeners['pointermove'] || []).forEach(function (fn) { fn({ clientX: 320, clientY: 230 }); });
+  check('dragging moves the simulated floating call window', els['call-float'].style.left === '20px' && els['call-float'].style.top === '30px');
+  (listeners['pointerup'] || []).forEach(function (fn) { fn({}); });
+  ctx.closeModal();
+  ctx.handleBackButton();
+  check('back restores the simulated call screen', !els['call-screen']._cls.has('hidden') && els['call-float']._cls.has('hidden'));
+  ctx.floatCall();
+  ctx.endCallFromFloat();
+  check('ending the simulated call from the float ends it', els['call-screen']._cls.has('hidden') && els['call-float']._cls.has('hidden') && ctx.state.calls[0].name === 'Rahul Sharma');
+  ctx.endCall('Rahul Sharma', 'video');
+
+  // Ringtone off: the prompt still shows, but nothing rings.
+  ctx.toggleRingtone();
+  check('ringtone toggle turns off (simulated)', ctx.state.settings.ringtone === false);
+  const simSilentBefore = ctx.ringtoneCtx.createdOscs.length;
+  ctx.simulateIncomingCall();
+  check('ringtone off: simulated prompt shows but stays silent', !els['call-screen']._cls.has('hidden') && ctx.ringtoneKind === null && ctx.ringtoneCtx.createdOscs.length === simSilentBefore);
+  ctx.declineCall();
+  ctx.toggleRingtone();
+  check('ringtone toggle turns back on (simulated)', ctx.state.settings.ringtone === true);
 
   // ---- Media connection: TURN relay, explicit play, dead-ICE timeout ----
   // The peer connection must carry a TURN relay: STUN alone cannot get
@@ -1482,6 +1394,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.attachFile({ target: { files: [{ name: 'notes.pdf', size: 2000, type: 'application/pdf', _dataUrl: 'data:application/pdf;base64,JVBERi0=' }], value: 'x' } });
   await sleep(10);
   check('small pdf sent inline as file message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length === fileBefore + 1 && calls.some((c) => c[0] === 'sendChatMessage' && c[3] === 'file' && c[4] === 'notes.pdf'));
+  // A small video is sent as a video message (ported from the old
+  // demo harness, now through Firestore like every other send).
+  const videoBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'video').length;
+  ctx.attachFile({ target: { files: [{ name: 'clip.mp4', size: 1000, type: 'video/mp4', _dataUrl: 'data:video/mp4;base64,AAAA' }], value: 'x' } });
+  await sleep(10);
+  check('small video sent as video message', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'video').length === videoBefore + 1 && calls.some((c) => c[0] === 'sendChatMessage' && c[3] === 'video' && c[4] === 'clip.mp4'));
   // Large PDF: Storage upload under chat-files/{chatId}/{msgId}/{name}, then a file message carrying the URL.
   const upBefore = calls.filter((c) => c[0] === 'uploadChatFile').length;
   ctx.attachFile({ target: { files: [{ name: 'big-report.pdf', size: 3000000, type: 'application/pdf' }], value: 'x' } });
@@ -1493,6 +1411,19 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(10);
   check('oversize file refused plainly', (els['toast'].textContent || '').indexOf('25 MB') !== -1);
   check('oversize file not uploaded', calls.filter((c) => c[0] === 'uploadChatFile').length === upBefore + 1);
+  // A large file in a NON-real chat (Notes to Self) cannot go to
+  // Storage: refused plainly with the connection wording, nothing
+  // uploaded or sent (ported from the old demo harness's large-file
+  // refusal, adapted to the new wording).
+  const localUpBefore = calls.filter((c) => c[0] === 'uploadChatFile').length;
+  const localFileBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length;
+  ctx.currentChatId = 'c-notes';
+  ctx.attachFile({ target: { files: [{ name: 'big-notes.pdf', size: 3000000, type: 'application/pdf' }], value: 'x' } });
+  await sleep(10);
+  check('large file in a local chat refused plainly', (els['toast'].textContent || '').indexOf('That file is too large to send inline — check your connection and try again.') !== -1);
+  check('large file in a local chat not uploaded', calls.filter((c) => c[0] === 'uploadChatFile').length === localUpBefore);
+  check('large file in a local chat not sent', calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'file').length === localFileBefore);
+  ctx.currentChatId = 'dm_u1_u2';
   // A received file message renders a card with name, human size and Save.
   ctx.getChat('dm_u1_u2').messages.push({ id: 'file1', from: 'u2', senderId: 'u2', text: '📎 report.pdf', time: Date.now(), type: 'file', fileName: 'report.pdf', fileSize: 2048, fileKind: 'pdf', fileUrl: 'https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/chat-files%2Fdm_u1_u2%2Ff1%2Freport.pdf?alt=media&token=x', ticks: 2, starred: false, reactions: {} });
   ctx.renderMessages();
@@ -1503,6 +1434,8 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('video message shows a player', (els['messages'].innerHTML || '').indexOf('<video') !== -1);
 
   // ---- Auto-save attachments into Documents/Ksri (native) ----
+  // Ported from the old demo harness: auto-save defaults on.
+  check('auto-save toggle defaults on', ctx.autoSaveOn() === true);
   const autoChat = ctx.getChat('dm_u1_u2');
   autoChat.messages.push({ id: 'file2', from: 'u2', senderId: 'u2', text: '📎 auto.pdf', time: Date.now(), type: 'file', fileName: 'auto.pdf', fileSize: 100, fileKind: 'pdf', dataUrl: 'data:application/pdf;base64,JVBERi0=', ticks: 2, starred: false, reactions: {} });
   ctx.Capacitor = {
@@ -1546,16 +1479,9 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('late auth event enters the app', !els['app-screen']._cls.has('hidden'));
   check('late auth does not show sign-in', els['auth-screen']._cls.has('hidden'));
 
-  // ---- Wrong password (item 5) ----
-  ctx.logout();
-  ctx.ksriConfirmYes();
-  ctx.document.getElementById('id-input').value = 'wrongpass@ksri.app';
-  ctx.document.getElementById('email-password').value = 'wrongpassword';
-  ctx.signInEmailPasswordFlow();
-  await sleep(20);
-  check('wrong password says so plainly', els['id-error'].textContent === 'Wrong password for that email.');
-  check('wrong password shows no profile setup', els['step-profile']._cls.has('hidden'));
-  check('wrong password does not sign in', !ctx.KsriFirebase.user);
+  // (Email password sign-in is gone with demo mode; its wrong-
+  // password behaviour has no equivalent. Google error paths are
+  // covered in the section below.)
 
   // ---- Sign in with Google, no password (Task 1) ----
   // Web popup path (the fake stands in for signInWithPopup).
@@ -1796,19 +1722,19 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('unanswered incoming group logged as missed', ctx.state.calls[0].dir === 'missed');
   delete ctx.KSRI_INCOMING_RING_TIMEOUT_MS;
 
-  // Demo group (no real members) keeps the simulated call.
-  const demoGroup = { id: 'gd', name: 'Demo Group', isGroup: true, real: false, color: '#AB47BC', messages: [] };
+  // A local group (no real members) keeps the simulated call.
+  const demoGroup = { id: 'gd', name: 'Local Group', isGroup: true, real: false, color: '#AB47BC', messages: [] };
   ctx.state.chats.push(demoGroup);
   const groupCallsTotal = calls.filter((c) => c[0] === 'createGroupCall').length;
-  ctx.startCall('Demo Group', 'voice');
+  ctx.startCall('Local Group', 'voice');
   await sleep(20);
-  check('demo group call stays simulated (no Firestore group call)', calls.filter((c) => c[0] === 'createGroupCall').length === groupCallsTotal);
-  ctx.endCall('Demo Group', 'voice');
+  check('local group call stays simulated (no Firestore group call)', calls.filter((c) => c[0] === 'createGroupCall').length === groupCallsTotal);
+  ctx.endCall('Local Group', 'voice');
   await sleep(10);
   ctx.startChatGroupCall('gd', 'voice');
   await sleep(20);
-  check('startChatGroupCall on a demo group stays simulated', calls.filter((c) => c[0] === 'createGroupCall').length === groupCallsTotal && !els['call-screen']._cls.has('hidden'));
-  ctx.endCall('Demo Group', 'voice');
+  check('startChatGroupCall on a local group stays simulated', calls.filter((c) => c[0] === 'createGroupCall').length === groupCallsTotal && !els['call-screen']._cls.has('hidden'));
+  ctx.endCall('Local Group', 'voice');
   await sleep(10);
   // Calls tab: real groups are listed with a group-call button.
   ctx.startCallPrompt(false);
@@ -1933,13 +1859,13 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   els['float-input'].value = 'float hello';
   ctx.sendFloatMessage();
   check('sending from the floating window uses Firestore for a real chat', calls.some(function (c) { return c[0] === 'sendChatMessage' && c[1] === 'dm_u1_u2' && c[2] === 'float hello'; }));
-  // A demo chat sends locally and shows in the window.
+  // A local chat sends locally and shows in the window.
   ctx.closeFloatingChat();
-  ctx.openFloatingChat('c-rahul');
-  els['float-input'].value = 'float hello demo';
+  ctx.openFloatingChat('c-notes');
+  els['float-input'].value = 'float hello local';
   ctx.sendFloatMessage();
-  check('sending from the floating window adds the message (demo)', ctx.getChat('c-rahul').messages.some(function (m) { return m.text === 'float hello demo' && m.from === 'me'; }));
-  check('floating window shows the sent message', (els['float-messages'].innerHTML || '').indexOf('float hello demo') !== -1);
+  check('sending from the floating window adds the message (local)', ctx.getChat('c-notes').messages.some(function (m) { return m.text === 'float hello local' && m.from === 'me'; }));
+  check('floating window shows the sent message', (els['float-messages'].innerHTML || '').indexOf('float hello local') !== -1);
   // Drag it: pointerdown on the header, then a pointermove.
   ctx.floatDragStart({ clientX: 300, clientY: 200, preventDefault: function () {} });
   (listeners['pointermove'] || []).forEach(function (fn) { fn({ clientX: 320, clientY: 230 }); });
@@ -1976,7 +1902,9 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.openStatusComposer();
   check('post another opens the composer', (els['modal-card'].innerHTML || '').indexOf('status-text') !== -1);
   ctx.closeModal();
-  // Other people's statuses still show the reply row.
+  // Other people's statuses still show the reply row (seed one: the
+  // fresh seed has no statuses of its own, so add a peer status).
+  ctx.state.statuses.push({ id: 'other1', user: 'Friend', color: '#29B6F6', text: 'OTHER-STATUS-TEXT', image: null, time: Date.now(), viewed: false, mine: false });
   ctx.closeStatusViewer();
   ctx.viewStatus(ctx.state.statuses.find(function (s) { return !s.mine; }).id);
   check('viewing someone else keeps the reply row', (els['status-viewer'].innerHTML || '').indexOf('status-reply-input') !== -1);

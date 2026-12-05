@@ -90,67 +90,30 @@
     <p>Signing you in…</p>
     <p class="tiny" style="opacity:.85">Checking your saved session — this takes a moment.</p>
   </div>
+  <div id="boot-error" class="boot-loading hidden">
+    <div class="logo sm">K</div>
+    <p>Couldn't connect to Ksri</p>
+    <p class="tiny" style="opacity:.85">Check your connection and try again.</p>
+    <button class="btn-primary" style="width:auto;margin-top:12px" onclick="retryBoot()">Try again</button>
+  </div>
 
   <!-- ============ AUTH / ONBOARDING ============ -->
   <div id="auth-screen" class="screen">
     <div class="auth-hero">
       <div class="va-art" aria-hidden="true"><span class="va-dot"></span><span class="va-split"></span><span class="va-dome"></span><span class="va-dot sm"></span></div>
       <h1>Ksri</h1>
-      <p class="tagline">Chat, call &amp; share — with your phone <b>or</b> your email.</p>
-      <div id="mode-badge" class="mode-badge demo">Demo mode — no backend, chats are simulated</div>
+      <p class="tagline">Chat, call &amp; share — sign in with your Google account.</p>
     </div>
-    <!-- Invisible reCAPTCHA for real phone SMS sign-in (Firebase). -->
-    <div id="recaptcha-container"></div>
-
-    <!-- Step 1: choose method -->
+    <!-- Step 1: sign in -->
     <div id="step-method" class="auth-card">
-      <h2>Create your account</h2>
-      <p class="muted">Unlike other messengers, Ksri lets you register with a phone number <b>or</b> an email address.</p>
-      <div class="method-row">
-        <button class="method-btn active" data-method="phone" onclick="setMethod('phone')"><svg class="ic"><use href="#i-phone"/></svg> Phone</button>
-        <button class="method-btn" data-method="email" onclick="setMethod('email')"><svg class="ic"><use href="#i-mail"/></svg> Email</button>
-      </div>
-      <label id="id-label" for="id-input">Phone number</label>
-      <input id="id-input" type="tel" placeholder="+91 98765 43210" autocomplete="off">
+      <h2>Sign in to Ksri</h2>
+      <p class="muted">Ksri signs you in with your Google account — no passwords, no codes.</p>
       <p id="id-error" class="error hidden"></p>
-      <div id="email-auth-row" class="hidden">
-        <label for="email-password">Password (email sign-in)</label>
-        <input id="email-password" type="password" placeholder="At least 6 characters" autocomplete="off">
-        <p class="tiny muted">Email has no SMS code — sign in with a link sent to your inbox, or with a password.</p>
-        <button class="btn-primary" id="email-link-btn" onclick="sendEmailLinkFlow()"><svg class="ic"><use href="#i-mail"/></svg> Email me a sign-in link</button>
-        <p id="email-link-note" class="tiny muted hidden">Sign-in links don't work inside the installed app — use your password below.</p>
-        <button class="btn-outline" onclick="signInEmailPasswordFlow()">Sign in / Create account with password</button>
-      </div>
-      <div class="auth-divider"><span>or</span></div>
       <button class="btn-google" id="google-signin-btn" onclick="signInWithGoogleFlow()"><span class="google-g">G</span> Continue with Google</button>
       <p class="tiny muted">Signs you in with your Gmail account — no password to type. On the installed app it uses your phone's Google account picker.</p>
-      <div class="demo-otp demo-otp-big demo-only">Demo OTP for this build: <b class="demo-otp-code" id="demo-otp-signup">123456</b><br><span class="tiny">Use this code — no SMS is sent. It is the same code every time.</span></div>
-      <button class="btn-primary" id="send-otp-btn" onclick="sendOtp()">Send OTP →</button>
-      <button class="btn-outline demo-only" onclick="continueDemoAccount()">Continue with demo account →</button>
-      <button class="btn-link demo-only" onclick="skipOtp()">Skip OTP (demo)</button>
-      <button class="btn-outline demo-escape" onclick="enterDemoMode()">Continue in demo mode →</button>
-      <p class="tiny muted">Real sign-in not working here? Demo mode always works — chats are simulated on this device.</p>
-      <p class="tiny muted demo-only">Demo build: no SMS/email is actually sent. Your OTP is <b>123456</b> and is shown on this screen and the next screen.</p>
-      <p class="tiny muted real-only hidden">Real mode: a real SMS code will be sent to your phone. For email, use the sign-in link or password above — Firebase does not send codes by email.</p>
     </div>
 
-    <!-- Step 2: OTP -->
-    <div id="step-otp" class="auth-card hidden">
-      <h2>Enter the 6-digit code</h2>
-      <p class="muted">We sent a code to <b id="otp-target"></b></p>
-      <div class="demo-otp demo-otp-big demo-only">Demo OTP: <b class="demo-otp-code" id="demo-otp">123456</b> <span class="tiny">(shown because there is no backend yet — always 123456)</span></div>
-      <p id="otp-note" class="info-note hidden"></p>
-      <input id="otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="• • • • • •" autocomplete="off" oninput="otpTyped()">
-      <p id="otp-error" class="error hidden"></p>
-      <button class="btn-outline demo-only" onclick="fillDemoOtp()">Use demo code 123456</button>
-      <button class="btn-primary" onclick="verifyOtp()">Verify &amp; continue</button>
-      <button class="btn-link" onclick="resendOtp()">Resend code</button>
-      <button class="btn-link demo-only" onclick="continueDemoAccount()">Skip OTP (demo) →</button>
-      <button class="btn-outline demo-escape" onclick="enterDemoMode()">Continue in demo mode →</button>
-      <button class="btn-link" onclick="backToMethod()"><svg class="ic"><use href="#i-back"/></svg> Change number / email</button>
-    </div>
-
-    <!-- Step 3: profile -->
+    <!-- Step 2: profile -->
     <div id="step-profile" class="auth-card hidden">
       <h2>Your profile</h2>
       <p class="muted">This is how people will see you on Ksri.</p>
@@ -286,8 +249,7 @@
       </div>
       <div class="settings-group" id="settings-list"></div>
       <button class="btn-danger-outline" onclick="logout()">Log out / Switch account</button>
-      <div id="settings-mode-badge" class="mode-badge demo" style="margin-top:12px">Demo mode — no backend, chats are simulated</div>
-      <p class="tiny muted center">Ksri v1.0.0 · Offline-first demo · Data stays on your device (localStorage)</p>
+      <p class="tiny muted center">Ksri v1.0.0</p>
     </main>
 
     <!-- One floating pill replaces the old 7-tab bottom bar: icon-only,

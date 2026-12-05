@@ -120,10 +120,6 @@ body.dark #auth-screen{background:linear-gradient(180deg,#16242E,var(--bg) 60%)}
 .method-btn.active{border-color:var(--green); background:rgba(188,108,74,.08); color:var(--green-dark)}
 .method-btn:active{transform:scale(.97)}
 body.dark .method-btn.active{background:rgba(188,108,74,.14); color:var(--green)}
-.demo-otp{background:#fff3cd; color:#664d03; border:1px solid #e6a700; border-radius:12px; padding:12px; margin:12px 0; font-size:17px; text-align:center}
-body.dark .demo-otp{background:#3a2f00; color:#ffe08a}
-.demo-otp-big{border-width:3px; padding:16px; font-size:17px}
-.demo-otp-code{font-size:34px; font-weight:700; letter-spacing:6px; display:block; margin:4px 0}
 .info-note{background:#F3E6D8; color:#43302A; border:1px solid #BC6C4A; border-radius:12px; padding:10px 12px; margin:10px 0; font-size:15px}
 body.dark .info-note{background:#3A241A; color:#F2D3B8}
 #otp-input{text-align:center; font-size:28px; letter-spacing:8px}
@@ -411,12 +407,6 @@ body.dark .note-target{color:var(--green)}
 @media (max-width:480px){ #chat-header .icon-btn{font-size:17px; padding:5px 6px} #chat-header .avatar{width:36px; height:36px; font-size:16px} }
 
 /* ---------- REAL MODE (Firebase) ---------- */
-.mode-badge{display:inline-block;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;margin-top:8px}
-.mode-badge.demo{background:#fff3e0;color:#8d6e00;border:1px solid #ffe0a3}
-.mode-badge.real{background:#F3E6D8;color:#43302A;border:1px solid #D8C4A8}
-body.dark .mode-badge.demo{background:#3a2f00;color:#ffe08a}
-body.dark .mode-badge.real{background:#3A241A;color:#E8B48F}
-#recaptcha-container{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 /* Respect reduced motion: no animation, no transition. */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important}

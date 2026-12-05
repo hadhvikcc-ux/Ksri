@@ -1,44 +1,29 @@
-/* Ksri — Firebase (REAL mode): real accounts + real chats.
+/* Ksri — Firebase: real accounts + real chats.
  *
  * Loaded as a plain <script> (no bundler). It dynamically imports the
  * Firebase modular SDK from the Google CDN, so it needs internet — if
  * the CDN cannot be reached, or firebase-config.js still has placeholder
- * values, KsriFirebase.ready stays false and the app runs in DEMO MODE
- * (offline, simulated chats) exactly as before. Nothing here can break
- * demo mode: every failure ends in a graceful fallback to demo.
+ * values, KsriFirebase.ready stays false and the app shows a plain
+ * connection error with a Retry button. There is no demo fallback.
  *
  * Firebase JS SDK version is pinned (see FIREBASE_SDK_VERSION) so a
  * future SDK change cannot silently break the app.
  *
  * HONEST CAVEATS (also in docs/FIREBASE.md):
- * - Phone SMS uses Firebase Phone Auth with an invisible reCAPTCHA.
- *   In a Capacitor WebView (file:// origin) reCAPTCHA / app verification
- *   can fail on some devices — if it does, the real Firebase error text
- *   is shown to the user. On Android the robust fix is the
- *   @capacitor-firebase/authentication plugin (native, no reCAPTCHA);
- *   that is a future step, not done here.
- * - Firebase does NOT send 6-digit codes by email. Email sign-in is by
- *   sign-in LINK (tap the link in your inbox) or by email + password.
- *   There is deliberately no fake "email OTP" anywhere in this file.
- * - Google sign-in: on the WEB it is a popup (signInWithPopup) and
- *   needs the page's domain on Authentication → Settings → Authorized
- *   domains. On the INSTALLED Android app (file://) popups cannot
- *   complete, so the app signs in with the native Google account
- *   picker (@capacitor-firebase/authentication) and bridges the ID
- *   token in with signInWithCredential — see signInWithGoogleCredential.
- *   That native path needs the Android app registered in the Firebase
- *   console (package com.hadhvik.ksri + the SHA-1 of the fixed debug
- *   keystore android-debug.keystore) and google-services.json copied
- *   to config/google-services.json (see docs/FIREBASE.md).
- * - Email-link sign-in only works on the WEB (https). The installed
- *   Android app loads from a file:// URL, and a Firebase email link
- *   cannot complete back into a file:// page — the link opens in a
- *   browser and sign-in never finishes. sendEmailLink() therefore
- *   refuses file:// outright; on Android use email + password instead.
- *   On the web the link must also be opened on the same browser/device
- *   that requested it (the email is saved in localStorage); if it was
- *   not saved, completeEmailLink() fails with code 'ksri-need-email'
- *   so the app can ask the user to type the email and retry.
+ * - Sign-in is Google only. On the WEB it is a popup (signInWithPopup)
+ *   and needs the page's domain on Authentication → Settings →
+ *   Authorized domains. On the INSTALLED Android app (file://) popups
+ *   cannot complete, so the app signs in with the native Google
+ *   account picker (@capacitor-firebase/authentication) and bridges
+ *   the ID token in with signInWithCredential — see
+ *   signInWithGoogleCredential. That native path needs the Android
+ *   app registered in the Firebase console (package com.hadhvik.ksri +
+ *   the SHA-1 of the fixed debug keystore android-debug.keystore) and
+ *   google-services.json copied to config/google-services.json (see
+ *   docs/FIREBASE.md).
+ * - Existing accounts that signed in by phone or email can no longer
+ *   sign back in through the app after signing out — their data stays
+ *   under their UID in Firestore. A signed-in session is unaffected.
  *
  * Firestore model:
  *   users/{uid}                  { uid, displayName, bio, avatarColor,
@@ -75,8 +60,6 @@ window.KsriFirebase = (function () {
     _storage: null,      /* Firebase Storage (or null when unavailable) */
     _storagePromise: null, /* resolves once the storage SDK has loaded */
     storageReady: false,
-    _confirmation: null, /* pending phone-code confirmation */
-    _recaptcha: null,
     _unsubs: [],         /* active onSnapshot unsubscribers */
     _listeners: []
   };
@@ -149,7 +132,7 @@ window.KsriFirebase = (function () {
       dispatchReady();
       return true;
     }).catch(function (err) {
-      /* CDN unreachable / SDK failed to load: stay in demo mode. */
+      /* CDN unreachable / SDK failed to load: not ready — the app shows a connection error. */
       F.ready = false;
       F.error = err && err.message ? err.message : String(err);
       dispatchReady();
@@ -161,27 +144,8 @@ window.KsriFirebase = (function () {
   function friendlyAuthError(err) {
     var code = (err && err.code) || '';
     var map = {
-      'auth/invalid-phone-number': 'That phone number looks invalid. Use full international format, e.g. +91 98765 43210.',
-      'auth/missing-phone-number': 'Enter a phone number first.',
-      'auth/quota-exceeded': 'SMS quota exceeded for this project (free tier limit). Try again tomorrow.',
-      'auth/captcha-check-failed': 'reCAPTCHA check failed. In the installed Android app this can happen — try the browser version, or use email sign-in instead.',
-      'auth/invalid-verification-code': 'Wrong code — check the SMS and try again.',
-      'auth/code-expired': 'That code expired. Ask for a new one.',
       'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
-      'auth/user-not-found': 'No account with that email. Create one with a password first.',
-      'auth/wrong-password': 'Wrong password for that email.',
-      /* Firebase SDK 13 returns auth/invalid-credential for BOTH a
-         wrong password and an unknown email. It was missing from this
-         map, so sign-in showed the raw SDK string
-         "Firebase: Error (auth/invalid-credential)." — jargon the user
-         cannot read. */
-      'auth/invalid-credential': 'Wrong email or password. Please try again — or create an account if you are new here.',
-      'auth/invalid-email': 'That email address looks invalid.',
-      'auth/email-already-in-use': 'An account with that email already exists — sign in with your password instead.',
-      'auth/weak-password': 'Password must be at least 6 characters.',
-      'auth/invalid-verification-id': 'Verification expired — ask for a new SMS code.',
-      'auth/network-request-failed': 'No internet connection. Real sign-in needs internet; demo mode works offline.',
-      'ksri-need-email': 'We need the email address you used for the link — it was not saved on this device. Enter it and try again.',
+      'auth/network-request-failed': 'No internet connection. Check your connection and try again.',
       /* Google sign-in (popup on web, native account picker on Android). */
       'auth/popup-closed-by-user': 'Google sign-in was closed before it finished. Try again.',
       'auth/popup-blocked': 'Your browser blocked the Google sign-in window. Allow pop-ups for this page and try again.',
@@ -191,30 +155,17 @@ window.KsriFirebase = (function () {
       'auth/account-exists-with-different-credential': 'That Google account is already registered with a different sign-in method. Sign in with that method first.',
       'auth/credential-already-in-use': 'That Google account is already linked to another Ksri account.'
     };
-    /* Codes that keep their raw code in parentheses after the plain
-       sentence: these are the ones a failed phone-SMS send can hit,
-       and the code IS the diagnosis (e.g. auth/invalid-app-credential
-       means the WebView reCAPTCHA check was rejected by Firebase).
-       Everything in `map` above returns its sentence exactly as
-       written; only the codes listed here get the suffix. */
-    var diagMap = {
-      'auth/invalid-app-credential': 'The phone check did not pass in this app — the app could not prove itself to Firebase.',
-      'auth/web-storage-unsupported': 'This device cannot store the sign-in session, so phone sign-in cannot start here.',
-      'auth/app-not-authorized': 'This app is not authorised to sign in with this project — check the app registration in the Firebase console.',
-      'auth/internal-error': 'Something went wrong on Firebase\u2019s side. Try again in a moment.'
-    };
     if (map[code]) return map[code];
-    if (diagMap[code]) return diagMap[code] + ' (' + code + ')';
-    return friendlyAuthFallback(err, code);
+    return friendlyAuthFallback(err, code);    return friendlyAuthFallback(err, code);
   }
   /* Fallback for error codes with no specific sentence: NEVER surface
      a raw SDK message. SDK messages read like
      "Firebase: Error (auth/invalid-credential)." — technical jargon
      that renders as "something message unreadable" on the phone.
      Strip the wrapper; unknown auth codes get one plain sentence
-     PLUS the raw code in parentheses, so the next failed send names
-     its own cause on the OTP screen instead of hiding it. Anything
-     else is trimmed to one short line. */
+     PLUS the raw code in parentheses, so a failed sign-in names its
+     own cause instead of hiding it. Anything else is trimmed to one
+     short line. */
   function friendlyAuthFallback(err, code) {
     var msg = '';
     if (typeof err === 'string') msg = err;
@@ -233,7 +184,7 @@ window.KsriFirebase = (function () {
      (which only see rejected promises) — so the button that called it
      looks dead with no error shown. */
   function notInitialised() {
-    return Promise.reject(new Error('Firebase is not ready yet — check your connection and try again, or use demo mode.'));
+    return Promise.reject(new Error('Firebase is not ready yet — check your connection and try again.'));
   }
   /* Race a promise against a timeout so a stalled Auth call cannot
      freeze sign-in forever (same pattern as getUserProfile's 10s
@@ -254,112 +205,10 @@ window.KsriFirebase = (function () {
     });
   }
 
-  /* Real SMS code. Needs a #recaptcha-container element in the page. */
-  F.sendPhoneCode = function (phone) {
-    if (!F._fns) return notInitialised();
-    var auth = F._fns.auth;
-    var container = document.getElementById('recaptcha-container');
-    if (!container) return Promise.reject(new Error('reCAPTCHA container missing from the page.'));
-    if (!F._recaptcha) {
-      try {
-        F._recaptcha = new auth.RecaptchaVerifier(F._auth, 'recaptcha-container', { size: 'invisible' });
-      } catch (e) {
-        return Promise.reject(e);
-      }
-    }
-    return withTimeout(auth.signInWithPhoneNumber(F._auth, phone, F._recaptcha).then(function (confirmation) {
-      F._confirmation = confirmation;
-      return true;
-    }).catch(function (err) {
-      /* A stale verifier can poison the next attempt — drop it so the
-         user can retry cleanly. */
-      try { if (F._recaptcha) { F._recaptcha.clear(); } } catch (e) { /* ignore */ }
-      F._recaptcha = null;
-      throw err;
-    }), 'SMS code request timed out — check your connection and try again.');
-  };
-  F.hasPendingPhoneCode = function () { return !!F._confirmation; };
-  F.confirmPhoneCode = function (code) {
-    if (!F._fns) return notInitialised();
-    if (!F._confirmation) return Promise.reject(new Error('No SMS code was requested — tap "Send OTP" first.'));
-    return F._confirmation.confirm(code).then(function (cred) {
-      F.user = cred.user;
-      F._confirmation = null;
-      return cred.user;
-    });
-  };
-
-  /* Email sign-in LINK (Firebase has no email OTP codes — this is the
-     real email path). Only works on the WEB (https): the installed app
-     loads from file:// and a Firebase email link can never complete
-     back into a file:// page — the link opens in a browser and sign-in
-     never finishes. Refuse file:// outright instead of sending a link
-     that can never work. On Android use email + password instead. */
-  F.sendEmailLink = function (email) {
-    if (!F._fns) return notInitialised();
-    var auth = F._fns.auth;
-    if ((window.location.protocol || '') === 'file:' ||
-        (window.location.href || '').indexOf('file://') === 0) {
-      return Promise.reject(new Error('Email links need a web address — use a password on the installed app instead.'));
-    }
-    try { localStorage.setItem('ksri_email_for_signin', email); } catch (e) { /* ignore */ }
-    return auth.sendSignInLinkToEmail(F._auth, email, {
-      url: window.location.href.split('#')[0],
-      handleCodeInApp: true
-    });
-  };
-  F.isEmailLink = function () {
-    if (!F._fns) return false;
-    try { return F._fns.auth.isSignInWithEmailLink(F._auth, window.location.href); } catch (e) { return false; }
-  };
-  /* Complete a sign-in link with an EXPLICIT email (used when the email
-     was not saved on this device — e.g. the link was clicked on a
-     different browser than the one that requested it). */
-  F.completeEmailLinkWith = function (email) {
-    if (!F._fns) return notInitialised();
-    var auth = F._fns.auth;
-    return withTimeout(auth.signInWithEmailLink(F._auth, email, window.location.href).then(function (cred) {
-      F.user = cred.user;
-      try { localStorage.setItem('ksri_email_for_signin', email); } catch (e) { /* ignore */ }
-      return cred.user;
-    }), 'Sign-in link timed out — check your connection and try again.');
-  };
-  F.completeEmailLink = function () {
-    var email = null;
-    try { email = localStorage.getItem('ksri_email_for_signin'); } catch (e) { /* ignore */ }
-    if (!email) {
-      /* Do NOT fail outright: the caller (boot) asks the user to type
-         the email they used and retries via completeEmailLinkWith. */
-      var err = new Error('We need the email address you used — it was not saved on this device. Enter it again and request a new link.');
-      err.code = 'ksri-need-email';
-      return Promise.reject(err);
-    }
-    return F.completeEmailLinkWith(email);
-  };
-
-  /* Email + password (the Android-friendly email path). */
-  F.createEmailAccount = function (email, password) {
-    if (!F._fns) return notInitialised();
-    return withTimeout(F._fns.auth.createUserWithEmailAndPassword(F._auth, email, password).then(function (cred) {
-      F.user = cred.user;
-      return cred.user;
-    }), 'Account creation timed out — check your connection and try again.');
-  };
-  F.signInEmailPassword = function (email, password) {
-    if (!F._fns) return notInitialised();
-    return withTimeout(F._fns.auth.signInWithEmailAndPassword(F._auth, email, password).then(function (cred) {
-      F.user = cred.user;
-      return cred.user;
-    }), 'Sign-in timed out — check your connection and try again.');
-  };
-
   /* Sign in with Google (Gmail), no password.
-     WEB / PREVIEW: a popup with the Google account picker. The Google
-     provider must be enabled in the Firebase console, and the page's
-     domain must be on Authentication → Settings → Authorized domains
-     (the preview's hosted domain is NOT, so a popup there fails with
-     auth/unauthorized-domain — the installed app uses the native path
-     below instead, which has no domain check). */
+     WEB: a popup with the Google account picker. The Google provider
+     must be enabled in the Firebase console, and the page's domain
+     must be on Authentication → Settings → Authorized domains. */
   F.signInWithGoogle = function () {
     if (!F._fns) return notInitialised();
     var auth = F._fns.auth;
@@ -396,7 +245,6 @@ window.KsriFirebase = (function () {
 
   F.signOut = function () {
     F.stopAllListeners();
-    F._confirmation = null;
     if (!F._fns) { F.user = null; return Promise.resolve(); }
     return F._fns.auth.signOut(F._auth).then(function () { F.user = null; });
   };

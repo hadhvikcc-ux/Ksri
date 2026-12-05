@@ -31,12 +31,18 @@ test('Ksri branding (old name absent)', () => {
   assert.doesNotMatch(appJs + indexHtml, /avechat/i);
 });
 
-test('registration: phone OR email + OTP', () => {
-  for (const s of ['setMethod', 'sendOtp', 'verifyOtp', 'pendingOtp', 'finishRegistration', 'ksri_v1']) {
+test('registration: Google-only sign-in + profile setup', () => {
+  for (const s of ['signInWithGoogleFlow', 'finishRegistration', 'retryBoot', 'ksri_v1']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
-  assert.match(indexHtml, /Email/);
-  assert.match(indexHtml, /Demo OTP/);
+  assert.match(indexHtml, /Continue with Google/);
+  assert.match(indexHtml, /Google/);
+  // No phone/email sign-in and no OTP step anywhere in the markup.
+  assert.doesNotMatch(indexHtml, /step-otp/);
+  assert.doesNotMatch(indexHtml, /123456/);
+  assert.doesNotMatch(indexHtml, /demo-only/);
+  assert.doesNotMatch(appJs, /function sendOtp\(\)/);
+  assert.doesNotMatch(appJs, /function verifyOtp\(\)/);
 });
 
 test('core WhatsApp features', () => {
@@ -92,7 +98,7 @@ test('screen sharing in calls', () => {
   for (const s of ['getDisplayMedia', 'startScreenShare', 'stopScreenShare', 'toggleScreenShare', 'startDemoScreenShare', 'beginRealScreenShare', 'offerDemoScreenShare', 'offerEnableScreenShare', 'isNativeApp', 'startChatScreenShare', 'startScreenShareCallPrompt', 'toggleScreenShareSetting', 'openScreenShareSettings', 'screenShare', 'share-banner', 'share-tile', 'groupTilesHtml', 'startGroupCall']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
-  assert.match(appJs, /screenShare: true/);
+  assert.match(appJs, /state\.settings\.screenShare = true/);
   assert.match(appJs, /You are sharing your screen/);
   assert.match(appJs, /Stop sharing/);
   assert.match(indexHtml, /startChatScreenShare\(\)/);
@@ -346,7 +352,7 @@ test('notifications: permission asked when the app opens, not on first delivery'
   // call or message notification ever appeared on screen.
   assert.equal(typeof ctx.requestNotifPermissionOnEnter, 'function');
   assert.match(appJs, /function enterApp\(\)[\s\S]{0,1200}?requestNotifPermissionOnEnter\(\);/);
-  // Native plugin only: on the web/demo there is no plugin, so the
+  // Native plugin only: on the web there is no plugin, so the
   // proactive prompt must not fire (no browser prompt in the preview).
   assert.match(appJs, /function requestNotifPermissionOnEnter\(\)[\s\S]{0,400}?if \(!notifPlugin\(\)\) return;/);
   assert.match(appJs, /ensureNotifPermission\(function \(\) \{ \/\* granted or not/);
@@ -367,39 +373,99 @@ test('notes with target date from calendar, 1-day-before reminder', () => {
   assert.match(css, /note-target/);
 });
 
-test('fixed demo OTP 123456, Send OTP always advances, demo bypass', () => {
-  // Fixed code, never random — the shown code can never be wrong.
-  assert.match(appJs, /var DEMO_OTP = '123456'/);
-  assert.match(appJs, /var DEMO_PHONE = '\+91 98765 43210'/);
-  assert.match(appJs, /var DEMO_EMAIL = 'demo@ksri\.app'/);
-  assert.doesNotMatch(appJs, /Math\.floor\(100000 \+ Math\.random\(\) \* 900000\)/);
-  assert.match(appJs, /pendingOtp = DEMO_OTP/);
-  for (const s of ['continueDemoAccount', 'skipOtp', 'fillDemoOtp', 'otpTyped', 'resendOtp']) {
-    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
-  }
-  // sendOtp must have NO early return before it advances — extract it and check.
-  const sendOtpFn = appJs.slice(appJs.indexOf('function sendOtp()'), appJs.indexOf('function resendOtp()'));
-  assert.ok(sendOtpFn.includes("showStep('step-otp')"), 'sendOtp must advance to the OTP step');
-  assert.doesNotMatch(sendOtpFn, /\breturn;/, 'sendOtp must never silently return without advancing');
-  assert.match(sendOtpFn, /DEMO_PHONE/, 'sendOtp auto-fills a demo phone when empty/invalid');
-  assert.match(sendOtpFn, /Demo OTP is 123456/);
-  // verifyOtp accepts the fixed code (and the shown code).
-  const verifyFn = appJs.slice(appJs.indexOf('function verifyOtp()'), appJs.indexOf('function cycleAvatarColor()'));
-  assert.match(verifyFn, /v === DEMO_OTP/);
-  assert.match(verifyFn, /123456/);
-  // Shown on the sign-up screen itself, before Send OTP is tapped.
-  assert.match(indexHtml, /Demo OTP for this build:/);
-  assert.match(indexHtml, /id="demo-otp-signup">123456/);
-  assert.match(indexHtml, /id="demo-otp">123456/);
-  assert.match(indexHtml, /Continue with demo account/);
-  assert.match(indexHtml, /Skip OTP \(demo\)/);
-  assert.match(indexHtml, /Use demo code 123456/);
-  assert.match(indexHtml, /oninput="otpTyped\(\)"/);
-  assert.match(indexHtml, /onclick="continueDemoAccount\(\)"/);
-  assert.match(indexHtml, /onclick="fillDemoOtp\(\)"/);
-  assert.match(css, /\.demo-otp-big/);
-  assert.match(css, /\.demo-otp-code/);
-  assert.match(css, /\.info-note/);
+test('no demo mode: no fixed code, no demo sign-in, empty seed, old seeds purged', () => {
+  // No fixed code and no demo sign-in path anywhere in the source.
+  assert.doesNotMatch(appJs, /123456/);
+  assert.doesNotMatch(appJs, /DEMO_OTP/);
+  assert.doesNotMatch(appJs, /DEMO_PHONE/);
+  assert.doesNotMatch(appJs, /DEMO_EMAIL/);
+  assert.doesNotMatch(appJs, /continueDemoAccount/);
+  assert.doesNotMatch(appJs, /enterDemoMode/);
+  assert.doesNotMatch(appJs, /fillDemoOtp/);
+  assert.doesNotMatch(appJs, /function sendOtp\(\)/);
+  assert.doesNotMatch(appJs, /function verifyOtp\(\)/);
+  assert.doesNotMatch(appJs, /function resendOtp\(\)/);
+  assert.doesNotMatch(appJs, /Skip OTP/);
+  // No demo markup or demo CSS anywhere in the served files.
+  assert.doesNotMatch(indexHtml, /123456/);
+  assert.doesNotMatch(indexHtml, /demo-otp/);
+  assert.doesNotMatch(indexHtml, /Continue with demo account/);
+  assert.doesNotMatch(indexHtml, /demo-only/);
+  assert.doesNotMatch(indexHtml, /demo-escape/);
+  assert.doesNotMatch(indexHtml, /mode-badge/);
+  assert.doesNotMatch(indexHtml, /step-otp/);
+  assert.doesNotMatch(indexHtml, /recaptcha-container/);
+  assert.doesNotMatch(css, /\.demo-otp/);
+  assert.doesNotMatch(css, /\.mode-badge/);
+  // Fresh seed: ONLY the two local spaces, both empty; no fake
+  // chats, statuses, calls, channels or broadcasts. (join/length,
+  // not deepEqual: state lives in the vm realm, whose Array
+  // prototype differs from this realm's.)
+  const ctx = loadAppVm();
+  assert.equal(ctx.state.chats.map((c) => c.id).join(','), 'c-ai,c-notes');
+  assert.equal(ctx.state.chats[0].isAI, true);
+  assert.equal(ctx.state.chats[1].isNotes, true);
+  assert.equal(ctx.state.chats[0].messages.length, 0);
+  assert.equal(ctx.state.chats[1].messages.length, 0);
+  assert.equal(ctx.state.statuses.length, 0);
+  assert.equal(ctx.state.calls.length, 0);
+  assert.equal(ctx.state.channels.length, 0);
+  assert.equal(ctx.state.broadcasts.length, 0);
+  // A saved state from an old build is purged of its seeded demo
+  // content on load — chats, statuses and channels by exact id/name,
+  // the seeded broadcast by name + recipients. The two local spaces
+  // survive the purge. (Loaded without the IIFE wrap, like
+  // loadAppVm, so the purged state is directly readable; the chat
+  // list is also checked through the published renderChats.)
+  const vm = require('node:vm');
+  const oldStore = { ksri_v1: JSON.stringify({
+    user: null,
+    chats: [
+      { id: 'c-rahul', name: 'Rahul Sharma', color: '#29B6F6', online: true, pinned: false, unread: 0, archived: false, messages: [] },
+      { id: 'c-ai', name: 'Ksri AI ✨', color: '#7C4DFF', online: true, pinned: true, unread: 0, archived: false, messages: [] }
+    ],
+    statuses: [{ id: 's1', user: 'Rahul Sharma', color: '#29B6F6', text: 'old status', image: null, time: Date.now(), viewed: false, mine: false }],
+    channels: [{ id: 'ch-tech', name: 'Tech', followers: '1k', followed: false, posts: [] }],
+    broadcasts: [{ name: 'Weekend Plans', recipients: ['Rahul Sharma', 'Priya Nair', 'Arjun Mehta'] }]
+  }) };
+  const pEls = {};
+  const pCtx = {
+    console, Promise, Error, JSON, Math, Date, Object, Array, RegExp,
+    setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+    navigator: {}, location: { href: 'file:///www/index.html' },
+    localStorage: {
+      getItem: (k) => (k in oldStore ? oldStore[k] : null),
+      setItem: (k, v) => { oldStore[k] = String(v); },
+      removeItem: (k) => { delete oldStore[k]; }
+    },
+    CustomEvent: function (t, o) { this.type = t; this.detail = (o && o.detail) || null; },
+    Image: function () {}, FileReader: function () {}, Blob: function () {},
+  };
+  pCtx.window = pCtx;
+  pCtx.document = {
+    getElementById: (id) => { if (!pEls[id]) pEls[id] = makeAppEl(id); return pEls[id]; },
+    createElement: () => makeAppEl('created'), addEventListener: () => {},
+    querySelectorAll: () => [], querySelector: () => null,
+    body: { appendChild: () => {}, removeChild: () => {}, classList: { toggle: () => {}, add: () => {}, remove: () => {} } },
+    documentElement: { style: {} }
+  };
+  pCtx.window.addEventListener = () => {};
+  pCtx.window.dispatchEvent = () => true;
+  vm.createContext(pCtx);
+  vm.runInContext(appJs, pCtx, { filename: 'app.js' });
+  assert.equal(pCtx.state.chats.map((c) => c.id).join(','), 'c-ai', 'seeded chat purged, local space kept');
+  assert.equal(pCtx.state.statuses.length, 0, 'seeded status purged');
+  assert.equal(pCtx.state.channels.length, 0, 'seeded channel purged');
+  assert.equal(pCtx.state.broadcasts.length, 0, 'seeded broadcast purged');
+  pCtx.renderChats();
+  assert.doesNotMatch(pEls['chat-list'].innerHTML, /Rahul Sharma/);
+  assert.match(pEls['chat-list'].innerHTML, /Ksri AI/);
+  // Source shape: the purge lists the exact seed ids/names.
+  assert.match(appJs, /function purgeDemoSeed\(s\)/);
+  assert.match(appJs, /'c-amma', 'c-arjun', 'c-family', 'c-old', 'c-priya', 'c-rahul', 'c-sneha', 'c-team'/);
+  assert.match(appJs, /'ch-tech', 'ch-cricket', 'ch-food', 'ch-news'/);
+  assert.match(appJs, /'Rahul Sharma', 'Priya Nair', 'Sneha Reddy'/);
+  assert.match(appJs, /Weekend Plans/);
 });
 
 test('Windows (Electron) + iOS (Capacitor) installable', () => {
@@ -510,27 +576,31 @@ test('Firebase real mode: config + SDK module', () => {
     assert.match(cfg, /authDomain: 'ksri-8974b\.firebaseapp\.com'/);
     assert.match(cfg, /AIza[0-9A-Za-z_-]{20,}/, 'configured apiKey present');
   }
-  // firebase.js: CDN modular SDK, no bundler, real auth + Firestore APIs.
+  // firebase.js: CDN modular SDK, no bundler, Google auth + Firestore.
   const fbPath = path.join(root, 'www', 'firebase.js');
   assert.ok(fs.existsSync(fbPath), 'www/firebase.js should exist');
   const fb = fs.readFileSync(fbPath, 'utf8');
   assert.match(fb, /gstatic\.com\/firebasejs\//);
   assert.match(fb, /FIREBASE_SDK_VERSION = '13\.4\.0'/);
-  assert.match(fb, /signInWithPhoneNumber/);
-  assert.match(fb, /RecaptchaVerifier/);
-  assert.match(fb, /confirmationResult|_confirmation\.confirm/);
-  assert.match(fb, /sendSignInLinkToEmail/);
-  assert.match(fb, /isSignInWithEmailLink/);
-  assert.match(fb, /createUserWithEmailAndPassword/);
-  assert.match(fb, /signInWithEmailAndPassword/);
+  assert.match(fb, /signInWithGoogle/);
+  assert.match(fb, /signInWithGoogleCredential/);
+  assert.match(fb, /GoogleAuthProvider/);
+  assert.match(fb, /signInWithPopup/);
+  assert.match(fb, /signInWithCredential/);
   assert.match(fb, /onSnapshot/);
   assert.match(fb, /serverTimestamp/);
   assert.match(fb, /persistentLocalCache/);
   assert.match(fb, /window\.KsriFirebase/);
   assert.match(fb, /ksri-firebase-ready/);
-  // Firebase does NOT send email OTP codes — the code must say so, and
-  // must never fake one.
-  assert.match(fb, /does NOT send 6-digit codes by email/);
+  // Sign-in is Google only: no phone-SMS and no email sign-in methods
+  // remain in the adapter, and no code is ever faked.
+  assert.doesNotMatch(fb, /signInWithPhoneNumber/);
+  assert.doesNotMatch(fb, /RecaptchaVerifier/);
+  assert.doesNotMatch(fb, /sendPhoneCode/);
+  assert.doesNotMatch(fb, /sendSignInLinkToEmail/);
+  assert.doesNotMatch(fb, /isSignInWithEmailLink/);
+  assert.doesNotMatch(fb, /createUserWithEmailAndPassword/);
+  assert.doesNotMatch(fb, /signInWithEmailAndPassword/);
   assert.doesNotMatch(fb, /Math\.floor\(100000 \+ Math\.random\(\) \* 900000\)/);
 });
 
@@ -547,33 +617,37 @@ test('Firestore security rules: participants only', () => {
   assert.match(rules, /participants == resource\.data\.participants/);
 });
 
-test('Real mode in app.js: mode detection + demo fallback', () => {
-  // Mode detection: firebaseReady flag, realMode, badge text.
+test('Real mode in app.js: Google-only auth, no demo fallback, boot error', () => {
+  // Mode detection: firebaseReady flag, realMode, ready event — and
+  // no mode badge anywhere (there is no mode to show any more).
   assert.match(appJs, /var firebaseReady = false/);
   assert.match(appJs, /var realMode = false/);
-  assert.match(appJs, /updateModeBadge/);
-  assert.match(appJs, /Real mode — Firebase connected/);
-  assert.match(appJs, /Demo mode — no backend/);
   assert.match(appJs, /ksri-firebase-ready/);
-  // Real auth flows exist; demo OTP path is untouched (see OTP test).
-  for (const s of ['sendPhoneCode', 'confirmPhoneCode', 'sendEmailLinkFlow', 'signInEmailPasswordFlow', 'signInWithGoogleFlow', 'completeEmailLink', 'upsertUserProfile', 'findUserByContact', 'ensureDM', 'startRealChats', 'listenToMyChats', 'listenToMessages', 'sendChatMessage', 'markChatRead', 'setTyping', 'openRealNewChat', 'searchRealUser', 'startRealChatWith', 'afterFirebaseAuth', 'stopRealChats', 'stopRealMessages']) {
+  assert.doesNotMatch(appJs, /updateModeBadge/);
+  assert.doesNotMatch(appJs, /Real mode — Firebase connected/);
+  assert.doesNotMatch(appJs, /Demo mode — no backend/);
+  assert.doesNotMatch(appJs, /mode-badge/);
+  // Google-only auth flows exist; the phone/email/OTP functions are gone.
+  for (const s of ['signInWithGoogleFlow', 'upsertUserProfile', 'findUserByContact', 'ensureDM', 'startRealChats', 'listenToMyChats', 'listenToMessages', 'sendChatMessage', 'markChatRead', 'setTyping', 'openRealNewChat', 'searchRealUser', 'startRealChatWith', 'afterFirebaseAuth', 'stopRealChats', 'stopRealMessages']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
-  // Demo fallback: demo OTP + demo bypass still present, and demo chats
-  // are only hidden (filtered in renderChats), never deleted.
-  assert.match(appJs, /var DEMO_OTP = '123456'/);
-  assert.match(appJs, /continueDemoAccount/);
+  for (const s of ['sendPhoneCode', 'confirmPhoneCode', 'sendEmailLinkFlow', 'signInEmailPasswordFlow', 'sendOtp', 'verifyOtp', 'resendOtp', 'continueDemoAccount', 'enterDemoMode', 'setMethod', 'backToMethod', 'skipOtp', 'requestRealPhoneCode', 'firebaseConfigured', 'phoneWaitMs', 'DEMO_OTP', '123456']) {
+    assert.ok(!appJs.includes(s), 'app.js should not contain ' + s);
+  }
+  // Boot without Firebase shows the connection error with a Retry
+  // button (retryBoot is published for its onclick); a late ready
+  // event hides the error again.
+  assert.match(appJs, /function showBootError\(\)/);
+  assert.match(appJs, /function retryBoot\(\)/);
+  assert.match(appJs, /retryBoot: retryBoot,/);
+  assert.match(appJs, /\$\('boot-error'\)/);
+  // Real chats are only shown (never deleted) in real mode; local
+  // spaces always stay.
   assert.match(appJs, /if \(realMode\) list = list\.filter\(function \(c\) \{ return c\.real \|\| c\.isAI \|\| c\.isNotes; \}\)/);
   // Real messages go through Firestore, not the simulated reply timer.
   const sendFn = appJs.slice(appJs.indexOf('function sendMessage()'), appJs.indexOf('function aiReply('));
   assert.match(sendFn, /sendChatMessage/);
   assert.match(sendFn, /chat\.real/);
-  // In real phone mode the demo code must NEVER verify: if no SMS was
-  // requested, verifyOtp refuses instead of falling to the demo check.
-  const verifyFn = appJs.slice(appJs.indexOf('function verifyOtp()'), appJs.indexOf('function cycleAvatarColor()'));
-  assert.match(verifyFn, /hasPendingPhoneCode/);
-  assert.match(verifyFn, /No SMS code was requested/);
-  assert.ok(verifyFn.indexOf('No SMS code was requested') < verifyFn.indexOf('v === DEMO_OTP'), 'real-mode refusal must come before the demo check');
 });
 
 test('Real mode wiring in index.html + CSS', () => {
@@ -582,176 +656,105 @@ test('Real mode wiring in index.html + CSS', () => {
   // Firebase scripts load before app.js.
   assert.ok(indexHtml.indexOf('firebase-config.js') < indexHtml.indexOf('app.js'), 'firebase-config.js must load before app.js');
   assert.ok(indexHtml.indexOf('firebase.js') < indexHtml.indexOf('app.js'), 'firebase.js must load before app.js');
-  assert.match(indexHtml, /id="mode-badge"/);
-  assert.match(indexHtml, /id="settings-mode-badge"/);
-  assert.match(indexHtml, /id="recaptcha-container"/);
-  assert.match(indexHtml, /id="email-auth-row"/);
-  assert.match(indexHtml, /sendEmailLinkFlow\(\)/);
-  assert.match(indexHtml, /signInEmailPasswordFlow\(\)/);
-  assert.match(indexHtml, /demo-only/);
-  assert.match(css, /\.mode-badge/);
-  assert.match(css, /\.mode-badge\.real/);
-  assert.match(css, /#recaptcha-container/);
-  // Docs cover the setup end to end.
+  // Boot error element with the Retry button; auth is Google-only.
+  assert.match(indexHtml, /id="boot-error"/);
+  assert.match(indexHtml, /onclick="retryBoot\(\)"/);
+  assert.match(indexHtml, /id="step-method"/);
+  assert.match(indexHtml, /id="google-signin-btn"/);
+  assert.match(indexHtml, /onclick="signInWithGoogleFlow\(\)"/);
+  assert.match(indexHtml, /id="step-profile"/);
+  // Nothing demo/phone/email-auth remains in the markup or CSS.
+  assert.doesNotMatch(indexHtml, /id="mode-badge"/);
+  assert.doesNotMatch(indexHtml, /id="settings-mode-badge"/);
+  assert.doesNotMatch(indexHtml, /id="recaptcha-container"/);
+  assert.doesNotMatch(indexHtml, /id="email-auth-row"/);
+  assert.doesNotMatch(indexHtml, /sendEmailLinkFlow\(\)/);
+  assert.doesNotMatch(indexHtml, /signInEmailPasswordFlow\(\)/);
+  assert.doesNotMatch(indexHtml, /sendOtp\(\)/);
+  assert.doesNotMatch(indexHtml, /step-otp/);
+  assert.doesNotMatch(indexHtml, /demo-only/);
+  assert.doesNotMatch(indexHtml, /demo-escape/);
+  assert.doesNotMatch(css, /\.mode-badge/);
+  assert.doesNotMatch(css, /\.demo-otp/);
+  assert.doesNotMatch(css, /#recaptcha-container/);
+  // Docs cover the setup end to end (Google-only sign-in; phone and
+  // email sign-in are explicitly NOT to be enabled).
   const fbDocs = fs.readFileSync(path.join(root, 'docs', 'FIREBASE.md'), 'utf8');
   assert.match(fbDocs, /console\.firebase\.google\.com/);
   assert.match(fbDocs, /firestore\.rules/);
   assert.match(fbDocs, /firebase-config\.js/);
-  assert.match(fbDocs, /10 free/);
-  assert.match(fbDocs, /does \*\*not\*\* send 6-digit codes by email/);
-  assert.match(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), /Real mode \(Firebase\)/);
+  assert.match(fbDocs, /Google only/);
+  assert.match(fbDocs, /do \*\*not\*\* enable Phone, Email\/Password or Email/);
+  assert.match(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), /Firebase — real accounts \+ real chats/);
+  assert.match(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), /Google only/);
 });
 
-test('real auth fixes: normalizePhone, real resend, returning user skips profile', () => {
-  // BUG 1 — bare 10-digit numbers must get +91 before Firebase sees them.
+test('user search normalises phone numbers; returning users skip profile setup', () => {
+  // Bare 10-digit numbers must get +91 before Firebase sees them.
   assert.match(appJs, /function normalizePhone\(v\)/);
   assert.match(appJs, /digits\.length === 10\) return '\+91' \+ digits/);
   assert.match(appJs, /digits\.length === 11 && digits\.charAt\(0\) === '0'\) return '\+91' \+ digits\.slice\(1\)/);
   assert.match(appJs, /digits\.length === 12 && digits\.indexOf\('91'\) === 0\) return '\+' \+ digits/);
-  const sendOtpFn = appJs.slice(appJs.indexOf('function sendOtp()'), appJs.indexOf('function resendOtp()'));
-  assert.match(sendOtpFn, /normalizePhone\(v\)/, 'sendOtp must normalise the typed number');
-  assert.doesNotMatch(sendOtpFn, /pendingValue = '\+' \+ digits/, 'sendOtp must not build a bare +digits number');
-  assert.match(sendOtpFn, /Added the India code \+91/, 'OTP note shows the normalised number');
-  // Real resend actually re-sends the SMS; demo resend keeps the old text.
-  const resendFn = appJs.slice(appJs.indexOf('function resendOtp()'), appJs.indexOf('function backToMethod()'));
-  assert.match(resendFn, /requestRealPhoneCode\(pendingValue\)/, 'real resend must go through the shared phone-code helper');
-  assert.match(resendFn, /Demo OTP is still 123456/);
-  // The shared helper is the only place that calls sendPhoneCode.
-  const requestFn = appJs.slice(appJs.indexOf('function requestRealPhoneCode('), appJs.indexOf('function sendOtp()'));
-  assert.match(requestFn, /sendPhoneCode\(phone\)/, 'shared helper must call sendPhoneCode');
   // User search normalises too (stored phones are +91…).
   const searchFn = appJs.slice(appJs.indexOf('function searchRealUser()'), appJs.indexOf('function startRealChatWith('));
   assert.match(searchFn, /normalizePhone\(v\)/);
-  // BUG 2 — returning users skip profile setup on BOTH sign-in paths.
+  // Returning users skip profile setup: enterAfterSignIn looks the
+  // profile up and enters directly when it has an identity.
   assert.match(appJs, /function enterAfterSignIn\(\)/);
   assert.match(appJs, /getUserProfile\(fbUser\.uid\)\.then\(function \(p\) \{/);
-  const verifyFn = appJs.slice(appJs.indexOf('function verifyOtp()'), appJs.indexOf('function cycleAvatarColor()'));
-  // Only the real-mode branch (up to the demo fallback comment).
-  const realConfirm = verifyFn.slice(verifyFn.indexOf('confirmPhoneCode(v)'), verifyFn.indexOf('/* Accept the fixed demo code'));
-  assert.match(realConfirm, /enterAfterSignIn\(\)/, 'phone confirm must go through enterAfterSignIn');
-  assert.doesNotMatch(realConfirm, /showStep\('step-profile'\)/, 'phone confirm must not jump to profile setup');
-  const emailFn = appJs.slice(appJs.indexOf('function signInEmailPasswordFlow()'), appJs.indexOf('/* ---------- REAL CHATS'));
-  assert.match(emailFn, /enterAfterSignIn\(\)/);
-  assert.doesNotMatch(emailFn, /showStep\('step-profile'\)/, 'email sign-in must not jump to profile setup');
-  // finishRegistration (new-user profile creation) still exists unchanged.
+  // finishRegistration (new-user profile creation) still exists:
+  // it stores the Google email and an empty phone.
   assert.match(appJs, /function finishRegistration\(\)/);
   assert.match(appJs, /upsertUserProfile\(\{/);
+  const finishFn = appJs.slice(appJs.indexOf('function finishRegistration()'), appJs.indexOf('function logout()'));
+  assert.match(finishFn, /phone: ''/);
+  assert.match(finishFn, /email: pendingValue/);
 });
 
-test('phone OTP waits for Firebase readiness instead of silently going demo', async () => {
-  // Source shape: the shared helper waits on the ready event, the
-  // ready listener flushes a queued send once, and the wait is
-  // overridable for tests.
-  assert.match(appJs, /function requestRealPhoneCode\(phone\)/);
-  assert.match(appJs, /function firebaseConfigured\(\)/);
-  assert.match(appJs, /window\.KsriFirebase\.configured/);
-  assert.match(appJs, /function phoneWaitMs\(\)/);
-  assert.match(appJs, /KSRI_PHONE_WAIT_MS/);
-  assert.match(appJs, /pendingPhoneSend/);
-  const sendOtpFn = appJs.slice(appJs.indexOf('function sendOtp()'), appJs.indexOf('function resendOtp()'));
-  assert.match(sendOtpFn, /requestRealPhoneCode\(pendingValue\)/, 'sendOtp must go through the shared helper');
-  const readyListener = appJs.slice(appJs.indexOf("window.addEventListener('ksri-firebase-ready'"), appJs.indexOf("window.addEventListener('ksri-firebase-auth'"));
-  assert.match(readyListener, /pendingPhoneSend/, 'ready listener must flush a queued phone send');
-  // Behaviour: configured but not ready — sendOtp waits, the note
-  // never says "No SMS is sent", and the SMS goes out exactly once
-  // when readiness arrives (even if Resend was tapped while waiting).
+test('boot: no Firebase, no demo fallback — connection error with Retry', () => {
+  // Source shape: boot decides on the settled flag; an unsettled
+  // Firebase shows the error, and retryBoot re-runs init and decides
+  // on the fresh ready event (with a 6s backstop).
+  assert.match(appJs, /function showBootError\(\)/);
+  assert.match(appJs, /function retryBoot\(\)/);
+  assert.match(appJs, /window\.KsriFirebase\.init\(\)/);
+  assert.match(appJs, /6000/);
+  // Behaviour: Firebase never settles -> the error screen, auth and
+  // app hidden, loading hidden. No demo content is ever offered.
   const { ctx, el, dispatch } = runAppJs();
-  let sends = [];
-  ctx.KsriFirebase = {
-    configured: true, ready: false, user: null,
-    friendlyAuthError: (e) => (e && e.message) || 'error',
-    sendPhoneCode: (phone) => { sends.push(phone); return Promise.resolve(true); },
-    hasPendingPhoneCode: () => sends.length > 0
-  };
-  el('id-input').value = '9999999999';
-  ctx.sendOtp();
-  assert.equal(sends.length, 0, 'no SMS while Firebase is still starting');
-  assert.match(el('otp-note').textContent, /Connecting/, 'note says it is connecting');
-  assert.doesNotMatch(el('otp-note').textContent, /No SMS is sent/, 'note never claims no SMS while configured');
-  ctx.resendOtp();
-  assert.equal(sends.length, 0, 'resend while waiting still sends nothing yet');
+  ctx.KsriFirebase = { ready: false, user: null };
+  ctx.__ksriFirebaseSettled = true;
+  dispatch('DOMContentLoaded');
+  assert.ok(!el('boot-error')._cls.has('hidden'), 'connection error shown when Firebase never settles');
+  assert.ok(el('auth-screen')._cls.has('hidden'), 'auth hidden behind the error');
+  assert.ok(el('app-screen')._cls.has('hidden'), 'app hidden behind the error');
+  assert.ok(el('boot-loading')._cls.has('hidden'), 'loading hidden once the error shows');
+  // Firebase becomes ready LATE, while the error is visible: the
+  // error hides and the sign-in screen shows.
   dispatch('ksri-firebase-ready', { type: 'ksri-firebase-ready', detail: { ready: true, configured: true } });
-  await Promise.resolve(); await Promise.resolve();
-  assert.deepEqual(sends, ['+919999999999'], 'SMS sent once when ready');
-  assert.match(el('otp-note').textContent, /Real SMS code sent/, 'note says the SMS was sent');
-  dispatch('ksri-firebase-ready', { type: 'ksri-firebase-ready', detail: { ready: true, configured: true } });
-  await Promise.resolve(); await Promise.resolve();
-  assert.equal(sends.length, 1, 'a second ready event must not double-send');
-  // Behaviour: genuinely unconfigured — the demo path, unchanged.
-  const r2 = runAppJs();
-  let demoSends = 0;
-  r2.ctx.KsriFirebase = {
-    configured: false, ready: false, user: null,
-    friendlyAuthError: (e) => (e && e.message) || 'error',
-    sendPhoneCode: () => { demoSends++; return Promise.resolve(true); },
-    hasPendingPhoneCode: () => false
+  assert.ok(el('boot-error')._cls.has('hidden'), 'late ready hides the error');
+  assert.ok(!el('auth-screen')._cls.has('hidden'), 'late ready shows sign-in');
+  assert.ok(!el('step-method')._cls.has('hidden'), 'late ready shows the Google step');
+  // Retry: the error is back, init re-runs, ready -> sign-in again.
+  el('boot-error').classList.remove('hidden');
+  el('auth-screen').classList.add('hidden');
+  ctx.KsriFirebase.init = () => {
+    ctx.KsriFirebase.ready = true;
+    dispatch('ksri-firebase-ready', { type: 'ksri-firebase-ready', detail: { ready: true, configured: true } });
   };
-  r2.el('id-input').value = '9999999999';
-  r2.ctx.sendOtp();
-  assert.equal(demoSends, 0, 'demo mode never requests an SMS');
-  assert.match(r2.el('otp-note').textContent, /No SMS is sent/, 'demo note is truthful in true demo mode');
-  // Behaviour: the wait times out honestly when Firebase never arrives.
-  const r3 = runAppJs(undefined, { realTimers: true });
-  r3.ctx.KSRI_PHONE_WAIT_MS = 10;
-  let timeoutSends = 0;
-  r3.ctx.KsriFirebase = {
-    configured: true, ready: false, user: null,
-    friendlyAuthError: (e) => (e && e.message) || 'error',
-    sendPhoneCode: () => { timeoutSends++; return Promise.resolve(true); },
-    hasPendingPhoneCode: () => false
+  ctx.retryBoot();
+  assert.ok(el('boot-error')._cls.has('hidden'), 'retry hides the error once Firebase answers');
+  assert.ok(!el('auth-screen')._cls.has('hidden'), 'retry shows sign-in once Firebase answers');
+  // Retry that still cannot reach Firebase: the error comes back.
+  el('boot-error').classList.remove('hidden');
+  el('auth-screen').classList.add('hidden');
+  ctx.KsriFirebase.init = () => {
+    ctx.KsriFirebase.ready = false;
+    dispatch('ksri-firebase-ready', { type: 'ksri-firebase-ready', detail: { ready: false, configured: false } });
   };
-  r3.el('id-input').value = '9999999999';
-  r3.ctx.sendOtp();
-  await new Promise((r) => setTimeout(r, 60));
-  assert.equal(timeoutSends, 0, 'timeout sends nothing');
-  assert.match(r3.el('otp-note').textContent, /Still could not reach Firebase/, 'timeout note tells the user to resend');
-  r3.cleanup();
-});
-
-test('email link: hidden on file://, rejected by Firebase, asks for email when not saved', () => {
-  const fb = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
-  // BUG — "link clicked, not registering": a Firebase email link can
-  // never complete back into the installed file:// app, and completing
-  // a link whose email was not saved failed outright. Both fixed.
-  // 1. The installed app (file://) must not offer the link button.
-  assert.match(appJs, /function isFileApp\(\)/);
-  assert.match(appJs, /window\.location\.protocol === 'file:'/, 'isFileApp detects file://');
-  const refreshFn = appJs.slice(appJs.indexOf('function refreshAuthModeUI()'), appJs.indexOf('function openModeInfo()'));
-  assert.match(refreshFn, /email-link-btn/, 'auth UI toggles the link button');
-  assert.match(refreshFn, /email-link-note/, 'auth UI toggles the file-app note');
-  assert.match(refreshFn, /isFileApp\(\)/, 'link button hidden on file://');
-  assert.match(indexHtml, /id="email-link-btn"/);
-  assert.match(indexHtml, /id="email-link-note"/);
-  assert.match(indexHtml, /don't work inside the installed app/);
-  // 2. sendEmailLinkFlow guards file:// before calling Firebase…
-  const linkFn = appJs.slice(appJs.indexOf('function sendEmailLinkFlow()'), appJs.indexOf('function promptForEmailLinkEmail()'));
-  assert.match(linkFn, /isFileApp\(\)/);
-  assert.match(linkFn, /use your password below instead/, 'file:// link flow tells the user to use a password');
-  // …and firebase.js refuses a file:// continue URL outright.
-  assert.match(fb, /window\.location\.protocol.*'file:'/);
-  assert.match(fb, /Email links need a web address/);
-  // 3. Completing a link without a saved email asks for the email
-  // instead of failing outright.
-  assert.match(fb, /function \(email\)/, 'completeEmailLinkWith takes an explicit email');
-  assert.match(fb, /completeEmailLinkWith = function \(email\)/);
-  assert.match(fb, /ksri-need-email/);
-  assert.match(appJs, /function promptForEmailLinkEmail\(\)/);
-  assert.match(appJs, /function submitEmailLinkEmail\(\)/);
-  assert.match(appJs, /completeEmailLinkWith\(v\)/);
-  const bootFn = appJs.slice(appJs.indexOf("document.addEventListener('DOMContentLoaded'"));
-  assert.match(bootFn, /e\.code === 'ksri-need-email'/, 'boot asks for the email on ksri-need-email');
-  assert.match(bootFn, /promptForEmailLinkEmail\(\)/);
-  // 4. A completed link still finishes via afterFirebaseAuth (returning
-  // users go straight into chats, not to profile setup).
-  assert.match(bootFn, /completeEmailLink\(\)\.then\(function \(\) \{\s*afterFirebaseAuth\(\);/);
-  // 5. Email + password (the Android email path) is untouched.
-  assert.match(appJs, /function signInEmailPasswordFlow\(\)/);
-  assert.match(fb, /signInWithEmailAndPassword/);
-  // Docs say so plainly.
-  const fbDocs = fs.readFileSync(path.join(root, 'docs', 'FIREBASE.md'), 'utf8');
-  assert.match(fbDocs, /Email-link sign-in only works on the WEB/);
-  assert.match(fbDocs, /on Android, use email \+\s*password/);
-  assert.match(fbDocs, /same browser\/device that\n  requested it/);
+  ctx.retryBoot();
+  assert.ok(!el('boot-error')._cls.has('hidden'), 'retry shows the error again when still unreachable');
+  assert.ok(el('auth-screen')._cls.has('hidden'), 'auth stays hidden while unreachable');
 });
 
 test('CSS has dark mode + minimal vector art palette', () => {
@@ -1064,7 +1067,7 @@ test('ringtones: pattern timings differ for incoming vs ringback', () => {
   assert.equal(ctx.ringtonePattern('other').freqs.join(','), '880,1320');
 });
 
-test('ringtones: wired into real + demo call paths and settings', () => {
+test('ringtones: wired into real + simulated call paths and settings', () => {
   for (const s of ['startRingtone', 'stopRingtone', 'primeAudio', 'toggleRingtone', 'dismissIncomingRealCall', 'incomingRingTimeoutMs']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
@@ -1222,7 +1225,7 @@ test('camera flip: Flip button on every video call screen, replaceTrack swap, on
   const ctx = loadAppVm();
   // The bug: there was NO flip control at all — the call screens only
   // had Mute / Video / Share / End. All three video call screens
-  // (demo 1:1, real 1:1, real group) now have a Flip button, and the
+  // (simulated 1:1, real 1:1, real group) now have a Flip button, and the
   // handlers are published so the inline onclicks resolve.
   assert.match(appJs, /onclick="flipRealCallCamera\(\)"/);
   assert.match(appJs, /onclick="flipGroupCallCamera\(\)"/);
@@ -1244,9 +1247,11 @@ test('camera flip: Flip button on every video call screen, replaceTrack swap, on
   assert.match(appJs, /if \(!oldTrack\.enabled\) newTrack\.enabled = false;/);
   // Group calls swap on every peer's video sender, not just one.
   assert.match(appJs, /Object\.keys\(call\.peers \|\| \{\}\)\.forEach/);
-  // Demo flip swaps the simulated preview label.
+  // Simulated-call flip swaps the preview label (no "(demo)" suffix
+  // any more — the labels are 'Back camera preview' / 'Your video preview').
   assert.match(appJs, /id="demo-video-preview"/);
-  assert.match(appJs, /Back camera preview \(demo\)/);
+  assert.match(appJs, /Back camera preview/);
+  assert.doesNotMatch(appJs, /Back camera preview \(demo\)/);
 });
 
 test('file attachments: sendChatMessage carries file fields + chat preview label', async () => {
@@ -1347,7 +1352,7 @@ test('file attachments: picker accepts any file, auto-save toggle exists and def
   assert.ok(appJs.includes('function saveSharedFile('), 'saveSharedFile handler');
   assert.ok(appJs.includes('function autoSaveNewAttachments('), 'auto-save hook');
   assert.ok(appJs.includes('function toggleAutoSaveAttachments('), 'auto-save toggle');
-  assert.match(appJs, /autoSaveAttachments: true/);
+  assert.match(appJs, /autoSave: true/);
   assert.match(appJs, /Auto-save attachments/);
   assert.match(appJs, /Documents\/Ksri/);
   assert.ok(appJs.includes('function maybeAutoSaveFile('), 'dedupe by message id');
@@ -1464,53 +1469,31 @@ function runAppJs(preloadedStore, opts) {
   };
 }
 
-test('signInEmailPasswordFlow: Firebase not ready takes the demo path', () => {
-  // Source shape: firebaseReady guard + try/catch around the call.
-  const flow = appJs.slice(appJs.indexOf('function signInEmailPasswordFlow()'), appJs.indexOf('/* ---------- REAL CHATS'));
-  assert.match(flow, /!firebaseReady/);
-  assert.match(flow, /continueDemoAccount\(\)/);
-  assert.match(flow, /try\s*\{/);
-  // Behaviour: Firebase uninitialised — the adapter must never be
-  // called, and the user must reach profile setup anyway.
-  const { ctx, el } = runAppJs();
-  assert.equal(typeof ctx.signInEmailPasswordFlow, 'function', 'handler published on window');
-  let signInCalled = false;
-  ctx.KsriFirebase = {
-    ready: false, user: null, _fns: null,
-    friendlyAuthError: (e) => (e && e.message) || 'error',
-    signInEmailPassword: () => { signInCalled = true; return Promise.resolve({}); },
-    createEmailAccount: () => Promise.resolve({})
-  };
-  el('id-input').value = 'test@example.com';
-  el('email-password').value = 'password123';
-  ctx.signInEmailPasswordFlow();
-  assert.equal(signInCalled, false, 'must not call Firebase when not ready');
-  assert.ok(el('step-method')._cls.has('hidden'), 'method step hidden after demo advance');
-  assert.ok(el('step-otp')._cls.has('hidden'), 'otp step hidden after demo advance');
-  assert.ok(!el('step-profile')._cls.has('hidden'), 'demo path advances to profile setup');
-  assert.equal(el('profile-name').value, 'Hadhvik', 'demo path pre-fills a name');
-});
-
 test('window publishing: handlers published and bare globals bridged (IIFE serving)', () => {
   const { ctx, el } = runAppJs();
-  // Source shape: publishing block + both bridges.
+  // Source shape: publishing block + both bridges. The removed
+  // auth handlers (setMethod, sendOtp, verifyOtp,
+  // signInEmailPasswordFlow, enterDemoMode) must NOT be published.
   assert.match(appJs, /var KSRI_HANDLERS = \{/);
-  for (const name of ['setMethod', 'sendOtp', 'signInEmailPasswordFlow', 'enterDemoMode']) {
+  for (const name of ['retryBoot', 'signInWithGoogleFlow', 'finishRegistration']) {
     assert.match(appJs, new RegExp(name + ': ' + name + ','));
+  }
+  for (const name of ['setMethod', 'sendOtp', 'verifyOtp', 'signInEmailPasswordFlow', 'enterDemoMode']) {
+    assert.doesNotMatch(appJs, new RegExp(name + ': ' + name + ','));
   }
   assert.match(appJs, /Object\.defineProperty\(window, 'currentChatId'/);
   assert.match(appJs, /Object\.defineProperty\(window, 'activeReminderId'/);
   // Behaviour: after the IIFE-wrapped run, handlers live on window.
-  for (const name of ['setMethod', 'sendOtp', 'signInEmailPasswordFlow', 'enterDemoMode', 'verifyOtp', 'openChatMenu', 'ksriConfirmYes', 'confirmModal', 'switchTab', 'logout']) {
+  for (const name of ['retryBoot', 'signInWithGoogleFlow', 'finishRegistration', 'openChatMenu', 'ksriConfirmYes', 'confirmModal', 'switchTab', 'logout']) {
     assert.equal(typeof ctx[name], 'function', name + ' published on window');
   }
   // Bridge: writing window.currentChatId sets the app's internal var,
   // and reading it back returns the same value.
   assert.equal(ctx.currentChatId, null);
-  ctx.currentChatId = 'c-amma';
-  assert.equal(ctx.currentChatId, 'c-amma');
+  ctx.currentChatId = 'c-ai';
+  assert.equal(ctx.currentChatId, 'c-ai');
   ctx.openChatMenu(); // reads the internal currentChatId
-  assert.match(el('modal-card').innerHTML, /Amma/);
+  assert.match(el('modal-card').innerHTML, /Ksri AI/);
   ctx.activeReminderId = 'r1';
   assert.equal(ctx.activeReminderId, 'r1');
 });
@@ -1555,34 +1538,32 @@ test('firebase.js adapter methods reject (not throw) when _fns is null', async (
   const FB = ctx.KsriFirebase;
   assert.equal(FB._fns, null, 'adapter starts uninitialised');
   // Each must return a rejected promise — never throw synchronously.
+  // (Phone/email methods are gone with demo mode; only Google auth
+  // and the Firestore methods remain.)
   for (const [name, args] of [
-    ['signInEmailPassword', ['a@b.co', 'password123']],
-    ['createEmailAccount', ['a@b.co', 'password123']],
     ['signInWithGoogle', []],
     ['signInWithGoogleCredential', ['tok123']],
-    ['sendEmailLink', ['a@b.co']],
-    ['completeEmailLinkWith', ['a@b.co']],
-    ['completeEmailLink', []],
-    ['sendPhoneCode', ['+919999999999']],
-    ['confirmPhoneCode', ['123456']],
     ['getUserProfile', ['u1']],
     ['ensureDM', ['u2']],
   ]) {
     let p;
     assert.doesNotThrow(() => { p = FB[name](...args); }, name + ' must not throw');
     assert.ok(p && typeof p.then === 'function', name + ' returns a promise');
-    await assert.rejects(() => p, /Firebase is not ready yet|email address you used|No SMS code/);
+    await assert.rejects(() => p, /Firebase is not ready yet/);
   }
   // Timeout: a stalled Auth call rejects instead of hanging forever.
   FB._authTimeoutMs = 30; // test speed only; default is 15000
   FB._fns = {
-    auth: { signInWithEmailAndPassword: () => new Promise(() => {}) }, // stalls forever
+    auth: {
+      GoogleAuthProvider: class {},
+      signInWithPopup: () => new Promise(() => {}) // stalls forever
+    },
     fs: { doc: () => ({}), getDoc: () => Promise.resolve({ exists: () => false }) }
   };
-  await assert.rejects(() => FB.signInEmailPassword('a@b.co', 'password123'), /timed out/);
+  await assert.rejects(() => FB.signInWithGoogle(), /timed out/);
   // A healthy call still resolves.
-  FB._fns.auth.signInWithEmailAndPassword = () => Promise.resolve({ user: { uid: 'u1' } });
-  const u = await FB.signInEmailPassword('a@b.co', 'password123');
+  FB._fns.auth.signInWithPopup = () => Promise.resolve({ user: { uid: 'u1' } });
+  const u = await FB.signInWithGoogle();
   assert.equal(u.uid, 'u1');
 });
 
@@ -1598,12 +1579,10 @@ test('corrupt saved state is repaired instead of crashing', () => {
 
 /* ---------- 8-problem fix pass (2026-11-28) ---------- */
 
-test('login errors: invalid-credential maps plainly; raw SDK text is never shown; unmapped auth codes keep their code', () => {
-  // The user's live complaint on the installed APK: the login error was
-  // "something message unreadable". Two causes: auth/invalid-credential
-  // was missing from the friendly map, so the raw SDK string
-  // "Firebase: Error (auth/invalid-credential)." was shown — and the
-  // fallback returned raw err.message for any unmapped code.
+test('login errors: Google codes map plainly; raw SDK text is never shown; unmapped auth codes keep their code', () => {
+  // Sign-in is Google only now, so the friendly map covers the Google
+  // popup/picker failures plus the two generic codes — the old
+  // email/password and phone-SMS entries are gone with those flows.
   const vm = require('node:vm');
   const fbSrc = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
   const ctx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
@@ -1613,26 +1592,25 @@ test('login errors: invalid-credential maps plainly; raw SDK text is never shown
   vm.createContext(ctx);
   vm.runInContext(fbSrc, ctx, { filename: 'firebase.js' });
   const FB = ctx.KsriFirebase;
-  assert.equal(FB.friendlyAuthError({ code: 'auth/invalid-credential' }), 'Wrong email or password. Please try again — or create an account if you are new here.');
-  assert.equal(FB.friendlyAuthError({ code: 'auth/user-not-found' }), 'No account with that email. Create one with a password first.');
+  assert.equal(FB.friendlyAuthError({ code: 'auth/popup-closed-by-user' }), 'Google sign-in was closed before it finished. Try again.');
+  assert.equal(FB.friendlyAuthError({ code: 'auth/popup-blocked' }), 'Your browser blocked the Google sign-in window. Allow pop-ups for this page and try again.');
+  assert.equal(FB.friendlyAuthError({ code: 'auth/cancelled-popup-request' }), 'Google sign-in was cancelled. Try again.');
+  assert.match(FB.friendlyAuthError({ code: 'auth/unauthorized-domain' }), /not allowed for Google sign-in/);
+  assert.match(FB.friendlyAuthError({ code: 'auth/operation-not-supported-in-this-environment' }), /cannot open a pop-up here/);
+  assert.match(FB.friendlyAuthError({ code: 'auth/account-exists-with-different-credential' }), /already registered with a different sign-in method/);
+  assert.match(FB.friendlyAuthError({ code: 'auth/credential-already-in-use' }), /already linked to another Ksri account/);
+  assert.equal(FB.friendlyAuthError({ code: 'auth/too-many-requests' }), 'Too many attempts. Wait a few minutes and try again.');
+  assert.equal(FB.friendlyAuthError({ code: 'auth/network-request-failed' }), 'No internet connection. Check your connection and try again.');
+  assert.doesNotMatch(FB.friendlyAuthError({ code: 'auth/popup-closed-by-user' }), /auth\//);
   // Unknown auth code carrying a raw SDK message -> one plain sentence
-  // PLUS the raw code in parentheses: the code is the diagnosis, and
-  // a failed phone-SMS send shows it on the OTP screen. The raw SDK
-  // message itself is still never shown.
+  // PLUS the raw code in parentheses: the code is the diagnosis. The
+  // raw SDK message itself is still never shown.
   const unknown = FB.friendlyAuthError({ code: 'auth/operation-not-allowed', message: 'Firebase: Error (auth/operation-not-allowed).' });
   assert.equal(unknown, 'Sign-in failed. Check your details and try again. (auth/operation-not-allowed)');
   assert.doesNotMatch(unknown, /Firebase/);
   assert.match(unknown, /\(auth\/operation-not-allowed\)/);
-  // Phone-SMS send failures that used to fall through to the generic
-  // sentence: each now has its own plain sentence WITH its code, so a
-  // failed send on the phone names its cause.
-  assert.equal(FB.friendlyAuthError({ code: 'auth/invalid-app-credential' }), 'The phone check did not pass in this app — the app could not prove itself to Firebase. (auth/invalid-app-credential)');
-  assert.equal(FB.friendlyAuthError({ code: 'auth/web-storage-unsupported' }), 'This device cannot store the sign-in session, so phone sign-in cannot start here. (auth/web-storage-unsupported)');
-  assert.equal(FB.friendlyAuthError({ code: 'auth/app-not-authorized' }), 'This app is not authorised to sign in with this project — check the app registration in the Firebase console. (auth/app-not-authorized)');
-  assert.equal(FB.friendlyAuthError({ code: 'auth/internal-error' }), 'Something went wrong on Firebase’s side. Try again in a moment. (auth/internal-error)');
   // Mapped messages are unchanged: plain sentence, no code suffix.
-  assert.equal(FB.friendlyAuthError({ code: 'auth/quota-exceeded' }), 'SMS quota exceeded for this project (free tier limit). Try again tomorrow.');
-  assert.doesNotMatch(FB.friendlyAuthError({ code: 'auth/quota-exceeded' }), /\(auth\//);
+  assert.doesNotMatch(FB.friendlyAuthError({ code: 'auth/too-many-requests' }), /\(auth\//);
   // Raw message without a code -> wrapper stripped, never shown raw.
   const stripped = FB.friendlyAuthError({ message: 'Firebase: Error (auth/network-request-failed).' });
   assert.doesNotMatch(stripped, /Firebase:/);
@@ -1658,58 +1636,25 @@ test('toast: a second toast is not hidden by the first timer; errors stay readab
   assert.match(css, /\.error\{[^}]*font-size:\s*14px/);
 });
 
-test('signInEmailPasswordFlow: wrong password says so, never the create-account error', async () => {
-  const { ctx, el, dispatch } = runAppJs();
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let createCalled = false;
-  ctx.KsriFirebase = {
-    ready: true, user: null, _fns: {},
-    friendlyAuthError: (e) => {
-      const map = {
-        'auth/invalid-credential': 'Wrong email or password. Please try again — or create an account if you are new here.',
-        'auth/email-already-in-use': 'An account with that email already exists — sign in with your password instead.',
-        'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.'
-      };
-      return map[(e && e.code) || ''] || ((e && e.message) || 'error');
-    },
-    signInEmailPassword: () => Promise.reject({ code: 'auth/invalid-credential', message: 'Firebase: Error (auth/invalid-credential).' }),
-    createEmailAccount: () => { createCalled = true; return Promise.reject({ code: 'auth/email-already-in-use', message: 'Firebase: Error (auth/email-already-in-use).' }); }
-  };
-  // Flip the app into real mode via the ready event (firebaseReady is
-  // a module var in the IIFE run, so only the event can set it).
-  dispatch('ksri-firebase-ready', { type: 'ksri-firebase-ready', detail: { ready: true, configured: true } });
-  // Establish the method step first, so "did not advance to profile"
-  // is observable in the stub DOM (elements start with no classes).
-  ctx.showStep('step-method');
-  el('id-input').value = 'returning@ksri.app';
-  el('email-password').value = 'wrongpassword';
-  ctx.signInEmailPasswordFlow();
-  await sleep(20);
-  assert.equal(createCalled, true, 'invalid-credential still tries creating (unknown email case)');
-  assert.equal(el('id-error').textContent, 'Wrong password for that email.');
-  assert.ok(!el('id-error')._cls.has('hidden'), 'error is shown');
-  assert.ok(el('step-profile')._cls.has('hidden'), 'no profile setup for a wrong password');
-  // A rate-limit error must NOT attempt account creation at all.
-  createCalled = false;
-  ctx.KsriFirebase.signInEmailPassword = () => Promise.reject({ code: 'auth/too-many-requests', message: 'too many' });
-  ctx.signInEmailPasswordFlow();
-  await sleep(20);
-  assert.equal(createCalled, false, 'no create-account attempt on a rate-limit error');
-  assert.match(el('id-error').textContent, /Too many attempts/);
-});
-
-test('stale login errors are cleared when the method or step changes', () => {
+test('stale login errors are cleared when the step changes or Google sign-in starts', () => {
   const { ctx, el } = runAppJs();
   el('id-error').textContent = 'stale error';
   el('id-error').classList.remove('hidden');
-  ctx.setMethod('email');
-  assert.equal(el('id-error').textContent, '');
-  assert.ok(el('id-error')._cls.has('hidden'), 'id error cleared on method switch');
-  el('otp-error').textContent = 'stale otp error';
-  el('otp-error').classList.remove('hidden');
   ctx.showStep('step-method');
-  assert.equal(el('otp-error').textContent, '');
-  assert.ok(el('otp-error')._cls.has('hidden'), 'otp error cleared on step change');
+  assert.equal(el('id-error').textContent, '');
+  assert.ok(el('id-error')._cls.has('hidden'), 'id error cleared on step change');
+  el('profile-error').textContent = 'stale profile error';
+  el('profile-error').classList.remove('hidden');
+  ctx.showStep('step-profile');
+  assert.equal(el('profile-error').textContent, '');
+  assert.ok(el('profile-error')._cls.has('hidden'), 'profile error cleared on step change');
+  // Starting Google sign-in clears the stale error first — and, with
+  // Firebase unreachable, reports the connection problem instead.
+  el('id-error').textContent = 'stale error';
+  el('id-error').classList.remove('hidden');
+  ctx.signInWithGoogleFlow();
+  assert.equal(el('id-error').textContent, 'Couldn\'t reach Ksri — check your connection and try again.');
+  assert.ok(!el('id-error')._cls.has('hidden'), 'connection error shown');
 });
 
 test('showStep always leaves the auth screen visible; Speaker toast handler is published', () => {
@@ -1726,11 +1671,11 @@ test('showStep always leaves the auth screen visible; Speaker toast handler is p
   assert.ok(el('app-screen')._cls.has('hidden'), 'app screen hidden while on an auth step');
   assert.ok(!el('step-profile')._cls.has('hidden'), 'profile step shown');
   assert.ok(el('profile-retry')._cls.has('hidden'), 'retry button hidden on a fresh step change');
-  // 2. The demo call screen's Speaker button calls toast(...) — toast
+  // 2. The simulated call screen's Speaker button calls toast(...) — toast
   //    must be a published global, or the button throws in the sandbox.
   assert.equal(typeof ctx.toast, 'function', 'toast is published on window (Speaker button handler)');
   ctx.startCall('Rahul Sharma', 'voice');
-  assert.match(el('call-screen').innerHTML, /Speaker/, 'demo call screen has a Speaker button');
+  assert.match(el('call-screen').innerHTML, /Speaker/, 'simulated call screen has a Speaker button');
   assert.match(el('call-screen').innerHTML, /toast\('Speaker on/, 'Speaker button calls toast');
   ctx.toast('Speaker on 🔊');
   assert.equal(el('toast').textContent, 'Speaker on 🔊', 'Speaker toast shows');
@@ -1785,7 +1730,6 @@ test('failed profile lookup never leaves a blank screen (boot trap)', async () =
   // hidden — a blank screen with no buttons at all.
   const fakeFb = (user, getProfile) => ({
     ready: true, user,
-    isEmailLink: () => false,
     friendlyAuthError: (e) => (e && e.message) || 'error',
     getUserProfile: getProfile,
     listenToMyChats: () => () => {},
@@ -1958,9 +1902,9 @@ test('safeMediaSrc: only base64 data URLs the app itself produces are rendered',
 
 test('saveSharedPhoto: web download fallback + native Filesystem/Share path', async () => {
   const { ctx, el } = runAppJs();
-  ctx.currentChatId = 'c-rahul';
-  const chat = ctx.getChat('c-rahul');
-  chat.messages.push({ id: 'img1', from: 'c-rahul', text: '📷 Photo', time: Date.now(), type: 'image', dataUrl: 'data:image/jpeg;base64,AAAA', ticks: 2, starred: false, reactions: {} });
+  ctx.currentChatId = 'c-notes';
+  const chat = ctx.getChat('c-notes');
+  chat.messages.push({ id: 'img1', from: 'me', text: '📷 Photo', time: Date.now(), type: 'image', dataUrl: 'data:image/jpeg;base64,AAAA', ticks: 2, starred: false, reactions: {} });
   ctx.renderMessages();
   assert.match(el('messages').innerHTML, /Save photo/);
   // Web (no Capacitor): anchor download -> toast.
@@ -2034,7 +1978,7 @@ test('google sign-in: adapter popup + ID-token credential bridge (firebase.js)',
   assert.equal(credArgs.cred.providerId, 'google.com');
 });
 
-test('google sign-in: button, demo explainer, web + native flows, plain errors', async () => {
+test('google sign-in: button, not-ready error, web + native flows, plain errors', async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // The button + wiring + repo-side setup are all present.
   assert.match(indexHtml, /id="google-signin-btn"/);
@@ -2080,13 +2024,14 @@ test('google sign-in: button, demo explainer, web + native flows, plain errors',
     t.el('app-screen').classList.add('hidden'); // pre-condition: not in the app yet
   };
 
-  // 1. Demo mode: no fake Google account — a modal explains it needs
-  //    the real app, and offers the demo account instead.
-  const demo = runAppJs();
-  demo.ctx.signInWithGoogleFlow();
-  assert.ok(!demo.el('modal')._cls.has('hidden'), 'demo Google explains instead of faking');
-  assert.match(demo.el('modal-card').innerHTML, /needs the real app/);
-  assert.match(demo.el('modal-card').innerHTML, /Continue with demo account/);
+  // 1. Firebase not ready: one plain connection error in the error
+  //    line (and a toast), no modal, nobody signed in.
+  const notReady = runAppJs();
+  notReady.el('modal').classList.add('hidden'); // pre-condition: modal starts hidden
+  notReady.ctx.signInWithGoogleFlow();
+  assert.equal(notReady.el('id-error').textContent, 'Couldn\'t reach Ksri — check your connection and try again.');
+  assert.ok(!notReady.el('id-error')._cls.has('hidden'), 'connection error shown');
+  assert.ok(notReady.el('modal')._cls.has('hidden'), 'no modal for an unreachable Firebase');
 
   // 2. Web, returning Google user: straight into chats, no profile setup.
   const web = runAppJs();
@@ -2176,12 +2121,12 @@ test('screen sharing: capability detection + pre-call unsupported path', async (
   // failed mid-call with a long technical error. Now it is caught
   // BEFORE the call starts, with the demo preview offered instead.
   ctx.navigator.mediaDevices = {};
-  ctx.currentChatId = 'c-rahul';
+  ctx.currentChatId = 'c-ai';
   el('call-screen').classList.add('hidden'); // pre-condition: no call in progress
   ctx.startChatScreenShare();
   assert.ok(!el('modal')._cls.has('hidden'), 'unsupported share shows the modal first');
   assert.match(el('modal-card').innerHTML, /not available/);
-  assert.match(el('modal-card').innerHTML, /demo share/i);
+  assert.match(el('modal-card').innerHTML, /preview share/i);
   assert.ok(el('call-screen')._cls.has('hidden'), 'no call started');
   ctx.startCall('Rahul', 'video', { share: true });
   assert.ok(el('call-screen')._cls.has('hidden'), 'startCall with share also refused before the call');
@@ -2245,10 +2190,11 @@ test('chat header fits a narrow phone: 6 action buttons, Share reachable', () =>
   assert.match(css, /\.header-actions\{display:flex; gap:2px; flex-shrink:0\}/);
   assert.match(css, /\.header-actions \.icon-btn\{flex:0 0 auto\}/);
   assert.match(css, /@media \(max-width:480px\)\{ #chat-header \.icon-btn\{font-size:17px; padding:5px 6px\}/);
-  // Resend is NOT demo-only: resendOtp() sends a real SMS in real mode,
-  // so hiding it there left no way to retry a missing SMS code.
-  assert.ok(!/class="btn-link demo-only" onclick="resendOtp\(\)"/.test(indexHtml), 'Resend button must not be demo-only');
-  assert.match(indexHtml, /class="btn-link" onclick="resendOtp\(\)"/);
+  // No OTP step at all any more: sign-in is Google only, so there is
+  // no Resend button and no OTP input in the markup.
+  assert.doesNotMatch(indexHtml, /resendOtp/);
+  assert.doesNotMatch(indexHtml, /step-otp/);
+  assert.doesNotMatch(indexHtml, /id="otp-input"/);
 });
 
 test('profile names sync automatically (live listener, not one-time read)', () => {
@@ -2281,7 +2227,7 @@ test('real group calls: pair ids and offerer rule', () => {
   assert.equal(ctx.groupOffererFor('u1', 'u2'), 'u2');
   assert.equal(ctx.groupOffererFor('u3', 'u2'), 'u3');
   assert.equal(ctx.groupOffererFor('u2', 'u2'), 'u2');
-  // Real members: everyone except me; demo groups have none.
+  // Real members: everyone except me; local groups have none.
   ctx.KsriFirebase = { user: { uid: 'u2' } };
   assert.equal(ctx.realGroupMembers({ isGroup: true, participants: ['u1', 'u2', 'u3'] }).join(','), 'u1,u3');
   assert.equal(ctx.realGroupMembers({ isGroup: true }).join(','), '');
@@ -2381,7 +2327,7 @@ test('group conference tiles auto-adjust: equal-share grid per member count', ()
   assert.match(appJs, /function layoutGroupTiles\(el, n\)/);
   assert.match(appJs, /layoutGroupTiles\(tiles, n\)/);
   assert.match(appJs, /layoutGroupTiles\(gt, /);
-  // Demo group call (5 simulated members) starts on the 5-tile grid.
+  // Simulated group call (5 simulated members) starts on the 5-tile grid.
   assert.match(appJs, /id="group-tiles" class="group-tiles tiles-5"/);
   // 1:1 video fills the call screen (not a small box); the
   // screen-share tile is untouched by the grid.
@@ -2547,7 +2493,7 @@ test('android back button: modal, chat, call, double-press exit', () => {
 test('notification toggles: separate call and message switches', () => {
   // Two switches in Settings, both on by default; the old master is
   // only the fallback for saved settings that predate the split.
-  assert.match(appJs, /notifMessages: true, notifCalls: true/);
+  assert.match(appJs, /notifMessages: true,\s+notifCalls: true/);
   assert.match(appJs, /function notifMessagesOn\(\)/);
   assert.match(appJs, /function notifCallsOn\(\)/);
   assert.match(appJs, /function notificationsOn\(\) \{ return notifMessagesOn\(\) \|\| notifCallsOn\(\); \}/);
@@ -2944,7 +2890,7 @@ test('premium minimal navigation: pill, swipe, disappearing chrome', () => {
 
 test('Today home: renders online, events, pinned, unread from state, with empty states', () => {
   const ctx = loadAppVm();
-  // Seeded demo state: an online contact, a pinned chat, unread,
+  // Seeded test state: an online contact, a pinned chat, unread,
   // and an event today.
   ctx.state.chats = [
     { id: 'c-a', name: 'Amma', color: '#BC6C4A', online: true, pinned: false, unread: 2, archived: false, messages: [] },
@@ -2969,7 +2915,8 @@ test('Today home: renders online, events, pinned, unread from state, with empty 
   assert.match(empty, /Nothing scheduled today/);
   assert.match(empty, /Nothing pinned/);
   assert.match(empty, /All caught up/);
-  // Real mode: demo-only chats are filtered out, so no demo content leaks.
+  // Real mode: non-real chats are filtered out, so no local-only
+  // content leaks into the real list.
   ctx.realMode = true;
   ctx.state.chats = [{ id: 'c-a', name: 'Amma', color: '#BC6C4A', online: true, pinned: true, unread: 5, archived: false, messages: [] }];
   ctx.renderToday(0);
@@ -3048,7 +2995,7 @@ test('opening a link: system browser when the plugin exists, copy modal otherwis
 });
 
 test('in-call chat: Chat button on all three call screens, opening it never ends the call', () => {
-  // The Chat button is in the dock of the demo, real 1:1 and real group screens.
+  // The Chat button is in the dock of the simulated, real 1:1 and real group screens.
   const docks = appJs.match(/onclick="openInCallChat\(\)"/g) || [];
   assert.equal(docks.length, 3);
   assert.match(indexHtml, /id="i-chat"/);
@@ -3069,7 +3016,7 @@ test('in-call chat: Chat button on all three call screens, opening it never ends
   // Back closes the floating window first, returning to the call.
   const ctx = loadAppVm();
   ctx.closeModal(); // the stub DOM starts with the modal un-hidden
-  ctx.floatChatId = 'c-rahul';
+  ctx.floatChatId = 'c-notes';
   ctx.handleBackButton();
   assert.equal(ctx.floatChatId, null);
   assert.ok(ctx.document.getElementById('float-window')._cls.has('hidden'));
@@ -3077,7 +3024,7 @@ test('in-call chat: Chat button on all three call screens, opening it never ends
 
 test('floating call window: Float button on all three call screens, floating never ends the call', () => {
   const floats = appJs.match(/onclick="floatCall\(\)"/g) || [];
-  assert.equal(floats.length, 3); // demo, real 1:1, real group
+  assert.equal(floats.length, 3); // simulated, real 1:1, real group
   assert.match(indexHtml, /id="i-window"/);
   assert.match(indexHtml, /id="i-pip"/);
   assert.match(indexHtml, /id="call-float"/);
@@ -3106,7 +3053,7 @@ test('floating call window: Float button on all three call screens, floating nev
     assert.ok(start !== -1, sig + ' exists');
     assert.match(appJs.slice(start, start + 800), /hideCallFloat\(\)/);
   });
-  // The demo call remembers its name/type so the float can end it.
+  // The simulated call remembers its name/type so the float can end it.
   assert.match(appJs, /demoCallName = name; demoCallType = type;/);
   // Back restores a floated call instead of ignoring it.
   const ctx = loadAppVm();
