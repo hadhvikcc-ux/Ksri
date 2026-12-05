@@ -2391,7 +2391,7 @@ test('group conference tiles auto-adjust: equal-share grid per member count', ()
 
 test('button look + chat motion: gradients, press, ripple, entrance', () => {
   // Buttons: glossy terracotta gradient, hover lift, press scale, tap ripple.
-  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\);[^}]*inset 0 1px 0 rgba\(255,255,255,\.35\)/);
+  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\);[^}]*inset 0 1px 0 var\(--gloss-hi\)/);
   assert.match(css, /\.btn-primary:hover\{transform:translateY\(-1px\)/);
   assert.match(css, /\.btn-primary:active\{transform:scale\(\.97\)\}/);
   assert.match(css, /\.ripple\{position:absolute; border-radius:50%;/);
@@ -2430,7 +2430,7 @@ test('video calling look: full-bleed video, glass dock, ringing avatar', () => {
   assert.match(css, /\.call-video-local\{position:absolute; right:16px; bottom:134px;/);
   // Controls live in a frosted-glass dock; End is bigger and glows.
   assert.match(css, /\.call-controls\{[^}]*backdrop-filter:blur\(12px\)/);
-  assert.match(css, /\.call-ctrl\.end\{width:62px; height:62px; background:#ea4335;/);
+  assert.match(css, /\.call-ctrl\.end\{width:62px; height:62px; background:linear-gradient\(180deg,#F26D5F,#ea4335 55%,#C22E20\);/);
   // Group tiles: rounded, shadowed, name and state as dark pills.
   assert.match(css, /\.participant-tile\{[^}]*border-radius:16px/);
   assert.match(css, /\.group-tile-name\{[^}]*background:rgba\(0,0,0,\.5\)/);
@@ -2613,17 +2613,17 @@ test('liquid glass finish: specular glass everywhere, one accent, one soft shado
   assert.match(css, /--bubble-out-hi:#8A4A33/);
   assert.match(css, /--card-hi:#1A2630/);
   // Buttons: terracotta gradient, light on top, inset highlight.
-  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\);[^}]*inset 0 1px 0 rgba\(255,255,255,\.35\)/);
-  assert.match(css, /\.fab\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
-  assert.match(css, /\.send-btn,\.mic-btn\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
+  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\);[^}]*inset 0 1px 0 var\(--gloss-hi\)/);
+  assert.match(css, /\.fab\{[^}]*linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\)/);
+  assert.match(css, /\.send-btn,\.mic-btn\{[^}]*linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\)/);
   // Cards and headers: specular light over translucent glass.
   assert.match(css, /\.row\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
-  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
-  assert.match(css, /#app-header\{background:linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
-  assert.match(css, /#chat-header\{background:linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
+  assert.match(css, /\.settings-group\{background:var\(--sheen\), linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
+  assert.match(css, /#app-header\{background:[^}]*linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
+  assert.match(css, /#chat-header\{background:[^}]*linear-gradient\(180deg,rgba\(84,64,47,\.88\),var\(--header-glass\)\)/);
   // Chat bubbles: specular light over the bubble glass.
-  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--bubble-out-glass\)/);
-  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--bubble-in-glass\)/);
+  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-out-glass\)/);
+  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-in-glass\)/);
   // Badges and toggles are solid terracotta, no gradient.
   assert.match(css, /\.unread-badge\{background:var\(--green\)/);
   assert.match(css, /\.chip\.active\{background:var\(--green\)/);
@@ -2635,6 +2635,86 @@ test('liquid glass finish: specular glass everywhere, one accent, one soft shado
   assert.match(css, /\.va-split\{[^}]*linear-gradient\(135deg,rgba\(255,255,255,\.28\)/);
   assert.match(css, /\.va-dome\{[^}]*linear-gradient\(180deg,#D07A58,var\(--green\)\)/);
   // The palette itself is unchanged.
+  assert.match(css, /--green:#BC6C4A/);
+  assert.match(css, /--bg:#F1EBDD/);
+});
+
+test('glossy crystal: gold gloss tokens, sheen on surfaces, fast motion', () => {
+  // New gloss tokens, light and dark: a strong specular white, one
+  // warm gold (hex + rgb triplet for alpha glows), a soft glow
+  // shadow, and a diagonal crystal sheen. Dark mode gets brighter
+  // speculars against the dark glass and a warmer gold glow.
+  assert.match(css, /--gloss-hi:rgba\(255,255,255,\.85\)/);
+  assert.match(css, /--gold:#D9A441/);
+  assert.match(css, /--gold-rgb:217,164,65/);
+  assert.match(css, /--glow:0 0 18px rgba\(var\(--gold-rgb\),\.35\)/);
+  assert.match(css, /--sheen:linear-gradient\(115deg, rgba\(255,255,255,\.32\)/);
+  assert.match(css, /--gloss-hi:rgba\(255,255,255,\.3\)/);
+  assert.match(css, /--glow:0 0 22px rgba\(var\(--gold-rgb\),\.45\)/);
+  assert.match(css, /--sheen:linear-gradient\(115deg, rgba\(255,255,255,\.16\)/);
+  // The gold is single-sourced: no raw 217,164,65 literals left.
+  assert.ok(!/rgba\(217,164,65/.test(css), 'gold only via --gold-rgb');
+  // Buttons: brighter top, deeper base, gold rim, gloss highlight.
+  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\);[^}]*0 0 0 1px rgba\(var\(--gold-rgb\),\.28\)/);
+  assert.match(css, /\.fab\{[^}]*var\(--glow\)/);
+  assert.match(css, /\.call-ctrl\.end\{[^}]*linear-gradient\(180deg,#F26D5F,#ea4335 55%,#C22E20\)/);
+  // Sheen + stronger specular top edge on the glass surfaces.
+  assert.match(css, /\.row\{[^}]*var\(--sheen\), linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
+  assert.match(css, /\.settings-group\{background:var\(--sheen\), linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
+  assert.match(css, /\.chip\{[^}]*var\(--sheen\)/);
+  assert.match(css, /\.msg\.out\{[^}]*var\(--sheen\), linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-out-glass\)/);
+  assert.match(css, /\.msg\.in\{[^}]*box-shadow:inset 0 1px 0 var\(--gloss-hi\), inset 0 0 14px/);
+  // Headers, nav and composer: warm light wash at the top.
+  assert.match(css, /#app-header\{background:linear-gradient\(180deg, rgba\(var\(--gold-rgb\),\.16\), transparent 35%\)/);
+  assert.match(css, /#bottom-nav\{[^}]*rgba\(var\(--gold-rgb\),\.1\)/);
+  assert.match(css, /#composer\{[^}]*rgba\(var\(--gold-rgb\),\.12\)/);
+  // Icons glow: active nav icons gold, call-dock icons soft white.
+  assert.match(css, /\.nav-btn\.active \.ic\{[^}]*filter:drop-shadow\(0 0 6px rgba\(var\(--gold-rgb\),\.6\)\)/);
+  assert.match(css, /\.call-ctrl \.ic\{[^}]*filter:drop-shadow\(0 0 4px rgba\(255,255,255,\.4\)\)/);
+  // Logo and motif are crystal: radial highlight, gold glow.
+  assert.match(css, /\.logo\{[^}]*radial-gradient\(circle at 32% 22%, rgba\(255,255,255,\.55\)/);
+  assert.match(css, /\.va-split\{[^}]*radial-gradient\(circle at 30% 22%, rgba\(255,255,255,\.65\)/);
+  assert.match(css, /\.va-dome\{[^}]*radial-gradient\(130% 90% at 50% 0%, #F2B183/);
+  // Avatars: thin glossy light ring, no layout change (outline).
+  assert.match(css, /\.avatar\{[^}]*outline:1px solid rgba\(255,255,255,\.4\); outline-offset:-1px/);
+  // Chat canvas: a light bloom at the top over the dot grid, both themes.
+  assert.match(css, /#chat-screen\{background-image:radial-gradient\(130% 55% at 50% 0%, rgba\(255,255,255,\.6\)/);
+  assert.match(css, /body\.dark #chat-screen\{background-image:radial-gradient\(130% 55% at 50% 0%, rgba\(255,255,255,\.14\)/);
+  // Modal, floats, toast, reaction bar: gloss + a touch of gold glow.
+  assert.match(css, /\.modal-card\{[^}]*0 0 28px rgba\(var\(--gold-rgb\),\.2\)/);
+  assert.match(css, /#float-window\{[^}]*0 0 28px rgba\(var\(--gold-rgb\),\.2\)/);
+  assert.match(css, /\.toast\{[^}]*0 0 18px rgba\(var\(--gold-rgb\),\.3\)/);
+  // Motion: every UI animation is 150-220ms, transform/opacity
+  // only. The ambient loops (ring, typing, recording pulse) and
+  // the call-screen entry at exactly 300ms are the only slower
+  // ones allowed.
+  const anims = [...css.matchAll(/animation:([a-zA-Z]+) ([\d.]+)s/g)];
+  assert.ok(anims.length > 10, 'animations found, got ' + anims.length);
+  for (const [, name, secs] of anims) {
+    const s = parseFloat(secs);
+    assert.ok(s <= 0.3 || ['ringPulse', 'typingBounce', 'pulse'].includes(name),
+      name + ' is ' + secs + 's, over the 300ms cap');
+    assert.ok(s <= 0.22 || ['ringPulse', 'typingBounce', 'pulse', 'callScreenIn'].includes(name),
+      name + ' is ' + secs + 's, over the 220ms UI target');
+  }
+  assert.match(css, /#chat-screen:not\(\.hidden\)\{animation:chatIn \.2s/);
+  assert.match(css, /\.modal-in\{animation:modalIn \.2s/);
+  assert.match(css, /\.toast-in\{animation:toastIn \.2s/);
+  assert.match(css, /\.ripple\{[^}]*animation:rippleIn \.22s/);
+  // will-change only on the sliding screens, never globally.
+  assert.match(css, /#chat-screen\{background:var\(--chat-bg\); will-change:transform\}/);
+  assert.match(css, /\.modal-card\{[^}]*will-change:transform\}/);
+  const stripped = css.replace(/#chat-screen\{background:var\(--chat-bg\); will-change:transform\}/, '')
+    .replace(/\.modal-card\{[^}]*will-change:transform\}/, '');
+  assert.ok(!/will-change/.test(stripped), 'will-change only on chat screen + modal card');
+  // No new blur anywhere: bubbles and rows still carry none.
+  assert.ok(!/\.msg\.(out|in)\{[^}]*backdrop-filter/.test(css), 'bubbles carry no backdrop blur');
+  assert.ok(!/\.row\{[^}]*backdrop-filter/.test(css), 'rows carry no backdrop blur');
+  // Reduced transparency still turns the sheen off.
+  assert.match(css, /@media \(prefers-reduced-transparency:reduce\)\{[\s\S]*?--sheen:none/);
+  // Reduced motion still respected.
+  assert.match(css, /@media \(prefers-reduced-motion:reduce\)/);
+  // The palette and the accent are unchanged.
   assert.match(css, /--green:#BC6C4A/);
   assert.match(css, /--bg:#F1EBDD/);
 });
@@ -2685,9 +2765,9 @@ test('transparent glass UI: semi-transparent surfaces, backdrop blur, thin borde
   // Cards and bubbles are translucent with a thin light edge, no blur.
   assert.match(css, /\.row\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
   assert.match(css, /\.row\{[^}]*border:1px solid var\(--glass-border\)/);
-  assert.match(css, /\.settings-group\{background:linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
-  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--bubble-out-glass\)/);
-  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--bubble-in-glass\)/);
+  assert.match(css, /\.settings-group\{background:var\(--sheen\), linear-gradient\(180deg, var\(--spec\), transparent 45%\), var\(--glass\)/);
+  assert.match(css, /\.msg\.out\{[^}]*linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-out-glass\)/);
+  assert.match(css, /\.msg\.in\{[^}]*linear-gradient\(180deg, var\(--gloss-hi\), transparent 40%\), var\(--bubble-in-glass\)/);
   assert.ok(!/\.msg\.(out|in)\{[^}]*backdrop-filter/.test(css), 'bubbles carry no backdrop blur');
   // Reduced transparency: glass turns solid, blur switches off.
   assert.match(css, /@media \(prefers-reduced-transparency:reduce\)/);
@@ -2695,7 +2775,7 @@ test('transparent glass UI: semi-transparent surfaces, backdrop blur, thin borde
   // The palette and the gloss are unchanged.
   assert.match(css, /--green:#BC6C4A/);
   assert.match(css, /--bg:#F1EBDD/);
-  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#D07A58,var\(--green\) 55%,#A85A3C\)/);
+  assert.match(css, /\.btn-primary\{background:linear-gradient\(180deg,#E8926B,var\(--green\) 55%,#9C4E33\)/);
 });
 
 test('one icon set: ic() helper returns SVG, every icon used has a sprite symbol', () => {
