@@ -1746,6 +1746,11 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx._groupCallCb(videoDoc({ u1: 'ringing', u2: 'joined', u3: 'joined' }));
   await sleep(10);
   check('larger member offers first (I do not offer to u3)', !calls.some((c) => c[0] === 'createGroupPair' && c[2] === 'pair_u2_u3'));
+  // A joined member whose pair is not set up yet still shows a real
+  // status: the non-offerer creates its peer at once, so the tile
+  // says Connecting… instead of rendering blank.
+  check('joined member with no pair yet shows Connecting, not a blank tile', (els['group-tiles'].innerHTML || '').indexOf('Connecting…') !== -1);
+  check('joined member gets a peer while the pair is set up', !!ctx.realGroupCall.peers['u3'] && ctx.realGroupCall.peers['u3'].failed === false);
   ctx._groupPairsCb([{ _id: 'pair_u2_u3', from: 'u3', to: 'u2', offer: { type: 'offer', sdp: 'fake-offer-3' }, answer: null }]);
   await sleep(20);
   check('offer addressed to me is answered', calls.some((c) => c[0] === 'answerGroupPair' && c[1] === 'gcall_1' && c[2] === 'pair_u2_u3' && c[3] === 'answer'));
@@ -1787,24 +1792,45 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.layoutGroupTiles(layoutProbe, 9);
   check('layout class clamps above 5 members', layoutProbe._cls.has('tiles-5'));
 
-  // Ringing is not a media failure: nobody joins within 45s (60ms here).
+  // One member joining is enough: the host does NOT end the call
+  // after 45s with nobody in (60ms here) — the call stays open and
+  // only the ringback stops, so anyone can still join late.
   ctx.KSRI_RING_TIMEOUT_MS = 60;
   ctx.startRealGroupCall(groupChat, 'voice');
   await sleep(20);
   check('second group call ringing', ctx.realGroupCall !== null);
+  check('second group call rings back while waiting', ctx.ringtoneKind === 'ringback');
+  const toastBefore = els['toast'].textContent || '';
+  const endCallsBefore = calls.filter((c) => c[0] === 'endGroupCall').length;
   await sleep(150);
-  check('unanswered group call ends after the ring timeout', ctx.realGroupCall === null);
-  check('unanswered group call says No answer plainly', (els['toast'].textContent || '').indexOf('No answer') !== -1);
-  check('unanswered group call ends the Firestore doc', calls.filter((c) => c[0] === 'endGroupCall').length >= 2);
-  check('unanswered group call logged as missed', ctx.state.calls[0].duration === 'Missed');
+  check('unanswered group call stays open past the ring timeout', ctx.realGroupCall !== null && !els['call-screen']._cls.has('hidden'));
+  check('unanswered group call stops the ringback after the ring timeout', ctx.ringtoneKind === null);
+  check('unanswered group call does not end the Firestore doc', calls.filter((c) => c[0] === 'endGroupCall').length === endCallsBefore);
+  check('unanswered group call says nothing about No answer', (els['toast'].textContent || '').indexOf('Nobody joined') === -1 && toastBefore.indexOf('Nobody joined') === -1);
+  // A member joining late — after the 45s — lands as joined, and
+  // their tile shows Connecting…, never a blank tile.
+  ctx._groupCallCb(groupDoc({ u1: 'ringing', u2: 'joined', u3: 'joined' }));
+  await sleep(20);
+  check('late member joins a call past the ring timeout', ctx.realGroupCall !== null && ctx.realGroupCall.members['u3'] === 'joined');
+  check('late member tile shows Connecting, not a blank tile', (els['group-tiles'].innerHTML || '').indexOf('Connecting…') !== -1);
+  check('late member counts in the call', (els['group-call-count'].textContent || '') === '2 of 3 in the call');
+  ctx.endGroupCall();
+  await sleep(10);
   delete ctx.KSRI_RING_TIMEOUT_MS;
 
   // Incoming: prompt, join the mesh, host ends for everyone.
   const incGroupDoc = (id, members) => ({ _id: id, hostUid: 'u1', groupChatId: 'g1', groupName: 'Test Group', type: 'voice', status: 'ringing', participants: ['u1', 'u2', 'u3'], members });
+  ctx.KSRI_INCOMING_RING_TIMEOUT_MS = 60;
   ctx._incomingGroupCb([incGroupDoc('gcall_9', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
   await sleep(10);
   check('incoming group call prompt shown', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming group voice call') !== -1);
   check('incoming group call rings', ctx.ringtoneKind === 'incoming');
+  // The prompt does not auto-decline after 45s (60ms here): it stays
+  // up with a live Join button, and only the ringtone stops.
+  await sleep(150);
+  check('incoming group prompt stays past the ring timeout', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming group voice call') !== -1);
+  check('incoming group prompt stops the ringtone after the ring timeout', ctx.ringtoneKind === null);
+  delete ctx.KSRI_INCOMING_RING_TIMEOUT_MS;
   ctx.acceptGroupCall();
   await sleep(20);
   check('joining marks me joined in Firestore', calls.some((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_9' && c[2] === 'u2' && c[3] === 'joined'));
@@ -1878,16 +1904,24 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('group caller hangup dismisses the prompt', els['call-screen']._cls.has('hidden'));
   check('group caller hangup stops the ring', ctx.ringtoneKind === null);
   check('group caller hangup logged as missed', ctx.state.calls[0].dir === 'missed');
-  // Unanswered for 45s (shortened here): ring stops, marked declined, Missed.
+  // Unanswered for 45s (shortened here): the ring stops, but the
+  // prompt stays up with a live Join — no auto-decline, no Missed
+  // yet. The member can still join late; Decline is their choice.
   ctx.KSRI_INCOMING_RING_TIMEOUT_MS = 60;
   ctx._incomingGroupCb([incGroupDoc('gcall_12', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
   await sleep(10);
   check('timeout test incoming group rings', ctx.ringtoneKind === 'incoming');
   await sleep(150);
   check('unanswered incoming group stops ringing', ctx.ringtoneKind === null);
-  check('unanswered incoming group dismissed', els['call-screen']._cls.has('hidden'));
-  check('unanswered incoming group marked declined', calls.some((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_12' && c[2] === 'u2' && c[3] === 'declined'));
-  check('unanswered incoming group logged as missed', ctx.state.calls[0].dir === 'missed');
+  check('unanswered incoming group prompt stays up', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming group voice call') !== -1);
+  check('unanswered incoming group is not auto-declined', !calls.some((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_12' && c[2] === 'u2' && c[3] === 'declined'));
+  // ... and joining late still works from the same prompt.
+  ctx.acceptGroupCall();
+  await sleep(20);
+  check('unanswered incoming group can still be joined late', ctx.realGroupCall !== null && ctx.realGroupCall.groupCallId === 'gcall_12');
+  ctx._groupCallCb({ status: 'ended', hostUid: 'u1', groupChatId: 'g1', groupName: 'Test Group', type: 'voice', participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'joined', u3: 'ringing' } });
+  await sleep(10);
+  check('late-joined call ends cleanly on host end', ctx.realGroupCall === null);
   delete ctx.KSRI_INCOMING_RING_TIMEOUT_MS;
 
   // A local group (no real members) keeps the simulated call.

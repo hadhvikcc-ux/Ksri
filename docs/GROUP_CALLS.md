@@ -37,18 +37,27 @@ candidate subcollection, no glare — only the larger uid ever offers.
    choice), the header 📞/🎥 buttons, or the Calls tab (real groups are
    listed with a 👥 button). The host's app gets mic/camera first, then
    creates the `groupCalls` doc (status `ringing`, host `joined`,
-   everyone else `ringing`) and rings back for up to 45s.
+   everyone else `ringing`) and rings back for up to 45s. The sound
+   stops after 45s, but the call stays open until the host taps End:
+   one member joining is enough, and anyone can join late — there is
+   no "no answer" end for group calls.
 2. **Join** — every other member gets an incoming group-call prompt via
    `listenForIncomingGroupCalls` (same pattern as the 1:1 listener).
    **Join** marks them `joined` and they enter the mesh; **Decline**
    marks them `declined` and the call carries on without them.
-   Unanswered for 45s, the prompt dismisses itself and marks declined.
+   The prompt stays up until the host ends the call or the member
+   taps Decline — there is no 45s auto-decline. After 45s only the
+   ringtone stops; Join stays live. One member joining is enough:
+   the call never waits for everyone.
    If the host hangs up first, the prompt dismisses and logs Missed.
 3. **Mesh** — one peer connection per pair, so everyone hears/sees
    everyone. **Offerer rule:** for a pair, the member with the
    lexicographically larger uid creates the offer, once both members
    are `joined`; the other side answers any offer addressed to it.
-   Each pair gets exactly one offer, no race.
+   The non-offerer creates its peer connection as soon as the other
+   member is `joined` (before the offer arrives), so a joined member
+   always has a peer — and a media timeout — even while the pair is
+   being set up. Each pair gets exactly one offer, no race.
 4. **Media** — same ICE config as 1:1 (Google STUN + free OpenRelay
    TURN relay), but a **30s media-connect timeout per peer**
    (overridable via `window.KSRI_GROUP_MEDIA_TIMEOUT_MS`) — a group
@@ -78,8 +87,9 @@ A tile per participant on the `#call-screen` overlay: remote video
 tiles for video calls, avatar + name for voice calls, local preview,
 mute / video-off / End controls, and a "N of M in the call" count.
 Tiles show who is ringing, who declined, who is connecting, and who
-couldn't connect. Re-rendering re-attaches every live remote stream
-with an explicit play.
+couldn't connect. A joined member whose pair is not set up yet shows
+Connecting… — never a blank tile. Re-rendering re-attaches every live
+remote stream with an explicit play.
 
 ## Firestore rules
 

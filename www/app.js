@@ -582,7 +582,7 @@ var realGroupCall = null; /* active real group call: { groupCallId,
 var incomingGroupCallUnsub = null;
 var incomingGroupCallShown = null; /* groupCallId of the incoming prompt */
 var incomingGroupCallDoc = null; /* the ringing doc, for the group name */
-var incomingGroupRingTimeout = null; /* 45s unanswered-group-call timer */
+var incomingGroupRingTimeout = null; /* 45s incoming-group-call ringtone-silence timer */
 
 /* ---------- persistence helpers ---------- */
 function getChat(id) { return state.chats.find(function (c) { return c.id === id; }); }
@@ -6524,21 +6524,17 @@ function startRealGroupCall(chat, type) {
   });
 }
 
-/* The host rings for up to 45s (same as the 1:1 ring timer): if nobody
-   joins, the call ends with "No answer" instead of ringing forever.
-   The timer clears the moment the first member joins. */
+/* The host rings back for up to 45s (same budget as the 1:1 ring
+   timer) — then only the sound stops. The call itself stays open
+   until the host taps End: one member joining is enough, and anyone
+   can join late, so there is no "no answer" end for group calls any
+   more. The timer is cleared when the call ends. */
 function startGroupCallRingTimeout() {
   clearGroupCallRingTimeout();
   var call = realGroupCall; if (!call) return;
   call.ringTimeout = setTimeout(function () {
     if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
-    var othersJoined = call.participants.some(function (u) {
-      return u !== myUid() && realGroupCall.members[u] === 'joined';
-    });
-    if (othersJoined) return;
-    if (window.KsriFirebase) window.KsriFirebase.endGroupCall(call.groupCallId).catch(function () { /* best effort */ });
-    endGroupCallLocal('no-answer');
-    toast('No answer. Nobody joined the group call.');
+    stopRingtone();
   }, ringTimeoutMs());
 }
 function clearGroupCallRingTimeout() {
@@ -6562,8 +6558,10 @@ function attachGroupCallListeners() {
         if (data.members[uid] !== prev) changed = true;
         if (data.members[uid] === 'left' && prev !== 'left') closeGroupPeer(uid);
       });
-      var anyoneJoined = call.participants.some(function (u) { return u !== myUid() && realGroupCall.members[u] === 'joined'; });
-      if (anyoneJoined) clearGroupCallRingTimeout();
+      /* The 45s ringback-silence timer is NOT cleared when someone
+         joins: if their media never connects, the ringback would
+         otherwise play forever. It fires once at 45s and only
+         silences the ringtone; the call stays open. */
       /* Always (re)check for pairs: a joiner who already marked
          themselves 'joined' locally gets a first snapshot identical
          to local state — no "change", but the offer still has to be
@@ -6592,7 +6590,17 @@ function maybeCreateGroupPairs() {
     if (call.members[peerUid] !== 'joined') return;
     if (call.peers[peerUid]) return;
     if (call.pairDocs[groupPairId(me, peerUid)]) return;
-    if (groupOffererFor(me, peerUid) !== me) return;
+    if (groupOffererFor(me, peerUid) !== me) {
+      /* Not the offerer: the pair doc comes from the other side.
+         Create the peer now anyway, so the tile shows "Connecting…"
+         (never a blank tile) and the group media timeout is armed —
+         if the offer never arrives, the peer fails after the group
+         budget and the tile honestly says "Couldn't connect".
+         When the offer does arrive, handleGroupPairDoc answers on
+         this same peer. */
+      ensureGroupPeer(peerUid);
+      return;
+    }
     var peer = ensureGroupPeer(peerUid);
     if (!peer) return;
     peer.pc.createOffer().then(function (offer) {
@@ -6873,7 +6881,11 @@ function groupTileHtml(uid, name, isVideo, memberState, isLocal) {
   if (memberState === 'ringing') stateText = 'Ringing…';
   else if (memberState === 'declined') stateText = 'Declined';
   else if (memberState === 'joined' && peer && peer.failed) stateText = 'Couldn\'t connect';
-  else if (memberState === 'joined' && peer && !peer.connected) stateText = 'Connecting…';
+  /* A joined member whose pair is not set up yet has no peer object
+     — that used to render a blank tile with no status at all. It is
+     still connecting: say so. (The local tile is exempt: your own
+     preview never carries a status line.) */
+  else if (memberState === 'joined' && !isLocal && (!peer || !peer.connected)) stateText = 'Connecting…';
   var media = '';
   if (isVideo && memberState === 'joined') {
     media = isLocal
@@ -7091,11 +7103,14 @@ function showIncomingGroupCall(doc) {
   /* Backgrounded: the tray notification is the only thing that
      reaches the user — the prompt is behind the other app. */
   if (isAppHidden()) notifyIncomingCall(doc._id, doc.groupName || 'Group', 'Incoming group ' + (doc.type === 'video' ? 'video' : 'voice') + ' call from ' + groupPeerName(doc.hostUid));
-  /* Unanswered for 45s: stop ringing, mark declined (so the host
-     sees it) and log it as Missed instead of ringing forever. */
+  /* The prompt stays up until the host ends the call or the member
+     taps Decline — one member joining late is enough, so there is
+     no 45s auto-decline any more. After 45s only the audible
+     ringtone stops (it must not blare forever); the Join button
+     stays live and working. */
   if (incomingGroupRingTimeout) clearTimeout(incomingGroupRingTimeout);
   incomingGroupRingTimeout = setTimeout(function () {
-    if (incomingGroupCallShown === doc._id) declineGroupCall(true);
+    if (incomingGroupCallShown === doc._id) stopRingtone();
   }, incomingRingTimeoutMs());
   /* The host's name loads async — update the prompt when it lands. */
   if (window.KsriFirebase) {

@@ -2682,6 +2682,37 @@ test('real group calls: joining confirms the joined write', () => {
   assert.ok(declineFn.includes('/* best effort */'), 'decline keeps its best-effort write');
 });
 
+test('real group calls: one member joining is enough (no 45s gates)', () => {
+  const ctx = loadAppVm();
+  // Host: the 45s ring timer only silences the ringback now — it
+  // never ends the call or the Firestore doc, so anyone can join
+  // late while the host is still in it.
+  const hostRingFn = appJs.slice(appJs.indexOf('function startGroupCallRingTimeout('), appJs.indexOf('function clearGroupCallRingTimeout('));
+  assert.ok(!hostRingFn.includes('No answer. Nobody joined'), 'host must not end the call for no answer');
+  assert.ok(!hostRingFn.includes('endGroupCall('), 'host ring timer must not end the Firestore doc');
+  assert.ok(hostRingFn.includes('stopRingtone()'), 'host ring timer silences the ringback');
+  // Joiner: the incoming prompt never auto-declines — after 45s only
+  // the ringtone stops, the Join button stays live.
+  const promptFn = appJs.slice(appJs.indexOf('function showIncomingGroupCall('), appJs.indexOf('function declineGroupCall('));
+  assert.ok(!promptFn.includes('declineGroupCall(true)'), 'incoming prompt must not auto-decline');
+  assert.ok(promptFn.includes('stopRingtone()'), 'incoming prompt silences the ringtone after 45s');
+  // A joined member always shows a real status: with no peer yet
+  // (pair still being set up) the tile says Connecting…, never blank.
+  ctx.realGroupCall = { peers: {} };
+  const noPeer = ctx.groupTileHtml('u3', 'Friend', true, 'joined', false);
+  assert.ok(noPeer.includes('Connecting…'), 'joined member with no peer shows Connecting');
+  // The local preview tile never carries a status line.
+  const local = ctx.groupTileHtml('me', 'You', true, 'joined', true);
+  assert.ok(!local.includes('Connecting…'), 'local tile stays status-free');
+  // A failed peer still says so plainly.
+  ctx.realGroupCall = { peers: { u3: { failed: true, connected: false } } };
+  assert.ok(ctx.groupTileHtml('u3', 'Friend', true, 'joined', false).includes('Couldn'), 'failed peer says Couldn\'t connect');
+  // The non-offerer arms the pair wait: maybeCreateGroupPairs
+  // creates the peer even when the other side owes the offer.
+  const pairsFn = appJs.slice(appJs.indexOf('function maybeCreateGroupPairs('), appJs.indexOf('/* One peer connection per pair (mesh)'));
+  assert.ok(pairsFn.includes('Not the offerer'), 'non-offerer still creates the peer while the pair is set up');
+});
+
 test('real group calls: source, rules, styles and docs', () => {
   const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
