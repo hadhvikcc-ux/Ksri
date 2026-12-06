@@ -1,12 +1,12 @@
 package com.hadhvik.ksri.whisper
 
 import android.util.Base64
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
-import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -69,7 +69,7 @@ class KsriWhisperPlugin : Plugin() {
 
     @PluginMethod
     fun loadModel(call: PluginCall) {
-        val files = call.getArray("files", JSONArray())
+        val files = call.getArray("files", JSArray())
         if (files == null || files.length() == 0) {
             call.reject("loadModel needs a files array.")
             return

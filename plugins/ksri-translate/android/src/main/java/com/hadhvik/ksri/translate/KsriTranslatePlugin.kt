@@ -11,6 +11,7 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import org.json.JSONObject
 import java.io.File
+import java.nio.LongBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.min
@@ -272,8 +273,8 @@ class KsriTranslatePlugin : Plugin() {
 
         var hidden: Array<Array<FloatArray>>
         val encoderInputs: Map<String, OnnxTensor> = mapOf(
-            "input_ids" to OnnxTensor.createTensor(envLocal, encoderIds, longArrayOf(1, n.toLong())),
-            "attention_mask" to OnnxTensor.createTensor(envLocal, encoderMask, longArrayOf(1, n.toLong()))
+            "input_ids" to OnnxTensor.createTensor(envLocal, LongBuffer.wrap(encoderIds), longArrayOf(1, n.toLong())),
+            "attention_mask" to OnnxTensor.createTensor(envLocal, LongBuffer.wrap(encoderMask), longArrayOf(1, n.toLong()))
         )
         try {
             val encOut = enc.run(encoderInputs)
@@ -294,10 +295,10 @@ class KsriTranslatePlugin : Plugin() {
             val decIds = LongArray(t) { generated[it].toLong() }
             val decMask = LongArray(t) { 1L }
             val decoderInputs: Map<String, OnnxTensor> = mapOf(
-                "input_ids" to OnnxTensor.createTensor(ortEnv, decIds, longArrayOf(1, t.toLong())),
-                "attention_mask" to OnnxTensor.createTensor(ortEnv, decMask, longArrayOf(1, t.toLong())),
+                "input_ids" to OnnxTensor.createTensor(ortEnv, LongBuffer.wrap(decIds), longArrayOf(1, t.toLong())),
+                "attention_mask" to OnnxTensor.createTensor(ortEnv, LongBuffer.wrap(decMask), longArrayOf(1, t.toLong())),
                 "encoder_hidden_states" to OnnxTensor.createTensor(ortEnv, hidden),
-                "encoder_attention_mask" to OnnxTensor.createTensor(ortEnv, encoderMask, longArrayOf(1, n.toLong()))
+                "encoder_attention_mask" to OnnxTensor.createTensor(ortEnv, LongBuffer.wrap(encoderMask), longArrayOf(1, n.toLong()))
             )
             val next: Int
             try {
@@ -338,11 +339,11 @@ class KsriTranslatePlugin : Plugin() {
         var fallback: Array<Array<FloatArray>>? = null
         for (entry in results) {
             val arr = asFloat3D(entry.value) ?: continue
-            if (entry.key == preferName) return argmax(arr[seqLen - 1])
+            if (entry.key == preferName) return argmax(arr[0][seqLen - 1])
             if (fallback == null) fallback = arr
         }
         val logits = fallback ?: throw IllegalStateException("decoder returned no logits")
-        return argmax(logits[seqLen - 1])
+        return argmax(logits[0][seqLen - 1])
     }
 
     /** Structural check: is this ORT value a float [1, seq, hidden]

@@ -26,6 +26,7 @@ import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
@@ -373,7 +374,10 @@ class KsriVideoExportPlugin : Plugin() {
         // transition degrades to a hard cut — see README.md.
         if (videoEffects.isNotEmpty()) {
             builder.setEffects(
-                androidx.media3.common.Effects(emptyList(), videoEffects)
+                // Effects lives in androidx.media3.transformer in
+                // 1.11.1, not androidx.media3.common — the common
+                // package has no Effects class.
+                Effects(emptyList(), videoEffects)
             )
         }
         return builder.build()
