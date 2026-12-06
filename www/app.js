@@ -7120,24 +7120,60 @@ function acceptGroupCall() {
   dismissIncomingGroupCall();
   joinGroupCall(doc);
 }
+/* Delay between 'joined'-write retries when joining a group call:
+   the first attempt usually lands at once; a short wait covers a
+   blip without leaving the joiner hanging. */
+function joinRetryMs() {
+  return (typeof window !== 'undefined' && window.KSRI_JOIN_RETRY_MS) || 2000;
+}
+/* Write one group-call member state, retrying a few times. The write
+   is what tells the host (and the other members) we are in — it used
+   to be fire-and-forget with the failure swallowed, so a failed write
+   left the joiner on a dead call screen and the host staring at
+   "Ringing…" with nobody told why. Resolves on the first success,
+   rejects with the last error after the final attempt. */
+function writeGroupMemberWithRetry(groupCallId, uid, state, triesLeft) {
+  var tries = (typeof triesLeft === 'number') ? triesLeft : 3;
+  var attempt;
+  try {
+    attempt = window.KsriFirebase.updateGroupCallMember(groupCallId, uid, state);
+  } catch (e) {
+    attempt = Promise.reject(e);
+  }
+  return Promise.resolve(attempt).catch(function (err) {
+    if (tries <= 1) throw err;
+    return new Promise(function (resolve) { setTimeout(resolve, joinRetryMs()); }).then(function () {
+      return writeGroupMemberWithRetry(groupCallId, uid, state, tries - 1);
+    });
+  });
+}
 function joinGroupCall(doc) {
   if (!doc) return;
   if (realGroupCall || realCall) { toast('You are already in a call.'); return; }
   if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
   var me = myUid(); if (!me) return;
   requestMedia(doc.type === 'video' ? 'both' : 'audio').then(function (stream) {
-    realGroupCall = {
-      groupCallId: doc._id, chatId: doc.groupChatId || null, groupName: doc.groupName || 'Group',
-      type: doc.type || 'voice', participants: doc.participants || [me],
-      members: doc.members || {}, peers: {}, localStream: stream, unsubs: [],
-      role: 'member', connected: false, ended: false, remoteEnded: false,
-      ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
-    };
-    realGroupCall.members[me] = 'joined';
-    window.KsriFirebase.updateGroupCallMember(doc._id, me, 'joined').catch(function () { /* best effort */ });
-    resolveGroupPeerNames(realGroupCall.participants);
-    showGroupCallScreen();
-    attachGroupCallListeners();
+    /* Confirm the 'joined' write before opening the screen: the
+       screen alone proves nothing — only the write tells the host
+       we are in. On failure, stop the media we just acquired and
+       say so plainly instead of joining a call that is not a call. */
+    toast('Joining the call…');
+    return writeGroupMemberWithRetry(doc._id, me, 'joined').then(function () {
+      realGroupCall = {
+        groupCallId: doc._id, chatId: doc.groupChatId || null, groupName: doc.groupName || 'Group',
+        type: doc.type || 'voice', participants: doc.participants || [me],
+        members: doc.members || {}, peers: {}, localStream: stream, unsubs: [],
+        role: 'member', connected: false, ended: false, remoteEnded: false,
+        ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
+      };
+      realGroupCall.members[me] = 'joined';
+      resolveGroupPeerNames(realGroupCall.participants);
+      showGroupCallScreen();
+      attachGroupCallListeners();
+    }, function (err) {
+      stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { /* ignore */ } });
+      toastError('Could not join the call: ' + plainError(err));
+    });
   }).catch(function (err) {
     showMediaDenied(doc.type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
   });

@@ -184,7 +184,7 @@ ctx.KsriFirebase = {
   listenToLiveLocations: (chatId, cb) => { ctx._liveLocCb = cb; return () => {}; },
   // ---- Real group calls (mesh WebRTC signalling) ----
   createGroupCall: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length]); return Promise.resolve('gcall_1'); },
-  updateGroupCallMember: (groupCallId, uid, state) => { calls.push(['updateGroupCallMember', groupCallId, uid, state]); return Promise.resolve(); },
+  updateGroupCallMember: (groupCallId, uid, state) => { calls.push(['updateGroupCallMember', groupCallId, uid, state]); if (ctx._groupMemberFailures && ctx._groupMemberFailures > 0) { ctx._groupMemberFailures--; return Promise.reject(new Error('Missing or insufficient permissions')); } return Promise.resolve(); },
   endGroupCall: (groupCallId) => { calls.push(['endGroupCall', groupCallId]); return Promise.resolve(); },
   listenToGroupCall: (groupCallId, cb) => { ctx._groupCallCb = cb; return () => {}; },
   listenForIncomingGroupCalls: (cb) => { ctx._incomingGroupCb = cb; return () => {}; },
@@ -1817,6 +1817,49 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(10);
   check('host ending ends the call for a member too', ctx.realGroupCall === null);
   check('member call screen hidden after host end', els['call-screen']._cls.has('hidden'));
+  // Joining confirms the 'joined' write: a failed write retries, and
+  // a write that never lands says so plainly instead of opening a
+  // dead call screen (the 2026-12-06 Family retest: the screen
+  // opened but the host kept seeing "Ringing…").
+  ctx.KSRI_JOIN_RETRY_MS = 5;
+  // First try lands at once: exactly one write, screen opens.
+  ctx._incomingGroupCb([incGroupDoc('gcall_13', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
+  await sleep(10);
+  ctx.acceptGroupCall();
+  await sleep(20);
+  check('first-try join writes joined exactly once', calls.filter((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_13' && c[3] === 'joined').length === 1);
+  check('first-try join opens the call screen', ctx.realGroupCall !== null && ctx.realGroupCall.groupCallId === 'gcall_13');
+  ctx._groupCallCb({ status: 'ended', hostUid: 'u1', groupChatId: 'g1', groupName: 'Test Group', type: 'voice', participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'joined', u3: 'ringing' } });
+  await sleep(10);
+  check('first-try join ends cleanly on host end', ctx.realGroupCall === null);
+  // Two failed writes, then success: the join still lands.
+  ctx._groupMemberFailures = 2;
+  ctx._incomingGroupCb([incGroupDoc('gcall_14', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
+  await sleep(10);
+  ctx.acceptGroupCall();
+  await sleep(100);
+  check('join retries a failed write and still joins', ctx.realGroupCall !== null && ctx.realGroupCall.groupCallId === 'gcall_14');
+  check('retried join wrote joined three times', calls.filter((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_14' && c[3] === 'joined').length === 3);
+  check('retried join shows the group call screen', !els['call-screen']._cls.has('hidden'));
+  ctx._groupCallCb({ status: 'ended', hostUid: 'u1', groupChatId: 'g1', groupName: 'Test Group', type: 'voice', participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'joined', u3: 'ringing' } });
+  await sleep(10);
+  check('retried join ends cleanly on host end', ctx.realGroupCall === null);
+  // Every attempt fails: plain error, no call screen, media stopped.
+  fakeTrack.stopped = false;
+  fakeTrack.stop = function () { fakeTrack.stopped = true; };
+  ctx._groupMemberFailures = 10;
+  ctx._incomingGroupCb([incGroupDoc('gcall_15', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
+  await sleep(10);
+  ctx.acceptGroupCall();
+  await sleep(100);
+  check('join that never lands shows the real error', (els['toast'].textContent || '').indexOf('Could not join the call:') !== -1);
+  check('failed join error is plain, not a Firebase code', (els['toast'].textContent || '').indexOf('You do not have access to that chat yet.') !== -1);
+  check('failed join opens no call screen', ctx.realGroupCall === null && els['call-screen']._cls.has('hidden'));
+  check('failed join stops the media tracks', fakeTrack.stopped === true);
+  check('failed join tried the write three times', calls.filter((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_15' && c[3] === 'joined').length === 3);
+  fakeTrack.stop = function () {};
+  delete ctx._groupMemberFailures;
+  delete ctx.KSRI_JOIN_RETRY_MS;
   // Decline: prompt, decline signals Firestore, ring stops, missed.
   ctx._incomingGroupCb([incGroupDoc('gcall_10', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
   await sleep(10);

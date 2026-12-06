@@ -2662,6 +2662,26 @@ test('real group calls: retry, timeouts and honest count', () => {
   assert.ok(docs.includes('30s media-connect timeout'), 'docs should state the group timeout');
 });
 
+test('real group calls: joining confirms the joined write', () => {
+  const ctx = loadAppVm();
+  // The 'joined' write used to be fire-and-forget with the failure
+  // swallowed: the joiner got a call screen, the host kept seeing
+  // "Ringing…", and nobody was told why (Family retest 2026-12-06).
+  assert.equal(ctx.joinRetryMs(), 2000);
+  ctx.window.KSRI_JOIN_RETRY_MS = 250;
+  assert.equal(ctx.joinRetryMs(), 250);
+  delete ctx.window.KSRI_JOIN_RETRY_MS;
+  assert.match(appJs, /function writeGroupMemberWithRetry\(groupCallId, uid, state, triesLeft\)/);
+  const joinFn = appJs.slice(appJs.indexOf('function joinGroupCall('), appJs.indexOf('function simulateIncomingCall('));
+  assert.ok(joinFn.includes('writeGroupMemberWithRetry'), 'join should confirm the joined write');
+  assert.ok(joinFn.includes('Could not join the call:'), 'a failed join should say so plainly');
+  assert.ok(!joinFn.includes('/* best effort */'), 'join must not swallow the member-write failure');
+  // The decline path legitimately stays best-effort — the pin is
+  // narrow to the join.
+  const declineFn = appJs.slice(appJs.indexOf('function declineGroupCall('), appJs.indexOf('function acceptGroupCall('));
+  assert.ok(declineFn.includes('/* best effort */'), 'decline keeps its best-effort write');
+});
+
 test('real group calls: source, rules, styles and docs', () => {
   const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
