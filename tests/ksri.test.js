@@ -2741,25 +2741,34 @@ test('real group calls: source, rules, styles and docs', () => {
   assert.ok(indexHtml.includes('startChatGroupCallPrompt'), 'index.html should have the header group-call button');
 });
 
-test('real group calls: pairs rules read the pair doc directly, never get() it', () => {
+test('real group calls: pairs rule and query match on parties', () => {
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
-  // The pairs read/update rule must authorise from the pair doc
-  // itself (resource.data), like the 1:1 inCall() helper. A list
-  // query on the pairs subcollection cannot be evaluated against
-  // a rule that get()s the pair document itself — that document
-  // varies per result row — so the old get()-based inPair()
-  // silently denied every pairs listen: offers were written,
-  // answers never seen, 10 pairs and 0 answers across 4 calls.
+  // The rule and the listener query must MATCH: the pair doc carries
+  // a `parties` list [from, to], the rule authorises with
+  // `uid in resource.data.parties`, and the listener queries
+  // where('parties','array-contains', me) — the same shape as the
+  // working groupCalls invites query. A bare collection listen
+  // against an OR rule on from/to is rejected by Firestore even when
+  // the only pair in the collection is the user's own, so the earlier
+  // resource.data from/to rule fixed the read but left the bare query:
+  // offers were written, answers never seen, and no group video ever
+  // connected (11 pairs, 0 answers, Dec 2026).
   const pairsStart = rules.indexOf('match /pairs/{pairId} {');
   assert.ok(pairsStart !== -1, 'pairs block should exist');
   const inPairStart = rules.indexOf('function inPair() {', pairsStart);
   assert.ok(inPairStart !== -1, 'inPair helper should exist');
   const inPairFn = rules.slice(inPairStart, rules.indexOf('}', inPairStart));
-  assert.ok(inPairFn.includes('resource.data.from'), 'inPair must read resource.data.from');
-  assert.ok(inPairFn.includes('resource.data.to'), 'inPair must read resource.data.to');
+  assert.ok(inPairFn.includes('request.auth.uid in resource.data.parties'), 'inPair must authorise from resource.data.parties');
   assert.ok(!inPairFn.includes('get('), 'inPair must not get() any document');
+  assert.ok(!inPairFn.includes('resource.data.from'), 'inPair must not use the from/to OR — a bare query cannot prove it');
   assert.match(rules, /allow read: if inPair\(\);/);
   assert.match(rules, /allow update: if inPair\(\)/);
+  // Create pins parties to exactly [from, to]; update keeps it immutable.
+  assert.match(rules, /request\.resource\.data\.parties is list/);
+  assert.match(rules, /request\.resource\.data\.parties\.size\(\) == 2/);
+  assert.match(rules, /request\.resource\.data\.from in request\.resource\.data\.parties/);
+  assert.match(rules, /request\.resource\.data\.to in request\.resource\.data\.parties/);
+  assert.match(rules, /request\.resource\.data\.parties == resource\.data\.parties/);
   // The candidates below a pair still use a parent-get helper: the
   // parent pair doc is fixed by the query path, so a get() on it
   // IS evaluable (same shape as the 1:1 inParentCall() helper).
@@ -2768,6 +2777,10 @@ test('real group calls: pairs rules read the pair doc directly, never get() it',
   assert.ok(inParentPairStart !== -1, 'inParentPair helper should exist');
   const inParentPairFn = rules.slice(inParentPairStart, rules.indexOf('}', inParentPairStart));
   assert.ok(inParentPairFn.includes('pairs/$(pairId)'), 'inParentPair must get() the parent pair doc');
+  // firebase.js: the pair doc carries parties, and the listener
+  // queries it with array-contains instead of a bare listen.
+  assert.match(firebaseJs, /parties: \[fromUid, toUid\]/);
+  assert.match(firebaseJs, /where\('parties', 'array-contains', F\.user\.uid\)/);
   // The app surfaces a pairs-listener error instead of swallowing it.
   assert.match(appJs, /function \(pairs, err\)/);
   assert.match(appJs, /Group call setup failed: ' \+ plainError\(err\)/);
@@ -3931,12 +3944,15 @@ test('real status sync: Firestore API, rules, visibility, expiry', () => {
   // No Storage anywhere in the status path (blocked on the free plan).
   assert.doesNotMatch(firebaseJs, /postStatus[\s\S]*?uploadBytes/);
   // Rules live right after the `calls` block: only the owner writes,
-  // reads follow the owner's visibility, expired docs never read,
-  // and statuses are immutable (delete to remove).
+  // reads follow the owner's visibility, and statuses are immutable
+  // (delete to remove). Expiry is enforced client-side (the app
+  // callback drops expired docs, pruneStatuses drops them from
+  // state) — the read rule must not check it, because a time
+  // comparison is a range filter and a range filter plus any other
+  // filter would need a composite index.
   assert.ok(rules.indexOf('match /statuses/{statusId}') > rules.indexOf('match /calls/{callId}'), 'statuses block should follow the calls block');
   assert.match(rules, /match \/statuses\/\{statusId\}/);
   assert.match(rules, /statusVisibility/);
-  assert.match(rules, /resource\.data\.expiresAt > request\.time/);
   // Visibility is denormalised onto the doc at write time: the
   // read rule may only use resource.data — a list query cannot be
   // evaluated against a rule that get()s the owner's profile or
@@ -3948,6 +3964,20 @@ test('real status sync: Firestore API, rules, visibility, expiry', () => {
   const statusesStart = rules.indexOf('match /statuses/{statusId}');
   const statusesBlock = rules.slice(statusesStart, rules.indexOf('match /transfers/{transferId}', statusesStart));
   assert.doesNotMatch(statusesBlock, /get\(\/databases\//, 'statuses rules must not get() any document');
+  // The read rule carries no expiry check: the listener runs one
+  // query per rule branch, each with filters that prove its branch.
+  const statusesReadStart = statusesBlock.indexOf('allow read: if signedIn()');
+  const statusesReadRule = statusesBlock.slice(statusesReadStart, statusesBlock.indexOf('allow create:', statusesReadStart));
+  assert.ok(!statusesReadRule.includes('expiresAt'), 'statuses read rule must not check expiry — the app enforces it client-side');
+  // The listener runs branch-matching queries: own (userId == me),
+  // Everyone (userId in + visibility == Everyone), My contacts
+  // (userId in + visibility == My contacts + visibleTo
+  // array-contains me). All equality filters only, so no composite
+  // index is needed.
+  assert.match(firebaseJs, /where\('userId', '==', me\)/);
+  assert.match(firebaseJs, /where\('visibility', '==', 'Everyone'\)/);
+  assert.match(firebaseJs, /where\('visibility', '==', 'My contacts'\)/);
+  assert.match(firebaseJs, /where\('visibleTo', 'array-contains', me\)/);
   // postStatus writes the denormalised fields (sanitised: an
   // unknown visibility falls back to Everyone).
   assert.match(firebaseJs, /visibility: visibility,/);

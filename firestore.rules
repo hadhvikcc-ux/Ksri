@@ -103,13 +103,13 @@ service cloud.firestore {
     }
 
     // Real statuses (one doc per status, 24h life). A status can
-    // only be read while it has not expired, and only as its
-    // visibility allows: Everyone (or unset, for older profiles),
-    // My contacts (a real 1:1 DM with the owner), or Nobody (owner
-    // only). Only the owner can create or delete their statuses;
-    // statuses are immutable (update is never allowed). The inline
-    // photo is capped at ~300 KB of data-URL text (a 200 KB photo
-    // after base64), matching the client-side compressor budget.
+    // only be read as its visibility allows: Everyone (or unset,
+    // for older profiles), My contacts (a real 1:1 DM with the
+    // owner), or Nobody (owner only). Only the owner can create or
+    // delete their statuses; statuses are immutable (update is
+    // never allowed). The inline photo is capped at ~300 KB of
+    // data-URL text (a 200 KB photo after base64), matching the
+    // client-side compressor budget.
     //
     // Visibility is DENORMALISED onto the doc at write time
     // (visibility + visibleTo, see postStatus): the read rule may
@@ -124,11 +124,24 @@ service cloud.firestore {
     // and one removed stays able to see them until they expire
     // (24h). Docs written before this change have no visibility
     // field and are owner-only.
+    //
+    // The listener runs one query per rule branch (own / Everyone /
+    // My contacts), each carrying filters that prove its branch —
+    // a single where('userId','in', …) query proved no branch and
+    // was rejected, so other people's statuses never synced. The
+    // rule deliberately does NOT check expiry: a time comparison
+    // is a range filter, and a range filter plus any other filter
+    // would need a composite index. Expiry is enforced client-side
+    // instead (the app callback drops expired docs, pruneStatuses
+    // drops them from state), so expired statuses never surface in
+    // the app — but note they are technically still readable by a
+    // raw API read from someone this rule otherwise allows, until
+    // the 24h life ends and the app prunes them. The create rule
+    // still caps expiresAt at 25h.
     match /statuses/{statusId} {
       allow read: if signedIn()
         && (request.auth.uid == resource.data.userId
-          || (resource.data.expiresAt > request.time
-            && 'visibility' in resource.data
+          || ('visibility' in resource.data
             && (resource.data.visibility == 'Everyone'
               || (resource.data.visibility == 'My contacts'
                 && request.auth.uid in resource.data.get('visibleTo', [])))));
@@ -246,25 +259,35 @@ service cloud.firestore {
 
       // Per-pair signalling: only the two parties of that pair can
       // read it; the offerer (from) creates it, the other side
-      // answers it. from/to are immutable.
+      // answers it. from/to/parties are immutable.
       match /pairs/{pairId} {
         function inParentGroupCall() {
           return signedIn() && request.auth.uid in
             get(/databases/$(database)/documents/groupCalls/$(groupCallId)).data.participants;
         }
-        // The two parties, read straight off the pair doc itself
-        // (resource.data) — the same shape as the 1:1 inCall()
-        // helper. A list query on this subcollection (what the app's
-        // pairs listener runs) cannot be evaluated against a rule
-        // that get()s the pair document itself, because that
-        // document varies per result row: the old get()-based
-        // inPair() silently denied every pairs listen, so offers
-        // were written and answers never seen, and no group video
-        // ever connected (10 pairs, 0 answers, Dec 2026).
+        // The two parties, read off the pair doc's `parties` list
+        // ([from, to], written by createGroupPair). The rule and the
+        // query must MATCH: the app's pairs listener runs
+        // where('parties','array-contains', me), which proves
+        // `uid in resource.data.parties` for every returned document
+        // — the same shape as the working groupCalls invites query
+        // (rule `uid in participants` + array-contains query).
+        //
+        // The earlier fixes were necessary but not sufficient:
+        // get()-based inPair() broke the query, and the
+        // resource.data from/to version fixed the read but still
+        // left a bare collection listen against an OR rule
+        // (uid == from || uid == to). Firestore rejects a list
+        // query it cannot prove only returns documents the user may
+        // read, and a bare query against an OR rule is rejected
+        // even when the only pair in the collection is the user's
+        // own — so offers were written, answers never seen, and no
+        // group video ever connected (11 pairs, 0 answers, Dec 2026;
+        // the newest call's pair, attempt 2, offer present, answer
+        // null, 48 candidates all from the offerer).
         function inPair() {
           return signedIn()
-            && (request.auth.uid == resource.data.from
-              || request.auth.uid == resource.data.to);
+            && request.auth.uid in resource.data.parties;
         }
         // For the candidates below only: the parent pair doc is
         // fixed by the query path, so a get() on it IS evaluable
@@ -277,10 +300,15 @@ service cloud.firestore {
         }
         allow read: if inPair();
         allow create: if inParentGroupCall()
-          && request.auth.uid == request.resource.data.from;
+          && request.auth.uid == request.resource.data.from
+          && request.resource.data.parties is list
+          && request.resource.data.parties.size() == 2
+          && request.resource.data.from in request.resource.data.parties
+          && request.resource.data.to in request.resource.data.parties;
         allow update: if inPair()
           && request.resource.data.from == resource.data.from
-          && request.resource.data.to == resource.data.to;
+          && request.resource.data.to == resource.data.to
+          && request.resource.data.parties == resource.data.parties;
         allow delete: if false;
 
         // ICE candidates for this pair: only the two parties, and

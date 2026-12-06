@@ -2002,10 +2002,13 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(20);
   check('retry call offers to u1 at attempt 1', pairOffers('pair_u1_u2').length === offersB0 + 1);
   // u3 offers to me: I answer, so its peer exists but never connects
-  // (its 500ms timeout never fires during these steps).
-  ctx._groupPairsCb([{ _id: 'pair_u2_u3', from: 'u3', to: 'u2', offer: { type: 'offer', sdp: 'fake-offer-3' }, answer: null, attempt: 1 }]);
+  // (its 500ms timeout never fires during these steps). The pair doc
+  // carries the `parties` list the new listener delivers (the rule
+  // and the query match on it); the answer must still flow.
+  ctx._groupPairsCb([{ _id: 'pair_u2_u3', from: 'u3', to: 'u2', parties: ['u3', 'u2'], offer: { type: 'offer', sdp: 'fake-offer-3' }, answer: null, attempt: 1 }]);
   await sleep(20);
   check('retry call answers u3 offer with attempt 1', calls.some((c) => c[0] === 'answerGroupPair' && c[2] === 'pair_u2_u3' && c[4] === 1));
+  check('pair doc carrying parties is answered (new listener shape)', calls.some((c) => c[0] === 'answerGroupPair' && c[1] === 'gcall_1' && c[2] === 'pair_u2_u3' && c[3] === 'answer'));
   const pcB1 = ctx.realGroupCall.peers['u1'].pc;
   // (b) ICE fails once: a fresh pc and a fresh offer at attempt 2.
   pcB1.connectionState = 'failed';

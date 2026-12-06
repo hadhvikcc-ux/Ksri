@@ -98,17 +98,27 @@ rules: only participants can read/update, only the host can create,
 `hostUid`/`groupChatId`/`participants` immutable; pair docs and
 candidates readable/creatable only by the two parties of that pair.
 
-The pairs read rule must check `resource.data.from`/`to`
-directly (like the 1:1 `inCall()` helper) — never `get()` the pair
-document itself. A list query on the pairs subcollection (what the
-app's pairs listener runs) cannot be evaluated against a rule that
-reads the varying pair doc, so the old `get()`-based rule silently
-denied every pairs listen: offers were written, answers never
-arrived, and no group video ever connected (10 pairs, 0 answers,
-Dec 2026). The candidates below a pair may still `get()` the
-parent pair doc — that doc is fixed by the query path. A pairs
-listener error is now toasted plainly
-("Group call setup failed: …") instead of failing silently.
+The pairs rule and the pairs query must MATCH: the pair doc carries
+a `parties` list `[from, to]` (written by `createGroupPair`), the
+rule authorises with `request.auth.uid in resource.data.parties`,
+and the listener queries `where('parties','array-contains', me)` —
+the same shape as the groupCalls invites query (rule `uid in
+participants` + array-contains query), which is what makes the
+listen provable. A bare collection listen against an OR rule on
+`from`/`to` is rejected by Firestore even when the only pair in the
+collection is the user's own: the earlier `resource.data` from/to
+rule fixed the read but left the bare query, so offers were still
+written, answers never arrived, and no group video ever connected
+(11 pairs, 0 answers, Dec 2026 — the newest call's pair, attempt 2,
+offer present, answer null, 48 candidates all from the offerer).
+The create rule pins `parties` to exactly `[from, to]` (size 2,
+contains both), and the update rule keeps `parties` immutable. The
+candidates below a pair may still `get()` the parent pair doc —
+that doc is fixed by the query path. A pairs listener error is
+toasted plainly ("Group call setup failed: …") instead of failing
+silently. Pair docs written before this change have no `parties`
+field and are unreadable under the new rule; they belong to ended
+calls, so nothing live is affected.
 
 **Publish required:** the rules must be published in the Firebase
 console (Build → Firestore Database → Rules → paste `firestore.rules`

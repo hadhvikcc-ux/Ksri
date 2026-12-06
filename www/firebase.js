@@ -903,8 +903,14 @@ window.KsriFirebase = (function () {
      statusVisibility, with visibleTo = the DM contacts as of
      posting) — the rules may only use resource.data, because a
      list query cannot be evaluated against a rule that get()s a
-     document which varies per row. canSeeStatus in app.js is the
-     client-side half of the same rule. */
+     document which varies per row. The listener runs one query
+     per rule branch (own / Everyone / My contacts), each carrying
+     filters that prove its branch — a single where('userId','in',
+     …) query proved no branch and other people's statuses never
+     synced. Expiry is enforced client-side (the app callback drops
+     expired docs, pruneStatuses drops them from state): a time
+     comparison is a range filter and would need a composite index.
+     canSeeStatus in app.js is the client-side half of the same rule. */
   var STATUS_TTL_MS = 24 * 60 * 60 * 1000;
   F.postStatus = function (text, dataUrl, opts) {
     if (!F._fns) return notInitialised();
@@ -933,23 +939,46 @@ window.KsriFirebase = (function () {
   };
   F.listenToStatuses = function (uids, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    if (!F.user) { cb([], new Error('Sign in first to see statuses.')); return function () {}; }
     var fs = F._fns.fs;
+    var me = F.user.uid;
     var list = (uids || []).filter(function (u, i, a) { return u && a.indexOf(u) === i; });
     if (!list.length) { cb([]); return function () {}; }
-    /* The `in` query accepts at most 30 values — chunk the uid list
-       and merge the chunk snapshots, so a long contact list still
-       syncs. */
+    /* Branch-matching queries (see the rules comment above the
+       statuses block): a list query is only allowed when its
+       filters prove the rule branch for every document it can
+       return, so one query per branch — the old single
+       where('userId','in', …) query proved no visibility branch
+       and other people's statuses never synced (posting worked;
+       sync did not). All three are equality filters only
+       (== / in / array-contains), so no composite index is needed:
+       Firestore merges the single-field indexes, the same shape
+       as the working groupCalls invites query. Expiry is enforced
+       client-side (the app callback drops expired docs and
+       pruneStatuses drops them from state): a time comparison is
+       a range filter, and a range filter plus any other filter
+       would need a composite index. Own statuses are one query;
+       the rest are chunked (the `in` query caps at 30 values) and
+       merged, so a long contact list still syncs. */
+    var others = list.filter(function (u) { return u !== me; });
     var chunks = [];
-    for (var i = 0; i < list.length; i += 30) chunks.push(list.slice(i, i + 30));
+    for (var i = 0; i < others.length; i += 30) chunks.push(others.slice(i, i + 30));
+    var queries = [fs.query(fs.collection(F._db, 'statuses'), fs.where('userId', '==', me))];
+    chunks.forEach(function (chunk) {
+      queries.push(fs.query(fs.collection(F._db, 'statuses'),
+        fs.where('userId', 'in', chunk), fs.where('visibility', '==', 'Everyone')));
+      queries.push(fs.query(fs.collection(F._db, 'statuses'),
+        fs.where('userId', 'in', chunk), fs.where('visibility', '==', 'My contacts'),
+        fs.where('visibleTo', 'array-contains', me)));
+    });
     var latest = {};
     var unsubs = [];
     function emit() {
       var all = [];
-      chunks.forEach(function (chunk, idx) { (latest[idx] || []).forEach(function (d) { all.push(d); }); });
+      queries.forEach(function (q, idx) { (latest[idx] || []).forEach(function (d) { all.push(d); }); });
       cb(all);
     }
-    chunks.forEach(function (chunk, idx) {
-      var q = fs.query(fs.collection(F._db, 'statuses'), fs.where('userId', 'in', chunk));
+    queries.forEach(function (q, idx) {
       var unsub = fs.onSnapshot(q, function (snap) {
         var docs = [];
         snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
@@ -979,14 +1008,21 @@ window.KsriFirebase = (function () {
                                      'declined'|'left' },
                                    createdAt, endedAt }
        groupCalls/{id}/pairs/{pairId}  pairId = 'pair_<a>_<b>' with the
-                                   two uids sorted; { from, to, offer,
+                                   two uids sorted; { from, to,
+                                   parties: [from, to], offer,
                                    answer, createdAt }
        groupCalls/{id}/pairs/{pairId}/candidates/{candId}
                                    { from, candidate, createdAt }
-     Offerer rule (app.js): for a pair, the member with the
-     lexicographically larger uid creates the offer, once both are
-     'joined'. The other side answers any offer addressed to it. That
-     gives each pair exactly one offer with no race. */
+     `parties` is the pair's two uids as a list: the pairs listener
+     queries where('parties','array-contains', me) and the rules
+     authorise from that list — a bare collection listen against an
+     OR rule on from/to is rejected by Firestore, so without the
+     filter no answerer ever sees an offer (11 pairs, 0 answers,
+     Dec 2026). The offerer rule (app.js) is unchanged: for a pair,
+     the member with the lexicographically larger uid creates the
+     offer, once both are 'joined'. The other side answers any offer
+     addressed to it. That gives each pair exactly one offer with
+     no race. */
   F.createGroupCall = function (opts) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
@@ -1047,9 +1083,15 @@ window.KsriFirebase = (function () {
        on a retry (see retryGroupPeer in app.js). The retry writes the
        new offer on the SAME pair doc and clears the old answer, so
        the answerer can tell a fresh offer from a duplicate delivery.
-       from/to stay immutable (see firestore.rules). */
+       from/to stay immutable (see firestore.rules). `parties` is the
+       pair's two uids as a list: the pairs listener queries
+       where('parties','array-contains', me), and the rules authorise
+       from that list — a bare collection listen plus an OR rule on
+       from/to is rejected by Firestore, so the filter is what makes
+       the listener work at all (see the rules comment). */
     return fs.setDoc(fs.doc(F._db, 'groupCalls', groupCallId, 'pairs', pairId), {
-      from: fromUid, to: toUid, offer: offer || null, answer: null,
+      from: fromUid, to: toUid, parties: [fromUid, toUid],
+      offer: offer || null, answer: null,
       attempt: attempt || 1,
       createdAt: fs.serverTimestamp()
     }, { merge: true });
@@ -1066,8 +1108,19 @@ window.KsriFirebase = (function () {
   };
   F.listenToGroupPairs = function (groupCallId, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    if (!F.user) { cb([], new Error('Sign in first to call someone.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs'), function (snap) {
+    /* The filter is the fix, not an optimisation (see the rules
+       comment): a bare collection listen against an OR rule on
+       from/to is rejected by Firestore even when the only pair in
+       the collection is mine, so no answerer ever saw an offer and
+       no group video ever connected (11 pairs, 0 answers, Dec 2026).
+       where('parties','array-contains', me) proves the rule —
+       uid in resource.data.parties — for every returned document,
+       the same shape as the working groupCalls invites query. */
+    var q = fs.query(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs'),
+      fs.where('parties', 'array-contains', F.user.uid));
+    var unsub = fs.onSnapshot(q, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
