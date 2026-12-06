@@ -1767,6 +1767,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   pcV.connectionState = 'connected';
   pcV.onconnectionstatechange();
   check('video group peer connected on ICE', ctx.realGroupCall.peers['u3'].connected === true);
+  // A pairs-listener error must never hide silently: the old rules
+  // denied the pairs list query, so no answerer ever saw an offer
+  // and every pair failed with no message at all.
+  ctx._groupPairsCb([], new Error('Missing or insufficient permissions.'));
+  await sleep(10);
+  check('pairs listener error toasts plainly', (els['toast'].textContent || '').indexOf('Group call setup failed') !== -1);
   // Floating a group video call: the float shows a connected peer's video.
   const groupVideoStream = { getTracks: () => [{ kind: 'video' }], getVideoTracks: () => [{ kind: 'video' }], getAudioTracks: () => [] };
   pcV.ontrack({ streams: [groupVideoStream] });

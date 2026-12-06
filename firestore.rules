@@ -103,29 +103,35 @@ service cloud.firestore {
     }
 
     // Real statuses (one doc per status, 24h life). A status can
-    // only be read while it has not expired, and only as its owner's
+    // only be read while it has not expired, and only as its
     // visibility allows: Everyone (or unset, for older profiles),
-    // My contacts (a real 1:1 DM with the owner — the DM id is
-    // deterministic, so the rule can look it up), or Nobody (owner
+    // My contacts (a real 1:1 DM with the owner), or Nobody (owner
     // only). Only the owner can create or delete their statuses;
     // statuses are immutable (update is never allowed). The inline
     // photo is capped at ~300 KB of data-URL text (a 200 KB photo
     // after base64), matching the client-side compressor budget.
+    //
+    // Visibility is DENORMALISED onto the doc at write time
+    // (visibility + visibleTo, see postStatus): the read rule may
+    // only use resource.data. A list query on this collection
+    // (what the app's status listener runs) cannot be evaluated
+    // against a rule that get()s a document which varies per
+    // result row — the old rule read the owner's profile
+    // (ownerVisibility) and DM chat (isDmContact), so the listener
+    // never delivered other people's statuses at all (posting
+    // worked; sync did not). 'My contacts' is the DM list as of
+    // posting: a contact added later does not see older statuses,
+    // and one removed stays able to see them until they expire
+    // (24h). Docs written before this change have no visibility
+    // field and are owner-only.
     match /statuses/{statusId} {
-      function ownerVisibility() {
-        return exists(/databases/$(database)/documents/users/$(resource.data.userId))
-          ? get(/databases/$(database)/documents/users/$(resource.data.userId)).data.get('statusVisibility', 'Everyone')
-          : 'Everyone';
-      }
-      function isDmContact(ownerUid) {
-        return exists(/databases/$(database)/documents/chats/$(dmChatId(request.auth.uid, ownerUid)))
-          && request.auth.uid in get(/databases/$(database)/documents/chats/$(dmChatId(request.auth.uid, ownerUid))).data.participants;
-      }
       allow read: if signedIn()
         && (request.auth.uid == resource.data.userId
           || (resource.data.expiresAt > request.time
-            && (ownerVisibility() == 'Everyone'
-              || (ownerVisibility() == 'My contacts' && isDmContact(resource.data.userId)))));
+            && 'visibility' in resource.data
+            && (resource.data.visibility == 'Everyone'
+              || (resource.data.visibility == 'My contacts'
+                && request.auth.uid in resource.data.get('visibleTo', [])))));
       allow create: if signedIn()
         && request.auth.uid == request.resource.data.userId
         && request.resource.data.text is string
@@ -134,7 +140,12 @@ service cloud.firestore {
           || (request.resource.data.dataUrl is string && request.resource.data.dataUrl.size() < 300000))
         && request.resource.data.expiresAt is timestamp
         && request.resource.data.expiresAt > request.time
-        && request.resource.data.expiresAt <= request.time + duration.value(25, 'h');
+        && request.resource.data.expiresAt <= request.time + duration.value(25, 'h')
+        && (!('visibility' in request.resource.data)
+          || request.resource.data.visibility in ['Everyone', 'My contacts', 'Nobody'])
+        && (!('visibleTo' in request.resource.data)
+          || (request.resource.data.visibleTo is list
+            && request.resource.data.visibleTo.size() <= 500));
       allow update: if false;
       allow delete: if isMe(resource.data.userId);
     }
@@ -241,7 +252,24 @@ service cloud.firestore {
           return signedIn() && request.auth.uid in
             get(/databases/$(database)/documents/groupCalls/$(groupCallId)).data.participants;
         }
+        // The two parties, read straight off the pair doc itself
+        // (resource.data) — the same shape as the 1:1 inCall()
+        // helper. A list query on this subcollection (what the app's
+        // pairs listener runs) cannot be evaluated against a rule
+        // that get()s the pair document itself, because that
+        // document varies per result row: the old get()-based
+        // inPair() silently denied every pairs listen, so offers
+        // were written and answers never seen, and no group video
+        // ever connected (10 pairs, 0 answers, Dec 2026).
         function inPair() {
+          return signedIn()
+            && (request.auth.uid == resource.data.from
+              || request.auth.uid == resource.data.to);
+        }
+        // For the candidates below only: the parent pair doc is
+        // fixed by the query path, so a get() on it IS evaluable
+        // (same shape as the 1:1 inParentCall() helper).
+        function inParentPair() {
           return signedIn() && (request.auth.uid ==
             get(/databases/$(database)/documents/groupCalls/$(groupCallId)/pairs/$(pairId)).data.from
             || request.auth.uid ==
@@ -258,8 +286,8 @@ service cloud.firestore {
         // ICE candidates for this pair: only the two parties, and
         // each candidate must be labelled with its sender.
         match /candidates/{candId} {
-          allow read: if inPair();
-          allow create: if inPair()
+          allow read: if inParentPair();
+          allow create: if inParentPair()
             && request.resource.data.from == request.auth.uid;
           allow update, delete: if false;
         }

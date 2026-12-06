@@ -98,6 +98,18 @@ rules: only participants can read/update, only the host can create,
 `hostUid`/`groupChatId`/`participants` immutable; pair docs and
 candidates readable/creatable only by the two parties of that pair.
 
+The pairs read rule must check `resource.data.from`/`to`
+directly (like the 1:1 `inCall()` helper) — never `get()` the pair
+document itself. A list query on the pairs subcollection (what the
+app's pairs listener runs) cannot be evaluated against a rule that
+reads the varying pair doc, so the old `get()`-based rule silently
+denied every pairs listen: offers were written, answers never
+arrived, and no group video ever connected (10 pairs, 0 answers,
+Dec 2026). The candidates below a pair may still `get()` the
+parent pair doc — that doc is fixed by the query path. A pairs
+listener error is now toasted plainly
+("Group call setup failed: …") instead of failing silently.
+
 **Publish required:** the rules must be published in the Firebase
 console (Build → Firestore Database → Rules → paste `firestore.rules`
 → Publish) before real group calls work on the phones. Until then the

@@ -3617,7 +3617,13 @@ function saveMyStatus() {
        echoes it back into state.statuses, so do NOT add it locally
        too (that would duplicate it). */
     if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user && window.KsriFirebase.postStatus) {
-      window.KsriFirebase.postStatus(text || '', dataUrl || null).then(function () {
+      /* Visibility is denormalised onto the status doc (see
+         postStatus): the current profile setting plus the DM
+         contacts as of posting — the rules read those fields
+         directly, they never look up the profile. */
+      var vis = state.settings.statusVisibility || 'Everyone';
+      var contacts = realStatusUids().filter(function (u) { return u && u !== myUid(); });
+      window.KsriFirebase.postStatus(text || '', dataUrl || null, { visibility: vis, visibleTo: contacts }).then(function () {
         closeModal(); renderStatus(); toast('Status posted ⭕ (expires in 24h)');
       }).catch(function (e) { toastError('Could not post status: ' + plainError(e)); });
       return;
@@ -6572,8 +6578,14 @@ function attachGroupCallListeners() {
       if (changed) { resolveGroupPeerNames(call.participants); renderGroupCallScreen(); }
     }
   }));
-  call.unsubs.push(F.listenToGroupPairs(call.groupCallId, function (pairs) {
+  call.unsubs.push(F.listenToGroupPairs(call.groupCallId, function (pairs, err) {
     if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    /* A dead pairs listener used to fail silently: the old rules
+       denied the pairs list query, so no answerer ever saw an
+       offer and every pair failed with no message at all. Say so
+       plainly now — the call itself stays up for the members who
+       did connect. */
+    if (err) { toastError('Group call setup failed: ' + plainError(err)); return; }
     (pairs || []).forEach(function (doc) { handleGroupPairDoc(doc); });
   }));
 }

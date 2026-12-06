@@ -895,20 +895,38 @@ window.KsriFirebase = (function () {
      v1 — no Storage, which is blocked on the free Spark plan.
      Signalling model:
        statuses/{statusId}  { userId, text, dataUrl,
+                              visibility, visibleTo,
                               createdAt (serverTimestamp),
                               expiresAt (createdAt + 24h) }
-     Visibility (Everyone / My contacts / Nobody) lives on the
-     owner's profile doc as statusVisibility and is enforced in
-     firestore.rules AND client-side (canSeeStatus in app.js). */
+     Visibility (Everyone / My contacts / Nobody) is denormalised
+     onto the doc at write time (from the profile's
+     statusVisibility, with visibleTo = the DM contacts as of
+     posting) — the rules may only use resource.data, because a
+     list query cannot be evaluated against a rule that get()s a
+     document which varies per row. canSeeStatus in app.js is the
+     client-side half of the same rule. */
   var STATUS_TTL_MS = 24 * 60 * 60 * 1000;
-  F.postStatus = function (text, dataUrl) {
+  F.postStatus = function (text, dataUrl, opts) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to post a status.'));
     var fs = F._fns.fs;
+    /* Denormalised visibility (see the comment above): the caller
+       passes the current profile setting plus the DM contacts as
+       of posting. Sanitised here so a bad value can never widen
+       a status — unknown visibility falls back to Everyone, and
+       visibleTo is a deduped list of uids (cap 500). */
+    var o = opts || {};
+    var visibility = (o.visibility === 'My contacts' || o.visibility === 'Nobody') ? o.visibility : 'Everyone';
+    var visibleTo = [];
+    (Array.isArray(o.visibleTo) ? o.visibleTo : []).forEach(function (u) {
+      if (typeof u === 'string' && u && visibleTo.indexOf(u) === -1 && visibleTo.length < 500) visibleTo.push(u);
+    });
     return fs.addDoc(fs.collection(F._db, 'statuses'), {
       userId: F.user.uid,
       text: text || '',
       dataUrl: dataUrl || null,
+      visibility: visibility,
+      visibleTo: visibleTo,
       createdAt: fs.serverTimestamp(),
       expiresAt: fs.Timestamp.fromMillis(Date.now() + STATUS_TTL_MS)
     }).then(function (ref) { return ref.id; });

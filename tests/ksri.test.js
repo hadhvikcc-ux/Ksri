@@ -2741,6 +2741,38 @@ test('real group calls: source, rules, styles and docs', () => {
   assert.ok(indexHtml.includes('startChatGroupCallPrompt'), 'index.html should have the header group-call button');
 });
 
+test('real group calls: pairs rules read the pair doc directly, never get() it', () => {
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  // The pairs read/update rule must authorise from the pair doc
+  // itself (resource.data), like the 1:1 inCall() helper. A list
+  // query on the pairs subcollection cannot be evaluated against
+  // a rule that get()s the pair document itself — that document
+  // varies per result row — so the old get()-based inPair()
+  // silently denied every pairs listen: offers were written,
+  // answers never seen, 10 pairs and 0 answers across 4 calls.
+  const pairsStart = rules.indexOf('match /pairs/{pairId} {');
+  assert.ok(pairsStart !== -1, 'pairs block should exist');
+  const inPairStart = rules.indexOf('function inPair() {', pairsStart);
+  assert.ok(inPairStart !== -1, 'inPair helper should exist');
+  const inPairFn = rules.slice(inPairStart, rules.indexOf('}', inPairStart));
+  assert.ok(inPairFn.includes('resource.data.from'), 'inPair must read resource.data.from');
+  assert.ok(inPairFn.includes('resource.data.to'), 'inPair must read resource.data.to');
+  assert.ok(!inPairFn.includes('get('), 'inPair must not get() any document');
+  assert.match(rules, /allow read: if inPair\(\);/);
+  assert.match(rules, /allow update: if inPair\(\)/);
+  // The candidates below a pair still use a parent-get helper: the
+  // parent pair doc is fixed by the query path, so a get() on it
+  // IS evaluable (same shape as the 1:1 inParentCall() helper).
+  assert.match(rules, /allow read: if inParentPair\(\);/);
+  const inParentPairStart = rules.indexOf('function inParentPair() {', pairsStart);
+  assert.ok(inParentPairStart !== -1, 'inParentPair helper should exist');
+  const inParentPairFn = rules.slice(inParentPairStart, rules.indexOf('}', inParentPairStart));
+  assert.ok(inParentPairFn.includes('pairs/$(pairId)'), 'inParentPair must get() the parent pair doc');
+  // The app surfaces a pairs-listener error instead of swallowing it.
+  assert.match(appJs, /function \(pairs, err\)/);
+  assert.match(appJs, /Group call setup failed: ' \+ plainError\(err\)/);
+});
+
 test('notifications for messages and calls (local, not push)', () => {
   // The plugin is a Capacitor 8 dependency; its own AndroidManifest
   // declares POST_NOTIFICATIONS, so no workflow change is needed.
@@ -3905,7 +3937,22 @@ test('real status sync: Firestore API, rules, visibility, expiry', () => {
   assert.match(rules, /match \/statuses\/\{statusId\}/);
   assert.match(rules, /statusVisibility/);
   assert.match(rules, /resource\.data\.expiresAt > request\.time/);
-  assert.match(rules, /ownerVisibility\(\) == 'My contacts' && isDmContact\(resource\.data\.userId\)/);
+  // Visibility is denormalised onto the doc at write time: the
+  // read rule may only use resource.data — a list query cannot be
+  // evaluated against a rule that get()s the owner's profile or
+  // DM chat (the old rule broke status sync to other phones the
+  // same way the pairs rule broke group calls).
+  assert.match(rules, /resource\.data\.visibility == 'Everyone'/);
+  assert.match(rules, /resource\.data\.visibility == 'My contacts'/);
+  assert.match(rules, /request\.auth\.uid in resource\.data\.get\('visibleTo', \[\]\)/);
+  const statusesStart = rules.indexOf('match /statuses/{statusId}');
+  const statusesBlock = rules.slice(statusesStart, rules.indexOf('match /transfers/{transferId}', statusesStart));
+  assert.doesNotMatch(statusesBlock, /get\(\/databases\//, 'statuses rules must not get() any document');
+  // postStatus writes the denormalised fields (sanitised: an
+  // unknown visibility falls back to Everyone).
+  assert.match(firebaseJs, /visibility: visibility,/);
+  assert.match(firebaseJs, /visibleTo: visibleTo,/);
+  assert.match(firebaseJs, /o\.visibility === 'My contacts'/);
   assert.match(rules, /function dmChatId\(a, b\)/);
   assert.match(rules, /allow update: if false;/);
   assert.match(rules, /allow delete: if isMe\(resource\.data\.userId\);/);
@@ -3922,7 +3969,9 @@ test('real status sync: Firestore API, rules, visibility, expiry', () => {
   assert.match(appJs, /stopRealStatuses\(\);\n\s+stopRealMessages/);
   // Posting in real mode goes to Firestore (no local duplicate);
   // the photo goes through the same 200 KB compressor as avatars.
-  assert.match(appJs, /window\.KsriFirebase\.postStatus\(text \|\| '', dataUrl \|\| null\)/);
+  // The call passes the denormalised visibility (current profile
+  // setting + DM contacts as of posting) for the rules to read.
+  assert.match(appJs, /window\.KsriFirebase\.postStatus\(text \|\| '', dataUrl \|\| null, \{ visibility: vis, visibleTo: contacts \}\)/);
   assert.match(appJs, /compressAvatarDataUrl\(String\(r\.result\)/);
 
   // Drive the visibility rule in the VM: no profile yet means
