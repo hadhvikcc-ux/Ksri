@@ -2950,15 +2950,30 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   const modelState = { 'gemma-4-e2b': { status: 'not-downloaded', downloadedBytes: 0, error: null } };
   let modelWifiOnly = true;
   const llmCalls = [];
+  const llmCancelCalls = [];
+  let aiPartialCb = null;
   const fakeLlm = {
     loadCalls: [],
+    streamMode: false,
+    hangMode: false,
     loadModel: (opts) => { fakeLlm.loadCalls.push(opts.path); return Promise.resolve({ loaded: true }); },
     generate: (opts) => {
       llmCalls.push(opts.prompt);
+      if (fakeLlm.hangMode) return new Promise(() => { /* never settles: watchdog must fire */ });
+      if (fakeLlm.streamMode) {
+        setTimeout(() => { if (aiPartialCb) aiPartialCb({ generationId: opts.generationId, text: 'On-device ans', done: false }); }, 5);
+        setTimeout(() => { if (aiPartialCb) aiPartialCb({ generationId: opts.generationId, text: 'On-device answer to your question.', done: true }); }, 15);
+        return new Promise((res) => setTimeout(() => res({ text: 'On-device answer to your question.' }), 30));
+      }
       if (opts.prompt.indexOf('Summarise') !== -1) return Promise.resolve({ text: '- Chandu asked about lunch\n- You owe a reply on the plan\n- Call on Friday' });
       if (opts.prompt.indexOf('quick replies') !== -1) return Promise.resolve({ text: 'Yes, see you then\nSounds good to me\nLet me check first' });
       return Promise.resolve({ text: 'On-device answer to your question.' });
     },
+    addListener: (ev, cb) => {
+      if (ev === 'aiPartial') aiPartialCb = cb;
+      return Promise.resolve({ remove: () => { if (aiPartialCb === cb) aiPartialCb = null; } });
+    },
+    cancelGenerate: (opts) => { llmCancelCalls.push(opts.generationId); return Promise.resolve({ cancelled: true }); },
     unloadModel: () => Promise.resolve({ unloaded: true }),
     isLoaded: () => Promise.resolve({ loaded: true }),
     getDeviceInfo: () => Promise.resolve({ totalRamMB: 12288, availRamMB: 6000, freeStorageMB: 20000 })
@@ -3017,6 +3032,39 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(50);
   check('ai chat: second question reuses the loaded model', fakeLlm.loadCalls.length === 1);
 
+  // Streaming: partials grow a live bubble; the final resolve finalises it.
+  fakeLlm.streamMode = true;
+  const stBefore = aiChat.messages.length;
+  ctx.aiReply(aiChat, 'stream please');
+  await sleep(60);
+  check('ai chat: streaming partials grow a live bubble', aiChat.messages.length === stBefore + 1 && (aiChat.messages[aiChat.messages.length - 1].text || '').indexOf('On-device answer') !== -1 && aiChat.typing === false && aiChat.aiLoading === false);
+  check('ai chat: streamed bubble renders in the message list', (els['messages'].innerHTML || '').indexOf('On-device answer') !== -1);
+  fakeLlm.streamMode = false;
+
+  // Watchdog: a generation that emits nothing falls back and clears typing.
+  fakeLlm.hangMode = true;
+  ctx.KSRI_AI_FIRST_TOKEN_MS = 50;
+  const wdBefore = aiChat.messages.length;
+  ctx.aiReply(aiChat, 'hang please');
+  await sleep(150);
+  check('ai chat: silent generation trips the watchdog, cancels, and falls back', aiChat.messages.length === wdBefore + 1 && aiChat.typing === false && aiChat.aiLoading === false && llmCancelCalls.length === 1);
+  delete ctx.KSRI_AI_FIRST_TOKEN_MS;
+  fakeLlm.hangMode = false;
+
+  // Load state: a slow first load shows "Loading the AI model…" instead of bare dots.
+  ctx.aiLlmLoadedPath = null; ctx.aiLlmLoadPromise = null;
+  const origLoad = fakeLlm.loadModel;
+  let loadResolve = null;
+  fakeLlm.loadModel = (opts) => { fakeLlm.loadCalls.push(opts.path); return new Promise((res) => { loadResolve = res; }); };
+  const ldBefore = aiChat.messages.length;
+  ctx.aiReply(aiChat, 'load please');
+  check('ai chat: slow model load shows the loading state', (els['messages'].innerHTML || '').indexOf('Loading the AI model') !== -1 && aiChat.aiLoading === true);
+  await sleep(10); /* let ensureAiLlmLoaded reach the (slow) loadModel call */
+  loadResolve({ loaded: true });
+  await sleep(60);
+  check('ai chat: answer arrives after the slow load', aiChat.messages.length === ldBefore + 1 && (aiChat.messages[aiChat.messages.length - 1].text || '').indexOf('On-device answer') !== -1 && aiChat.typing === false && aiChat.aiLoading === false);
+  fakeLlm.loadModel = origLoad;
+
   // Model not downloaded: keyword fallback + note pointing at Settings.
   modelState['gemma-4-e2b'] = { status: 'not-downloaded', downloadedBytes: 0, error: null };
   ctx.aiLlmLoadedPath = null; ctx.aiLlmLoadPromise = null;
@@ -3060,6 +3108,61 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.ksriConfirmYes();
   await sleep(30);
   check('ai models: delete resets to Not downloaded', fakeModels.getModelStatus('gemma-4-e2b').status === 'not-downloaded' && (els['toast'].textContent || '').indexOf('Model deleted') !== -1);
+
+  // ---- AI VIDEO EDITOR integration (www/video-editor.js + app.js hooks) ----
+  // The module is loaded by index.html before app.js on the phone; the
+  // harness loads it here the same way, before driving the UI.
+  run('www/video-editor.js');
+  check('video editor: module loaded on window', !!(ctx.window.KsriVideoEditor && ctx.window.KsriVideoEditor.buildStoryboard));
+  // Seed the DM with a photo, a clip, a view-once photo (never gathered)
+  // and a text message.
+  const veChat = ctx.getChat('dm_u1_u2');
+  veChat.messages.push(ctx.msg('u2', 'Photo', 0, { type: 'image', dataUrl: 'data:image/jpeg;base64,/9j/AAAA' }));
+  veChat.messages.push(ctx.msg('u2', 'Video', 0, { type: 'video', dataUrl: 'data:video/mp4;base64,AAAA', fileName: 'clip.mp4' }));
+  veChat.messages.push(ctx.msg('u2', 'Photo', 0, { type: 'image', dataUrl: 'data:image/jpeg;base64,/9j/BBBB', viewOnce: true, viewOnceState: 'unopened' }));
+  ctx.openChatMenuFor('dm_u1_u2');
+  check('video editor: chat menu offers Create video from photos', (els['modal-card'].innerHTML || '').indexOf('Create video from photos') !== -1);
+  ctx.closeModal();
+  ctx.state.chats.push({ id: 'c-ve-empty', name: 'Empty', messages: [], unread: 0, disappearing: 'off' });
+  ctx.openVideoEditor('c-ve-empty');
+  check('video editor: empty chat toasts plainly instead of opening', (els['toast'].textContent || '').indexOf('No photos or clips in this chat yet') !== -1);
+  ctx.openVideoEditor('dm_u1_u2');
+  check('video editor: opener shows the instruction step', (els['modal-card'].innerHTML || '').indexOf('Create video') !== -1 && (els['modal-card'].innerHTML || '').indexOf('ve-instruction') !== -1);
+  ctx.document.getElementById('ve-instruction').value = 'fast happy birthday story';
+  ctx.buildVideoEditorStory();
+  await sleep(50);
+  check('video editor: storyboard opens with the chat photos, view-once excluded', (els['ve-editor'].innerHTML || '').indexOf('2 shot(s)') !== -1 && (els['ve-editor'].innerHTML || '').indexOf('1. Photo') !== -1 && (els['ve-editor'].innerHTML || '').indexOf('2. Clip') !== -1);
+  ctx.videoEditorSetShot('shot_1', 'caption', 'Best day ever');
+  check('video editor: caption edit lands in the storyboard', ctx.videoEditorState.editor.getStoryboard().shots[0].caption === 'Best day ever');
+  ctx.videoEditorSetShot('shot_1', 'duration', '4');
+  check('video editor: duration edit lands in the storyboard', ctx.videoEditorState.editor.getStoryboard().shots[0].durationMs === 4000);
+  // Export with a fake native plugin + fake Filesystem, then send.
+  const exportCalls = [];
+  const fakeExport = {
+    export: (args) => { exportCalls.push(['export', args.storyboard.shots.length, args.outputName]); return Promise.resolve({ fileName: 'ksri-story-1.mp4', path: '/storage/emulated/0/Documents/Ksri/ksri-story-1.mp4', uri: 'content://media/1', durationMs: 4000 }); },
+    progress: () => Promise.resolve({ progress: 1, state: 'done' })
+  };
+  const fakeFsVe = {
+    writeFile: (o) => { calls.push(['fsWriteFile', o.path, o.directory]); return Promise.resolve({ uri: 'file:///cache/' + o.path }); },
+    readFile: (o) => { calls.push(['fsReadFile', o.path, o.directory]); return Promise.resolve({ data: 'QUJD' }); }
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriVideoExport: fakeExport, Filesystem: fakeFsVe }, registerPlugin: (n) => (n === 'KsriVideoExport' ? fakeExport : n === 'Filesystem' ? fakeFsVe : null) };
+  ctx.exportVideoEditor();
+  await sleep(50);
+  check('video editor: export calls the native plugin with the materialised storyboard', exportCalls.length === 1 && exportCalls[0][1] === 2 && (exportCalls[0][2] || '').indexOf('.mp4') !== -1);
+  check('video editor: export offers Send to chat', (els['ve-editor'].innerHTML || '').indexOf('Send to chat') !== -1);
+  ctx.sendVideoEditorExport();
+  await sleep(50);
+  check('video editor: send routes the exported MP4 through the existing file-send path', calls.some((c) => c[0] === 'sendChatMessage' && c[1] === 'dm_u1_u2' && c[2] === 'Video' && c[3] === 'video' && c[4] === 'ksri-story-1.mp4'));
+  // No plugin (web): export refuses plainly, nothing is sent.
+  ctx.openVideoEditor('dm_u1_u2');
+  ctx.document.getElementById('ve-instruction').value = 'calm travel story';
+  ctx.buildVideoEditorStory();
+  await sleep(50);
+  delete ctx.Capacitor;
+  ctx.exportVideoEditor();
+  await sleep(50);
+  check('video editor: no-plugin export toasts plainly', (els['toast'].textContent || '').indexOf('needs the installed app') !== -1);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

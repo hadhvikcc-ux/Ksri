@@ -9,10 +9,17 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.google.common.util.concurrent.FutureCallback
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.MoreExecutors
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
+import com.google.mediapipe.tasks.genai.llminference.ProgressListener
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * KsriAiLlm — on-device LLM for Ksri (Gemma 4 E2B, .litertlm).
@@ -36,8 +43,29 @@ import java.util.concurrent.Executors
  * executor): model load takes seconds and generate() blocks while
  * it decodes, so neither may run on the bridge thread. Calls are
  * serialised — a second generate() waits for the first instead of
- * racing the session. PluginCall.resolve/reject from a background
- * thread is how Capacitor plugins normally answer.
+ * racing the session: the executor task waits on a latch until the
+ * async generation settles (capped at 10 minutes, so a future that
+ * never settles cannot wedge the executor forever).
+ *
+ * Streaming (this version): generate() uses
+ * session.generateResponseAsync(ProgressListener) — verified in the
+ * real 0.10.35 AAR: generateResponseAsync(ProgressListener<String>)
+ * returns ListenableFuture<String>; the listener's run(chunk, done)
+ * receives INCREMENTAL chunks (the session's own consumer appends
+ * each chunk to a StringBuilder and hands the listener the new
+ * piece, not the accumulated text — verified in the bytecode of
+ * LlmInferenceSession$1), with done=true on the final piece, and
+ * the future resolves with the full accumulated text. This plugin
+ * accumulates the chunks itself and emits the full text so far on
+ * every piece via notifyListeners("aiPartial", {generationId,
+ * text, done}); the PluginCall resolves once with the full text
+ * when the future completes, or rejects on error. Each generation
+ * carries the generationId JS passed in, so a stale generation's
+ * partials can never corrupt a newer answer. cancelGenerate
+ * ({generationId}) calls session.cancelGenerateResponseAsync()
+ * (also verified in the AAR — it cancels the native pending
+ * process) from the bridge thread, so a generation JS has
+ * abandoned stops instead of running on in the background.
  *
  * Sessions apply the model's own chat template: addQueryChunk
  * takes the user's turn and the session formats it (Gemma
@@ -54,16 +82,21 @@ import java.util.concurrent.Executors
  *
  * JS API (see www/app.js, getAiLlmPlugin / ensureAiLlmLoaded):
  *   loadModel({ path, maxTokens? }) -> Promise<{ loaded, alreadyLoaded? }>
- *   generate({ prompt, maxTokens? }) -> Promise<{ text }>
+ *   generate({ prompt, maxTokens?, generationId? }) -> Promise<{ text }>
+ *     + aiPartial events { generationId, text, done } while it streams
+ *   cancelGenerate({ generationId }) -> Promise<{ cancelled }>
  *   unloadModel() -> Promise<{ unloaded }>
  *   isLoaded() -> Promise<{ loaded }>
  *   getDeviceInfo() -> Promise<{ totalRamMB, availRamMB, freeStorageMB }>
  *
  * HONEST LIMITS — do not claim otherwise:
- * - No streaming in v1: generate() returns the whole response.
- *   The runtime supports it (generateResponseAsync + a progress
- *   listener), but the whole-response path is the one verified
- *   against the AAR; streaming is a follow-up.
+ * - Streaming emits the full text so far on every partial, but the
+ *   first token still takes a while on CPU: loading a 2.6 GB model
+ *   takes seconds to a minute, and the first generated token after
+ *   that can take tens of seconds. JS shows a loading state and a
+ *   first-token watchdog (see www/app.js, generateAiText) so a
+ *   stuck generation falls back instead of spinning forever — the
+ *   plugin itself never pretends to be fast.
  * - No image input in v1, even though the model file carries a
  *   vision encoder: session.addImage() in 0.10.35 takes an
  *   MPImage (com.google.mediapipe.framework.image.MPImage), not a
@@ -88,6 +121,12 @@ class KsriAiLlmPlugin : Plugin() {
     private var llmInference: LlmInference? = null
     @Volatile
     private var loadedPath: String? = null
+    /* The generation currently streaming, so cancelGenerate() (bridge
+       thread) can stop it while the executor task waits on its latch. */
+    @Volatile
+    private var activeSession: LlmInferenceSession? = null
+    @Volatile
+    private var activeGenerationId: String? = null
     private val executor = Executors.newSingleThreadExecutor()
 
     @PluginMethod
@@ -142,24 +181,83 @@ class KsriAiLlmPlugin : Plugin() {
             return
         }
         val maxTokens = call.getInt("maxTokens") ?: 256
+        val generationId = call.getString("generationId") ?: ("gen_" + System.currentTimeMillis())
         executor.execute {
+            val settled = AtomicBoolean(false)
+            var session: LlmInferenceSession? = null
             try {
                 val sessionOptions = LlmInferenceSession.LlmInferenceSessionOptions.builder()
                     .setTemperature(0.7f)
                     .setTopK(40)
                     .setTopP(0.9f)
                     .build()
-                val session = LlmInferenceSession.createFromOptions(inference, sessionOptions)
-                try {
-                    session.addQueryChunk(prompt)
-                    val text = session.generateResponse() ?: ""
-                    call.resolve(JSObject().put("text", text).put("maxTokens", maxTokens))
-                } finally {
-                    try { session.close() } catch (ignored: Exception) { /* already closed */ }
+                session = LlmInferenceSession.createFromOptions(inference, sessionOptions)
+                activeSession = session
+                activeGenerationId = generationId
+                session.addQueryChunk(prompt)
+                /* Chunks arrive INCREMENTAL (see the header note) —
+                   accumulate here so every event carries the full
+                   text so far, and the final resolve matches it. */
+                val accumulated = StringBuilder()
+                val latch = CountDownLatch(1)
+                val future = session.generateResponseAsync(ProgressListener<String> { chunk, done ->
+                    if (chunk != null) accumulated.append(chunk)
+                    val ev = JSObject()
+                        .put("generationId", generationId)
+                        .put("text", accumulated.toString())
+                        .put("done", done)
+                    notifyListeners("aiPartial", ev)
+                })
+                Futures.addCallback(future, object : FutureCallback<String> {
+                    override fun onSuccess(result: String?) {
+                        if (settled.compareAndSet(false, true)) {
+                            call.resolve(JSObject().put("text", result ?: accumulated.toString()).put("maxTokens", maxTokens))
+                        }
+                        latch.countDown()
+                    }
+
+                    override fun onFailure(t: Throwable) {
+                        if (settled.compareAndSet(false, true)) {
+                            call.reject("The on-device AI could not answer: " + (t.message ?: "unknown error"))
+                        }
+                        latch.countDown()
+                    }
+                }, MoreExecutors.directExecutor())
+                /* Serialise generations on this executor: wait until
+                   this one settles (or is cancelled), so a second
+                   generate() never races the session. The cap is a
+                   backstop only — a cancelled or failed generation
+                   releases the latch through its future callback. */
+                latch.await(10, TimeUnit.MINUTES)
+                if (settled.compareAndSet(false, true)) {
+                    call.reject("The on-device AI stopped responding — try again.")
                 }
             } catch (e: Exception) {
-                call.reject("The on-device AI could not answer: " + (e.message ?: "unknown error"))
+                if (settled.compareAndSet(false, true)) {
+                    call.reject("The on-device AI could not answer: " + (e.message ?: "unknown error"))
+                }
+            } finally {
+                if (activeGenerationId == generationId) {
+                    activeSession = null
+                    activeGenerationId = null
+                }
+                try { session?.close() } catch (ignored: Exception) { /* already closed */ }
             }
+        }
+    }
+
+    @PluginMethod
+    fun cancelGenerate(call: PluginCall) {
+        /* Runs on the bridge thread on purpose: the executor task is
+           waiting on its latch, so cancelling through the executor
+           would queue behind the very generation it must stop. */
+        val id = call.getString("generationId")
+        val session = activeSession
+        if (id != null && session != null && activeGenerationId == id) {
+            try { session.cancelGenerateResponseAsync() } catch (ignored: Exception) { /* already finished */ }
+            call.resolve(JSObject().put("cancelled", true))
+        } else {
+            call.resolve(JSObject().put("cancelled", false))
         }
     }
 

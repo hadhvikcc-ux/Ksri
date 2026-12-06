@@ -50,17 +50,53 @@ for Android"). Fallback if this ever fails to load: Gemma 3 1B
 - `ensureAiLlmLoaded()` — loads the downloaded model once per
   session via `loadModel({ path })`; the path comes from
   `KsriModels.getModelPath('gemma-4-e2b')`.
-- `generateAiText(prompt, maxTokens)` — Promise<string|null>:
-  null when the model/plugin is absent (callers fall back).
+- `generateAiText(prompt, maxTokens, opts?)` —
+  Promise<string|null>: null when the model/plugin is absent or
+  the generation is too slow (callers fall back). `opts.onPartial
+  (text, done)` receives the streamed answer (full text so far,
+  `done` on the last piece); `opts.onStatus('loading' |
+  'generating')` reports the load/generate transition. The
+  promise settles exactly once on every path:
+  - **Load watchdog** — the one-time model load may take up to
+    `aiLoadMs()` (default 3 min, overridable via
+    `window.KSRI_AI_LOAD_MS`); on timeout the in-flight load
+    promise is cleared so a retry can re-attempt, and the caller
+    settles null.
+  - **First-token watchdog** — once generating, the first word
+    must arrive within `aiFirstTokenMs()` (default 60 s,
+    overridable via `window.KSRI_AI_FIRST_TOKEN_MS`); on timeout
+    the native generation is cancelled (`cancelGenerate`) and the
+    caller settles null. Without `addListener` (web/preview) the
+    call falls back to the resolve-only path with no first-token
+    watchdog — that path only exists where there is no real model.
 
 ## Native side
 
 - `KsriAiLlmPlugin.kt` — `loadModel({path, maxTokens?})`,
-  `generate({prompt, maxTokens?})` (whole response, one fresh
-  `LlmInferenceSession` per call — the session applies Gemma's
-  chat template), `unloadModel()`, `isLoaded()`,
-  `getDeviceInfo()` (ActivityManager MemoryInfo + StatFs).
-  Inference runs on a single background thread; calls serialise.
+  `generate({prompt, maxTokens?, generationId?})` (STREAMING: one
+  fresh `LlmInferenceSession` per call — the session applies
+  Gemma's chat template — via `generateResponseAsync` with a
+  `ProgressListener`; each incremental chunk is accumulated and
+  emitted as an `aiPartial` event `{generationId, text, done}`
+  with the full text so far; the call resolves once with the full
+  text when the future completes, or rejects on error),
+  `cancelGenerate({generationId})` (stops the in-flight async
+  generation via `session.cancelGenerateResponseAsync()`; resolves
+  `{cancelled: true}` only when the id matches the active
+  generation, else `{cancelled: false}`), `unloadModel()`,
+  `isLoaded()`, `getDeviceInfo()` (ActivityManager MemoryInfo +
+  StatFs). Inference runs on a single background thread; calls
+  serialise — the executor task waits on a latch until the async
+  generation settles (capped at 10 minutes, so a future that never
+  settles cannot wedge the executor forever). The async surface
+  was verified against the real 0.10.35 AAR with `javap`:
+  `generateResponseAsync(ProgressListener<String>)` →
+  `ListenableFuture<String>`, `ProgressListener.run(chunk, done)`
+  receives incremental chunks (verified in the bytecode of
+  `LlmInferenceSession$1`, which appends each chunk to a
+  StringBuilder and hands the listener the new piece),
+  `cancelGenerateResponseAsync()` cancels the native pending
+  process.
 - `android/build.gradle` — the tasks-genai dep only. The AAR
   (~42 MB) ships its own JNI libs: no NDK, no CMake, no workflow
   change. `google()` already resolves Google Maven.
@@ -68,9 +104,12 @@ for Android"). Fallback if this ever fails to load: Gemma 3 1B
 
 ## Honest limits
 
-- No streaming in v1: `generate()` returns the whole response.
-  The runtime supports it (`generateResponseAsync` + progress
-  listener); the whole-response path is the verified one.
+- Streaming emits the full text so far on every partial, but the
+  first token is still slow on CPU: loading a 2.6 GB model takes
+  seconds to a minute, and the first generated token after that
+  can take tens of seconds. The app shows a loading state and a
+  first-token watchdog so a stuck generation falls back instead
+  of spinning forever — the plugin never pretends to be fast.
 - No image input in v1: `LlmInferenceSession.addImage()` in
   0.10.35 takes an `MPImage`
   (`com.google.mediapipe.framework.image.MPImage`), not a

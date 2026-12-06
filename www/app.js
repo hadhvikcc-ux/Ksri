@@ -1094,6 +1094,9 @@ function renderMessages() {
     html += messageHtml(chat, m, prevShown >= 0 && shown > prevShown);
   });
   if (chat.typing) html += '<div class="typing"><i></i><i></i><i></i></div>';
+  /* Ksri AI is loading the model into memory (once per session):
+     a plain line, not bare dots, so the wait is named. */
+  if (chat.aiLoading) html += '<div class="ai-status">' + ic('sparkle') + ' Loading the AI model…</div>';
   if (q && shown === 0) html += '<p class="muted center" style="padding:20px">No messages match "' + esc(q) + '"</p>';
   box.innerHTML = html;
   box.scrollTop = box.scrollHeight;
@@ -1425,24 +1428,63 @@ function sendMessage() {
 }
 function aiReply(chat, text) {
   /* With the on-device model downloaded, Ksri AI answers from Gemma
-     (local, offline). Without it, the keyword answers below are the
+     (local, offline) — STREAMING: words appear in a live bubble as
+     the model generates them, so the chat never sits on bare typing
+     dots. Without a model, the keyword answers below are the
      fallback — the chat header note (openChat) tells the user where
-     to download the model. The typing indicator stays up while the
-     model decodes, however long that takes. */
+     to download the model. The loading state shows only while the
+     model loads (once per session); a stuck generation falls back
+     to the keyword reply via the first-token watchdog in
+     generateAiText, and typing is cleared on EVERY path. */
   var low = text.toLowerCase();
   var found = null;
   AI_ANSWERS.forEach(function (a) { if (!found && a.k.some(function (k) { return low.indexOf(k) !== -1; })) found = a; });
   var fallback = found ? found.a : 'Here\'s a thought on "' + text + '": a short, friendly reply could be "Thanks for sharing! I\'ll get back to you on this soon 👍". Want me to draft a longer version, translate it, or turn it into a poll?';
-  chat.typing = true; save(); renderMessages();
   if (!aiLlmModelReady()) {
+    chat.typing = true; save(); renderMessages();
     setTimeout(function () { pushAiReply(chat, fallback); }, 1100);
     return;
   }
   var history = (chat.messages || []).slice(-6).map(function (m) { return (m.from === 'me' ? 'User' : 'Ksri AI') + ': ' + String(m.text || ''); }).join('\n');
   var prompt = 'You are Ksri AI, a friendly, brief in-app assistant inside the Ksri messenger. Answer in at most 3 short sentences, plain text, no markdown. If you do not know something, say so.\n' +
     (history ? 'Recent chat:\n' + history + '\n' : '') + 'User: ' + text;
-  generateAiText(prompt, 256).then(function (ans) {
-    pushAiReply(chat, ans || fallback);
+  /* Loading (model not in memory yet) or typing dots (generating,
+     no words yet) — the streaming bubble replaces both on the
+     first partial. */
+  if (!aiLlmLoadedPath) chat.aiLoading = true; else chat.typing = true;
+  save(); renderMessages();
+  var streamed = null; /* the live bubble, once the first word lands */
+  var lastStreamRender = 0;
+  generateAiText(prompt, 256, {
+    onStatus: function (s) {
+      if (s === 'generating') { chat.aiLoading = false; chat.typing = true; save(); renderMessages(); }
+    },
+    onPartial: function (t, done) {
+      if (!streamed) {
+        chat.aiLoading = false; chat.typing = false;
+        streamed = msg(chat.id, t, 0, { ticks: 2 });
+        pushMessage(chat, streamed);
+        save(); renderMessages(); lastStreamRender = Date.now();
+      } else {
+        streamed.text = t;
+        /* Tokens arrive fast; re-render at most every 150 ms so the
+           list does not rebuild on every word. */
+        var now = Date.now();
+        if (now - lastStreamRender >= 150) { lastStreamRender = now; if (currentChatId === chat.id) renderMessages(); }
+      }
+    }
+  }).then(function (ans) {
+    chat.aiLoading = false; chat.typing = false;
+    if (streamed) {
+      if (ans) streamed.text = ans;
+      save(); if (currentChatId === chat.id) renderMessages();
+      renderChats();
+      if (typeof renderFloatMessages === 'function' && typeof floatChatId !== 'undefined' && floatChatId === chat.id) renderFloatMessages();
+    } else {
+      /* Nothing streamed (resolve-only path, error, or watchdog):
+         the existing keyword fallback — never a bare spinner. */
+      pushAiReply(chat, ans || fallback);
+    }
   });
 }
 function pushAiReply(chat, ans) {
@@ -3424,20 +3466,95 @@ function ensureAiLlmLoaded() {
   });
   return aiLlmLoadPromise;
 }
-function generateAiText(prompt, maxTokens) {
+function aiFirstTokenMs() {
+  /* First-token watchdog (see generateAiText): how long a generation
+     may run before its first word appears. Overridable in tests via
+     window.KSRI_AI_FIRST_TOKEN_MS. */
+  return (typeof window !== 'undefined' && typeof window.KSRI_AI_FIRST_TOKEN_MS === 'number') ? window.KSRI_AI_FIRST_TOKEN_MS : 60000;
+}
+function aiLoadMs() {
+  /* Load watchdog: how long the one-time model load may take before
+     a caller gives up and falls back (a retry re-attempts; the
+     native side's already-loaded check makes it cheap). Overridable
+     via window.KSRI_AI_LOAD_MS. */
+  return (typeof window !== 'undefined' && typeof window.KSRI_AI_LOAD_MS === 'number') ? window.KSRI_AI_LOAD_MS : 180000;
+}
+function generateAiText(prompt, maxTokens, opts) {
   /* One local generation. Resolves the text, or null when the model
-     is absent / not loaded / failed — the caller falls back. The
-     prompt is plain user text: the native session applies Gemma's
-     own chat template, so JS never writes template markup. */
+     is absent / not loaded / failed / too slow — the caller falls
+     back, and the promise settles EXACTLY once on every path, so no
+     caller can hang: a load watchdog (default 3 min) covers the
+     one-time model load, and a first-token watchdog (default 60 s)
+     covers the generation itself. With the native plugin present,
+     partials stream in via the aiPartial event (full text so far +
+     done flag, tagged with this call's generationId) and reach
+     opts.onPartial(text, done); without addListener (web/preview)
+     it falls back to the resolve-only path. opts.onStatus('loading'
+     | 'generating') reports the load/generate transition. The prompt
+     is plain user text: the native session applies Gemma's own chat
+     template, so JS never writes template markup. */
+  opts = opts || {};
   if (!aiLlmModelReady()) return Promise.resolve(null);
-  return ensureAiLlmLoaded().then(function (ok) {
-    if (!ok) return null;
-    var plugin = getAiLlmPlugin();
-    if (!plugin || !plugin.generate) return null;
-    return plugin.generate({ prompt: prompt, maxTokens: maxTokens || 256 }).then(function (r) {
-      var t = r && r.text ? String(r.text).trim() : '';
-      return t || null;
-    }).catch(function () { return null; });
+  var generationId = 'gen_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+  var settled = false;
+  var handle = null;
+  var loadTimer = null;
+  var firstTokenTimer = null;
+  function cleanup() {
+    if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+    if (firstTokenTimer) { clearTimeout(firstTokenTimer); firstTokenTimer = null; }
+    if (handle && handle.remove) { try { handle.remove(); } catch (e) { /* already removed */ } handle = null; }
+  }
+  function settle(value) {
+    if (settled) return null;
+    settled = true;
+    cleanup();
+    return value;
+  }
+  return new Promise(function (resolve) {
+    if (!aiLlmLoadedPath && opts.onStatus) { try { opts.onStatus('loading'); } catch (e) { /* status is best-effort */ } }
+    loadTimer = setTimeout(function () {
+      /* Load taking too long: drop the in-flight promise so a retry
+         can re-attempt, and settle null so the caller falls back. */
+      aiLlmLoadPromise = null;
+      resolve(settle(null));
+    }, aiLoadMs());
+    ensureAiLlmLoaded().then(function (ok) {
+      if (settled) return;
+      if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+      if (!ok) { resolve(settle(null)); return; }
+      var plugin = getAiLlmPlugin();
+      if (!plugin || !plugin.generate) { resolve(settle(null)); return; }
+      if (opts.onStatus) { try { opts.onStatus('generating'); } catch (e) { /* best-effort */ } }
+      var subscribed = false;
+      if (plugin.addListener) {
+        try {
+          var p = plugin.addListener('aiPartial', function (ev) {
+            if (settled || !ev || ev.generationId !== generationId) return;
+            if (firstTokenTimer) { clearTimeout(firstTokenTimer); firstTokenTimer = null; }
+            if (opts.onPartial) { try { opts.onPartial(ev.text || '', !!ev.done); } catch (e) { /* a bad partial handler must not kill the stream */ } }
+          });
+          Promise.resolve(p).then(function (h) {
+            if (settled) { try { if (h && h.remove) h.remove(); } catch (e) { /* already removed */ } }
+            else handle = h;
+          }).catch(function () { /* listener unusable: resolve-only path */ });
+          subscribed = true;
+        } catch (e) { subscribed = false; }
+      }
+      if (subscribed) {
+        firstTokenTimer = setTimeout(function () {
+          /* No word within the window: stop the native generation
+             and settle null so the caller falls back. */
+          try { if (plugin.cancelGenerate) plugin.cancelGenerate({ generationId: generationId }); } catch (e) { /* already finished */ }
+          resolve(settle(null));
+        }, aiFirstTokenMs());
+      }
+      plugin.generate({ prompt: prompt, maxTokens: maxTokens || 256, generationId: generationId }).then(function (r) {
+        if (settled) return;
+        var t = r && r.text ? String(r.text).trim() : '';
+        resolve(settle(t || null));
+      }).catch(function () { resolve(settle(null)); });
+    }).catch(function () { resolve(settle(null)); });
   });
 }
 function getGeolocationPlugin() {
@@ -4780,6 +4897,7 @@ function renderFloatMessages() {
   var html = '<div class="day-chip">' + todayLabel(Date.now()) + '</div>';
   chat.messages.forEach(function (m) { if (m._hiddenForMe) return; html += messageHtml(chat, m, false); });
   if (chat.typing) html += '<div class="typing"><i></i><i></i><i></i></div>';
+  if (chat.aiLoading) html += '<div class="ai-status">' + ic('sparkle') + ' Loading the AI model…</div>';
   box.innerHTML = html; box.scrollTop = box.scrollHeight;
 }
 function sendFloatMessage() {

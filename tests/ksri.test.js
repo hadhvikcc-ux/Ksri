@@ -4465,7 +4465,7 @@ test('on-device AI: plugin seam, model-ready check and chat brain exist in app.j
   assert.match(appJs, /getCapacitorPlugin\('KsriAiLlm'\)/);
   assert.match(appJs, /function aiLlmModelReady\(\)/);
   assert.match(appJs, /function ensureAiLlmLoaded\(\)/);
-  assert.match(appJs, /function generateAiText\(prompt, maxTokens\)/);
+  assert.match(appJs, /function generateAiText\(prompt, maxTokens, opts\)/);
   assert.match(appJs, /function aiReply\(chat, text\)/);
   assert.match(appJs, /function catchMeUp\(id\)/);
   assert.match(appJs, /Catch me up/);
@@ -4476,6 +4476,33 @@ test('on-device AI: plugin seam, model-ready check and chat brain exist in app.j
   assert.match(appJs, /SMART_REPLIES\.slice\(0, 4\)/);
   /* No GGUF anywhere: the runtime is MediaPipe .litertlm, never llama.cpp. */
   assert.doesNotMatch(appJs + aiModelsJs, /gguf/i);
+});
+
+test('on-device AI: streaming answers + watchdogs — no path leaves Ksri AI spinning', () => {
+  /* Kotlin: async generation, partial events, cancellation. The
+     blocking whole-response call is gone. */
+  const pluginKt = fs.readFileSync(path.join(root, 'plugins', 'ksri-ai-llm', 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'aillm', 'KsriAiLlmPlugin.kt'), 'utf8');
+  for (const api of ['generateResponseAsync', 'ProgressListener', 'notifyListeners', 'aiPartial', 'cancelGenerateResponseAsync', 'cancelGenerate', 'CountDownLatch']) {
+    assert.ok(pluginKt.includes(api), 'plugin must use ' + api);
+  }
+  assert.doesNotMatch(pluginKt, /session\.generateResponse\(\)/);
+  /* JS: watchdogs with test overrides and defaults (60 s first
+     token, 3 min load). */
+  assert.match(appJs, /KSRI_AI_FIRST_TOKEN_MS/);
+  assert.match(appJs, /KSRI_AI_LOAD_MS/);
+  assert.match(appJs, /60000/);
+  assert.match(appJs, /180000/);
+  assert.match(appJs, /addListener\('aiPartial'/);
+  assert.match(appJs, /cancelGenerate\(\{ generationId: generationId \}\)/);
+  assert.match(appJs, /aiLlmLoadPromise = null;/);
+  /* aiReply: loading state, live bubble, typing cleared on settle. */
+  assert.match(appJs, /aiLoading/);
+  assert.match(appJs, /Loading the AI model…/);
+  assert.match(appJs, /streamed = msg\(chat\.id/);
+  assert.match(appJs, /chat\.aiLoading = false; chat\.typing = false;/);
+  assert.match(css, /\.ai-status/);
+  /* The old never-timeout shape is gone. */
+  assert.doesNotMatch(appJs, /however long that takes/);
 });
 
 test('on-device AI: Settings model-manager UI exists', () => {
