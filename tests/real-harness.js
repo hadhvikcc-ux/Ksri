@@ -188,8 +188,8 @@ ctx.KsriFirebase = {
   endGroupCall: (groupCallId) => { calls.push(['endGroupCall', groupCallId]); return Promise.resolve(); },
   listenToGroupCall: (groupCallId, cb) => { ctx._groupCallCb = cb; return () => {}; },
   listenForIncomingGroupCalls: (cb) => { ctx._incomingGroupCb = cb; return () => {}; },
-  createGroupPair: (groupCallId, pairId, fromUid, toUid, offer) => { calls.push(['createGroupPair', groupCallId, pairId, fromUid, toUid, offer && offer.type]); return Promise.resolve(); },
-  answerGroupPair: (groupCallId, pairId, answer) => { calls.push(['answerGroupPair', groupCallId, pairId, answer && answer.type]); return Promise.resolve(); },
+  createGroupPair: (groupCallId, pairId, fromUid, toUid, offer, attempt) => { calls.push(['createGroupPair', groupCallId, pairId, fromUid, toUid, offer && offer.type, attempt || 1]); return Promise.resolve(); },
+  answerGroupPair: (groupCallId, pairId, answer, attempt) => { calls.push(['answerGroupPair', groupCallId, pairId, answer && answer.type, attempt || 1]); return Promise.resolve(); },
   listenToGroupPairs: (groupCallId, cb) => { ctx._groupPairsCb = cb; return () => {}; },
   sendGroupPairCandidate: (groupCallId, pairId, candidate) => { calls.push(['sendGroupPairCandidate', groupCallId, pairId]); return Promise.resolve(true); },
   listenToGroupPairCandidates: (groupCallId, pairId, cb) => { ctx._groupPairCandCb = ctx._groupPairCandCb || {}; ctx._groupPairCandCb[pairId] = cb; return () => {}; },
@@ -1877,6 +1877,130 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('header group-call button offers voice and video', (els['modal-card'].innerHTML || '').indexOf('Voice conference') !== -1 && (els['modal-card'].innerHTML || '').indexOf('Video conference') !== -1);
   ctx.closeModal();
   delete ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
+
+  // ---- Real group calls: retry, longer timeout, grace, honest count ----
+  // Signed in as u2; u1 is below me (I offer to u1), u3 above (u3 offers
+  // to me). The retry is offerer-driven, so the u1 pair exercises it.
+  ctx.KSRI_RING_TIMEOUT_MS = 5000;
+  const retryDoc = (members) => ({ status: 'ringing', hostUid: 'u2', groupChatId: 'g1', groupName: 'Test Group', type: 'voice', participants: ['u1', 'u2', 'u3'], members });
+  const pairOffers = (pairId) => calls.filter((c) => c[0] === 'createGroupPair' && c[2] === pairId);
+
+  // (a) A slow pair gets the group budget, not the 1:1 one: the 1:1
+  // timeout is 30ms here, the group timeout 100ms. The peer must NOT
+  // be failed at 45ms, and must connect when media arrives then.
+  ctx.KSRI_GROUP_MEDIA_TIMEOUT_MS = 100;
+  ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS = 30;
+  ctx.KSRI_GROUP_ICE_GRACE_MS = 40;
+  const offersA0 = pairOffers('pair_u1_u2').length;
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  ctx._groupCallCb(retryDoc({ u1: 'joined', u2: 'joined', u3: 'ringing' }));
+  await sleep(20);
+  check('slow group pair offered at attempt 1', pairOffers('pair_u1_u2').length === offersA0 + 1 && pairOffers('pair_u1_u2').slice(-1)[0][6] === 1);
+  const slowPc = ctx.realGroupCall.peers['u1'].pc;
+  await sleep(25);
+  check('slow group pair not failed at the 1:1 timeout mark', ctx.realGroupCall.peers['u1'].failed === false);
+  slowPc.ontrack({ streams: [remoteStream] });
+  slowPc.connectionState = 'connected';
+  slowPc.onconnectionstatechange();
+  check('slow group pair connects inside the group budget', ctx.realGroupCall.peers['u1'].connected === true);
+  ctx.endGroupCall();
+  await sleep(10);
+
+  // (b)-(e) One failure gets exactly one retry; a second failure
+  // stays failed; the count excludes the failed peer; a late
+  // connection clears the failure. Longer budgets here so the
+  // timeouts never race the steps.
+  ctx.KSRI_GROUP_MEDIA_TIMEOUT_MS = 500;
+  const offersB0 = pairOffers('pair_u1_u2').length;
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  ctx._groupCallCb(retryDoc({ u1: 'joined', u2: 'joined', u3: 'joined' }));
+  await sleep(20);
+  check('retry call offers to u1 at attempt 1', pairOffers('pair_u1_u2').length === offersB0 + 1);
+  // u3 offers to me: I answer, so its peer exists but never connects
+  // (its 500ms timeout never fires during these steps).
+  ctx._groupPairsCb([{ _id: 'pair_u2_u3', from: 'u3', to: 'u2', offer: { type: 'offer', sdp: 'fake-offer-3' }, answer: null, attempt: 1 }]);
+  await sleep(20);
+  check('retry call answers u3 offer with attempt 1', calls.some((c) => c[0] === 'answerGroupPair' && c[2] === 'pair_u2_u3' && c[4] === 1));
+  const pcB1 = ctx.realGroupCall.peers['u1'].pc;
+  // (b) ICE fails once: a fresh pc and a fresh offer at attempt 2.
+  pcB1.connectionState = 'failed';
+  pcB1.onconnectionstatechange();
+  await sleep(20);
+  check('failed group peer retries exactly once', pairOffers('pair_u1_u2').length === offersB0 + 2 && pairOffers('pair_u1_u2').slice(-1)[0][6] === 2);
+  check('retry closes the dead peer connection', pcB1.closed === true);
+  check('retry opens a fresh peer connection', !!ctx.realGroupCall.peers['u1'] && ctx.realGroupCall.peers['u1'].pc !== pcB1);
+  check('retry counts once per peer', ctx.realGroupCall.peers['u1'].retries === 1);
+  check('retried peer is not failed while connecting', ctx.realGroupCall.peers['u1'].failed === false);
+  // The answer to the retry sets the remote description on the new pc.
+  const pcB2 = ctx.realGroupCall.peers['u1'].pc;
+  ctx._groupPairsCb([{ _id: 'pair_u1_u2', from: 'u2', to: 'u1', offer: { type: 'offer', sdp: 'fake-offer-2' }, answer: { type: 'answer', sdp: 'fake-answer-2' }, attempt: 2, answerAttempt: 2 }]);
+  await sleep(10);
+  check('retry answer sets the remote description', pcB2.remoteDescription && pcB2.remoteDescription.sdp === 'fake-answer-2');
+  pcB2.ontrack({ streams: [remoteStream] });
+  pcB2.connectionState = 'connected';
+  pcB2.onconnectionstatechange();
+  check('retried group peer connects', ctx.realGroupCall.peers['u1'].connected === true);
+  // (c) A second failure stays failed: no third offer.
+  pcB2.connectionState = 'failed';
+  pcB2.onconnectionstatechange();
+  await sleep(10);
+  check('second failure does not retry again', pairOffers('pair_u1_u2').length === offersB0 + 2);
+  check('twice-failed peer tile says Couldn\'t connect', (els['group-tiles'].innerHTML || '').indexOf('Couldn&#39;t connect') !== -1);
+  // (e) The count excludes the failed peer (u1), but still counts the
+  // still-connecting u3: 2 of 3, not 3 of 3.
+  check('group count excludes a failed peer', (els['group-call-count'].textContent || '') === '2 of 3 in the call');
+  // (d) A late connection clears the failure and shows the video.
+  pcB2.ontrack({ streams: [remoteStream] });
+  pcB2.connectionState = 'connected';
+  pcB2.onconnectionstatechange();
+  check('late connection clears the failed label', ctx.realGroupCall.peers['u1'].failed === false && ctx.realGroupCall.peers['u1'].connected === true);
+  check('late connection shows the remote media again', els['group-tile-audio-u1'].srcObject === remoteStream);
+  check('group count is honest again after the late connection', (els['group-call-count'].textContent || '') === '3 of 3 in the call');
+  ctx.endGroupCall();
+  await sleep(10);
+
+  // Grace, path 1: a transient 'disconnected' restarts ICE, whose
+  // renegotiation re-offers at once as the single retry.
+  const offersC0 = pairOffers('pair_u1_u2').length;
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  ctx._groupCallCb(retryDoc({ u1: 'joined', u2: 'joined', u3: 'ringing' }));
+  await sleep(20);
+  const pcC = ctx.realGroupCall.peers['u1'].pc;
+  pcC.connectionState = 'disconnected';
+  pcC.onconnectionstatechange();
+  await sleep(10);
+  check('transient disconnect tries an ICE restart', pcC.restartCalls === 1);
+  check('restart renegotiation retries the pair', pairOffers('pair_u1_u2').length === offersC0 + 2 && pairOffers('pair_u1_u2').slice(-1)[0][6] === 2);
+  check('restart retry does not mark the peer failed', ctx.realGroupCall.peers['u1'].failed === false);
+  ctx.endGroupCall();
+  await sleep(10);
+
+  // Grace, path 2: when the restart fires no renegotiation, the
+  // grace timer still carries the pair to the retry — it is not
+  // failed at once, and the retry fires once the grace expires.
+  const offersD0 = pairOffers('pair_u1_u2').length;
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  ctx._groupCallCb(retryDoc({ u1: 'joined', u2: 'joined', u3: 'ringing' }));
+  await sleep(20);
+  const pcD = ctx.realGroupCall.peers['u1'].pc;
+  pcD.onnegotiationneeded = function () { /* restart fires no renegotiation here */ };
+  pcD.connectionState = 'disconnected';
+  pcD.onconnectionstatechange();
+  check('grace does not fail a transient disconnect at once', ctx.realGroupCall.peers['u1'].failed === false);
+  check('grace still tries an ICE restart', pcD.restartCalls === 1);
+  await sleep(60);
+  check('still-dead pair retries after the grace', pairOffers('pair_u1_u2').length === offersD0 + 2 && pairOffers('pair_u1_u2').slice(-1)[0][6] === 2);
+  check('grace retry opens a fresh peer connection', !!ctx.realGroupCall.peers['u1'] && ctx.realGroupCall.peers['u1'].pc !== pcD);
+  ctx.endGroupCall();
+  await sleep(10);
+  delete ctx.KSRI_GROUP_MEDIA_TIMEOUT_MS;
+  delete ctx.KSRI_GROUP_ICE_GRACE_MS;
+  delete ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS;
+  delete ctx.KSRI_RING_TIMEOUT_MS;
 
   // ---- Real status sync ----
   // Signed in as u2 here, DM peer is u1. Entering the app subscribes

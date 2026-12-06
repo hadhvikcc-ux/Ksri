@@ -2622,11 +2622,50 @@ test('real group calls: pair ids and offerer rule', () => {
   assert.equal(ctx.realGroupMembers({ isGroup: false, participants: ['u1', 'u2'] }).join(','), '');
 });
 
+test('real group calls: retry, timeouts and honest count', () => {
+  const ctx = loadAppVm();
+  // Group peers get their own, longer media budget than a 1:1 call:
+  // 30s by default, overridable. The 1:1 timeout is untouched.
+  assert.equal(ctx.groupMediaTimeoutMs(), 30000);
+  ctx.window.KSRI_GROUP_MEDIA_TIMEOUT_MS = 250;
+  assert.equal(ctx.groupMediaTimeoutMs(), 250);
+  delete ctx.window.KSRI_GROUP_MEDIA_TIMEOUT_MS;
+  assert.equal(ctx.mediaConnectTimeoutMs(), 15000);
+  // Transient 'disconnected' waits a short grace (5s, overridable)
+  // and tries an ICE restart before failing.
+  assert.equal(ctx.groupIceGraceMs(), 5000);
+  ctx.window.KSRI_GROUP_ICE_GRACE_MS = 250;
+  assert.equal(ctx.groupIceGraceMs(), 250);
+  delete ctx.window.KSRI_GROUP_ICE_GRACE_MS;
+  // One retry per peer, driven by the attempt number on the pair doc.
+  assert.match(appJs, /function failGroupPeer\(peerUid\)/);
+  assert.match(appJs, /function retryGroupPeer\(peerUid\)/);
+  assert.match(appJs, /function resetGroupPeer\(peerUid, opts\)/);
+  assert.match(appJs, /peer\.retries < 1/);
+  assert.match(appJs, /attempt: opts\.attempt \|\| 1/);
+  assert.match(appJs, /offerAttempt !== attempt/);
+  assert.match(appJs, /answerAttempt/);
+  // A late connection clears the failure — the tile must show the
+  // video, not "Couldn't connect".
+  assert.match(appJs, /peer\.failed = false;/);
+  // The count excludes failed peers; a still-connecting member counts.
+  assert.match(appJs, /return !\(p && p\.failed\);/);
+  // The pair doc carries the attempt; the answer is stamped with the
+  // attempt it answers, so a stale answer is never applied.
+  const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
+  assert.match(firebaseJs, /attempt: attempt \|\| 1/);
+  assert.match(firebaseJs, /answerAttempt: attempt \|\| 1/);
+  // Docs describe the retry/timeout behaviour.
+  const docs = fs.readFileSync(path.join(root, 'docs', 'GROUP_CALLS.md'), 'utf8');
+  assert.ok(docs.includes('exactly one automatic'), 'docs should state the one-retry rule');
+  assert.ok(docs.includes('30s media-connect timeout'), 'docs should state the group timeout');
+});
+
 test('real group calls: source, rules, styles and docs', () => {
   const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
   const docs = fs.readFileSync(path.join(root, 'docs', 'GROUP_CALLS.md'), 'utf8');
-  for (const s of ['startRealGroupCall', 'joinGroupCall', 'acceptGroupCall', 'declineGroupCall', 'endGroupCall', 'endGroupCallLocal', 'showGroupCallScreen', 'renderGroupCallScreen', 'ensureGroupPeer', 'maybeCreateGroupPairs', 'handleGroupPairDoc', 'closeGroupPeer', 'startIncomingGroupCallListener', 'stopIncomingGroupCallListener', 'showIncomingGroupCall', 'dismissIncomingGroupCall', 'startChatGroupCall', 'startChatGroupCallPrompt', 'realGroupMembers', 'groupPairId', 'groupOffererFor', 'GROUP_CALL_MAX']) {
+  for (const s of ['startRealGroupCall', 'joinGroupCall', 'acceptGroupCall', 'declineGroupCall', 'endGroupCall', 'endGroupCallLocal', 'showGroupCallScreen', 'renderGroupCallScreen', 'ensureGroupPeer', 'maybeCreateGroupPairs', 'handleGroupPairDoc', 'closeGroupPeer', 'groupMediaTimeoutMs', 'groupIceGraceMs', 'failGroupPeer', 'retryGroupPeer', 'resetGroupPeer', 'startIncomingGroupCallListener', 'stopIncomingGroupCallListener', 'showIncomingGroupCall', 'dismissIncomingGroupCall', 'startChatGroupCall', 'startChatGroupCallPrompt', 'realGroupMembers', 'groupPairId', 'groupOffererFor', 'GROUP_CALL_MAX']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
   for (const s of ['createGroupCall', 'updateGroupCallMember', 'endGroupCall', 'listenToGroupCall', 'listenForIncomingGroupCalls', 'createGroupPair', 'answerGroupPair', 'listenToGroupPairs', 'sendGroupPairCandidate', 'listenToGroupPairCandidates']) {

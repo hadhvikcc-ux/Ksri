@@ -5641,6 +5641,20 @@ function startRealCall(chat, type, opts) {
 function mediaConnectTimeoutMs() {
   return (typeof window !== 'undefined' && window.KSRI_MEDIA_CONNECT_TIMEOUT_MS) || 15000;
 }
+/* Group peers get their own, longer media budget than a 1:1 call: a
+   group call runs several peer connections at once (TURN allocation
+   + DTLS x N) on the phone CPU, and a pair that would connect at
+   20-30s must not be failed at the 1:1 mark of 15s. The 1:1 timeout
+   above is untouched. */
+function groupMediaTimeoutMs() {
+  return (typeof window !== 'undefined' && window.KSRI_GROUP_MEDIA_TIMEOUT_MS) || 30000;
+}
+/* Grace for a transient 'disconnected' before any media flowed: the
+   1:1 path ends at once, but a group pair may flap while the other
+   pairs allocate — wait a few seconds and try an ICE restart first. */
+function groupIceGraceMs() {
+  return (typeof window !== 'undefined' && window.KSRI_GROUP_ICE_GRACE_MS) || 5000;
+}
 function startMediaConnectTimeout(call) {
   clearMediaConnectTimeout(call);
   call.mediaTimeout = setTimeout(function () {
@@ -7022,9 +7036,18 @@ function saveP2pBlob(chat, m, blob, meta) {
    - The host's End ends the call for everyone (status 'ended'); a
      member leaving marks themselves 'left', closes their pcs, and the
      rest continue. Max 5 participants including the caller.
-   - The same ICE config as the 1:1 calls (STUN + OpenRelay TURN),
-     the same 15s media-connect timeout per peer, and the same
-     playRemoteMedia for remote streams. */
+   - The same ICE config as the 1:1 calls (STUN + OpenRelay TURN)
+     and the same playRemoteMedia for remote streams — but a
+     LONGER media timeout per peer (30s, groupMediaTimeoutMs):
+     a group call runs several peer connections at once, and a
+     pair that would connect at 20-30s must not be failed at the
+     1:1 mark of 15s. A peer that fails gets exactly ONE automatic
+     retry (retryGroupPeer): a fresh pc + a fresh offer on the same
+     pair doc with a bumped `attempt` number, which the answerer
+     watches and re-answers. A transient 'disconnected' before
+     any media flowed waits a short grace (groupIceGraceMs) and
+     tries an ICE restart first. A late connection clears the
+     failure. The "N of M in the call" count excludes failed peers. */
 var GROUP_CALL_MAX = 5;
 
 /* The real UIDs of a group's members other than me. A group has no
@@ -7214,28 +7237,32 @@ function maybeCreateGroupPairs() {
       return peer.pc.setLocalDescription(offer).then(function () { return offer; });
     }).then(function (offer) {
       if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
-      return window.KsriFirebase.createGroupPair(call.groupCallId, groupPairId(me, peerUid), me, peerUid, offer);
+      return window.KsriFirebase.createGroupPair(call.groupCallId, groupPairId(me, peerUid), me, peerUid, offer, peer.attempt || 1);
     }).catch(function () { /* best effort — the pair may arrive from the other side */ });
   });
 }
 
 /* One peer connection per pair (mesh). Same ICE config as the 1:1
-   calls (STUN + OpenRelay TURN), same per-peer 15s media timeout. */
-function ensureGroupPeer(peerUid) {
+   calls (STUN + OpenRelay TURN), but the group media timeout
+   (groupMediaTimeoutMs, 30s) instead of the 1:1 15s. */
+function ensureGroupPeer(peerUid, opts) {
   var call = realGroupCall; if (!call) return null;
   if (call.peers[peerUid]) return call.peers[peerUid];
   var pc = newPeerConnection();
   if (!pc) { toastError('Calling is not supported in this WebView — use the installed app.'); return null; }
-  var peer = { pc: pc, remoteStream: null, connected: false, failed: false, seenCandidates: {}, candUnsub: null, timeout: null, offerHandled: false, answerApplied: false };
+  opts = opts || {};
+  var peer = { pc: pc, remoteStream: null, connected: false, failed: false, seenCandidates: {}, candUnsub: null, timeout: null, offerHandled: false, answerApplied: false, attempt: opts.attempt || 1, retries: opts.retries || 0, offerAttempt: 0, answerAttempt: 0, appliedAnswerSdp: null, iceRestarting: false, graceTimer: null };
   call.peers[peerUid] = peer;
   if (call.localStream) call.localStream.getTracks().forEach(function (t) { try { pc.addTrack(t, call.localStream); } catch (e) { /* old WebView */ } });
   var pairId = groupPairId(myUid(), peerUid);
   pc.onicecandidate = function (e) {
+    if (call.peers[peerUid] !== peer) return; /* stale pc after a retry */
     if (e && e.candidate && window.KsriFirebase) {
       window.KsriFirebase.sendGroupPairCandidate(call.groupCallId, pairId, e.candidate).catch(function () { /* best effort */ });
     }
   };
   pc.ontrack = function (e) {
+    if (call.peers[peerUid] !== peer) return; /* stale pc after a retry */
     var stream = (e && e.streams && e.streams[0]) || null;
     if (!stream) return;
     peer.remoteStream = stream;
@@ -7243,34 +7270,71 @@ function ensureGroupPeer(peerUid) {
     playRemoteMedia($('group-tile-audio-' + peerUid), stream);
     if (callFloated) syncCallFloatVideo();
   };
+  /* ICE restart needs a fresh offer: restartIce() fires this, and the
+     new offer travels through the pair doc as the single retry —
+     see retryGroupPeer. Only the offerer re-offers, and only once. */
+  pc.onnegotiationneeded = function () {
+    if (call.peers[peerUid] !== peer) return; /* stale pc after a retry */
+    if (!peer.iceRestarting || peer.connected || peer.retries >= 1) return;
+    if (groupOffererFor(myUid(), peerUid) !== myUid()) return;
+    peer.iceRestarting = false;
+    if (peer.graceTimer) { clearTimeout(peer.graceTimer); peer.graceTimer = null; }
+    retryGroupPeer(peerUid);
+  };
   pc.onconnectionstatechange = function () {
     if (!pc || !realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    if (call.peers[peerUid] !== peer) return; /* stale pc after a retry */
     if (pc.connectionState === 'connected') {
       peer.connected = true;
+      /* A late connection clears the failure: the timeout may have
+         fired first, or the peer may have been failed and then
+         recovered — the tile must show the video, not
+         "Couldn't connect". */
+      peer.failed = false;
+      peer.iceRestarting = false;
       if (peer.timeout) { clearTimeout(peer.timeout); peer.timeout = null; }
+      if (peer.graceTimer) { clearTimeout(peer.graceTimer); peer.graceTimer = null; }
       if (!call.connected) { call.connected = true; call.startedAt = Date.now(); startCallTimer(); stopRingtone(); }
       renderGroupCallScreen();
       return;
     }
-    if (pc.connectionState === 'failed' || (pc.connectionState === 'disconnected' && !peer.connected)) {
-      peer.failed = true;
-      renderGroupCallScreen();
-      checkGroupMediaFailed();
+    if (pc.connectionState === 'failed') {
+      if (peer.graceTimer) { clearTimeout(peer.graceTimer); peer.graceTimer = null; }
+      peer.iceRestarting = false;
+      failGroupPeer(peerUid);
+      return;
+    }
+    if (pc.connectionState === 'disconnected' && !peer.connected) {
+      /* Transient flap before any media flowed: wait a short grace
+         and try an ICE restart instead of failing at once. If the
+         state recovers, the 'connected' branch clears the timer.
+         The grace timer is armed BEFORE restartIce() because the
+         restart fires onnegotiationneeded synchronously, and the
+         retry it triggers must be able to clear this timer. */
+      if (peer.graceTimer) return;
+      peer.iceRestarting = true;
+      peer.graceTimer = setTimeout(function () {
+        peer.graceTimer = null;
+        peer.iceRestarting = false;
+        if (call.peers[peerUid] !== peer || peer.connected) return;
+        failGroupPeer(peerUid);
+      }, groupIceGraceMs());
+      if (pc.restartIce) { try { pc.restartIce(); } catch (e) { /* older WebView */ } }
     }
   };
-  /* Per-peer media timeout (same 15s pattern as the 1:1 calls): ICE
-     never connecting must not leave a "Connecting…" tile forever.
-     Unlike the 1:1 call, one dead peer does NOT end the call — the
-     rest of the group carries on. */
+  /* Per-peer media timeout (group budget, see groupMediaTimeoutMs):
+     ICE never connecting must not leave a "Connecting…" tile
+     forever. Unlike the 1:1 call, one dead peer does NOT end the
+     call — the rest of the group carries on. A timeout is a failure
+     like any other: it gets the one retry (see failGroupPeer). */
   peer.timeout = setTimeout(function () {
-    if (peer.connected || peer.failed) return;
-    peer.failed = true;
-    renderGroupCallScreen();
-    checkGroupMediaFailed();
-  }, mediaConnectTimeoutMs());
+    if (call.peers[peerUid] !== peer || peer.connected || peer.failed) return;
+    failGroupPeer(peerUid);
+  }, groupMediaTimeoutMs());
   if (window.KsriFirebase) {
     peer.candUnsub = window.KsriFirebase.listenToGroupPairCandidates(call.groupCallId, pairId, function (docs) {
       if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+      if (call.peers[peerUid] !== peer) return; /* stale pc after a retry */
       (docs || []).forEach(function (d) {
         if (!d || d.from === myUid() || peer.seenCandidates[d._id]) return;
         peer.seenCandidates[d._id] = true;
@@ -7284,33 +7348,110 @@ function ensureGroupPeer(peerUid) {
   return peer;
 }
 
+/* One failure entry for a group peer: timeout, ICE 'failed', or a
+   'disconnected' that survived the grace. The offerer gets exactly
+   ONE automatic retry (a fresh pc + a fresh offer on the same pair
+   doc); the answerer cannot re-offer, so its failure stands until
+   the offerer's retry arrives with a new attempt. A second failure
+   stays failed, honestly. A peer that HAD connected and then loses
+   media fails the same way — media is gone, so the tile must say
+   so and the count must drop it (a stale 'failed' from a replaced
+   pc can never reach here: the state handlers ignore pcs that are
+   no longer the current peer). */
+function failGroupPeer(peerUid) {
+  var call = realGroupCall; if (!call) return;
+  var peer = call.peers[peerUid]; if (!peer || peer.failed) return;
+  if (peer.retries < 1 && groupOffererFor(myUid(), peerUid) === myUid()) {
+    if (retryGroupPeer(peerUid)) return;
+  }
+  peer.failed = true;
+  peer.connected = false;
+  renderGroupCallScreen();
+  checkGroupMediaFailed();
+}
+
+/* The single retry for a pair: close the dead pc, open a fresh one,
+   and write a NEW offer on the SAME pair doc with a bumped attempt
+   number (and the old answer cleared). The answerer watches the
+   attempt: a new attempt resets its guards and it answers again.
+   Same pairId, same candidate subcollection, no glare — only the
+   larger uid ever writes offers. Returns false when no retry could
+   be started (the caller then marks the peer failed). */
+function retryGroupPeer(peerUid) {
+  var call = realGroupCall; if (!call || !window.KsriFirebase) return false;
+  var me = myUid(); if (!me) return false;
+  if (groupOffererFor(me, peerUid) !== me) return false;
+  var old = call.peers[peerUid];
+  if (!old || old.retries >= 1) return false;
+  var attempt = (old.attempt || 1) + 1;
+  var retries = (old.retries || 0) + 1;
+  var peer = resetGroupPeer(peerUid, { attempt: attempt, retries: retries });
+  if (!peer) return false;
+  renderGroupCallScreen();
+  peer.pc.createOffer().then(function (offer) {
+    return peer.pc.setLocalDescription(offer).then(function () { return offer; });
+  }).then(function (offer) {
+    if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    return window.KsriFirebase.createGroupPair(call.groupCallId, groupPairId(me, peerUid), me, peerUid, offer, attempt);
+  }).catch(function () { /* best effort — the pair may arrive from the other side */ });
+  return true;
+}
+
+/* Close a peer's pc and open a fresh one for it, carrying the
+   attempt/retry counts across. The fresh peer gets a new media
+   timeout, a new candidate listener and reset guards. */
+function resetGroupPeer(peerUid, opts) {
+  var call = realGroupCall; if (!call) return null;
+  closeGroupPeer(peerUid, call);
+  return ensureGroupPeer(peerUid, opts);
+}
+
 /* Pair-doc side: answer an offer addressed to me, or apply the answer
-   to my own offer. Pairs between two other members are ignored. */
+   to my own offer. Pairs between two other members are ignored.
+   Attempts: the pair doc carries an `attempt` number (default 1).
+   A new attempt means the offerer retried — the old pc is dead, so
+   the answerer answers on a fresh pc, and the offerer applies the
+   fresh answer. A duplicate delivery of the same attempt is ignored,
+   and an answer stamped with an older attempt than my current offer
+   is a stale answer and is never applied. */
 function handleGroupPairDoc(doc) {
   var call = realGroupCall; if (!call || !doc) return;
   var me = myUid(); if (!me) return;
   if (doc.from !== me && doc.to !== me) return;
   var pairId = doc._id || groupPairId(doc.from, doc.to);
   var peerUid = doc.from === me ? doc.to : doc.from;
+  var attempt = doc.attempt || 1;
   call.pairDocs[pairId] = doc;
   if (doc.to === me && doc.offer) {
-    var peer = ensureGroupPeer(peerUid);
+    var peer = call.peers[peerUid];
+    if (peer && peer.offerAttempt && peer.offerAttempt !== attempt) {
+      peer = resetGroupPeer(peerUid, { attempt: attempt, retries: peer.retries || 0 });
+    }
+    if (!peer) peer = ensureGroupPeer(peerUid, { attempt: attempt });
     if (!peer || peer.offerHandled) return;
     peer.offerHandled = true;
+    peer.offerAttempt = attempt;
+    peer.attempt = attempt;
     peer.pc.setRemoteDescription(doc.offer).then(function () {
       return peer.pc.createAnswer();
     }).then(function (answer) {
       return peer.pc.setLocalDescription(answer).then(function () { return answer; });
     }).then(function (answer) {
       if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
-      return window.KsriFirebase.answerGroupPair(call.groupCallId, pairId, answer);
+      return window.KsriFirebase.answerGroupPair(call.groupCallId, pairId, answer, attempt);
     }).catch(function () { /* best effort */ });
     return;
   }
   if (doc.from === me && doc.answer) {
     var mine = call.peers[peerUid];
-    if (!mine || mine.answerApplied) return;
+    if (!mine) return;
+    var ansAttempt = doc.answerAttempt || doc.attempt || 1;
+    if (ansAttempt !== mine.attempt) return; /* stale answer for an old attempt */
+    var ansSdp = doc.answer && doc.answer.sdp;
+    if (mine.answerAttempt === ansAttempt && mine.answerApplied && mine.appliedAnswerSdp === ansSdp) return;
+    mine.answerAttempt = ansAttempt;
     mine.answerApplied = true;
+    mine.appliedAnswerSdp = ansSdp;
     mine.pc.setRemoteDescription(doc.answer).catch(function () { /* stale answer */ });
   }
 }
@@ -7320,6 +7461,7 @@ function closeGroupPeer(uid, call) {
   var peer = call.peers[uid]; if (!peer) return;
   delete call.peers[uid];
   if (peer.timeout) { try { clearTimeout(peer.timeout); } catch (e) { /* ignore */ } }
+  if (peer.graceTimer) { try { clearTimeout(peer.graceTimer); } catch (e) { /* ignore */ } }
   if (peer.candUnsub) { try { peer.candUnsub(); } catch (e) { /* ignore */ } }
   if (peer.pc) { try { peer.pc.close(); } catch (e) { /* ignore */ } }
 }
@@ -7395,7 +7537,14 @@ function renderGroupCallScreen() {
   var tiles = $('group-tiles'); if (!tiles) return;
   var me = myUid();
   var isVideo = call.type === 'video';
-  var joined = call.participants.filter(function (u) { return call.members[u] === 'joined'; }).length;
+  /* Honest count: a member whose media failed is not "in the call",
+     even though their member state is still 'joined'. A member
+     still connecting counts — they may yet join. */
+  var joined = call.participants.filter(function (u) {
+    if (call.members[u] !== 'joined') return false;
+    var p = call.peers[u];
+    return !(p && p.failed);
+  }).length;
   var count = $('group-call-count');
   if (count) count.textContent = joined + ' of ' + call.participants.length + ' in the call';
   if (!call.connected) setCallTimerText(joined > 1 ? 'Connected' : 'Ringing…');

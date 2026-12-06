@@ -1022,19 +1022,28 @@ window.KsriFirebase = (function () {
     F._unsubs.push(unsub);
     return unsub;
   };
-  F.createGroupPair = function (groupCallId, pairId, fromUid, toUid, offer) {
+  F.createGroupPair = function (groupCallId, pairId, fromUid, toUid, offer, attempt) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
+    /* `attempt` numbers the handshake: 1 for the first offer, bumped
+       on a retry (see retryGroupPeer in app.js). The retry writes the
+       new offer on the SAME pair doc and clears the old answer, so
+       the answerer can tell a fresh offer from a duplicate delivery.
+       from/to stay immutable (see firestore.rules). */
     return fs.setDoc(fs.doc(F._db, 'groupCalls', groupCallId, 'pairs', pairId), {
       from: fromUid, to: toUid, offer: offer || null, answer: null,
+      attempt: attempt || 1,
       createdAt: fs.serverTimestamp()
     }, { merge: true });
   };
-  F.answerGroupPair = function (groupCallId, pairId, answer) {
+  F.answerGroupPair = function (groupCallId, pairId, answer, attempt) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
+    /* `answerAttempt` stamps which offer this answer belongs to, so
+       the offerer never applies an answer to an old attempt after a
+       retry overwrote the pair doc. */
     return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId, 'pairs', pairId), {
-      answer: answer || null, answeredAt: fs.serverTimestamp()
+      answer: answer || null, answerAttempt: attempt || 1, answeredAt: fs.serverTimestamp()
     });
   };
   F.listenToGroupPairs = function (groupCallId, cb) {

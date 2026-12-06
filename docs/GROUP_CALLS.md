@@ -17,11 +17,19 @@ groupCalls/{groupCallId}
   createdAt, endedAt
 
 groupCalls/{id}/pairs/{pairId}     # pairId = 'pair_<a>_<b>', uids sorted
-  from, to, offer, answer, createdAt
+  from, to, offer, answer, attempt, createdAt
 
 groupCalls/{id}/pairs/{pairId}/candidates/{candId}
   from, candidate, createdAt
 ```
+
+`attempt` numbers the handshake (1 for the first offer). A failed
+pair gets exactly one retry from the offerer: a fresh peer
+connection and a fresh offer on the same pair doc with a bumped
+`attempt` (and the old answer cleared). The answerer watches the
+attempt and re-answers a new one; the offerer applies only answers
+stamped with the attempt of its current offer. Same pairId, same
+candidate subcollection, no glare — only the larger uid ever offers.
 
 ## How a call works
 
@@ -42,11 +50,22 @@ groupCalls/{id}/pairs/{pairId}/candidates/{candId}
    are `joined`; the other side answers any offer addressed to it.
    Each pair gets exactly one offer, no race.
 4. **Media** — same ICE config as 1:1 (Google STUN + free OpenRelay
-   TURN relay), same 15s media-connect timeout **per peer**. Unlike a
-   1:1 call, one dead peer does not end the call: its tile shows
-   "Couldn't connect" and the rest carry on. If no peer connects at
-   all, one plain toast says so. Remote streams are attached per tile
-   and explicitly played (`playRemoteMedia`).
+   TURN relay), but a **30s media-connect timeout per peer**
+   (overridable via `window.KSRI_GROUP_MEDIA_TIMEOUT_MS`) — a group
+   call runs several peer connections at once, and a pair that would
+   connect at 20–30s must not be failed at the 1:1 mark of 15s.
+   A peer that fails (timeout, ICE `failed`, or a `disconnected`
+   that survives a 5s grace with an ICE restart attempt,
+   `window.KSRI_GROUP_ICE_GRACE_MS`) gets **exactly one automatic
+   retry** from the offerer: a fresh peer connection and a fresh
+   offer (see the `attempt` field above). A second failure stays
+   failed, honestly. A late connection clears the failure — the
+   tile shows the video, not "Couldn't connect". Unlike a 1:1
+   call, one dead peer does not end the call: its tile shows
+   "Couldn't connect" and the rest carry on, and the "N of M in
+   the call" count excludes failed peers. If no peer connects at
+   all, one plain toast says so. Remote streams are attached per
+   tile and explicitly played (`playRemoteMedia`).
 5. **Leave / end** — a member leaving marks themselves `left`, closes
    their peer connections, and their tile disappears; the rest
    continue. The host's **End** sets status `ended`, which ends the
@@ -81,6 +100,9 @@ app gets "Missing or insufficient permissions" on group calls.
 - OpenRelay is a free shared TURN relay — it may be slower or
   occasionally unavailable; for production, swap it for your own
   TURN credentials (same place as the 1:1 calls, `newPeerConnection`).
+  The retry above only helps a slow or flaky pair: if the relay
+  itself is unreachable from a phone, pairs still cannot connect —
+  check Settings → Test call connection on both phones.
 - No push notifications: a member only sees the incoming prompt while
   the app is open (same as 1:1 calls).
 - A real multi-phone group call has not been tested on real networks
