@@ -538,6 +538,47 @@ test('export: plugin failure rejects with a plain message', async (t) => {
   });
 });
 
+test('export: already-prefixed native failure is shown exactly once', async (t) => {
+  installCapacitor({
+    KsriVideoExport: { export: async () => { throw new Error('Export failed: Asset loader error'); } },
+  });
+  t.after(removeCapacitor);
+  const sb = VE.buildStoryboard(threePhotos(), 'Happy birthday!', {});
+  await assert.rejects(VE.exportStoryboard(sb, {}), (err) => {
+    assert.equal(err.message, 'Export failed: Asset loader error');
+    assert.ok(!err.message.includes('Export failed: Export failed:'));
+    return true;
+  });
+});
+
+test('export: unprefixed native failure gains the prefix exactly once', async (t) => {
+  installCapacitor({
+    KsriVideoExport: { export: async () => { throw new Error('native export failed'); } },
+  });
+  t.after(removeCapacitor);
+  const sb = VE.buildStoryboard(threePhotos(), 'Happy birthday!', {});
+  await assert.rejects(VE.exportStoryboard(sb, {}), (err) => {
+    assert.equal(err.message, 'Export failed: native export failed');
+    return true;
+  });
+});
+
+test('export: skipped shots pass through the mapped result', async (t) => {
+  const exported = {
+    fileName: 'ksri-story-1.mp4',
+    path: '/storage/ksri-story-1.mp4',
+    uri: 'file:///storage/ksri-story-1.mp4',
+    durationMs: 9000,
+    skippedShots: [{ index: 2, kind: 'photo', reason: 'photo could not be decoded' }],
+  };
+  installCapacitor({ KsriVideoExport: { export: async () => exported } });
+  t.after(removeCapacitor);
+  const sb = VE.buildStoryboard(threePhotos(), 'Happy birthday!', {});
+  const out = await VE.exportStoryboard(sb, {});
+  assert.equal(out.skippedShots.length, 1);
+  assert.equal(out.skippedShots[0].reason, 'photo could not be decoded');
+});
+
 test('export: no Capacitor at all rejects with code no-plugin and the exact web message', async () => {
   removeCapacitor();
   assert.equal(VE.videoExportAvailable(), false);

@@ -2,6 +2,7 @@ package com.hadhvik.ksri.videoexport
 
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -82,9 +83,14 @@ import java.io.FileInputStream
  * Degrade, never fail: Media3 Transformer does not support every
  * cinematic effect the preview shows. Each unsupported effect
  * degrades to the closest supported one (see README.md — the
- * effect degradation table). A shot whose file cannot be opened
- * is skipped; if none can be opened the export rejects plainly.
- * Rejections are plain messages, never stack traces.
+ * effect degradation table). Every shot is pre-validated before
+ * Transformer.start (file exists, non-empty, and a photo that
+ * actually decodes) — a bad shot is skipped with a plain reason
+ * instead of failing the whole export, and the success payload
+ * reports the skipped shots. If no shot survives, the export
+ * rejects with the specific reason for the first bad shot, never
+ * a bare "Asset loader error". Rejections are plain messages,
+ * never stack traces.
  *
  * No getActivity() is used anywhere: it returns BridgeActivity,
  * whose AppCompatActivity supertype chain is not on this module's
@@ -123,6 +129,7 @@ class KsriVideoExportPlugin : Plugin() {
     @Volatile private var activeTransformer: Transformer? = null
     @Volatile private var pendingCall: PluginCall? = null
     @Volatile private var pendingTempFile: File? = null
+    @Volatile private var pendingSkipped: List<JSObject>? = null
     @Volatile private var pendingFileName = ""
     @Volatile private var pendingDurationMs = 0L
     @Volatile private var pendingMusicIncluded = false
@@ -158,7 +165,13 @@ class KsriVideoExportPlugin : Plugin() {
         )
 
         // One EditedMediaItem per shot, in storyboard order.
+        // Every shot is pre-validated BEFORE Transformer.start:
+        // a file that does not exist, is empty, or (for photos)
+        // does not decode is skipped with a plain reason instead
+        // of letting Media3 fail the whole export with a bare
+        // "Asset loader error" once it starts.
         val items = ArrayList<EditedMediaItem>()
+        val skipped = ArrayList<JSObject>()
         var shotsDurationMs = 0L
         for (i in 0 until shots.length()) {
             val shot = try {
@@ -166,19 +179,48 @@ class KsriVideoExportPlugin : Plugin() {
             } catch (e: Exception) {
                 null
             } ?: continue
-            val uri = resolveUri(shot.optString("src", "")) ?: continue
+            val kind = shot.optString("kind", "photo")
+            val src = shot.optString("src", "")
+            val uri = resolveUri(src)
+            if (uri == null) {
+                // data: URIs and unparseable srcs never reach
+                // Media3 — record why instead of failing silently.
+                skipped.add(skipEntry(i, kind, if (src.trim().startsWith("data:")) "could not be prepared for export" else "could not be opened"))
+                continue
+            }
+            val badReason = validateShotAsset(uri, kind)
+            if (badReason != null) {
+                skipped.add(skipEntry(i, kind, badReason))
+                continue
+            }
             val durationMs = shot.optLong("durationMs", 0L).coerceAtLeast(0L)
             val item = try {
                 buildShotItem(uri, shot, durationMs, aspectRatio)
             } catch (e: Exception) {
                 // One bad shot must not kill the export.
                 null
-            } ?: continue
+            }
+            if (item == null) {
+                skipped.add(skipEntry(i, kind, "could not be prepared for export"))
+                continue
+            }
             items.add(item)
             shotsDurationMs += if (durationMs > 0) durationMs else estimatedShotMs(shot)
         }
         if (items.isEmpty()) {
-            call.reject("Could not open any of the photos or clips.")
+            // Nothing survived pre-validation: refuse with the
+            // specific reason for the first bad shot, not a
+            // generic "could not open" message.
+            val first = skipped.firstOrNull()
+            val specific = if (first != null) {
+                skipUserMessage(
+                    first.optString("kind", "photo"),
+                    first.optString("reason", "could not be opened")
+                )
+            } else {
+                "Could not open any of the photos or clips."
+            }
+            call.reject("Export failed: $specific")
             return
         }
         val durationMs = if (totalMs > 0) totalMs else shotsDurationMs
@@ -247,6 +289,7 @@ class KsriVideoExportPlugin : Plugin() {
         }
         pendingCall = call
         pendingTempFile = tempFile
+        pendingSkipped = skipped
         pendingFileName = fileName
         pendingDurationMs = durationMs
         pendingMusicIncluded = musicIncluded
@@ -306,6 +349,12 @@ class KsriVideoExportPlugin : Plugin() {
     ): EditedMediaItem {
         val kind = shot.optString("kind", "photo")
         val mediaBuilder = MediaItem.Builder().setUri(uri)
+        // Explicit MIME type: Media3 detects images from the
+        // MediaItem MIME type first, then (content: only) the
+        // resolver type, then the path extension. Setting it here
+        // covers content:// URIs whose resolver returns null and
+        // extensions Media3 does not map.
+        mimeTypeForUri(uri)?.let { mediaBuilder.setMimeType(it) }
 
         // Video trim: only when the storyboard carries a trim range.
         val trimStartMs = shot.optLong("trimStartMs", 0L)
@@ -394,9 +443,11 @@ class KsriVideoExportPlugin : Plugin() {
         result: ExportResult
     ) {
         val call = pendingCall
+        val skipped = pendingSkipped
         activeTransformer = null
         pendingCall = null
         pendingTempFile = null
+        pendingSkipped = null
         mainHandler.post {
             try {
                 val (path, uri) = publishToMediaStore(tempFile, fileName)
@@ -409,6 +460,9 @@ class KsriVideoExportPlugin : Plugin() {
                     .put("durationMs", durationMs)
                     .put("musicIncluded", musicIncluded)
                     .put("fileSizeBytes", result.fileSizeBytes)
+                if (!skipped.isNullOrEmpty()) {
+                    out.put("skippedShots", org.json.JSONArray(skipped))
+                }
                 call?.resolve(out)
             } catch (e: Exception) {
                 progressState = "error"
@@ -429,9 +483,13 @@ class KsriVideoExportPlugin : Plugin() {
         activeTransformer = null
         pendingCall = null
         pendingTempFile = null
+        pendingSkipped = null
         // Plain message only — never a stack trace or exception class.
-        val message = "Export failed: " + (error.message?.takeIf { it.isNotBlank() }
-            ?: "the video could not be encoded on this device.")
+        // Include the underlying cause (one level) when it says
+        // something the top message does not; Media3's bare
+        // "Asset loader error" carries no detail at all, so a bare
+        // one gets a plain clarification instead of going out alone.
+        val message = exportErrorMessage(error)
         progressState = "error"
         lastError = message
         mainHandler.post {
@@ -442,6 +500,23 @@ class KsriVideoExportPlugin : Plugin() {
                 // Temp cleanup is best-effort.
             }
         }
+    }
+
+    /** One plain "Export failed: …" sentence from a Transformer (or
+     *  start-time) failure. The cause is appended once, in plain
+     *  words, when it adds information the top message lacks. */
+    private fun exportErrorMessage(error: Exception): String {
+        val detail = error.message?.takeIf { it.isNotBlank() }
+            ?: "the video could not be encoded on this device."
+        val causeText = error.cause?.message?.takeIf { it.isNotBlank() && it != detail }
+        val clarified = if (causeText != null) {
+            "$detail — $causeText"
+        } else if (detail == "Asset loader error") {
+            "$detail — a photo or clip in this story could not be read"
+        } else {
+            detail
+        }
+        return "Export failed: $clarified"
     }
 
     // ------------------------------------------------------------------
@@ -524,6 +599,127 @@ class KsriVideoExportPlugin : Plugin() {
         val clean = name.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
             .trim('_', '.').ifEmpty { "Ksri-video" }
         return if (clean.endsWith(".mp4", ignoreCase = true)) clean else "$clean.mp4"
+    }
+
+    // ------------------------------------------------------------------
+    // Shot pre-validation + MIME types
+    // ------------------------------------------------------------------
+    /** MIME type for a shot URI, from the path extension (photos
+     *  and clips), falling back to the ContentResolver type for
+     *  content:// URIs. Null when unknown — Media3 then decides
+     *  for itself. Plain string literals, no MimeTypes constants
+     *  to get wrong. */
+    private fun mimeTypeForUri(uri: Uri): String? {
+        val ext = uri.path?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        val byExt = when (ext) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "heic", "heif" -> "image/heic"
+            "gif" -> "image/gif"
+            "mp4", "m4v" -> "video/mp4"
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "mkv" -> "video/x-matroska"
+            "3gp" -> "video/3gpp"
+            else -> null
+        }
+        if (byExt != null) return byExt
+        if (uri.scheme == "content") {
+            return try {
+                context.contentResolver.getType(uri)?.takeIf { it.isNotBlank() }
+            } catch (e: Exception) {
+                null
+            }
+        }
+        return null
+    }
+
+    /** Pre-validation for one shot, run before Transformer.start.
+     *  Returns null when the asset looks usable, otherwise a short
+     *  plain reason ("file not found", "file is empty",
+     *  "photo could not be decoded", "could not be opened").
+     *  http(s):// assets are not checked here — a network probe
+     *  would be slow and unreliable, so the loader tries them. */
+    private fun validateShotAsset(uri: Uri, kind: String): String? {
+        return try {
+            when (uri.scheme) {
+                "file" -> {
+                    val file = File(uri.path ?: return "could not be opened")
+                    if (!file.exists()) return "file not found"
+                    if (file.length() == 0L) return "file is empty"
+                    if (kind == "photo") {
+                        var ok = false
+                        try {
+                            FileInputStream(file).use { ok = photoDecodes(it) }
+                        } catch (e: Exception) {
+                            return "could not be opened"
+                        }
+                        if (!ok) return "photo could not be decoded"
+                    }
+                    null
+                }
+                "content" -> {
+                    val stream = try {
+                        context.contentResolver.openInputStream(uri)
+                    } catch (e: Exception) {
+                        null
+                    } ?: return "could not be opened"
+                    if (kind == "photo") {
+                        val ok = try {
+                            photoDecodes(stream)
+                        } finally {
+                            try { stream.close() } catch (ignored: Exception) { }
+                        }
+                        if (!ok) return "photo could not be decoded"
+                        null
+                    } else {
+                        // Video: one readable byte proves the asset
+                        // is there and non-empty.
+                        try {
+                            if (stream.read() < 0) "file is empty" else null
+                        } catch (e: Exception) {
+                            "could not be opened"
+                        } finally {
+                            try { stream.close() } catch (ignored: Exception) { }
+                        }
+                    }
+                }
+                else -> null // http(s) and anything else: let the loader try.
+            }
+        } catch (e: Exception) {
+            "could not be opened"
+        }
+    }
+
+    /** True when the stream holds a decodable image (bounds only —
+     *  the pixels are never decoded here). */
+    private fun photoDecodes(stream: java.io.InputStream): Boolean {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeStream(stream, null, opts)
+            opts.outWidth > 0 && opts.outHeight > 0
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun skipEntry(index: Int, kind: String, reason: String): JSObject {
+        return JSObject().put("index", index).put("kind", kind).put("reason", reason)
+    }
+
+    /** Plain user-facing sentence for the first skipped shot, used
+     *  when nothing survives pre-validation. */
+    private fun skipUserMessage(kind: String, reason: String): String {
+        val what = if (kind == "video") "The clip" else "The photo"
+        val other = if (kind == "video") "clip" else "photo"
+        return when (reason) {
+            "file not found" -> "$what could not be found — it may have been deleted. Try a different $other."
+            "file is empty" -> "$what file is empty and cannot be used. Try a different $other."
+            "photo could not be decoded" -> "The photo could not be read — it may be damaged or in a format this phone cannot decode. Try a different photo."
+            "could not be prepared for export" -> "$what could not be prepared for export. Try a different $other."
+            else -> "$what could not be opened. Try a different $other."
+        }
     }
 
     /**

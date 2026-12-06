@@ -3163,6 +3163,41 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.exportVideoEditor();
   await sleep(50);
   check('video editor: no-plugin export toasts plainly', (els['toast'].textContent || '').indexOf('needs the installed app') !== -1);
+  // Export failure: a native message that already carries the
+  // prefix is toasted exactly once, never doubled.
+  const failExport = {
+    export: () => Promise.reject(new Error('Export failed: Asset loader error')),
+    progress: () => Promise.resolve({ progress: 0, state: 'error' })
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriVideoExport: failExport, Filesystem: fakeFsVe }, registerPlugin: (n) => (n === 'KsriVideoExport' ? failExport : n === 'Filesystem' ? fakeFsVe : null) };
+  ctx.exportVideoEditor();
+  await sleep(50);
+  check('video editor: already-prefixed export failure toasts once, not twice', (els['toast'].textContent || '').indexOf('Export failed: Asset loader error') !== -1 && (els['toast'].textContent || '').indexOf('Export failed: Export failed:') === -1);
+  // Export success with a skipped shot: the video still exports
+  // and the toast says what was left out.
+  const skipExport = {
+    export: () => Promise.resolve({ fileName: 'ksri-story-1.mp4', path: '/storage/emulated/0/Documents/Ksri/ksri-story-1.mp4', uri: 'content://media/1', durationMs: 4000, skippedShots: [{ index: 1, kind: 'photo', reason: 'photo could not be decoded' }] }),
+    progress: () => Promise.resolve({ progress: 1, state: 'done' })
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriVideoExport: skipExport, Filesystem: fakeFsVe }, registerPlugin: (n) => (n === 'KsriVideoExport' ? skipExport : n === 'Filesystem' ? fakeFsVe : null) };
+  ctx.exportVideoEditor();
+  await sleep(50);
+  check('video editor: export with a skipped shot says what was left out', (els['toast'].textContent || '').indexOf('1 photo could not be read and was left out') !== -1);
+  // A 0-byte staged cache file falls back to the data URL, which
+  // the native side skips instead of failing inside Media3.
+  const statZeroFs = {
+    writeFile: (o) => { calls.push(['fsWriteFile', o.path, o.directory]); return Promise.resolve({ uri: 'file:///cache/' + o.path }); },
+    readFile: (o) => Promise.resolve({ data: 'QUJD' }),
+    stat: (o) => Promise.resolve({ size: 0 })
+  };
+  const captureExport = {
+    export: (args) => { exportCalls.push(['export-stat0', args.storyboard.shots.map((s) => s.src)]); return Promise.resolve({ fileName: 'ksri-story-1.mp4', path: '/x.mp4', uri: 'content://media/1', durationMs: 4000 }); },
+    progress: () => Promise.resolve({ progress: 1, state: 'done' })
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriVideoExport: captureExport, Filesystem: statZeroFs }, registerPlugin: (n) => (n === 'KsriVideoExport' ? captureExport : n === 'Filesystem' ? statZeroFs : null) };
+  ctx.exportVideoEditor();
+  await sleep(50);
+  check('video editor: a 0-byte staged file falls back to the data URL', exportCalls.some((c) => c[0] === 'export-stat0' && (c[1][0] || '').indexOf('data:image/jpeg') === 0));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

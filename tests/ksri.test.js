@@ -4683,3 +4683,34 @@ test('AI video editor: script tag, menu row, handler export, plugin dep', () => 
   // View-once media is never gathered for a video.
   assert.match(appJs, /m\.deleted \|\| m\.viewOnce/);
 });
+
+test('AI video editor export: pre-validation, MIME types, single export-failed prefix', () => {
+  const exportKt = fs.readFileSync(path.join(root, 'plugins', 'ksri-video-export', 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'videoexport', 'KsriVideoExportPlugin.kt'), 'utf8');
+  const veJs = fs.readFileSync(path.join(root, 'www', 'video-editor.js'), 'utf8');
+  // Every shot is pre-validated before Transformer.start: the file
+  // exists, is non-empty, and a photo actually decodes — a bad shot
+  // is skipped with a plain reason instead of failing the export.
+  for (const s of ['validateShotAsset', 'inJustDecodeBounds', 'skippedShots', 'skipUserMessage', 'skipEntry']) {
+    assert.ok(exportKt.includes(s), 'video-export plugin should contain ' + s);
+  }
+  // MIME types are set explicitly: a PNG staged as .jpg used to be
+  // decoded as JPEG and fail in the asset loader.
+  assert.ok(exportKt.includes('mimeTypeForUri'), 'plugin should map MIME types explicitly');
+  assert.ok(exportKt.includes('setMimeType'), 'plugin should set the MediaItem MIME type');
+  // Export errors carry the cause (one level, plain) and a bare
+  // "Asset loader error" never goes out alone.
+  assert.ok(exportKt.includes('exportErrorMessage'), 'plugin should build the error message in one place');
+  assert.ok(exportKt.includes('error.cause'), 'plugin should surface the underlying cause');
+  // The JS side never prefixes twice: one helper, used at every
+  // 'Export failed: ' site, and no raw concatenation left.
+  assert.ok(veJs.includes('withExportPrefix'), 'video-editor.js should dedupe the export-failed prefix');
+  assert.equal((veJs.match(/'Export failed: ' \+ plainReason/g) || []).length, 0, 'no raw double-prefix site should remain');
+  // mapExportResult passes skipped shots through to the editor.
+  assert.ok(veJs.includes('skippedShots'), 'video-editor.js should pass skippedShots through');
+  // The staged cache file is checked after writeFile (non-empty)
+  // and its extension follows the data URL's own MIME type.
+  assert.match(appJs, /Fs\.stat\(\{ path: path, directory: 'CACHE' \}\)/);
+  assert.ok(appJs.includes("mime === 'image/png' ? 'png'"), 'staged extension should follow the data URL MIME type');
+  // A successful export with skipped shots says so plainly.
+  assert.ok(appJs.includes('could not be read and'), 'export success should report skipped shots');
+});

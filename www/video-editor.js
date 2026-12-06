@@ -117,6 +117,14 @@
     return 'unknown error';
   }
 
+  // The native plugin already prefixes its own rejections with
+  // "Export failed: " — never add it a second time, or the toast
+  // reads "Export failed: Export failed: …".
+  function withExportPrefix(msg) {
+    var m = String(msg || 'unknown error');
+    return m.indexOf('Export failed:') === 0 ? m : 'Export failed: ' + m;
+  }
+
   function wordsOf(instruction) {
     if (typeof instruction !== 'string') return [];
     var trimmed = instruction.replace(/^\s+|\s+$/g, '');
@@ -569,7 +577,11 @@
       uri: (result && result.uri) || null,
       durationMs: (result && typeof result.durationMs === 'number')
         ? result.durationMs
-        : (sb ? sb.totalMs : 0)
+        : (sb ? sb.totalMs : 0),
+      // Shots the native side skipped during pre-validation
+      // (unreadable photo/clip) — the editor reports them plainly
+      // instead of failing the whole export.
+      skippedShots: (result && Array.isArray(result.skippedShots)) ? result.skippedShots : []
     };
   }
 
@@ -597,13 +609,13 @@
     try {
       result = plugin.export(args);
     } catch (e) {
-      var errMsg = 'Export failed: ' + plainReason(e);
+      var errMsg = withExportPrefix(plainReason(e));
       showToast(errMsg);
       return Promise.reject({ message: errMsg });
     }
 
     function fail(err) {
-      var m = 'Export failed: ' + plainReason(err);
+      var m = withExportPrefix(plainReason(err));
       showToast(m);
       throw { message: m };
     }
@@ -627,7 +639,7 @@
           if (done) return;
           done = true;
           if (ok) resolve(mapExportResult(value, outputName, sb));
-          else reject({ message: 'Export failed: ' + plainReason(value) });
+          else reject({ message: withExportPrefix(plainReason(value)) });
         }
         try {
           if (typeof opts.onProgress === 'function') result.on('progress', opts.onProgress);
@@ -646,7 +658,7 @@
       return Promise.resolve(mapExportResult(result, outputName, sb));
     }
 
-    return Promise.reject({ message: 'Export failed: unexpected export result.' });
+    return Promise.reject({ message: withExportPrefix('unexpected export result.') });
   }
 
   // Seam for the parent: turn an export result into what the existing

@@ -125,10 +125,26 @@ await KsriVideoExport.export({
 - `src` must be a `file://`, `content://` or `http(s)://` URI, an
   absolute file path, or a Capacitor `_capacitor_file_/` URI. A `data:`
   URI cannot be opened by Media3 — that shot is skipped.
-- A shot whose file cannot be opened is skipped, never fatal. If no
-  shot can be opened the export rejects with
-  "Could not open any of the photos or clips." No shots at all rejects
-  with "Add at least one photo or clip first."
+- Every shot is **pre-validated before `Transformer.start`**: the
+  file must exist and be non-empty, and a photo must decode (bounds
+  check only — pixels are never decoded here). A bad shot is skipped
+  with a plain reason instead of failing the whole export, and the
+  success payload reports it as `skippedShots: [{ index, kind,
+  reason }]` so the editor can say what was left out. If no shot
+  survives, the export rejects with the specific reason for the
+  first bad shot (e.g. "The photo could not be read — it may be
+  damaged or in a format this phone cannot decode. Try a different
+  photo."). No shots at all rejects with "Add at least one photo
+  or clip first."
+- The MIME type of every shot is set explicitly (extension map,
+  ContentResolver type as a fallback for `content://` URIs) so a
+  photo is never decoded with the wrong decoder — a PNG staged
+  as `.jpg` used to fail in the asset loader exactly this way.
+- Error messages are one plain sentence starting "Export failed: ",
+  with the underlying cause appended (one level, no class names)
+  when it adds information; a bare Media3 "Asset loader error"
+  never goes out alone — it gets a plain clarification. The JS
+  side never adds the prefix a second time.
 - `durationMs` is required for photos (fallback 3000 ms if missing);
   for videos it is informational — the clip's own length (after trim)
   governs, and `totalMs` is echoed back as `durationMs` when present.

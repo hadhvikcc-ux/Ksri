@@ -1949,9 +1949,29 @@ function videoEditorCacheDataUrl(dataUrl, kind, index) {
   if (!Fs) return Promise.resolve(dataUrl);
   var base64 = dataUrl.split(',')[1] || '';
   if (!base64) return Promise.resolve(dataUrl);
-  var ext = kind === 'video' ? 'mp4' : 'jpg';
-  return Fs.writeFile({ path: 'ksri-video/shot-' + index + '.' + ext, data: base64, directory: 'CACHE', recursive: true }).then(function (res) {
-    return (res && res.uri) ? res.uri : dataUrl;
+  /* The staged filename's extension must match the bytes: Media3
+     picks its image decoder from the extension, so a PNG staged
+     as .jpg is detected as JPEG and fails to decode ("Asset
+     loader error"). Pick the extension from the data URL's own
+     MIME type. */
+  var mime = (dataUrl.match(/^data:([^;,]+);/) || [])[1] || '';
+  var ext;
+  if (kind === 'video') {
+    ext = mime === 'video/webm' ? 'webm' : (mime === 'video/quicktime' ? 'mov' : 'mp4');
+  } else {
+    ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : (mime === 'image/gif' ? 'gif' : ((mime === 'image/heic' || mime === 'image/heif') ? 'heic' : 'jpg')));
+  }
+  var path = 'ksri-video/shot-' + index + '.' + ext;
+  return Fs.writeFile({ path: path, data: base64, directory: 'CACHE', recursive: true }).then(function (res) {
+    var uri = (res && res.uri) ? res.uri : dataUrl;
+    if (!res || !res.uri || typeof Fs.stat !== 'function') return uri;
+    /* Confirm the staged file really landed and is non-empty. A
+       failed stat or a 0-byte file means the URI would only fail
+       inside Media3 — hand back the original data URL instead,
+       which the native side skips with a plain reason. */
+    return Fs.stat({ path: path, directory: 'CACHE' }).then(function (st) {
+      return (st && typeof st.size === 'number' && st.size > 0) ? uri : dataUrl;
+    }).catch(function () { return dataUrl; });
   }).catch(function () { return dataUrl; });
 }
 function videoEditorMaterializeSrc(shot, index) {
@@ -2023,7 +2043,20 @@ function exportVideoEditor() {
     st.exportResult = result;
     renderVideoEditor();
     renderVideoEditorExportState('Exported — saved to Documents/Ksri.');
-    toast('Video exported');
+    /* Shots the native side left out during pre-validation
+       (unreadable photo/clip): the export itself succeeded, so
+       say plainly what was left out instead of a bare success. */
+    var skipped = (result && result.skippedShots) || [];
+    if (skipped.length) {
+      var nPhotos = skipped.filter(function (s) { return s && s.kind !== 'video'; }).length;
+      var nClips = skipped.length - nPhotos;
+      var parts = [];
+      if (nPhotos) parts.push(nPhotos + ' photo' + (nPhotos > 1 ? 's' : ''));
+      if (nClips) parts.push(nClips + ' clip' + (nClips > 1 ? 's' : ''));
+      toast('Video exported — ' + parts.join(' and ') + ' could not be read and ' + (skipped.length > 1 ? 'were' : 'was') + ' left out');
+    } else {
+      toast('Video exported');
+    }
   }).catch(function (err) {
     videoEditorStopExportPoll();
     st.exporting = false;
