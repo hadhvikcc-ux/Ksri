@@ -1,4 +1,4 @@
-# Ksri AI Video Editor
+# Ksri Video Editor
 
 ## Honest scope first
 
@@ -17,8 +17,9 @@ on-device, and the export is rendered on-device by the native plugin.
 
 What the user gets, concretely:
 
-1. **Auto-story from an instruction** — mood detection + an optional
-   on-device AI plan turn "birthday photos" into a timed storyboard.
+1. **Auto-story from an instruction** — mood detection turns
+   "birthday photos" into a timed storyboard, using the template
+   path only (no AI engine).
 2. **Preview** — the storyboard plays in-app (CSS moves/transitions)
    before anything is exported.
 3. **Manual editor** — trim a clip, reorder shots, change duration,
@@ -32,7 +33,7 @@ Three layers, each independently testable:
 
 | Layer | File | Job |
 |---|---|---|
-| Storyboard engine (pure JS) | `www/video-editor.js` | Mood detection, template storyboard, AI-plan parsing, keyframes, manual editor, validation, export seam. No DOM, no network, no Capacitor required. Exposed as `window.KsriVideoEditor` in the app and as `module.exports` in Node (see `tests/video-editor.test.js`). |
+| Storyboard engine (pure JS) | `www/video-editor.js` | Mood detection, template storyboard, keyframes, manual editor, validation, export seam. No DOM, no network, no Capacitor required. Exposed as `window.KsriVideoEditor` in the app and as `module.exports` in Node (see `tests/video-editor.test.js`). |
 | Native export plugin | `plugins/ksri-video-export/` (worker B) | Capacitor plugin. Receives a storyboard, renders an MP4 on-device (Media3 Transformer), returns `{ fileName, path, uri, durationMs }`. |
 | App integration | `www/app.js` + `www/index.html` (parent — not yet landed) | Script include, chat ⋮ menu entry, handler export. Exact hook lines are listed below. |
 
@@ -184,33 +185,13 @@ The editor works with **zero AI present** — the template path is the
 default, not a degraded mode. AI only ever improves the plan; it can
 never break the build.
 
-`buildStoryboardAsync(media, instruction, opts)` resolves the engine in
-this order:
-
-1. `opts.aiEngine` — an object with `generateText(prompt)` (used by the
-   tests and by any caller that already holds an engine).
-2. `opts.getAiPlugin()` — a function returning such an engine. This is
-   the hook for the parallel on-device AI build: its `getAiPlugin` /
-   `AiEngine` plugs in here, and the editor calls its `generateText`
-   with a prompt describing the media and the instruction.
-3. `window.KsriAi.generateText` — the global, if the on-device AI build
-   publishes itself there.
-
-The engine is expected to return a JSON string describing a plan, e.g.
-`{ shots: [{ mediaId, durationMs, move, transition, caption }, …] }`.
-The editor parses it defensively: on AI success the plan's
-moves/transitions/captions are applied (durations clamped, invalid
-moves/transitions replaced with valid ones) and the result carries
-`aiUsed: true`. On **any** engine failure — throw, timeout
-(`opts.aiTimeoutMs`, default 8000 ms), bad JSON, or a plan that does
-not parse — it falls back to `buildStoryboard()` and the result carries
-`fallbackUsed: true`. It never rejects for a missing or bad engine; it
-rejects only on empty media (same error as the template path).
-
-The on-device AI build does not need to change for this seam: it only
-has to expose `generateText` (directly, via `getAiPlugin()`, or as
-`window.KsriAi`). No network call, no API key, and no new permission is
-involved on the editor side.
+`buildStoryboardAsync(media, instruction, opts)` builds the storyboard
+from the template path only (mood detection + template). There is no
+AI engine seam any more: on-device AI was removed from Ksri
+(2026-12-06), so the editor never asks an engine for a plan, never
+carries `aiUsed` / `fallbackUsed` flags, and rejects only on empty
+media (same error as the template path). No network call, no API key,
+and no new permission is involved.
 
 ## Export effect degradation table
 
@@ -284,8 +265,8 @@ approaches borrowed, with the borrowing recorded here.
 | Project | Licence | What shaped Ksri's design |
 |---|---|---|
 | **Vedit** — github.com/OpenOrbitLabs/Vedit | (see repo) | CLI editor: smart cuts, jump-cut masking, platform presets, music ducking. **Key idea adopted:** every edit is stored as a plain JSON edit-decision-list (`edl.json`). Our storyboard JSON already follows this — the storyboard *is* the edit-decision-list, passed unchanged from the JS engine to the native plugin. |
-| **FireRed-OpenStoryline** — github.com/FireRedTeam/FireRed-OpenStoryline | Apache 2.0 | "Describe the edit, it assembles it": an editing agent turning a text instruction into an assembled edit. Closest match to capability 1 (auto-story from instructions). **Design model for the instruction→storyboard mapping** — mood detection + AI plan parsing in `www/video-editor.js`. |
-| **FunClip** — github.com/modelscope/FunClip | MIT | Pick a sentence from the transcript, get the clip. **Design influence, and a documented future improvement for capability 1:** our current version selects by mood keywords + AI plan, **not** by transcript. Transcript-based clip selection does not exist in this build. |
+| **FireRed-OpenStoryline** — github.com/FireRedTeam/FireRed-OpenStoryline | Apache 2.0 | "Describe the edit, it assembles it": an editing agent turning a text instruction into an assembled edit. Closest match to capability 1 (auto-story from instructions). **Design model for the instruction→storyboard mapping** — mood detection + template storyboard in `www/video-editor.js`. |
+| **FunClip** — github.com/modelscope/FunClip | MIT | Pick a sentence from the transcript, get the clip. **Design influence, and a documented future improvement for capability 1:** our current version selects by mood keywords + template, **not** by transcript. Transcript-based clip selection does not exist in this build. |
 | **auto-editor** | MIT | Silence removal + motion-based cutting. **Documented future improvement for capability 3 (manual editor trim).** Dead-air removal does **not** exist — worker A's module does not implement it, and no test claims it. |
 | **HyperFrames** — github.com/heygen-com/hyperframes | Apache 2.0 | AI agent writes, voices and renders whole videos; HTML→video framework. Not usable on a phone (needs a Node render), but its agent-driven pipeline is a design reference. **Caution:** its own guide ranks it first and is published by its maker HeyGen — treat that ranking with caution. |
 | **CutWire Drift** — cutwire.org | (standalone app) | A real editor with an **Android build**, local Whisper transcription in 99 languages, edit-by-transcript, AI cutout, beat detection. A whole standalone app, not a library — do not embed it. Cited as **proof that local Whisper + transcript editing works on Android**, and as a feature checklist (transcript editing, beat detection) for future work. |
@@ -308,7 +289,7 @@ but the rule stands: keep AGPL material at arm's length.)
 - **Vedit** shaped the data model: the storyboard is a plain-JSON
   edit-decision-list.
 - **FireRed-OpenStoryline** shaped capability 1: instruction →
-  storyboard via mood detection + AI plan parsing.
+  storyboard via mood detection + template storyboard.
 - **FunClip** shaped the roadmap for capability 1: transcript-based
   clip selection is the documented next step, not a current feature.
 - **auto-editor** shaped the roadmap for capability 3: silence /

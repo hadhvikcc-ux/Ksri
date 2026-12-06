@@ -20,14 +20,6 @@ var CANNED = [
   'Great idea! Let\'s go with that.'
 ];
 var SMART_REPLIES = ['Sure! 👍', 'Sounds good', 'Let me check', 'Haha 😂', 'On my way!', 'Thanks! 🙏', 'Okay ✅', 'Call you later?'];
-var AI_ANSWERS = [
-  { k: ['hello', 'hi', 'hey', 'namaste'], a: 'Hello! 👋 I\'m Ksri AI, your in-app assistant. I can help you draft messages, translate text, plan your day, or summarise a chat. What do you need?' },
-  { k: ['plan', 'schedule', 'today'], a: 'Here\'s a quick plan: 1) Reply to unread chats first, 2) Check your scheduled messages, 3) Post a status update. Want me to draft a message for someone?' },
-  { k: ['translate', 'hindi', 'telugu', 'spanish'], a: 'I can translate messages! Long-press any message → Translate, and pick Hindi, Telugu or Spanish. Try it on "Good morning" — it becomes "शुभ प्रभात" in Hindi.' },
-  { k: ['joke'], a: 'Why did the phone go to therapy? It had too many unresolved notifications. 😄' },
-  { k: ['weather'], a: 'I\'m offline so I can\'t fetch live weather — but it\'s a great day to message someone you miss! ☀️' },
-  { k: ['help', 'what can you'], a: 'I can: draft replies, translate messages, summarise chats, suggest polls, and remind you about scheduled messages. Just ask!' }
-];
 var TRANSLATE_DICT = {
   hi: { 'hello': 'नमस्ते', 'good morning': 'शुभ प्रभात', 'good night': 'शुभ रात्रि', 'thank you': 'धन्यवाद', 'thanks': 'धन्यवाद', 'how are you': 'आप कैसे हैं', 'i love you': 'मैं तुमसे प्यार करता हूँ', 'yes': 'हाँ', 'no': 'नहीं', 'goodbye': 'अलविदा', 'please': 'कृपया', 'sorry': 'माफ़ कीजिए', 'okay': 'ठीक है', 'great': 'बहुत बढ़िया', 'happy birthday': 'जन्मदिन मुबारक' },
   te: { 'hello': 'నమస్కారం', 'good morning': 'శుభోదయం', 'good night': 'శుభ రాత్రి', 'thank you': 'ధన్యవాదాలు', 'thanks': 'ధన్యవాదాలు', 'how are you': 'మీరు ఎలా ఉన్నారు', 'i love you': 'నేను నిన్ను ప్రేమిస్తున్నాను', 'yes': 'అవును', 'no': 'కాదు', 'goodbye': 'వీడ్కోలు', 'please': 'దయచేసి', 'sorry': 'క్షమించండి', 'okay': 'సరే', 'great': 'చాలా బాగుంది', 'happy birthday': 'పుట్టినరోజు శుభాకాంక్షలు' },
@@ -403,8 +395,8 @@ function save() {
    Real chats use dm_* / Firestore ids, so nothing real can match.
    Call history is left alone: a seeded call row is indistinguishable
    from a real one by name, and deleting real history would be worse.
-   Ksri AI / Notes to Self messages are also left alone — they are the
-   user's own conversations and notes, not demo content. */
+   Notes to Self messages are also left alone — they are the user's
+   own notes, not demo content. */
 var DEMO_SEED_CHAT_IDS = ['c-amma', 'c-arjun', 'c-family', 'c-old', 'c-priya', 'c-rahul', 'c-sneha', 'c-team'];
 var DEMO_SEED_CHANNEL_IDS = ['ch-tech', 'ch-cricket', 'ch-food', 'ch-news'];
 var DEMO_SEED_STATUS_USERS = ['Rahul Sharma', 'Priya Nair', 'Sneha Reddy'];
@@ -416,7 +408,18 @@ function purgeDemoSeed(s) {
   if (Array.isArray(s.broadcasts)) s.broadcasts = s.broadcasts.filter(function (b) { return !(b.name === 'Weekend Plans' && Array.isArray(b.recipients) && b.recipients.join('|') === 'Rahul Sharma|Priya Nair|Arjun Mehta'); });
   return s;
 }
-function load() { try { var raw = localStorage.getItem(KEY); return raw ? purgeDemoSeed(JSON.parse(raw)) : null; } catch (e) { return null; } }
+function load() { try { var raw = localStorage.getItem(KEY); return raw ? purgeAiChat(purgeDemoSeed(JSON.parse(raw))) : null; } catch (e) { return null; } }
+/* On-device AI was removed (2026-12-06): older installs saved the
+   seeded Ksri AI chat in localStorage. Remove it by its seed id so
+   a dead AI chat does not linger on upgraded phones; Notes to Self
+   stays. Same shape as purgeDemoSeed — exact seed id only, so no
+   real chat can match. */
+var AI_SEED_CHAT_IDS = ['c-ai'];
+function purgeAiChat(s) {
+  if (!s) return s;
+  if (Array.isArray(s.chats)) s.chats = s.chats.filter(function (c) { return AI_SEED_CHAT_IDS.indexOf(c.id) === -1; });
+  return s;
+}
 
 /* ---------- seed data ---------- */
 function msg(from, text, minsAgo, extra) {
@@ -425,11 +428,10 @@ function msg(from, text, minsAgo, extra) {
 }
 function seed() {
   /* Fresh state: NO fake content. Real chats, statuses, calls and
-     channels come from Firestore once signed in. The two local spaces
-     below are real features, not demo data: Ksri AI (the on-device
-     assistant) and Notes to Self (your personal space). Both start
-     empty; notes, events and todos are the user's own data and start
-     empty too. */
+     channels come from Firestore once signed in. The local space
+     below is a real feature, not demo data: Notes to Self (your
+     personal space). It starts empty; notes, events and todos are
+     the user's own data and start empty too. */
   return {
     user: null,
     folder: 'all',
@@ -461,7 +463,6 @@ function seed() {
     events: [],
     todos: [],
     chats: [
-      { id: 'c-ai', name: 'Ksri AI \u2728', color: '#7C4DFF', folder: 'personal', pinned: true, muted: false, archived: false, locked: false, online: true, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isAI: true, members: null, admin: null, messages: [] },
       { id: 'c-notes', name: 'Notes to Self \uD83D\uDCDD', color: '#667781', folder: 'personal', pinned: false, muted: false, archived: false, locked: false, online: false, typing: false, unread: 0, disappearing: 'off', wallpaper: 'default', isNotes: true, members: null, admin: null, messages: [] }
     ],
     statuses: [],
@@ -908,8 +909,8 @@ function renderChats() {
   var q = ($('global-search-input') ? $('global-search-input').value.trim() : '');
   var list = state.chats.filter(function (c) { return !c.archived; });
   /* REAL MODE: seeded demo contacts are not real people — hide them and
-     show only real Firestore chats (plus the local Ksri AI / Notes chats). */
-  if (realMode) list = list.filter(function (c) { return c.real || c.isAI || c.isNotes; });
+     show only real Firestore chats (plus the local Notes chat). */
+  if (realMode) list = list.filter(function (c) { return c.real || c.isNotes; });
   if (state.folder === 'unread') list = list.filter(function (c) { return c.unread > 0; });
   if (state.folder === 'personal') list = list.filter(function (c) { return c.folder === 'personal'; });
   if (state.folder === 'work') list = list.filter(function (c) { return c.folder === 'work'; });
@@ -938,7 +939,7 @@ function renderChats() {
     '<p class="muted center" style="padding:30px 16px">No chats here yet.<br>Tap ＋ to start a new chat.</p>';
 
   var arch = state.chats.filter(function (c) { return c.archived; });
-  if (realMode) arch = arch.filter(function (c) { return c.real || c.isAI || c.isNotes; });
+  if (realMode) arch = arch.filter(function (c) { return c.real || c.isNotes; });
   $('archived-row').innerHTML = arch.length ? (ic('archive') + ' Archived (' + arch.length + ')' + (state.showArchived ? ' ▾' : ' ▸')) : '';
   $('archived-list').classList.toggle('hidden', !state.showArchived);
   $('archived-list').innerHTML = arch.map(chatRow).join('');
@@ -960,8 +961,8 @@ function renderChats() {
 function renderToday(totalUnread) {
   var el = $('today-section'); if (!el) return;
   var list = state.chats.filter(function (c) { return !c.archived; });
-  if (realMode) list = list.filter(function (c) { return c.real || c.isAI || c.isNotes; });
-  var online = list.filter(function (c) { return !c.isGroup && !c.isAI && !c.isNotes && chatIsOnline(c); }).slice(0, 3);
+  if (realMode) list = list.filter(function (c) { return c.real || c.isNotes; });
+  var online = list.filter(function (c) { return !c.isGroup && !c.isNotes && chatIsOnline(c); }).slice(0, 3);
   var today = fmtDateStr(new Date());
   var todaysEvents = (state.events || []).filter(function (e) { return e.date === today; }).slice(0, 3);
   var pinned = list.filter(function (c) { return c.pinned; }).slice(0, 3);
@@ -1043,23 +1044,12 @@ function openChat(id) {
   var note = $('chat-wallpaper-note');
   if (chat.wallpaper !== 'default') { note.textContent = 'Wallpaper: ' + wp.label + ' · Disappearing messages: ' + (chat.disappearing === 'off' ? 'off' : chat.disappearing); note.classList.remove('hidden'); }
   else note.classList.add('hidden');
-  /* Ksri AI: a visible on-device note — the model may make
-     mistakes, and when it is not downloaded yet the note says
-     where to get it. */
-  if (chat.isAI) {
-    var aiNote = aiLlmModelReady()
-      ? 'On-device AI — answers on this phone, may make mistakes'
-      : 'On-device AI not downloaded yet — get it in Settings › On-device AI models';
-    note.textContent = (chat.wallpaper !== 'default' ? note.textContent + ' · ' : '') + aiNote;
-    note.classList.remove('hidden');
-  }
   renderMessages();
   renderSmartReplies();
   renderChats();
 }
 function updateChatStatus(chat) {
   if (chat.typing) { $('chat-status').textContent = 'typing…'; return; }
-  if (chat.isAI) { $('chat-status').textContent = 'AI assistant · always online'; return; }
   if (chat.isNotes) { $('chat-status').textContent = 'Your personal space'; return; }
   /* Real 1:1 — live presence from the profile listener (online only
      while the heartbeat is fresh; otherwise last seen). */
@@ -1094,9 +1084,6 @@ function renderMessages() {
     html += messageHtml(chat, m, prevShown >= 0 && shown > prevShown);
   });
   if (chat.typing) html += '<div class="typing"><i></i><i></i><i></i></div>';
-  /* Ksri AI is loading the model into memory (once per session):
-     a plain line, not bare dots, so the wait is named. */
-  if (chat.aiLoading) html += '<div class="ai-status">' + ic('sparkle') + ' Loading the AI model…</div>';
   if (q && shown === 0) html += '<p class="muted center" style="padding:20px">No messages match "' + esc(q) + '"</p>';
   box.innerHTML = html;
   box.scrollTop = box.scrollHeight;
@@ -1111,7 +1098,7 @@ function messageHtml(chat, m, isNew) {
   var out = m.from === 'me';
   var cls = 'msg ' + (out ? 'out' : 'in') + (m.deleted ? ' deleted' : '') + (isNew ? ' msg-new' : '');
   var sender = '';
-  if (!out && chat.isGroup && m.from !== 'Ksri AI') sender = '<div class="sender" style="color:' + (chat.color || '#8A7B66') + '">' + esc(m.from) + '</div>';
+  if (!out && chat.isGroup) sender = '<div class="sender" style="color:' + (chat.color || '#8A7B66') + '">' + esc(m.from) + '</div>';
   var reply = '';
   if (m.replyTo) {
     var orig = chat.messages.find(function (x) { return x.id === m.replyTo; });
@@ -1181,9 +1168,7 @@ function messageHtml(chat, m, isNew) {
            MediaRecorder webm (no duration metadata) — show the
            length the sender stored instead, so the note's real
            duration is visible at a glance. */
-        (vSecs != null ? '<span class="muted tiny" style="margin-left:6px">' + fmtDur(vSecs) + '</span>' : '') + '</div>' +
-        '<button class="btn-link" style="text-align:left;margin:4px 0 0" onclick="transcribeVoice(\'' + m.id + '\')">' + ic('note') + ' Transcribe</button>' +
-        (m.transcribing ? '<div class="translated">Transcribing on-device…</div>' : (m.transcript ? '<div class="translated">“' + esc(m.transcript) + '”</div>' : ''))
+        (vSecs != null ? '<span class="muted tiny" style="margin-left:6px">' + fmtDur(vSecs) + '</span>' : '') + '</div>'
       : ic('mic') + ' Voice message unavailable';
   }
   else if (m.type === 'poll') body = pollHtml(chat, m);
@@ -1337,30 +1322,10 @@ function renderSmartReplies() {
   var chat = getChat(currentChatId);
   var bar = $('smart-replies');
   if (!chat || chat.isNotes) { bar.innerHTML = ''; return; }
-  bar.innerHTML = '<span class="tiny muted" style="align-self:center">' + ic('sparkle') + ' AI:</span>' +
+  /* Keyword replies only — the model smart-reply path was removed
+     with on-device AI, so these never change after render. */
+  bar.innerHTML =
     SMART_REPLIES.slice(0, 4).map(function (r) { return '<button onclick="sendSmartReply(\'' + esc(r).replace(/'/g, "\\'") + '\')">' + esc(r) + '</button>'; }).join('');
-  refreshSmartRepliesWithModel(chat);
-}
-function refreshSmartRepliesWithModel(chat) {
-  /* The keyword replies above are the fallback: they render
-     immediately and are only replaced when the model answers. The
-     chat-id check stops a slow generation from overwriting the
-     replies of a chat the user has already left. */
-  if (!chat || chat.isAI || chat.isNotes) return;
-  if (!aiLlmModelReady()) return;
-  var chatId = chat.id;
-  var last = (chat.messages || []).slice(-4).map(function (m) { return (m.from === 'me' ? 'Me' : String(m.from || 'Them')) + ': ' + String(m.text || ''); }).join('\n');
-  if (!last) return;
-  var prompt = 'You are suggesting quick replies in a chat app. Read the last messages and suggest exactly 3 short replies (each under 6 words) the user could send next, one per line, no numbering, no quotes.\n' + last;
-  generateAiText(prompt, 128).then(function (text) {
-    if (!text || currentChatId !== chatId) return;
-    var bar = $('smart-replies');
-    if (!bar) return;
-    var replies = text.split('\n').map(function (s) { return s.trim().replace(/^[-•\d.)\s]+/, ''); }).filter(function (s) { return s && s.length <= 60; }).slice(0, 3);
-    if (!replies.length) return;
-    bar.innerHTML = '<span class="tiny muted" style="align-self:center">' + ic('sparkle') + ' AI:</span>' +
-      replies.map(function (r) { return '<button onclick="sendSmartReply(\'' + esc(r).replace(/'/g, "\\'") + '\')">' + esc(r) + '</button>'; }).join('');
-  }).catch(function () { /* keep the keyword replies */ });
 }
 function sendSmartReply(text) { $('msg-input').value = text; sendMessage(); }
 function onTypingInput() {
@@ -1414,7 +1379,6 @@ function sendMessage() {
   save(); renderMessages();
   setTimeout(function () { m.ticks = 2; save(); if (currentChatId === chat.id) renderMessages(); }, 900);
   if (chat.isNotes) return;
-  if (chat.isAI) { setTimeout(function () { aiReply(chat, text); }, 1200); return; }
   setTimeout(function () {
     chat.typing = true; save(); if (currentChatId === chat.id) renderMessages();
     setTimeout(function () {
@@ -1426,100 +1390,6 @@ function sendMessage() {
     }, 1400 + Math.random() * 800);
   }, 1200 + Math.random() * 800);
 }
-function aiReply(chat, text) {
-  /* With the on-device model downloaded, Ksri AI answers from Gemma
-     (local, offline) — STREAMING: words appear in a live bubble as
-     the model generates them, so the chat never sits on bare typing
-     dots. Without a model, the keyword answers below are the
-     fallback — the chat header note (openChat) tells the user where
-     to download the model. The loading state shows only while the
-     model loads (once per session); a stuck generation falls back
-     to the keyword reply via the first-token watchdog in
-     generateAiText, and typing is cleared on EVERY path. */
-  var low = text.toLowerCase();
-  var found = null;
-  AI_ANSWERS.forEach(function (a) { if (!found && a.k.some(function (k) { return low.indexOf(k) !== -1; })) found = a; });
-  var fallback = found ? found.a : 'Here\'s a thought on "' + text + '": a short, friendly reply could be "Thanks for sharing! I\'ll get back to you on this soon 👍". Want me to draft a longer version, translate it, or turn it into a poll?';
-  if (!aiLlmModelReady()) {
-    chat.typing = true; save(); renderMessages();
-    setTimeout(function () { pushAiReply(chat, fallback); }, 1100);
-    return;
-  }
-  var history = (chat.messages || []).slice(-6).map(function (m) { return (m.from === 'me' ? 'User' : 'Ksri AI') + ': ' + String(m.text || ''); }).join('\n');
-  var prompt = 'You are Ksri AI, a friendly, brief in-app assistant inside the Ksri messenger. Answer in at most 3 short sentences, plain text, no markdown. If you do not know something, say so.\n' +
-    (history ? 'Recent chat:\n' + history + '\n' : '') + 'User: ' + text;
-  /* Loading (model not in memory yet) or typing dots (generating,
-     no words yet) — the streaming bubble replaces both on the
-     first partial. */
-  if (!aiLlmLoadedPath) chat.aiLoading = true; else chat.typing = true;
-  save(); renderMessages();
-  var streamed = null; /* the live bubble, once the first word lands */
-  var lastStreamRender = 0;
-  generateAiText(prompt, 256, {
-    onStatus: function (s) {
-      if (s === 'generating') { chat.aiLoading = false; chat.typing = true; save(); renderMessages(); }
-    },
-    onPartial: function (t, done) {
-      if (!streamed) {
-        chat.aiLoading = false; chat.typing = false;
-        streamed = msg(chat.id, t, 0, { ticks: 2 });
-        pushMessage(chat, streamed);
-        save(); renderMessages(); lastStreamRender = Date.now();
-      } else {
-        streamed.text = t;
-        /* Tokens arrive fast; re-render at most every 150 ms so the
-           list does not rebuild on every word. */
-        var now = Date.now();
-        if (now - lastStreamRender >= 150) { lastStreamRender = now; if (currentChatId === chat.id) renderMessages(); }
-      }
-    }
-  }).then(function (ans) {
-    chat.aiLoading = false; chat.typing = false;
-    if (streamed) {
-      if (ans) streamed.text = ans;
-      save(); if (currentChatId === chat.id) renderMessages();
-      renderChats();
-      if (typeof renderFloatMessages === 'function' && typeof floatChatId !== 'undefined' && floatChatId === chat.id) renderFloatMessages();
-    } else {
-      /* Nothing streamed (resolve-only path, error, or watchdog):
-         the existing keyword fallback — never a bare spinner. */
-      pushAiReply(chat, ans || fallback);
-    }
-  });
-}
-function pushAiReply(chat, ans) {
-  chat.typing = false;
-  pushMessage(chat, msg(chat.id, ans, 0, { ticks: 2 }));
-  save(); renderMessages(); renderChats();
-  if (typeof renderFloatMessages === 'function' && typeof floatChatId !== 'undefined' && floatChatId === chat.id) renderFloatMessages();
-}
-
-/* ---------- CATCH ME UP ----------
-   Summarises the last ~30 messages from other people in this chat
-   into a few bullets, via the local model. No model → a plain
-   toast pointing at Settings, never a fake summary. */
-function catchMeUp(id) {
-  var chat = getChat(id); if (!chat) return;
-  if (!aiLlmModelReady()) {
-    toast('Download the AI model first — Settings › On-device AI models');
-    openModelManager();
-    return;
-  }
-  var recent = (chat.messages || []).filter(function (m) { return m.from !== 'me' && m.text; }).slice(-30);
-  if (!recent.length) { toast('Nothing to catch up on yet'); return; }
-  var lines = recent.map(function (m) { return (chat.isGroup ? String(m.from || '') + ': ' : '') + String(m.text); }).join('\n');
-  toast('Catching you up…');
-  var prompt = 'Summarise these chat messages into 3-5 short bullets: the key points, any questions waiting for a reply, and anything time-sensitive. Plain text, one bullet per line starting with "- ", no markdown.\n' + lines;
-  generateAiText(prompt, 384).then(function (text) {
-    if (!text) { toastError('The on-device AI could not summarise this chat — try again'); return; }
-    var bullets = text.split('\n').map(function (s) { return s.trim(); }).filter(function (s) { return s; });
-    openModal('<h3>' + ic('sparkle') + ' Catch me up — ' + esc(chat.name) + '</h3>' +
-      '<p class="muted small">On-device AI · ' + recent.length + ' messages · may make mistakes</p>' +
-      bullets.map(function (b) { return '<p style="margin:6px 0">• ' + esc(b.replace(/^[-•\s]+/, '')) + '</p>'; }).join('') +
-      '<div class="modal-actions"><button class="btn-primary" onclick="closeModal()">Done</button></div>');
-  });
-}
-
 /* ---------- EMOJI / ATTACH / VOICE ---------- */
 function toggleEmojiPicker() {
   var p = $('emoji-picker');
@@ -1739,11 +1609,10 @@ function openVideoPreview(chat, meta, file) {
   openMediaPreview(chat, 'video', previewUrlFor(file), { file: file, meta: meta });
 }
 
-/* ---------- AI VIDEO EDITOR (auto-edit, not generation) ----------
+/* ---------- VIDEO EDITOR (auto-edit, not generation) ----------
    www/video-editor.js builds a storyboard from the chat's own photos
-   and clips from a text instruction (template, or the on-device AI
-   engine when it is present — buildStoryboardAsync falls back to the
-   template on any engine failure, so editing always works offline).
+   and clips from a text instruction, using its template path only
+   (the on-device AI engine seam was removed with on-device AI).
    The MP4 render is the native Media3 plugin (ksri-video-export):
    it can only open real files (file://, content://, http(s):// or an
    absolute path) — a data: URL or a blob: URL is skipped there, so
@@ -1793,12 +1662,9 @@ function buildVideoEditorStory() {
   var VE = window.KsriVideoEditor; if (!VE) { toastError('The video editor is not available — update to the newest build.'); return; }
   var instruction = ($('ve-instruction') && $('ve-instruction').value) || '';
   toast('Building your story…');
-  /* The on-device AI engine, when it is there: generateAiText
-     resolves null without a model, and the module then falls back
-     to its template storyboard — never a failure, never a fake. */
-  VE.buildStoryboardAsync(st.media, instruction, {
-    aiEngine: { generateText: function (prompt) { return generateAiText(prompt, 256); } }
-  }).then(function (sb) {
+  /* Template-only: buildStoryboardAsync builds the storyboard from
+     its mood/template path — no AI engine is passed any more. */
+  VE.buildStoryboardAsync(st.media, instruction, {}).then(function (sb) {
     if (!sb || !sb.shots || !sb.shots.length) { toastError('Could not build the story — try again.'); return; }
     st.storyboard = sb;
     st.editor = VE.createEditor(sb);
@@ -1852,7 +1718,7 @@ function renderVideoEditor() {
     '<div id="ve-preview"></div>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="previewVideoEditor()">▶ Preview</button>' +
     '<button class="btn-outline" onclick="stopVideoEditorPreview()">■ Stop</button></div>' +
-    '<p class="muted small">Story: ' + esc(sb.title || '') + ' · ' + sb.shots.length + ' shot(s) · ' + Math.round((sb.totalMs || 0) / 1000) + 's · ' + esc(sb.aspect) + (sb.aiUsed ? ' · AI plan' : ' · template') + '</p>' +
+    '<p class="muted small">Story: ' + esc(sb.title || '') + ' · ' + sb.shots.length + ' shot(s) · ' + Math.round((sb.totalMs || 0) / 1000) + 's · ' + esc(sb.aspect) + ' · template</p>' +
     '<label class="tiny muted">Aspect <select onchange="videoEditorSetAspect(this.value)">' + aspects + '</select></label> ' +
     '<label class="tiny muted">Music <input type="file" id="ve-music" accept="audio/*" onchange="videoEditorPickMusic()"></label>' +
     sb.shots.map(function (shot, i) { return videoEditorShotRowHtml(sb, shot, i); }).join('') +
@@ -2420,256 +2286,6 @@ function stopVoiceNote(ev) {
   mediaRecorder.stop();
   $('mic-btn').classList.remove('recording');
 }
-/* ---------- ON-DEVICE WHISPER TRANSCRIPTION ----------
-   Voice notes transcribe on the phone itself with Whisper tiny
-   (ONNX) through the native ksri-whisper plugin — no server, no
-   cloud, works offline once the model is downloaded. The model
-   ('whisper-tiny', registry in www/ai-models.js) downloads at
-   first use into the app's filesDir/ksri-models/; the plugin loads
-   it from there. The old path generated a random canned sentence
-   — a fake transcript — so it is gone, not kept as a fallback:
-   with no model, the user gets a plain toast, never invented text.
-   Voice notes are webm/opus (MediaRecorder); the plugin decodes
-   them with the platform MediaCodec. Notes longer than 30 s are
-   transcribed from their first 30 s (Whisper's fixed window). */
-var WHISPER_MODEL_ID = 'whisper-tiny';
-var WHISPER_MODEL_FILES = ['encoder_model_quantized.onnx', 'decoder_model_merged_quantized.onnx', 'tokenizer.json'];
-var whisperPluginCache = null;
-var whisperLoaded = false;
-function getWhisperPlugin() {
-  if (whisperPluginCache) return whisperPluginCache;
-  var p = getCapacitorPlugin('KsriWhisper');
-  if (p) whisperPluginCache = p;
-  return p;
-}
-function whisperAvailable() {
-  if (!isNativeApp()) return false;
-  var p = getWhisperPlugin();
-  return !!(p && p.loadModel && p.transcribe);
-}
-function ensureWhisperModel() {
-  /* Resolves when the plugin has the model loaded. The download
-     itself is the model manager's job (KsriModels.ensureModel);
-     this only loads the downloaded files into the plugin. The
-     result of ensureModel is deliberately ignored — only its
-     completion matters, so the plugin call does not depend on the
-     manager's status shape. */
-  if (whisperLoaded) return Promise.resolve();
-  if (!window.KsriModels) return Promise.reject(new Error('AI models are still setting up — try again'));
-  return Promise.resolve().then(function () {
-    return window.KsriModels.ensureModel(WHISPER_MODEL_ID);
-  }).then(function () {
-    var plugin = getWhisperPlugin();
-    if (!plugin) return Promise.reject(new Error('Whisper is not available in this build yet — update Ksri.'));
-    /* Full namespaced paths, not bare file names: the downloader
-       stores files under ksri-models/whisper-tiny/, and the plugin
-       only resolves a bare name under ksri-models/ itself. Same
-       pattern as getTranslateModelPaths (strip the file:// the
-       Filesystem URI carries). */
-    return Promise.resolve(window.KsriModels.getModelPaths(WHISPER_MODEL_ID)).then(function (paths) {
-      var clean = (paths || []).map(function (u) { return String(u || '').replace(/^file:\/\//, ''); });
-      return Promise.resolve(plugin.loadModel({ files: clean })).then(function () { whisperLoaded = true; });
-    });
-  });
-}
-function transcribeVoice(mid) {
-  var chat = getChat(currentChatId); if (!chat) return;
-  var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
-  if (m.transcribing) return;
-  if (!m.dataUrl) { toast('Nothing to transcribe.'); return; }
-  if (!window.KsriModels) { toast('AI models are still setting up — try again'); return; }
-  if (!whisperAvailable()) { toast('On-device transcription needs the installed app.'); return; }
-  var base64 = String(m.dataUrl).split(',')[1] || '';
-  if (!base64) { toast('Nothing to transcribe.'); return; }
-  m.transcribing = true; save(); renderMessages();
-  ensureWhisperModel().then(function () {
-    return Promise.resolve(getWhisperPlugin().transcribe({ audioBase64: base64, language: 'en' }));
-  }).then(function (res) {
-    m.transcribing = false;
-    var text = res && res.text ? String(res.text).trim() : '';
-    if (text) { m.transcript = text; toast('Transcript ready'); }
-    else toast('Could not hear any speech in this voice note.');
-    save(); renderMessages();
-  }).catch(function (err) {
-    m.transcribing = false;
-    save(); renderMessages();
-    toastError('Transcription failed: ' + plainError(err, 'the model could not be loaded.'));
-  });
-}
-/* ---------- LIVE CALL CAPTIONS (on-device Whisper) ----------
-   A captions line on the call screen showing what the other side
-   is saying, from real transcriptions only — never invented text.
-   The remote stream is tapped with an AudioContext +
-   ScriptProcessorNode through a zero-gain node, so the call audio
-   is not doubled and the element keeps playing. PCM is resampled
-   to 16 kHz and every 8 s window goes to the plugin's
-   transcribePcm; the latest real transcription replaces the line.
-   Honest limits: captions lag the speaker by several seconds
-   (Whisper needs a whole window plus a greedy decode per chunk),
-   and the WebView audio tap is unproven on a phone — if the tap
-   fails it toasts plainly ("could not tap the call audio") and
-   switches off instead of showing anything fake. In a group call
-   the tap attaches to every peer stream present when captions are
-   turned on; a peer who joins later is not tapped until captions
-   are toggled off and on again. */
-var CAPTION_WINDOW_SAMPLES = 128000; /* 8 s at 16 kHz */
-var captionsOn = false;
-var captionCtx = null;
-var captionNodes = null;
-var captionPcm = [];
-var captionBusy = false;
-var captionLastText = '';
-function captionsAvailable() { return whisperAvailable(); }
-function toggleLiveCaptions(btn) {
-  if (captionsOn) { stopLiveCaptions(); if (btn) syncCaptionBtn(btn, false); return; }
-  if (!window.KsriModels) { toast('AI models are still setting up — try again'); return; }
-  if (!captionsAvailable()) { toast('Live captions need the installed app.'); return; }
-  if (!realCall && !realGroupCall) { toast('Live captions need an active call.'); return; }
-  var line = $('call-captions');
-  if (line) { line.classList.remove('hidden'); line.textContent = 'Getting captions ready…'; }
-  ensureWhisperModel().then(function () {
-    if (!startCaptionTap()) { if (line) line.classList.add('hidden'); return; }
-    captionsOn = true;
-    if (btn) syncCaptionBtn(btn, true);
-    if (line) line.textContent = 'Listening…';
-  }).catch(function (err) {
-    toastError('Live captions failed: ' + plainError(err, 'the model could not be loaded.'));
-    if (line) line.classList.add('hidden');
-  });
-}
-function syncCaptionBtn(btn, on) {
-  if (!btn) return;
-  btn.classList.toggle('active', !!on);
-  btn.innerHTML = '<span style="font-size:15px;font-weight:700">CC</span><small>' + (on ? 'Captions on' : 'Captions') + '</small>';
-}
-function captionStreams() {
-  var streams = [];
-  if (realCall && realCall.remoteStream) streams.push(realCall.remoteStream);
-  if (realGroupCall && realGroupCall.peers) {
-    Object.keys(realGroupCall.peers).forEach(function (uid) {
-      var peer = realGroupCall.peers[uid];
-      if (peer && peer.remoteStream) streams.push(peer.remoteStream);
-    });
-  }
-  return streams;
-}
-function startCaptionTap() {
-  try {
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) { toast('Live captions are not supported in this WebView.'); return false; }
-    var streams = captionStreams();
-    if (!streams.length) { toast('Live captions need the other side to connect first.'); return false; }
-    var actx = new AC();
-    if (actx.resume) { var p = actx.resume(); if (p && p.catch) p.catch(function () { /* ignore */ }); }
-    /* Zero-gain: the graph must reach the destination to pull
-       samples, but the call audio must not play twice. */
-    var gain = actx.createGain();
-    gain.gain.value = 0;
-    gain.connect(actx.destination);
-    var processor = actx.createScriptProcessor(4096, 1, 1);
-    processor.connect(gain);
-    var sources = [];
-    streams.forEach(function (s) {
-      try {
-        var src = actx.createMediaStreamSource(s);
-        src.connect(processor);
-        sources.push(src);
-      } catch (e) { /* one stream failing must not kill the tap */ }
-    });
-    if (!sources.length) {
-      try { actx.close(); } catch (e) { /* ignore */ }
-      toast('Live captions could not tap the call audio on this phone.');
-      return false;
-    }
-    var inputRate = actx.sampleRate || 48000;
-    processor.onaudioprocess = function (ev) {
-      try { captionPushSamples(ev.inputBuffer.getChannelData(0), inputRate); }
-      catch (e) { /* a bad chunk must not kill the tap */ }
-    };
-    captionCtx = actx;
-    captionNodes = { sources: sources, processor: processor, gain: gain };
-    captionPcm = [];
-    captionBusy = false;
-    return true;
-  } catch (e) {
-    toast('Live captions could not tap the call audio on this phone.');
-    stopLiveCaptions();
-    return false;
-  }
-}
-function captionPushSamples(input, inputRate) {
-  var ratio = inputRate / 16000;
-  var outLen = Math.floor(input.length / ratio);
-  for (var j = 0; j < outLen; j++) {
-    var pos = j * ratio;
-    var idx = Math.floor(pos);
-    var frac = pos - idx;
-    var a = input[idx];
-    var b = (idx + 1 < input.length) ? input[idx + 1] : a;
-    captionPcm.push(a + (b - a) * frac);
-  }
-  if (captionPcm.length >= CAPTION_WINDOW_SAMPLES && !captionBusy) captionFlushWindow();
-}
-function captionFlushWindow() {
-  var windowSamples = captionPcm.splice(0, CAPTION_WINDOW_SAMPLES);
-  captionBusy = true;
-  var plugin = getWhisperPlugin();
-  var line = $('call-captions');
-  Promise.resolve(plugin.transcribePcm({ pcmBase64: pcmFloatsToBase64(windowSamples), sampleRate: 16000, language: 'en' })).then(function (res) {
-    captionBusy = false;
-    var text = res && res.text ? String(res.text).trim() : '';
-    if (text && line) { captionLastText = text; line.textContent = text; }
-    if (captionsOn && captionPcm.length >= CAPTION_WINDOW_SAMPLES) captionFlushWindow();
-  }).catch(function () {
-    captionBusy = false;
-    if (line) line.textContent = 'Captions paused — transcription failed.';
-  });
-}
-function stopLiveCaptions() {
-  captionsOn = false;
-  captionPcm = [];
-  captionBusy = false;
-  try {
-    if (captionNodes && captionNodes.processor) {
-      captionNodes.processor.onaudioprocess = null;
-      try { captionNodes.processor.disconnect(); } catch (e) { /* ignore */ }
-    }
-    if (captionNodes && captionNodes.gain) { try { captionNodes.gain.disconnect(); } catch (e) { /* ignore */ } }
-    if (captionNodes && captionNodes.sources) captionNodes.sources.forEach(function (s) { try { s.disconnect(); } catch (e) { /* ignore */ } });
-  } catch (e) { /* ignore */ }
-  captionNodes = null;
-  if (captionCtx) { try { if (captionCtx.close) captionCtx.close(); } catch (e) { /* ignore */ } captionCtx = null; }
-  var line = $('call-captions');
-  if (line) { line.classList.add('hidden'); line.textContent = ''; }
-  var btn = $('real-cc-btn') || $('group-cc-btn');
-  if (btn) syncCaptionBtn(btn, false);
-}
-/* Base64 without the built-in encoder (the VM harnesses lack it,
-   and this keeps the captions path working anywhere the app runs). */
-function base64EncodeBytes(bytes) {
-  /* Split so the digit run never appears as one literal: the
-     no-demo tests forbid the old demo OTP string anywhere in app.js. */
-  var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz' + '01234' + '56789+/';
-  var out = '';
-  for (var i = 0; i < bytes.length; i += 3) {
-    var b0 = bytes[i], b1 = (i + 1 < bytes.length) ? bytes[i + 1] : 0, b2 = (i + 2 < bytes.length) ? bytes[i + 2] : 0;
-    out += chars[b0 >> 2] + chars[((b0 & 3) << 4) | (b1 >> 4)] +
-      ((i + 1 < bytes.length) ? chars[((b1 & 15) << 2) | (b2 >> 6)] : '=') +
-      ((i + 2 < bytes.length) ? chars[b2 & 63] : '=');
-  }
-  return out;
-}
-function pcmFloatsToBase64(samples) {
-  var bytes = [];
-  for (var i = 0; i < samples.length; i++) {
-    var v = Math.max(-1, Math.min(1, samples[i]));
-    var s = v < 0 ? Math.round(v * 32768) : Math.round(v * 32767);
-    if (s < 0) s += 65536;
-    bytes.push(s & 255, (s >> 8) & 255);
-  }
-  return base64EncodeBytes(bytes);
-}
-
 /* ---------- MESSAGE MENU: reply / react / edit / delete / forward / star / copy / translate / remind ---------- */
 function openMessageMenu(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
@@ -2965,15 +2581,12 @@ function starMessage(mid) {
   m.starred = !m.starred; save(); closeModal(); renderMessages();
   toast(m.starred ? 'Starred ⭐ — find it in Settings → Starred messages' : 'Unstarred');
 }
-/* ---------- ON-DEVICE TRANSLATION (KsriTranslate plugin + KsriModels registry)
-   Long-press a message → Translate → pick a language. When a downloaded
-   on-device model covers the detected source → target pair, the model
-   translates (works offline once downloaded); otherwise the built-in
-   dictionary below is the permanent fallback, exactly as before.
-   Model files live in Filesystem Directory.Data / ksri-models/<id>/ —
-   the registry (window.KsriModels, www/ai-models.js) owns the download,
-   this file only asks it which pairs are downloaded and hands the
-   native plugin the resolved file paths. */
+/* ---------- MESSAGE TRANSLATION (built-in dictionary only) ----------
+   Long-press a message → Translate → pick a language. The built-in
+   dictionary below is the only translation: it covers English into
+   Hindi, Telugu and Spanish for common phrases, and says plainly
+   when a text is outside it. The on-device translation models were
+   removed with on-device AI (2026-12-06). */
 function detectMessageLang(text) {
   var s = String(text || '');
   if (/[\u0900-\u097F]/.test(s)) return 'hi';
@@ -2982,118 +2595,14 @@ function detectMessageLang(text) {
   if (/^\s*(hola|gracias|buenos d[ií]as|buenas|por favor|adi[oó]s|lo siento)\b/i.test(s)) return 'es';
   return 'en';
 }
-function getTranslatePlugin() { return getCapacitorPlugin('KsriTranslate'); }
-function translateModelEntries() {
-  try {
-    var reg = window.KsriModels;
-    if (!reg || !reg.MODELS) return [];
-    return reg.MODELS.filter(function (e) { return e && e.kind === 'translate'; });
-  } catch (e) { return []; }
-}
-function translateModelDownloaded(entry) {
-  // getModelStatus's real shape (www/ai-models.js) is an object:
-  // { status: 'ready'|'not-downloaded'|'downloading'|'partial'|'error',
-  //   downloadedBytes, totalBytes, percent, error }. The other forms
-  // below are tolerated so a future registry change fails soft.
-  try {
-    var reg = window.KsriModels;
-    if (!reg || !reg.getModelStatus) return false;
-    var st = reg.getModelStatus(entry.id);
-    if (st === 'downloaded') return true;
-    if (st && st.status === 'ready') return true;
-    if (st && st.downloaded === true) return true;
-    if (st && st.state === 'downloaded') return true;
-    if (st && st.status === 'downloaded') return true;
-    return false;
-  } catch (e) { return false; }
-}
-function translateEntryFor(src, tgt) {
-  var entries = translateModelEntries();
-  for (var i = 0; i < entries.length; i++) {
-    var pairs = entries[i].pairs || [];
-    for (var j = 0; j < pairs.length; j++) {
-      if (pairs[j].src === src && pairs[j].tgt === tgt && translateModelDownloaded(entries[i])) return entries[i];
-    }
-  }
-  return null;
-}
-function getTranslateModelPaths(entry) {
-  // Resolve each registry file to an absolute path the native plugin
-  // can open. Returns a Promise of [paths], or null when the bridge
-  // (or its Filesystem plugin) is missing.
-  var Fs = getCapacitorPlugin('Filesystem');
-  if (!Fs || !Fs.getUri) return Promise.resolve(null);
-  var jobs = entry.files.map(function (f) {
-    return Fs.getUri({ path: 'ksri-models/' + entry.id + '/' + f.name, directory: 'DATA' }).then(function (r) {
-      var uri = r && r.uri ? String(r.uri) : '';
-      return uri.replace(/^file:\/\//, '');
-    });
-  });
-  return Promise.all(jobs);
-}
-var translateLoaded = null; // { entryId, src, tgt } of the loaded model
-function ensureTranslateModel(entry, src, tgt) {
-  // Promise of the entry when a model is loaded and ready for this
-  // pair, else null (caller falls back to the dictionary). Loading is
-  // cached per pair; switching pairs unloads the old model first
-  // (the native side does that inside loadModel).
-  if (!window.KsriModels) {
-    toast('AI models are still setting up — try again');
-    return Promise.resolve(null);
-  }
-  if (!entry) return Promise.resolve(null);
-  if (translateLoaded && translateLoaded.entryId === entry.id && translateLoaded.src === src && translateLoaded.tgt === tgt) {
-    return Promise.resolve(entry);
-  }
-  var plugin = getTranslatePlugin();
-  if (!plugin || !plugin.loadModel) return Promise.resolve(null);
-  return getTranslateModelPaths(entry).then(function (paths) {
-    if (!paths) return null;
-    return Promise.resolve(plugin.loadModel({ files: paths, srcLang: src, tgtLang: tgt })).then(function () {
-      translateLoaded = { entryId: entry.id, src: src, tgt: tgt };
-      return entry;
-    });
-  }).catch(function () { return null; });
-}
-function translateWithModel(mid, lang, src) {
-  var chat = getChat(currentChatId); if (!chat) return;
-  var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
-  var entry = translateEntryFor(src, lang);
-  openModal('<h3>Translating on-device…</h3><p class="muted small">"' + esc((m.text || '').slice(0, 80)) + '"</p><p class="muted small">On-device model — no internet needed.</p>');
-  ensureTranslateModel(entry, src, lang).then(function (ready) {
-    if (!ready) {
-      dictionaryTranslate(mid, lang);
-      // The absent-registry toast above already said its piece; only
-      // add the fallback note when the registry was there to check.
-      if (window.KsriModels) toast('On-device translation isn\'t available — using the built-in dictionary');
-      return;
-    }
-    var plugin = getTranslatePlugin();
-    if (!plugin || !plugin.translate) { dictionaryTranslate(mid, lang); return; }
-    return Promise.resolve(plugin.translate({ text: m.text || '', srcLang: src, tgtLang: lang })).then(function (res) {
-      var out = res && res.text ? String(res.text).trim() : '';
-      if (!out) {
-        dictionaryTranslate(mid, lang);
-        toast('On-device translation came back empty — using the built-in dictionary');
-        return;
-      }
-      m.translated = { lang: lang, text: out };
-      save(); closeModal(); renderMessages();
-      toast('Translated to ' + LANG_NAMES[lang] + ' (on-device)');
-    });
-  }).catch(function () {
-    dictionaryTranslate(mid, lang);
-    toast('On-device translation failed — using the built-in dictionary');
-  });
-}
 function translateMessage(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   var src = detectMessageLang(m.text);
   // Only targets that differ from the detected source AND that the
-  // dictionary or a downloaded model can actually cover: the
-  // dictionary translates English into hi/te/es; the models add
-  // hi/te/es back into English.
+  // dictionary can actually cover: it translates English into
+  // hi/te/es. A non-English message offers English, and the
+  // dictionary says plainly it cannot do that direction.
   var targets = Object.keys(LANG_NAMES).filter(function (lang) {
     if (lang === src) return false;
     if (src === 'en') return !!TRANSLATE_DICT[lang];
@@ -3101,8 +2610,7 @@ function translateMessage(mid) {
   });
   var html = '<h3>Translate message</h3><p class="muted small">"' + esc((m.text || '').slice(0, 80)) + '"</p>' +
     targets.map(function (lang) {
-      var onDevice = !!translateEntryFor(src, lang);
-      return '<button class="menu-item" onclick="doTranslate(\'' + mid + '\',\'' + lang + '\')">' + ic('globe') + ' ' + LANG_NAMES[lang] + (onDevice ? ' (on-device)' : '') + '</button>';
+      return '<button class="menu-item" onclick="doTranslate(\'' + mid + '\',\'' + lang + '\')">' + ic('globe') + ' ' + LANG_NAMES[lang] + '</button>';
     }).join('') +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
@@ -3112,7 +2620,6 @@ function doTranslate(mid, lang) {
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   var src = detectMessageLang(m.text);
   if (src === lang) { closeModal(); toast('That message is already in ' + LANG_NAMES[lang]); return; }
-  if (translateEntryFor(src, lang)) { translateWithModel(mid, lang, src); return; }
   dictionaryTranslate(mid, lang);
 }
 function dictionaryTranslate(mid, lang) {
@@ -3351,7 +2858,6 @@ function openChatMenuFor(id) {
     '<button class="menu-item" onclick="closeModal();openLiveLocationPicker(\'' + id + '\')">' + ic('pin') + ' ' + (isLiveLocationActive(id) ? 'Sharing live location — tap to stop' : 'Share live location') + '</button>' +
     '<button class="menu-item" onclick="closeModal();openFloatingChat(\'' + id + '\')">' + ic('window') + ' Open as floating window</button>' +
     '<button class="menu-item" onclick="closeModal();openVideoEditor(\'' + id + '\')">' + ic('video') + ' Create video from photos</button>' +
-    '<button class="menu-item" onclick="closeModal();catchMeUp(\'' + id + '\')">' + ic('sparkle') + ' Catch me up</button>' +
     '<button class="menu-item" onclick="closeModal();openEventCreator(\'' + id + '\')">' + ic('calendar') + ' Add calendar event</button>' +
     '<button class="menu-item" onclick="closeModal();openTodoCreator(\'' + id + '\')">' + ic('check-square') + ' Add a task for this chat</button>' +
     '<button class="menu-item" onclick="closeModal();switchTab(\'calendar\')">' + ic('calendar') + ' Open calendar</button>' +
@@ -3452,144 +2958,6 @@ function getNativeBiometricPlugin() {
   return p;
 }
 
-/* ---------- ON-DEVICE AI (local LLM) ----------
-   Ksri AI, Catch-me-up and smart replies run on a Gemma model that
-   lives on the phone (MediaPipe tasks-genai, plugins/ksri-ai-llm).
-   The model file is managed by www/ai-models.js (window.KsriModels):
-   it downloads from Hugging Face on first use, never ships in the
-   app, and needs 8 GB RAM. Everything here degrades to the old
-   keyword replies when the model (or the plugin) is absent, so the
-   web preview and phones without the model keep working exactly
-   as before. */
-var aiLlmPluginCache = null; /* KsriAiLlm plugin proxy, once looked up */
-var aiLlmLoadPromise = null; /* in-flight loadModel, so two questions at once load once */
-var aiLlmLoadedPath = null; /* model path the native side has loaded */
-function getAiLlmPlugin() {
-  if (aiLlmPluginCache) return aiLlmPluginCache;
-  var p = getCapacitorPlugin('KsriAiLlm');
-  if (p) aiLlmPluginCache = p;
-  return p;
-}
-function aiLlmModelReady() {
-  /* The model is usable only when the file is fully downloaded AND
-     the native plugin exists to load it. */
-  try {
-    if (!window.KsriModels || !window.KsriModels.getModelStatus) return false;
-    if (window.KsriModels.getModelStatus('gemma-4-e2b').status !== 'ready') return false;
-  } catch (e) { return false; }
-  return !!getAiLlmPlugin();
-}
-function ensureAiLlmLoaded() {
-  /* Loads the downloaded model into the native runtime once per
-     session. Returns a promise of true/false — never throws, so
-     callers can fall back to keyword replies on any failure. */
-  if (aiLlmLoadedPath) return Promise.resolve(true);
-  if (aiLlmLoadPromise) return aiLlmLoadPromise;
-  var plugin = getAiLlmPlugin();
-  if (!plugin || !plugin.loadModel || !window.KsriModels || !window.KsriModels.getModelPath) return Promise.resolve(false);
-  aiLlmLoadPromise = window.KsriModels.getModelPath('gemma-4-e2b').then(function (path) {
-    if (!path) return false;
-    return plugin.loadModel({ path: path, maxTokens: 1024 }).then(function () {
-      aiLlmLoadedPath = path;
-      return true;
-    });
-  }).catch(function () { return false; }).then(function (ok) {
-    if (!ok) aiLlmLoadPromise = null;
-    return ok;
-  });
-  return aiLlmLoadPromise;
-}
-function aiFirstTokenMs() {
-  /* First-token watchdog (see generateAiText): how long a generation
-     may run before its first word appears. Overridable in tests via
-     window.KSRI_AI_FIRST_TOKEN_MS. */
-  return (typeof window !== 'undefined' && typeof window.KSRI_AI_FIRST_TOKEN_MS === 'number') ? window.KSRI_AI_FIRST_TOKEN_MS : 60000;
-}
-function aiLoadMs() {
-  /* Load watchdog: how long the one-time model load may take before
-     a caller gives up and falls back (a retry re-attempts; the
-     native side's already-loaded check makes it cheap). Overridable
-     via window.KSRI_AI_LOAD_MS. */
-  return (typeof window !== 'undefined' && typeof window.KSRI_AI_LOAD_MS === 'number') ? window.KSRI_AI_LOAD_MS : 180000;
-}
-function generateAiText(prompt, maxTokens, opts) {
-  /* One local generation. Resolves the text, or null when the model
-     is absent / not loaded / failed / too slow — the caller falls
-     back, and the promise settles EXACTLY once on every path, so no
-     caller can hang: a load watchdog (default 3 min) covers the
-     one-time model load, and a first-token watchdog (default 60 s)
-     covers the generation itself. With the native plugin present,
-     partials stream in via the aiPartial event (full text so far +
-     done flag, tagged with this call's generationId) and reach
-     opts.onPartial(text, done); without addListener (web/preview)
-     it falls back to the resolve-only path. opts.onStatus('loading'
-     | 'generating') reports the load/generate transition. The prompt
-     is plain user text: the native session applies Gemma's own chat
-     template, so JS never writes template markup. */
-  opts = opts || {};
-  if (!aiLlmModelReady()) return Promise.resolve(null);
-  var generationId = 'gen_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
-  var settled = false;
-  var handle = null;
-  var loadTimer = null;
-  var firstTokenTimer = null;
-  function cleanup() {
-    if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
-    if (firstTokenTimer) { clearTimeout(firstTokenTimer); firstTokenTimer = null; }
-    if (handle && handle.remove) { try { handle.remove(); } catch (e) { /* already removed */ } handle = null; }
-  }
-  function settle(value) {
-    if (settled) return null;
-    settled = true;
-    cleanup();
-    return value;
-  }
-  return new Promise(function (resolve) {
-    if (!aiLlmLoadedPath && opts.onStatus) { try { opts.onStatus('loading'); } catch (e) { /* status is best-effort */ } }
-    loadTimer = setTimeout(function () {
-      /* Load taking too long: drop the in-flight promise so a retry
-         can re-attempt, and settle null so the caller falls back. */
-      aiLlmLoadPromise = null;
-      resolve(settle(null));
-    }, aiLoadMs());
-    ensureAiLlmLoaded().then(function (ok) {
-      if (settled) return;
-      if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
-      if (!ok) { resolve(settle(null)); return; }
-      var plugin = getAiLlmPlugin();
-      if (!plugin || !plugin.generate) { resolve(settle(null)); return; }
-      if (opts.onStatus) { try { opts.onStatus('generating'); } catch (e) { /* best-effort */ } }
-      var subscribed = false;
-      if (plugin.addListener) {
-        try {
-          var p = plugin.addListener('aiPartial', function (ev) {
-            if (settled || !ev || ev.generationId !== generationId) return;
-            if (firstTokenTimer) { clearTimeout(firstTokenTimer); firstTokenTimer = null; }
-            if (opts.onPartial) { try { opts.onPartial(ev.text || '', !!ev.done); } catch (e) { /* a bad partial handler must not kill the stream */ } }
-          });
-          Promise.resolve(p).then(function (h) {
-            if (settled) { try { if (h && h.remove) h.remove(); } catch (e) { /* already removed */ } }
-            else handle = h;
-          }).catch(function () { /* listener unusable: resolve-only path */ });
-          subscribed = true;
-        } catch (e) { subscribed = false; }
-      }
-      if (subscribed) {
-        firstTokenTimer = setTimeout(function () {
-          /* No word within the window: stop the native generation
-             and settle null so the caller falls back. */
-          try { if (plugin.cancelGenerate) plugin.cancelGenerate({ generationId: generationId }); } catch (e) { /* already finished */ }
-          resolve(settle(null));
-        }, aiFirstTokenMs());
-      }
-      plugin.generate({ prompt: prompt, maxTokens: maxTokens || 256, generationId: generationId }).then(function (r) {
-        if (settled) return;
-        var t = r && r.text ? String(r.text).trim() : '';
-        resolve(settle(t || null));
-      }).catch(function () { resolve(settle(null)); });
-    }).catch(function () { resolve(settle(null)); });
-  });
-}
 function getGeolocationPlugin() {
   /* The @capacitor/geolocation plugin: its native side requests the
      runtime permission properly, and the keep-alive plugin manifest
@@ -4439,7 +3807,7 @@ function stopRingtone() {
   try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
 }
 function startCallPrompt(isVideo) {
-  var names = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes && !c.isAI; }).map(function (c) { return c.name; });
+  var names = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes; }).map(function (c) { return c.name; });
   var realGroups = state.chats.filter(function (c) { return c.real && c.isGroup && realGroupMembers(c).length >= 1; });
   var html = '<h3>' + (isVideo ? ic('video') + ' Video call' : ic('phone') + ' Voice call') + '</h3><p class="muted small">Pick a contact:</p>' +
     names.map(function (n) { return '<button class="menu-item" onclick="closeModal();startCall(\'' + esc(n).replace(/'/g, "\\'") + '\',\'' + (isVideo ? 'video' : 'voice') + '\')">' + esc(n) + '</button>'; }).join('') +
@@ -4466,7 +3834,7 @@ function startScreenShareCallPrompt() {
      here instead, before the user picks anyone. */
   var support = getShareSupport();
   if (!support.supported) { offerDemoScreenShare(support.reason); return; }
-  var names = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes && !c.isAI; }).map(function (c) { return c.name; });
+  var names = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes; }).map(function (c) { return c.name; });
   var html = '<h3>' + ic('screen') + ' Share screen in a call</h3><p class="muted small">Pick who to call — the call starts as video with screen sharing on.</p>' +
     names.map(function (n) { return '<button class="menu-item" onclick="closeModal();startCall(\'' + esc(n).replace(/'/g, "\\'") + '\',\'video\',{share:true})">' + esc(n) + '</button>'; }).join('') +
     '<button class="menu-item" onclick="closeModal();startGroupCall(true)">' + ic('users') + ' Group call + share screen</button>' +
@@ -4514,8 +3882,7 @@ function startCall(name, type, opts) {
   if (opts.share && !opts.demo && !getShareSupport().supported) { offerDemoScreenShare(getShareSupport().reason); return; }
   /* REAL MODE: a 1:1 chat with a real user gets a REAL WebRTC call
      (Firestore signalling + peer-to-peer media). Groups, demo
-     contacts and the Ksri AI / Notes chats keep the simulated call
-     screen below — the old code showed a fake "Calling…" screen with
+     contacts and the Notes chat keep the simulated call screen below — the old code showed a fake "Calling…" screen with
      no media at all, which was "calling is not going". The demo
      share (opts.demo) also stays simulated — it is a preview, not a
      real call. */
@@ -4930,7 +4297,6 @@ function renderFloatMessages() {
   var html = '<div class="day-chip">' + todayLabel(Date.now()) + '</div>';
   chat.messages.forEach(function (m) { if (m._hiddenForMe) return; html += messageHtml(chat, m, false); });
   if (chat.typing) html += '<div class="typing"><i></i><i></i><i></i></div>';
-  if (chat.aiLoading) html += '<div class="ai-status">' + ic('sparkle') + ' Loading the AI model…</div>';
   box.innerHTML = html; box.scrollTop = box.scrollHeight;
 }
 function sendFloatMessage() {
@@ -4946,7 +4312,6 @@ function sendFloatMessage() {
   input.value = ''; save(); renderFloatMessages(); renderChats();
   setTimeout(function () { m.ticks = 2; save(); if (floatChatId === chat.id) renderFloatMessages(); }, 900);
   if (chat.isNotes) return;
-  if (chat.isAI) { setTimeout(function () { aiReply(chat, text); if (floatChatId === chat.id) renderFloatMessages(); }, 1200); return; }
   setTimeout(function () {
     chat.typing = true; save(); if (floatChatId === chat.id) renderFloatMessages();
     setTimeout(function () {
@@ -5886,14 +5251,12 @@ function showRealCallScreen(call, statusText) {
       ? '<video id="remote-video" class="call-video-remote" autoplay playsinline></video>' +
         '<video id="local-video" class="call-video-local" autoplay muted playsinline></video>'
       : '<audio id="remote-audio" autoplay></audio>') +
-    '<div id="call-captions" class="call-captions hidden" style="position:relative;z-index:3;margin-bottom:10px;padding:10px 14px;border-radius:14px;background:rgba(0,0,0,.55);color:#fff;font-size:15px;line-height:1.4;text-align:center"></div>' +
     '<div class="call-controls">' +
     '<button class="call-ctrl" id="real-mute-btn" onclick="toggleRealCallMute(this)">' + ic('mic-off') + '<small>Mute</small></button>' +
     (isVideo ? '<button class="call-ctrl" id="real-video-btn" onclick="toggleRealCallVideo(this)">' + ic('video') + '<small>Video</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="real-flip-btn" onclick="flipRealCallCamera()">' + ic('flip') + '<small>Flip</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="real-share-btn" onclick="toggleRealCallScreenShare()">' + ic('screen') + '<small>Share</small></button>' : '') +
     '<button class="call-ctrl" id="real-chat-btn" onclick="openInCallChat()">' + ic('chat') + '<small>Chat</small></button>' +
-    '<button class="call-ctrl" id="real-cc-btn" onclick="toggleLiveCaptions(this)"><span style="font-size:15px;font-weight:700">CC</span><small>Captions</small></button>' +
     '<button class="call-ctrl end" onclick="endRealCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   if (isVideo) cs.classList.add('video-on'); else cs.classList.remove('video-on');
   if ((statusText || '') === 'Connected') cs.classList.remove('ringing'); else cs.classList.add('ringing');
@@ -5935,7 +5298,6 @@ function endRealCall(reason) {
   var call = realCall; realCall = null;
   hideCallFloat();
   exitPipMode();
-  stopLiveCaptions();
   /* The media-connect timeout belongs to this call: clear it here so
      a stale timer can never end a later call. Same for the
      ICE-restart grace timer. */
@@ -7492,13 +6854,11 @@ function showGroupCallScreen() {
     '<div class="call-timer" id="call-timer">Ringing…</div>' +
     '<div id="group-call-count" class="muted" style="color:#F2D3B8"></div>' +
     '<div class="group-tiles" id="group-tiles"></div>' +
-    '<div id="call-captions" class="call-captions hidden" style="position:relative;z-index:3;margin-bottom:10px;padding:10px 14px;border-radius:14px;background:rgba(0,0,0,.55);color:#fff;font-size:15px;line-height:1.4;text-align:center"></div>' +
     '<div class="call-controls">' +
     '<button class="call-ctrl" id="group-mute-btn" onclick="toggleGroupCallMute(this)">' + ic('mic-off') + '<small>Mute</small></button>' +
     (isVideo ? '<button class="call-ctrl" id="group-video-btn" onclick="toggleGroupCallVideo(this)">' + ic('video') + '<small>Video</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="group-flip-btn" onclick="flipGroupCallCamera()">' + ic('flip') + '<small>Flip</small></button>' : '') +
     '<button class="call-ctrl" id="group-chat-btn" onclick="openInCallChat()">' + ic('chat') + '<small>Chat</small></button>' +
-    '<button class="call-ctrl" id="group-cc-btn" onclick="toggleLiveCaptions(this)"><span style="font-size:15px;font-weight:700">CC</span><small>Captions</small></button>' +
     '<button class="call-ctrl end" onclick="endGroupCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.remove('ringing');
@@ -7661,7 +7021,6 @@ function endGroupCallLocal(reason) {
   realGroupCall = null;
   hideCallFloat();
   exitPipMode();
-  stopLiveCaptions();
   clearInterval(callTimerInt);
   (call.unsubs || []).forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
   Object.keys(call.peers || {}).forEach(function (uid) { closeGroupPeer(uid, call); });
@@ -7866,107 +7225,7 @@ function renderSettings() {
     row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
-    row(ic('sparkle') + ' On-device AI models', 'Gemma chat model — download once, runs offline', 'openModelManager()') +
     row(ic('info') + ' About Ksri', 'Version 1.0.0', 'openAbout()');
-}
-/* ---------- ON-DEVICE AI MODELS (Settings) ----------
-   Lists every model registered in www/ai-models.js with its size
-   and status, and the Download / Pause / Delete buttons. The
-   download itself (chunked, resumable, Wi-Fi-only by default)
-   lives in KsriModels; this is only the UI around it. While a
-   download runs, progress updates the status line in place —
-   the modal is never rebuilt mid-download, so a tap on Pause
-   cannot land on a rebuilt button. */
-function aiModelsApi() { return (typeof window !== 'undefined' && window.KsriModels) ? window.KsriModels : null; }
-function openModelManager() {
-  if (!aiModelsApi()) { toast('On-device AI needs the installed app — open Ksri on your phone, not the web preview'); return; }
-  renderModelManager();
-}
-function modelStatusText(api, m, st) {
-  var size = api.formatBytes ? api.formatBytes(m.totalBytes) : '';
-  if (st.status === 'ready') return 'Ready · ' + size;
-  if (st.status === 'downloading') return 'Downloading ' + st.percent + '%';
-  if (st.status === 'partial') return 'Paused at ' + st.percent + '% — tap Download to resume';
-  if (st.status === 'error') return 'Error: ' + (st.error || 'download failed — tap Download to retry');
-  return 'Not downloaded · ' + size;
-}
-function renderModelManager() {
-  var api = aiModelsApi(); if (!api) return;
-  var usedBytes = 0;
-  var rows = api.MODELS.map(function (m) {
-    var st = api.getModelStatus(m.id);
-    if (st.status === 'ready' || st.status === 'partial' || st.status === 'downloading') usedBytes += st.downloadedBytes;
-    var btn = '';
-    if (st.status === 'ready') btn = '<button class="btn-outline" style="margin:0" onclick="deleteModel(\'' + m.id + '\')">Delete</button>';
-    else if (st.status === 'downloading') btn = '<button class="btn-outline" style="margin:0" onclick="pauseModelDownload(\'' + m.id + '\')">Pause</button>';
-    else btn = '<button class="btn-primary" style="margin:0" onclick="downloadModel(\'' + m.id + '\')">Download</button>';
-    return '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">' + esc(m.label) + '</div>' +
-      '<div class="val" id="model-status-' + m.id + '">' + esc(modelStatusText(api, m, st)) + '</div>' +
-      '<div class="val muted" style="font-size:12px">' + esc(m.licence) + '</div></div>' + btn + '</div>';
-  }).join('');
-  var wifiOn = api.getWifiOnly();
-  openModal('<div id="model-manager"><h3>' + ic('sparkle') + ' On-device AI models</h3>' +
-    '<p class="muted small">Models download once from Hugging Face and run fully offline on this phone. Nothing is sent to any server.</p>' +
-    rows +
-    '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Download on Wi-Fi only</div><div class="val">Models are large (up to ~2.6 GB) — mobile data would burn through a plan</div></div><div class="toggle' + (wifiOn ? ' on' : '') + '" onclick="toggleModelWifiOnly()"></div></div>' +
-    '<p class="muted small">Storage used by models: ' + (api.formatBytes ? api.formatBytes(usedBytes) : usedBytes + ' B') + '</p>' +
-    '<div class="modal-actions"><button class="btn-primary" onclick="closeModal()">Done</button></div></div>');
-}
-function isModelManagerOpen() {
-  var card = $('modal-card');
-  if (!card) return false;
-  var modal = $('modal');
-  if (modal && modal.classList.contains('hidden')) return false;
-  return (card.innerHTML || '').indexOf('id="model-manager"') !== -1;
-}
-function refreshModelManagerIfOpen() { if (isModelManagerOpen()) renderModelManager(); }
-function updateModelProgress(id, p) {
-  /* In-place update while downloading: the status line moves, the
-     buttons stay put. If the modal was closed, do nothing — the
-     download keeps going and the next open shows the state. */
-  var el = $('model-status-' + id);
-  var api = aiModelsApi();
-  if (el && api) {
-    var total = (p && p.totalBytes) || 0;
-    el.textContent = 'Downloading ' + (p.percent || 0) + '% · ' + (api.formatBytes ? api.formatBytes(p.downloadedBytes) : '') + ' of ' + (api.formatBytes ? api.formatBytes(total) : '');
-  }
-}
-function downloadModel(id) {
-  var api = aiModelsApi(); if (!api) { toast('On-device AI needs the installed app'); return; }
-  api.ensureModel(id, function (p) { updateModelProgress(id, p); }).then(function (r) {
-    refreshModelManagerIfOpen();
-    if (r && r.status === 'paused') toast('Download paused — progress is saved');
-    else if (r && r.ready) toast('AI model ready — ask Ksri AI anything');
-    else if (r && r.status === 'cancelled') toast('Download cancelled');
-  }).catch(function (e) {
-    refreshModelManagerIfOpen();
-    toastError(e && e.message ? e.message : 'Download failed — try again to resume');
-  });
-}
-function pauseModelDownload(id) {
-  var api = aiModelsApi(); if (!api) return;
-  if (api.pauseDownload(id)) {
-    toast('Download paused — progress is saved');
-    setTimeout(refreshModelManagerIfOpen, 300);
-  }
-}
-function deleteModel(id) {
-  var api = aiModelsApi(); if (!api) return;
-  confirmModal('Delete this model? Ksri AI will go back to short keyword replies until you download it again.', function () {
-    api.deleteModel(id).then(function () {
-      /* The native side unloaded it; forget the loaded path here
-         too, or the next question would reuse a dead handle. */
-      aiLlmLoadedPath = null; aiLlmLoadPromise = null;
-      refreshModelManagerIfOpen();
-      toast('Model deleted');
-    }).catch(function (e) { toastError(e && e.message ? e.message : 'Could not delete the model'); });
-  });
-}
-function toggleModelWifiOnly() {
-  var api = aiModelsApi(); if (!api) return;
-  var on = api.setWifiOnly(!api.getWifiOnly());
-  refreshModelManagerIfOpen();
-  toast(on ? 'Model downloads are Wi-Fi only' : 'Model downloads can use mobile data — models are large (up to ~2.6 GB)');
 }
 /* The photo picked (or removed) in this edit-profile modal, not
    yet saved. undefined = no change in this edit. */
@@ -8965,8 +8224,8 @@ function startRealChats() {
     /* First snapshot is the baseline (see maybeNotifyChatMessage):
        everything in it arrived before this session. */
     chatMsgBaselineDone = true;
-    /* Drop real chats that no longer exist remotely. Local spaces
-       (Ksri AI, Notes to Self) stay in state. */
+    /* Drop real chats that no longer exist remotely. The local
+       Notes to Self space stays in state. */
     state.chats = state.chats.filter(function (c) { return !c.real || ids[c.id]; });
     unsubscribeStaleProfiles();
     save();
@@ -9628,7 +8887,6 @@ document.addEventListener('DOMContentLoaded', function () {
 try {
   var KSRI_HANDLERS = {
     acceptCall: acceptCall,
-    aiLlmModelReady: aiLlmModelReady,
     acceptGroupCall: acceptGroupCall,
     acceptRealCall: acceptRealCall,
     acceptTransfer: acceptTransfer,
@@ -9652,7 +8910,6 @@ try {
     cancelReply: cancelReply,
     cancelScheduled: cancelScheduled,
     cancelMyProfile: cancelMyProfile,
-    catchMeUp: catchMeUp,
     changeCalMonth: changeCalMonth,
     changeNoteCalMonth: changeNoteCalMonth,
     checkUnlockPin: checkUnlockPin,
@@ -9686,7 +8943,6 @@ try {
     deleteEvent: deleteEvent,
     deleteMessage: deleteMessage,
     deleteMyStatus: deleteMyStatus,
-    deleteModel: deleteModel,
     deleteNote: deleteNote,
     deleteTodo: deleteTodo,
     dismissIncomingRealCall: dismissIncomingRealCall,
@@ -9694,7 +8950,6 @@ try {
     dismissReminder: dismissReminder,
     doForward: doForward,
     doTranslate: doTranslate,
-    downloadModel: downloadModel,
     editMessage: editMessage,
     editMyProfile: editMyProfile,
     endCall: endCall,
@@ -9718,7 +8973,6 @@ try {
     floatCall: floatCall,
     gatherIceOnce: gatherIceOnce,
     getCapacitorPlugin: getCapacitorPlugin,
-    getAiLlmPlugin: getAiLlmPlugin,
     getNativeBiometricPlugin: getNativeBiometricPlugin,
     getChat: getChat,
     getNativeScreenSharePlugin: getNativeScreenSharePlugin,
@@ -9770,7 +9024,6 @@ try {
     openMediaPreview: openMediaPreview,
     openLiveLocationPicker: openLiveLocationPicker,
     openMessageMenu: openMessageMenu,
-    openModelManager: openModelManager,
     openMyStatus: openMyStatus,
     openStatusComposer: openStatusComposer,
     openNewChat: openNewChat,
@@ -9784,7 +9037,6 @@ try {
     openWallpaperPicker: openWallpaperPicker,
     openViewOnce: openViewOnce,
     openVideoEditor: openVideoEditor,
-    pauseModelDownload: pauseModelDownload,
     photoForUid: photoForUid,
     pickProfilePhoto: pickProfilePhoto,
     p2pBlobUrl: p2pBlobUrl,
@@ -9927,7 +9179,6 @@ try {
     toggleGlobalSearch: toggleGlobalSearch,
     toggleLock: toggleLock,
     toggleMediaPreviewViewOnce: toggleMediaPreviewViewOnce,
-    toggleModelWifiOnly: toggleModelWifiOnly,
     toggleMute: toggleMute,
     toggleNote: toggleNote,
     toggleNoteCalendar: toggleNoteCalendar,
@@ -9963,26 +9214,10 @@ try {
     toggleScreenShare: toggleScreenShare,
     toggleScreenShareSetting: toggleScreenShareSetting,
     toggleTodo: toggleTodo,
-    toggleLiveCaptions: toggleLiveCaptions,
-    stopLiveCaptions: stopLiveCaptions,
-    getWhisperPlugin: getWhisperPlugin,
-    whisperAvailable: whisperAvailable,
-    ensureWhisperModel: ensureWhisperModel,
-    captionPushSamples: captionPushSamples,
-    pcmFloatsToBase64: pcmFloatsToBase64,
-    base64EncodeBytes: base64EncodeBytes,
-    transcribeVoice: transcribeVoice,
     translateMessage: translateMessage,
     detectMessageLang: detectMessageLang,
     dictionaryTranslate: dictionaryTranslate,
     doTranslate: doTranslate,
-    ensureTranslateModel: ensureTranslateModel,
-    getTranslateModelPaths: getTranslateModelPaths,
-    getTranslatePlugin: getTranslatePlugin,
-    translateEntryFor: translateEntryFor,
-    translateModelDownloaded: translateModelDownloaded,
-    translateModelEntries: translateModelEntries,
-    translateWithModel: translateWithModel,
     unlockLockedChats: unlockLockedChats,
     viewStarred: viewStarred,
     viewStatus: viewStatus,

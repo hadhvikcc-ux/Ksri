@@ -19,7 +19,7 @@ network**:
 - All chats, statuses, calls, channels, notes, scheduled messages and
   settings live in `localStorage` on the device (key `ksri_v1`).
 - Demo conversations are seeded on first run so every feature can be tried
-  immediately: chats, groups, polls, scheduled messages, chat lock, Ksri AI,
+  immediately: chats, groups, polls, scheduled messages, chat lock,
   translation, voice notes, channels and more.
 
 App ID: `com.hadhvik.ksri` · App name: `Ksri` · Web directory: `www/` ·

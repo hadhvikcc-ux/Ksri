@@ -181,10 +181,9 @@ again"). Note the exact wording — it tells you what to fix.
   the gallery. On the web it downloads directly. Other attachments
   (videos, PDF, documents, ZIP) save straight to Documents/Ksri on
   the phone — see "File attachments" below.
-- **Status, Channels, Ksri AI, translations and voice transcripts**
-  are local — AI replies, translations and voice transcripts run on
-  this device; status and channels are local. Only accounts, chats
-  and calls are real.
+- **Status, Channels and translations** are local — translations use
+  the built-in dictionary on this device; status and channels are
+  local. Only accounts, chats and calls are real.
 - **Notifications:** there is no push-notification server yet, so a
   message on a phone that is not open in the app will not buzz. In-app
   reminders and the 1-day-before planner reminders still work.

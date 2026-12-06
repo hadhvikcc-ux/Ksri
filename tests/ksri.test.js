@@ -52,7 +52,7 @@ test('core WhatsApp features', () => {
 });
 
 test('beyond-WhatsApp features', () => {
-  for (const s of ['saveScheduled', 'checkScheduled', 'cancelScheduled', 'SMART_REPLIES', 'aiReply', 'translateMessage', 'TRANSLATE_DICT', 'setFolder', 'toggleLock', 'unlockLockedChats', 'savePoll', 'votePoll', 'openNotesPanel', 'setReminder', 'setWallpaper', 'toggleTheme', 'transcribeVoice', 'createBroadcastFlow', 'renderChannels', 'toggleFollowChannel']) {
+  for (const s of ['saveScheduled', 'checkScheduled', 'cancelScheduled', 'SMART_REPLIES', 'translateMessage', 'TRANSLATE_DICT', 'setFolder', 'toggleLock', 'unlockLockedChats', 'savePoll', 'votePoll', 'openNotesPanel', 'setReminder', 'setWallpaper', 'toggleTheme', 'createBroadcastFlow', 'renderChannels', 'toggleFollowChannel']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
 });
@@ -485,24 +485,23 @@ test('no demo mode: no fixed code, no demo sign-in, empty seed, old seeds purged
   assert.doesNotMatch(indexHtml, /recaptcha-container/);
   assert.doesNotMatch(css, /\.demo-otp/);
   assert.doesNotMatch(css, /\.mode-badge/);
-  // Fresh seed: ONLY the two local spaces, both empty; no fake
+  // Fresh seed: ONLY the local space, empty; no fake
   // chats, statuses, calls, channels or broadcasts. (join/length,
   // not deepEqual: state lives in the vm realm, whose Array
   // prototype differs from this realm's.)
   const ctx = loadAppVm();
-  assert.equal(ctx.state.chats.map((c) => c.id).join(','), 'c-ai,c-notes');
-  assert.equal(ctx.state.chats[0].isAI, true);
-  assert.equal(ctx.state.chats[1].isNotes, true);
+  assert.equal(ctx.state.chats.map((c) => c.id).join(','), 'c-notes');
+  assert.equal(ctx.state.chats[0].isNotes, true);
   assert.equal(ctx.state.chats[0].messages.length, 0);
-  assert.equal(ctx.state.chats[1].messages.length, 0);
   assert.equal(ctx.state.statuses.length, 0);
   assert.equal(ctx.state.calls.length, 0);
   assert.equal(ctx.state.channels.length, 0);
   assert.equal(ctx.state.broadcasts.length, 0);
   // A saved state from an old build is purged of its seeded demo
   // content on load — chats, statuses and channels by exact id/name,
-  // the seeded broadcast by name + recipients. The two local spaces
-  // survive the purge. (Loaded without the IIFE wrap, like
+  // the seeded broadcast by name + recipients. The local space
+  // survives the purge; a saved Ksri AI chat (removed 2026-12-06)
+  // is purged too, by its seed id. (Loaded without the IIFE wrap, like
   // loadAppVm, so the purged state is directly readable; the chat
   // list is also checked through the published renderChats.)
   const vm = require('node:vm');
@@ -541,15 +540,17 @@ test('no demo mode: no fixed code, no demo sign-in, empty seed, old seeds purged
   pCtx.window.dispatchEvent = () => true;
   vm.createContext(pCtx);
   vm.runInContext(appJs, pCtx, { filename: 'app.js' });
-  assert.equal(pCtx.state.chats.map((c) => c.id).join(','), 'c-ai', 'seeded chat purged, local space kept');
+  assert.equal(pCtx.state.chats.map((c) => c.id).join(','), '', 'seeded chat purged, saved AI chat purged, nothing left');
   assert.equal(pCtx.state.statuses.length, 0, 'seeded status purged');
   assert.equal(pCtx.state.channels.length, 0, 'seeded channel purged');
   assert.equal(pCtx.state.broadcasts.length, 0, 'seeded broadcast purged');
   pCtx.renderChats();
   assert.doesNotMatch(pEls['chat-list'].innerHTML, /Rahul Sharma/);
-  assert.match(pEls['chat-list'].innerHTML, /Ksri AI/);
+  assert.doesNotMatch(pEls['chat-list'].innerHTML, /Ksri AI/);
   // Source shape: the purge lists the exact seed ids/names.
   assert.match(appJs, /function purgeDemoSeed\(s\)/);
+  assert.match(appJs, /function purgeAiChat\(s\)/);
+  assert.match(appJs, /'c-ai'/);
   assert.match(appJs, /'c-amma', 'c-arjun', 'c-family', 'c-old', 'c-priya', 'c-rahul', 'c-sneha', 'c-team'/);
   assert.match(appJs, /'ch-tech', 'ch-cricket', 'ch-food', 'ch-news'/);
   assert.match(appJs, /'Rahul Sharma', 'Priya Nair', 'Sneha Reddy'/);
@@ -731,9 +732,9 @@ test('Real mode in app.js: Google-only auth, no demo fallback, boot error', () =
   assert.match(appJs, /\$\('boot-error'\)/);
   // Real chats are only shown (never deleted) in real mode; local
   // spaces always stay.
-  assert.match(appJs, /if \(realMode\) list = list\.filter\(function \(c\) \{ return c\.real \|\| c\.isAI \|\| c\.isNotes; \}\)/);
+  assert.match(appJs, /if \(realMode\) list = list\.filter\(function \(c\) \{ return c\.real \|\| c\.isNotes; \}\)/);
   // Real messages go through Firestore, not the simulated reply timer.
-  const sendFn = appJs.slice(appJs.indexOf('function sendMessage()'), appJs.indexOf('function aiReply('));
+  const sendFn = appJs.slice(appJs.indexOf('function sendMessage()'), appJs.indexOf('function toggleEmojiPicker('));
   assert.match(sendFn, /sendChatMessage/);
   assert.match(sendFn, /chat\.real/);
 });
@@ -1878,10 +1879,10 @@ test('window publishing: handlers published and bare globals bridged (IIFE servi
   // Bridge: writing window.currentChatId sets the app's internal var,
   // and reading it back returns the same value.
   assert.equal(ctx.currentChatId, null);
-  ctx.currentChatId = 'c-ai';
-  assert.equal(ctx.currentChatId, 'c-ai');
+  ctx.currentChatId = 'c-notes';
+  assert.equal(ctx.currentChatId, 'c-notes');
   ctx.openChatMenu(); // reads the internal currentChatId
-  assert.match(el('modal-card').innerHTML, /Ksri AI/);
+  assert.match(el('modal-card').innerHTML, /Notes to Self/);
   ctx.activeReminderId = 'r1';
   assert.equal(ctx.activeReminderId, 'r1');
 });
@@ -2509,7 +2510,7 @@ test('screen sharing: capability detection + pre-call unsupported path', async (
   // failed mid-call with a long technical error. Now it is caught
   // BEFORE the call starts, with the demo preview offered instead.
   ctx.navigator.mediaDevices = {};
-  ctx.currentChatId = 'c-ai';
+  ctx.currentChatId = 'c-notes'; // the seeded local chat (was c-ai before AI removal)
   el('call-screen').classList.add('hidden'); // pre-condition: no call in progress
   ctx.startChatScreenShare();
   assert.ok(!el('modal')._cls.has('hidden'), 'unsupported share shows the modal first');
@@ -3896,69 +3897,20 @@ test('real status sync: Firestore API, rules, visibility, expiry', () => {
   assert.ok(ctx.document.getElementById('status-viewer').classList.contains('hidden'));
 });
 
-test('on-device translation: ksri-translate plugin files + ONNX Runtime dep', () => {
-  const plug = path.join(root, 'plugins', 'ksri-translate');
-  for (const f of ['package.json', 'index.js', 'README.md', 'models.json',
-    'android/build.gradle', 'android/src/main/AndroidManifest.xml',
-    'android/src/main/java/com/hadhvik/ksri/translate/KsriTranslatePlugin.kt',
-    'android/src/main/java/com/hadhvik/ksri/translate/MarianUnigramTokenizer.kt']) {
-    assert.ok(fs.existsSync(path.join(plug, f)), f + ' should exist');
-  }
-  const pkgT = JSON.parse(fs.readFileSync(path.join(plug, 'package.json'), 'utf8'));
-  assert.equal(pkgT.name, 'ksri-translate');
-  const gradle = fs.readFileSync(path.join(plug, 'android/build.gradle'), 'utf8');
-  // Prebuilt ONNX Runtime Android AAR from Maven Central, latest
-  // stable at build time; no worker pinned a version before this.
-  assert.match(gradle, /com\.microsoft\.onnxruntime:onnxruntime-android:1\.32\.0/);
-  // No NDK/CMake build step: the AAR ships its native code prebuilt.
-  assert.doesNotMatch(gradle, /externalNativeBuild|ndkVersion|cmake\s*\{/);
-  const kt = fs.readFileSync(path.join(plug, 'android/src/main/java/com/hadhvik/ksri/translate/KsriTranslatePlugin.kt'), 'utf8');
-  for (const s of ['fun loadModel', 'fun translate', 'fun unloadModel', 'fun getSupportedPairs',
-    'MarianUnigramTokenizer', 'decoder_model_quantized', 'OnnxTensor']) {
-    assert.ok(kt.includes(s), 'KsriTranslatePlugin.kt should contain ' + s);
-  }
-  const tok = fs.readFileSync(path.join(plug, 'android/src/main/java/com/hadhvik/ksri/translate/MarianUnigramTokenizer.kt'), 'utf8');
-  for (const s of ['Unigram', 'Metaspace', 'tagIdFor', 'fun encode', 'fun decode']) {
-    assert.ok(tok.includes(s), 'MarianUnigramTokenizer.kt should contain ' + s);
-  }
-});
-
-test('on-device translation: registry entries (models.json) — permissive licences only', () => {
-  const models = JSON.parse(fs.readFileSync(path.join(root, 'plugins', 'ksri-translate', 'models.json'), 'utf8')).models;
-  assert.equal(models.length, 6);
-  assert.doesNotMatch(JSON.stringify(models), /nllb/i, 'NLLB (CC-BY-NC) must not be used');
-  const pairs = [];
-  for (const m of models) {
-    assert.equal(m.kind, 'translate');
-    assert.equal(m.licence, 'Apache-2.0', m.id + ' must carry a fully permissive licence');
-    assert.doesNotMatch(JSON.stringify(m), /CC-BY-NC|non-commercial/i);
-    assert.equal(m.files.length, 5, m.id + ' should list 5 files');
-    assert.equal(m.totalBytes, m.files.reduce((a, f) => a + f.sizeBytes, 0), m.id + ' totalBytes must equal the file sum');
-    assert.ok(m.totalBytes > 100000000, m.id + ' totalBytes should be ~115 MB, got ' + m.totalBytes);
-    assert.ok(m.minRamMB >= 256);
-    for (const f of m.files) {
-      assert.match(f.url, /^https:\/\/huggingface\.co\/\S+\/resolve\/main\//, f.name + ' must be an HF resolve URL');
-      assert.ok(f.sizeBytes > 0);
-    }
-    for (const p of m.pairs) pairs.push(p.src + '>' + p.tgt);
-  }
-  for (const want of ['en>hi', 'hi>en', 'en>es', 'es>en', 'en>te', 'te>en']) {
-    assert.ok(pairs.includes(want), 'registry should cover ' + want);
-  }
-});
-
-test('on-device translation: app.js wiring + dictionary fallback kept', () => {
-  for (const s of ['detectMessageLang', 'getTranslatePlugin', 'translateModelEntries',
-    'translateEntryFor', 'translateModelDownloaded', 'ensureTranslateModel',
-    'translateWithModel', 'dictionaryTranslate', 'Translating on-device…',
-    'AI models are still setting up — try again', 'On-device translation failed']) {
+test('translation: dictionary-only wiring in app.js', () => {
+  for (const s of ['detectMessageLang', 'dictionaryTranslate', 'TRANSLATE_DICT']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // No model path remains: no translate plugin, no registry, no
+  // on-device markers anywhere in the app source.
+  for (const s of ['KsriTranslate', 'KsriModels', 'translateWithModel', 'translateEntryFor', 'Translating on-device', '(on-device)']) {
+    assert.ok(!appJs.includes(s), 'app.js should not contain ' + s);
   }
   // The menu entry and flow are unchanged: Translate… still opens the
   // picker and doTranslate still exists.
   assert.match(appJs, /Translate…/);
   assert.match(appJs, /function doTranslate\(mid, lang\)/);
-  // Drive the picker + dictionary in the VM with no KsriModels at all.
+  // Drive the picker + dictionary in the VM.
   const ctx = loadAppVm();
   assert.equal(ctx.detectMessageLang('नमस्ते'), 'hi');
   assert.equal(ctx.detectMessageLang('శుభోదయం'), 'te');
@@ -3972,6 +3924,7 @@ test('on-device translation: app.js wiring + dictionary fallback kept', () => {
   assert.ok(html.indexOf("doTranslate('m1','te')") !== -1);
   assert.ok(html.indexOf("doTranslate('m1','es')") !== -1);
   assert.ok(html.indexOf("doTranslate('m1','en')") === -1, 'English source must not offer English');
+  assert.ok(html.indexOf('(on-device)') === -1, 'picker must not mark any pair on-device');
   ctx.doTranslate('m1', 'hi');
   var m = ctx.getChat('c-tr').messages[0];
   assert.equal(m.translated.lang, 'hi');
@@ -3987,716 +3940,60 @@ test('on-device translation: app.js wiring + dictionary fallback kept', () => {
   assert.ok(ctx.getChat('c-tr').messages[1].translated.text.indexOf('translation unavailable') !== -1);
 });
 
-/* Fake AudioContext for the live-captions tap: records the media
-   stream sources and the ScriptProcessor so the tap wiring can be
-   asserted without real audio. */
-function FakeCaptionAudioContext() {
-  this.state = 'running';
-  this.sampleRate = 48000;
-  this.destination = {};
-  this.createdSources = [];
-  this.processor = null;
-  this.closed = false;
-}
-FakeCaptionAudioContext.prototype.resume = function () { return Promise.resolve(); };
-FakeCaptionAudioContext.prototype.close = function () { this.closed = true; return Promise.resolve(); };
-FakeCaptionAudioContext.prototype.createGain = function () {
-  return { gain: { value: 0 }, connect: function () {}, disconnect: function () {} };
-};
-FakeCaptionAudioContext.prototype.createScriptProcessor = function () {
-  var p = { onaudioprocess: null, connect: function () {}, disconnect: function () {} };
-  this.processor = p;
-  return p;
-};
-FakeCaptionAudioContext.prototype.createMediaStreamSource = function (stream) {
-  var s = { stream: stream, connect: function () {}, disconnect: function () {} };
-  this.createdSources.push(s);
-  return s;
-};
-
-test('whisper plugin: files, Maven dep, Kotlin API', () => {
-  const pluginRoot = path.join(root, 'plugins', 'ksri-whisper');
-  for (const f of [
-    'package.json', 'index.js', 'README.md',
-    'android/build.gradle', 'android/src/main/AndroidManifest.xml',
-    'android/src/main/java/com/hadhvik/ksri/whisper/KsriWhisperPlugin.kt',
-    'android/src/main/java/com/hadhvik/ksri/whisper/WhisperEngine.kt',
-    'android/src/main/java/com/hadhvik/ksri/whisper/WhisperAudio.kt',
-    'android/src/main/java/com/hadhvik/ksri/whisper/WhisperTokenizer.kt'
-  ]) {
-    assert.ok(fs.existsSync(path.join(pluginRoot, f)), f + ' should exist');
+test('on-device AI removed: no AI code, files, plugins or deps remain', () => {
+  // On-device AI was removed 2026-12-06 (Ksri AI chat, Catch me up,
+  // model smart replies, Whisper transcription, on-device translation,
+  // live captions, model manager, ai-models.js, three plugins). None
+  // of it may come back by accident: pin the removal in the source,
+  // the served files, the filesystem and the dependency lists.
+  for (const s of ['function aiReply(', 'function catchMeUp(', 'function generateAiText(',
+    'function transcribeVoice(', 'function toggleLiveCaptions(', 'function stopLiveCaptions(',
+    'function openModelManager(', 'function deleteModel(', 'function downloadModel(',
+    'function ensureWhisperModel(', 'function translateWithModel(', 'function getAiLlmPlugin(',
+    'function ensureAiLlmLoaded(', 'function refreshSmartRepliesWithModel(',
+    'KsriModels', 'KsriAiLlm', 'KsriWhisper', 'KsriTranslate', 'aiLlm',
+    'call-captions', 'real-cc-btn', 'group-cc-btn', 'isAI', 'aiLoading', 'ai-status',
+    'On-device AI models', 'Transcribing on-device', 'Translating on-device', '(on-device)',
+    "'Ksri AI", 'AI_ANSWERS', 'WHISPER_MODEL_ID', 'aiEngine']) {
+    assert.ok(!appJs.includes(s), 'app.js should not contain ' + s);
   }
-  const gradle = fs.readFileSync(path.join(pluginRoot, 'android/build.gradle'), 'utf8');
-  assert.match(gradle, /com\.microsoft\.onnxruntime:onnxruntime-android:1\.32\.0/);
-  // No native build of our own: no NDK/CMake directives (the words
-  // appear in comments only, saying exactly that).
-  assert.doesNotMatch(gradle, /externalNativeBuild|ndkVersion|cmake\s*\{/);
-  const plugin = fs.readFileSync(path.join(pluginRoot, 'android/src/main/java/com/hadhvik/ksri/whisper/KsriWhisperPlugin.kt'), 'utf8');
-  for (const m of ['fun loadModel', 'fun transcribe', 'fun transcribePcm', 'fun unloadModel', 'fun isLoaded', 'ksri-models']) {
-    assert.ok(plugin.includes(m), 'KsriWhisperPlugin should contain ' + m);
+  // The removal comments that say "removed" are the only allowed
+  // mentions of on-device AI in app.js.
+  assert.doesNotMatch(indexHtml, /ai-models\.js/);
+  assert.doesNotMatch(css, /\.ai-status/);
+  assert.ok(!fs.existsSync(path.join(root, 'www', 'ai-models.js')), 'www/ai-models.js should be deleted');
+  for (const plug of ['ksri-ai-llm', 'ksri-whisper', 'ksri-translate']) {
+    assert.ok(!fs.existsSync(path.join(root, 'plugins', plug)), 'plugins/' + plug + ' should be deleted');
+    assert.equal(pkg.dependencies[plug], undefined, plug + ' should not be a dependency');
   }
-  const engine = fs.readFileSync(path.join(pluginRoot, 'android/src/main/java/com/hadhvik/ksri/whisper/WhisperEngine.kt'), 'utf8');
-  assert.ok(engine.includes('encoder_model_quantized') || engine.includes('input_features'), 'engine drives the encoder');
-  assert.ok(engine.includes('decoder_model_merged') || engine.includes('use_cache_branch'), 'engine drives the merged decoder');
-  assert.ok(engine.includes('50258') && engine.includes('50257'), 'engine uses the Whisper prompt/stop tokens');
-  const audio = fs.readFileSync(path.join(pluginRoot, 'android/src/main/java/com/hadhvik/ksri/whisper/WhisperAudio.kt'), 'utf8');
-  assert.ok(audio.includes('MediaCodec'), 'webm/opus decodes with the platform MediaCodec');
-  assert.ok(audio.includes('logMel') && audio.includes('16000'), '16 kHz log-mel front-end present');
-  const readme = fs.readFileSync(path.join(pluginRoot, 'README.md'), 'utf8');
-  assert.ok(readme.includes('pdnhan/whisper-tiny-mobile'), 'README pins the model repo');
-  assert.ok(readme.includes('10,124,670') && readme.includes('30,724,969') && readme.includes('2,480,466'), 'README pins the model file sizes');
-  assert.ok(readme.includes('Apache-2.0'), 'README pins the licence');
-  // No binary model files in the repo.
-  const binFiles = [];
-  (function walk(dir) {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (/\.onnx$|\.bin$|\.gguf$/.test(e.name)) binFiles.push(p);
-    }
-  })(pluginRoot);
-  assert.deepEqual(binFiles, []);
-});
-
-test('whisper wiring in app.js: model seam, no fake transcript, captions UI', () => {
-  for (const s of [
-    'WHISPER_MODEL_ID', "'whisper-tiny'", 'WHISPER_MODEL_FILES',
-    'encoder_model_quantized.onnx', 'decoder_model_merged_quantized.onnx', 'tokenizer.json',
-    'function getWhisperPlugin', 'function whisperAvailable', 'function ensureWhisperModel',
-    "getCapacitorPlugin('KsriWhisper')", 'KsriModels.ensureModel',
-    'AI models are still setting up', 'Transcribing on-device',
-    'function toggleLiveCaptions', 'function startCaptionTap', 'function stopLiveCaptions',
-    'function captionPushSamples', 'function captionFlushWindow',
-    'call-captions', 'real-cc-btn', 'group-cc-btn', 'transcribePcm',
-    'stopLiveCaptions();'
-  ]) {
-    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
-  }
-  // The fake transcript is gone: no canned samples, no invented text.
-  assert.doesNotMatch(appJs, /auto-transcript/);
-  assert.doesNotMatch(appJs, /just checking in — call me when you're free/);
-  // Both call screens carry the captions line and the CC toggle.
-  assert.ok(appJs.includes("id=\"real-cc-btn\" onclick=\"toggleLiveCaptions(this)\""), '1:1 call screen has the CC button');
-  assert.ok(appJs.includes("id=\"group-cc-btn\" onclick=\"toggleLiveCaptions(this)\""), 'group call screen has the CC button');
-  // Captions stop when either kind of call ends.
-  assert.match(appJs, /stopLiveCaptions\(\);\n\s+\/\* The media-connect timeout/);
-  assert.match(appJs, /exitPipMode\(\);\n\s+stopLiveCaptions\(\);\n\s+clearInterval\(callTimerInt\)/);
-  // Base64 helper is self-contained (no btoa anywhere in app.js).
-  assert.doesNotMatch(appJs, /\bbtoa\s*\(/);
-  // The captions tap goes through a zero-gain node, never doubles audio.
-  assert.match(appJs, /gain\.gain\.value = 0/);
-});
-
-test('whisper transcription: model absent toasts, model ready transcribes, failure toasts', async () => {
-  const flush = () => new Promise((r) => setTimeout(r, 10));
-  const seedVoiceChat = (ctx) => {
-    const chat = {
-      id: 'c1', name: 'Chandu', color: '#29B6F6', real: false, isGroup: false, otherUid: 'u2',
-      messages: [{ id: 'm1', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,AAAA', text: 'Voice message (3s)', time: Date.now(), voiceSecs: 3 }],
-      unread: 0
-    };
-    ctx.state.chats.push(chat);
-    ctx.currentChatId = 'c1';
-    return chat;
-  };
-  const toastText = (ctx) => ctx.document.getElementById('toast').textContent || '';
-
-  // 1. No model manager yet: plain toast, no transcript, no fake text.
-  let ctx = loadAppVm();
-  let chat = seedVoiceChat(ctx);
-  ctx.transcribeVoice('m1');
-  assert.match(toastText(ctx), /still setting up/);
-  assert.equal(chat.messages[0].transcript, undefined);
-
-  // 2. Model ready: the note transcribes through the fake plugin and
-  // the transcript renders in the message list.
-  ctx = loadAppVm();
-  chat = seedVoiceChat(ctx);
-  const pluginCalls = [];
-  ctx.Capacitor = {
-    isNativePlatform: () => true,
-    Plugins: {
-      KsriWhisper: {
-        loadModel: (opts) => { pluginCalls.push(['loadModel', opts.files]); return Promise.resolve({ loaded: true }); },
-        transcribe: (opts) => { pluginCalls.push(['transcribe', opts.language]); return Promise.resolve({ text: 'hello there, call me back' }); }
-      }
-    }
-  };
-  ctx.KsriModels = {
-    ensureModel: (id) => { pluginCalls.push(['ensureModel', id]); return Promise.resolve({ ready: true }); },
-    getModelPaths: (id) => Promise.resolve(['file:///data/ksri-models/' + id + '/encoder_model_quantized.onnx', 'file:///data/ksri-models/' + id + '/decoder_model_merged_quantized.onnx', 'file:///data/ksri-models/' + id + '/tokenizer.json'])
-  };
-  ctx.transcribeVoice('m1');
-  // Transcribing state shows immediately, before the promise lands.
-  assert.equal(chat.messages[0].transcribing, true);
-  assert.ok(ctx.document.getElementById('messages').innerHTML.indexOf('Transcribing on-device') !== -1);
-  await flush();
-  assert.equal(chat.messages[0].transcribing, false);
-  assert.equal(chat.messages[0].transcript, 'hello there, call me back');
-  assert.match(toastText(ctx), /Transcript ready/);
-  assert.ok(pluginCalls.some((c) => c[0] === 'ensureModel' && c[1] === 'whisper-tiny'));
-  assert.ok(pluginCalls.some((c) => c[0] === 'loadModel' && c[1].some((f) => f.indexOf('encoder_model_quantized.onnx') !== -1 && f.indexOf('ksri-models/whisper-tiny/') !== -1)), 'loader passes namespaced paths, not bare names');
-  assert.ok(pluginCalls.some((c) => c[0] === 'transcribe' && c[1] === 'en'));
-  // A second tap re-transcribes (no stale guard blocks it).
-  ctx.transcribeVoice('m1');
-  await flush();
-  assert.equal(chat.messages[0].transcript, 'hello there, call me back');
-
-  // 3. Plugin failure: plain toast, transcribing flag cleared, no
-  // transcript invented.
-  ctx = loadAppVm();
-  chat = seedVoiceChat(ctx);
-  ctx.Capacitor = {
-    isNativePlatform: () => true,
-    Plugins: {
-      KsriWhisper: {
-        loadModel: () => Promise.resolve({ loaded: true }),
-        transcribe: () => Promise.reject(new Error('model file missing'))
-      }
-    }
-  };
-  ctx.KsriModels = { ensureModel: () => Promise.resolve({}), getModelPaths: () => Promise.resolve(['file:///data/ksri-models/whisper-tiny/encoder_model_quantized.onnx', 'file:///data/ksri-models/whisper-tiny/decoder_model_merged_quantized.onnx', 'file:///data/ksri-models/whisper-tiny/tokenizer.json']) };
-  ctx.transcribeVoice('m1');
-  await flush();
-  assert.equal(chat.messages[0].transcribing, false);
-  assert.equal(chat.messages[0].transcript, undefined);
-  assert.match(toastText(ctx), /Transcription failed/);
-});
-
-test('live captions: toggle taps the remote stream, windows transcribe, toggle off stops', async () => {
-  const flush = () => new Promise((r) => setTimeout(r, 10));
+  assert.equal(pkg.dependencies['@capacitor/network'], undefined, '@capacitor/network was only for the AI manager');
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.ok(!JSON.stringify(lock).includes('ksri-ai-llm') && !JSON.stringify(lock).includes('ksri-whisper') && !JSON.stringify(lock).includes('ksri-translate'), 'package-lock should not list the AI plugins');
+  // Behaviour: the seed has no AI chat, the chat menu has no
+  // Catch-me-up row, smart replies are the keywords only, and a
+  // voice note has no Transcribe button.
   const ctx = loadAppVm();
-  const pluginCalls = [];
-  ctx.Capacitor = {
-    isNativePlatform: () => true,
-    Plugins: {
-      KsriWhisper: {
-        loadModel: () => Promise.resolve({ loaded: true }),
-        transcribe: () => Promise.resolve({ text: '' }),
-        transcribePcm: (opts) => { pluginCalls.push(['transcribePcm', opts.sampleRate]); return Promise.resolve({ text: 'hello from the other side' }); }
-      }
-    }
-  };
-  ctx.KsriModels = { ensureModel: () => Promise.resolve({}), getModelPaths: () => Promise.resolve(['file:///data/ksri-models/whisper-tiny/encoder_model_quantized.onnx', 'file:///data/ksri-models/whisper-tiny/decoder_model_merged_quantized.onnx', 'file:///data/ksri-models/whisper-tiny/tokenizer.json']) };
-  // A connected 1:1 call with a remote stream.
-  ctx.realCall = { remoteStream: { id: 'remote-stream' }, type: 'voice' };
-  ctx.AudioContext = FakeCaptionAudioContext;
-  // Shrink the window so the test does not need 8 s of samples.
-  ctx.CAPTION_WINDOW_SAMPLES = 1000;
-  const btn = ctx.document.getElementById('real-cc-btn');
-  ctx.toggleLiveCaptions(btn);
-  await flush();
-  assert.equal(ctx.captionsOn, true);
-  assert.equal(ctx.document.getElementById('call-captions').textContent, 'Listening…');
-  // The tap attached to the remote stream through a zero-gain graph.
-  assert.equal(ctx.captionCtx.createdSources.length, 1);
-  assert.equal(ctx.captionCtx.createdSources[0].stream.id, 'remote-stream');
-  assert.ok(ctx.captionCtx.processor && typeof ctx.captionCtx.processor.onaudioprocess === 'function');
-  // Feed 48 kHz samples: 3000 in -> 1000 out at 16 kHz, one window.
-  const samples = new Array(3000).fill(0.1);
-  ctx.captionPushSamples(samples, 48000);
-  await flush();
-  assert.ok(pluginCalls.some((c) => c[0] === 'transcribePcm' && c[1] === 16000), 'window went to transcribePcm at 16 kHz');
-  assert.equal(ctx.document.getElementById('call-captions').textContent, 'hello from the other side');
-  assert.equal(ctx.captionLastText, 'hello from the other side');
-  // Toggle off: tap torn down, line hidden, no more windows.
-  ctx.toggleLiveCaptions(btn);
-  assert.equal(ctx.captionsOn, false);
-  assert.ok(ctx.document.getElementById('call-captions').classList.contains('hidden'));
-  assert.equal(ctx.captionCtx, null);
-  // Resampling helper: 48 kHz -> 16 kHz is a 3:1 downsample, and the
-  // base64 PCM round-trips through the manual encoder.
-  assert.equal(ctx.base64EncodeBytes([104, 105]), 'aGk=');
-  const pcmB64 = ctx.pcmFloatsToBase64([0, 0.5, -0.5, 1]);
-  assert.equal(Buffer.from(pcmB64, 'base64').length, 8);
+  assert.equal(ctx.state.chats.some((c) => c.id === 'c-ai'), false);
+  ctx.openChatMenuFor('c-notes');
+  assert.ok(ctx.document.getElementById('modal-card').innerHTML.indexOf('Catch me up') === -1, 'chat menu must not offer Catch me up');
+  ctx.currentChatId = 'c-notes';
+  ctx.renderSmartReplies();
+  assert.equal(ctx.document.getElementById('smart-replies').innerHTML, '');
+  ctx.state.chats.push({ id: 'c-v', name: 'V', color: '#000', real: false, isGroup: false, messages: [{ id: 'm1', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,AAAA', text: 'Voice message (3s)', time: Date.now(), voiceSecs: 3 }], unread: 0 });
+  ctx.currentChatId = 'c-v';
+  ctx.openChat('c-v');
+  assert.ok((ctx.document.getElementById('messages').innerHTML || '').indexOf('Transcribe') === -1, 'voice notes must not offer Transcribe');
+  // The video editor keeps the template path only: no engine seam.
+  const veJs = fs.readFileSync(path.join(root, 'www', 'video-editor.js'), 'utf8');
+  assert.ok(!veJs.includes('aiEngine') && !veJs.includes('resolveAiEngine') && !veJs.includes('KsriAi'), 'video-editor.js should have no AI engine seam');
+  assert.ok(appJs.includes('VE.buildStoryboardAsync(st.media, instruction, {})'), 'editor is called template-only, no engine passed');
 });
 
-test('live captions: no call or no audio support refuses plainly', async () => {
-  const flush = () => new Promise((r) => setTimeout(r, 10));
-  const ctx = loadAppVm();
-  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriWhisper: { loadModel: () => Promise.resolve({}), transcribe: () => Promise.resolve({ text: '' }), transcribePcm: () => Promise.resolve({ text: '' }) } } };
-  ctx.KsriModels = { ensureModel: () => Promise.resolve({}), getModelPaths: () => Promise.resolve(['file:///data/ksri-models/whisper-tiny/encoder_model_quantized.onnx', 'file:///data/ksri-models/whisper-tiny/decoder_model_merged_quantized.onnx', 'file:///data/ksri-models/whisper-tiny/tokenizer.json']) };
-  // No active call at all.
-  ctx.toggleLiveCaptions(null);
-  assert.match(ctx.document.getElementById('toast').textContent || '', /need an active call/);
-  assert.equal(ctx.captionsOn, false);
-  // A call but no remote stream yet (other side has not connected).
-  ctx.realCall = { remoteStream: null, type: 'voice' };
-  ctx.AudioContext = FakeCaptionAudioContext;
-  ctx.toggleLiveCaptions(null);
-  await flush();
-  assert.match(ctx.document.getElementById('toast').textContent || '', /connect first/);
-  assert.equal(ctx.captionsOn, false);
-});
-
-/* ---------- ON-DEVICE AI: model manager (www/ai-models.js) ---------- */
-const aiModelsJs = fs.readFileSync(path.join(root, 'www', 'ai-models.js'), 'utf8');
-
-/* Load ai-models.js in a vm with a fake Filesystem/Network/KsriAiLlm
-   bridge and a controllable fake fetch, so the download manager's
-   states (not-downloaded / downloading / partial / ready / error),
-   resume, pause and Wi-Fi gating can be driven without a phone. */
-function loadModelsVm(opts) {
-  opts = opts || {};
-  const vm = require('node:vm');
-  const store = {};
-  const files = {}; /* path -> base64 string */
-  const fileBytes = {}; /* path -> decoded byte length (what stat reports) */
-  const fsCalls = [];
-  const fetchCalls = [];
-  let fetchImpl = opts.fetchImpl || null;
-  const deviceInfo = opts.deviceInfo || { totalRamMB: 12288, availRamMB: 6000, freeStorageMB: 20000 };
-  const connectionType = opts.connectionType || 'wifi';
-  const fsFake = {
-    /* The real Filesystem plugin base64-decodes each write/append
-       and appends RAW BYTES — so the fake stores Buffers, not
-       base64 strings (concatenating two padded base64 strings and
-       decoding the whole would silently truncate at the first '='). */
-    writeFile: (o) => { fsCalls.push(['writeFile', o.path]); files[o.path] = Buffer.from(o.data, 'base64'); fileBytes[o.path] = files[o.path].length; return Promise.resolve({}); },
-    appendFile: (o) => { fsCalls.push(['appendFile', o.path]); files[o.path] = Buffer.concat([files[o.path] || Buffer.alloc(0), Buffer.from(o.data, 'base64')]); fileBytes[o.path] = files[o.path].length; return Promise.resolve(); },
-    stat: (o) => (o.path in files ? Promise.resolve({ size: fileBytes[o.path] }) : Promise.reject(new Error('not found'))),
-    getUri: (o) => Promise.resolve({ uri: 'file:///data/user/0/com.hadhvik.ksri/files/' + o.path }),
-    deleteFile: (o) => { fsCalls.push(['deleteFile', o.path]); delete files[o.path]; delete fileBytes[o.path]; return Promise.resolve(); }
-  };
-  const ctx = {
-    console, Promise, Error, JSON, Math, Date, Object, Array, RegExp,
-    Buffer, Uint8Array,
-    setTimeout, clearTimeout,
-    navigator: {},
-    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
-    fetch: (url, init) => {
-      fetchCalls.push({ url, range: init && init.headers ? init.headers.Range : undefined });
-      if (fetchImpl) return fetchImpl(url, init);
-      return Promise.reject(new Error('no fetch impl'));
-    }
-  };
-  ctx.window = ctx;
-  ctx.Capacitor = {
-    Plugins: {
-      Filesystem: fsFake,
-      Network: { getStatus: () => Promise.resolve({ connected: connectionType !== 'none', connectionType }) },
-      KsriAiLlm: { getDeviceInfo: () => Promise.resolve(deviceInfo), loadModel: () => Promise.resolve({ loaded: true }), generate: () => Promise.resolve({ text: 'fake' }), unloadModel: () => Promise.resolve({ unloaded: true }) }
-    },
-    registerPlugin: (n) => ctx.Capacitor.Plugins[n] || null
-  };
-  vm.createContext(ctx);
-  vm.runInContext(aiModelsJs, ctx, { filename: 'ai-models.js' });
-  return { ctx, store, files, fileBytes, fsCalls, fetchCalls, setFetch: (fn) => { fetchImpl = fn; }, seedFile: (path, bytes) => { files[path] = Buffer.from(bytes); fileBytes[path] = bytes.length; } };
-}
-/* A fake fetch that streams the given chunks (Uint8Arrays) with a
-   0ms delay between reads, answering 206 when a Range was sent. */
-function streamingFetch(chunks) {
-  const total = chunks.reduce((a, c) => a + c.length, 0);
-  return (url, init) => {
-    const ranged = init && init.headers && init.headers.Range;
-    let i = 0;
-    return Promise.resolve({
-      status: ranged ? 206 : 200,
-      headers: { get: (n) => (String(n).toLowerCase() === 'content-length' ? String(total) : null) },
-      body: { getReader: () => ({ read: () => new Promise((res) => setTimeout(() => {
-        if (i < chunks.length) res({ done: false, value: chunks[i++] });
-        else res({ done: true, value: undefined });
-      }, 0)) }) }
-    });
-  };
-}
+/* sleep is shared by the async tests in this file (the ai-models VM
+   block that used to define it was removed with on-device AI). */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('on-device AI: model manager file exists and is loaded after app.js', () => {
-  assert.ok(fs.existsSync(path.join(root, 'www', 'ai-models.js')), 'www/ai-models.js should exist');
-  assert.ok(aiModelsJs.length > 5000, 'ai-models.js should be substantial');
-  const appScript = indexHtml.indexOf('<script src="app.js"></script>');
-  const modelsScript = indexHtml.indexOf('<script src="ai-models.js"></script>');
-  assert.ok(appScript !== -1 && modelsScript !== -1 && modelsScript > appScript, 'ai-models.js must load right after app.js');
-});
-
-test('on-device AI: Gemma registry entry is exact and verifiable', () => {
-  const { ctx } = loadModelsVm();
-  const m = ctx.KsriModels.MODELS[0];
-  assert.equal(m.id, 'gemma-4-e2b');
-  assert.equal(m.label, 'Gemma 4 E2B — Ksri AI chat');
-  assert.equal(m.kind, 'llm');
-  assert.equal(m.files.length, 1);
-  assert.equal(m.files[0].name, 'gemma-4-E2B-it.litertlm');
-  assert.equal(m.files[0].url, 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm');
-  assert.equal(m.files[0].sizeBytes, 2590000000);
-  assert.equal(m.totalBytes, 2590000000);
-  assert.equal(m.minRamMB, 8192);
-  assert.match(m.licence, /Apache-2\.0/);
-  /* The shared API other workers depend on — exact names. */
-  for (const fn of ['registerModel', 'download', 'pauseDownload', 'cancelDownload', 'deleteModel', 'getModelStatus', 'checkDevice', 'ensureModel', 'getModelPath', 'getWifiOnly', 'setWifiOnly']) {
-    assert.equal(typeof ctx.KsriModels[fn], 'function', 'KsriModels.' + fn + ' must exist');
-  }
-});
-
-test('on-device AI: Wi-Fi-only defaults ON, toggle persists', () => {
-  const { ctx } = loadModelsVm();
-  assert.equal(ctx.KsriModels.getWifiOnly(), true);
-  assert.equal(ctx.KsriModels.setWifiOnly(false), false);
-  assert.equal(ctx.KsriModels.getWifiOnly(), false);
-  assert.equal(ctx.KsriModels.setWifiOnly(true), true);
-  assert.equal(ctx.KsriModels.getWifiOnly(), true);
-});
-
-test('on-device AI: fresh status is not-downloaded; registerModel validates', () => {
-  const { ctx } = loadModelsVm();
-  const beforeCount = ctx.KsriModels.MODELS.length;
-  const st = ctx.KsriModels.getModelStatus('gemma-4-e2b');
-  assert.equal(st.status, 'not-downloaded');
-  assert.equal(st.downloadedBytes, 0);
-  assert.equal(st.totalBytes, 2590000000);
-  assert.equal(st.percent, 0);
-  assert.throws(() => ctx.KsriModels.registerModel({ id: 'x', label: 'X', kind: 'nope', files: [{ name: 'f', url: 'https://example.com/f', sizeBytes: 1 }], totalBytes: 1, minRamMB: 1, licence: 'L' }), /kind must be/);
-  assert.throws(() => ctx.KsriModels.registerModel({ id: 'gemma-4-e2b', label: 'dup', kind: 'llm', files: [{ name: 'f', url: 'https://example.com/f', sizeBytes: 1 }], totalBytes: 1, minRamMB: 1, licence: 'L' }), /already registered/);
-  const added = ctx.KsriModels.registerModel({ id: 'test-whisper', label: 'Test whisper', kind: 'whisper', files: [{ name: 'w.bin', url: 'https://example.com/w.bin', sizeBytes: 100 }], totalBytes: 100, minRamMB: 1024, licence: 'MIT' });
-  assert.equal(added.id, 'test-whisper');
-  // Registration appends exactly one entry. The count is NOT pinned
-  // to 2: other workers (translation) register their models in the
-  // same file, so the registry legitimately holds more than gemma +
-  // this one — pin the delta, not the total.
-  assert.equal(ctx.KsriModels.MODELS.length, beforeCount + 1);
-});
-
-test('on-device AI: RAM check refuses a 4 GB phone with the exact wording', async () => {
-  const { ctx } = loadModelsVm({ deviceInfo: { totalRamMB: 4096, availRamMB: 1500, freeStorageMB: 20000 } });
-  const check = await ctx.KsriModels.checkDevice('gemma-4-e2b');
-  assert.equal(check.ok, false);
-  assert.match(check.reason, /This phone needs at least 8 GB RAM for this model/);
-  assert.match(check.reason, /this phone has 4 GB/);
-  await assert.rejects(ctx.KsriModels.download('gemma-4-e2b'), /at least 8 GB RAM/);
-});
-
-test('on-device AI: storage check refuses a nearly-full phone', async () => {
-  const { ctx } = loadModelsVm({ deviceInfo: { totalRamMB: 12288, availRamMB: 6000, freeStorageMB: 100 } });
-  const check = await ctx.KsriModels.checkDevice('gemma-4-e2b');
-  assert.equal(check.ok, false);
-  assert.match(check.reason, /Not enough free storage/);
-});
-
-test('on-device AI: cellular refuses while Wi-Fi-only is on, and never fetches', async () => {
-  const vm1 = loadModelsVm({ connectionType: 'cellular' });
-  const { ctx, fetchCalls } = vm1;
-  await assert.rejects(ctx.KsriModels.download('gemma-4-e2b'), /Wi-Fi only/);
-  assert.equal(fetchCalls.length, 0);
-  /* With the toggle off, the same phone proceeds to the fetch. The
-     fake server says the file is 3 bytes, so the manager believes
-     it and lands ready — the point is the fetch HAPPENED. */
-  ctx.KsriModels.setWifiOnly(false);
-  vm1.setFetch(streamingFetch([new Uint8Array([1, 2, 3])]));
-  const r2 = await ctx.KsriModels.download('gemma-4-e2b');
-  assert.equal(r2.status, 'ready');
-  assert.ok(fetchCalls.length >= 1);
-});
-
-test('on-device AI: tiny download streams, reports progress, lands ready', async () => {
-  const vm1 = loadModelsVm();
-  const { ctx, files, fileBytes } = vm1;
-  ctx.KsriModels.registerModel({ id: 'test-tiny', label: 'Test tiny', kind: 'llm', files: [{ name: 'tiny.bin', url: 'https://example.com/tiny.bin', sizeBytes: 10 }], totalBytes: 10, minRamMB: 1024, licence: 'Test' });
-  ctx.fetch = streamingFetch([new Uint8Array([1, 2, 3, 4, 5]), new Uint8Array([6, 7, 8, 9, 10])]);
-  const seen = [];
-  const r = await ctx.KsriModels.download('test-tiny', (p) => seen.push(p.percent));
-  assert.equal(r.status, 'ready');
-  assert.deepEqual(seen, [50, 100]);
-  assert.equal(ctx.KsriModels.getModelStatus('test-tiny').status, 'ready');
-  assert.equal(fileBytes['ksri-models/test-tiny/tiny.bin'], 10);
-  assert.deepEqual(Array.from(files['ksri-models/test-tiny/tiny.bin']), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-});
-
-test('on-device AI: resume sends Range and appends, never rewrites', async () => {
-  const vm1 = loadModelsVm();
-  const { ctx, fetchCalls, fsCalls, files, fileBytes, seedFile } = vm1;
-  ctx.KsriModels.registerModel({ id: 'test-tiny', label: 'Test tiny', kind: 'llm', files: [{ name: 'tiny.bin', url: 'https://example.com/tiny.bin', sizeBytes: 10 }], totalBytes: 10, minRamMB: 1024, licence: 'Test' });
-  seedFile('ksri-models/test-tiny/tiny.bin', [1, 2, 3, 4, 5]);
-  vm1.setFetch(streamingFetch([new Uint8Array([6, 7, 8, 9, 10])]));
-  const r = await ctx.KsriModels.download('test-tiny');
-  assert.equal(r.status, 'ready');
-  assert.equal(fetchCalls[0].range, 'bytes=5-');
-  assert.ok(fsCalls.every((c) => c[0] !== 'writeFile'), 'a resumed download must not rewrite from zero');
-  assert.ok(fsCalls.some((c) => c[0] === 'appendFile'), 'a resumed download appends');
-  assert.equal(fileBytes['ksri-models/test-tiny/tiny.bin'], 10);
-  assert.deepEqual(Array.from(files['ksri-models/test-tiny/tiny.bin']), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-});
-
-test('on-device AI: pause keeps the partial file for resume', async () => {
-  const vm1 = loadModelsVm();
-  const { ctx, fileBytes } = vm1;
-  ctx.KsriModels.registerModel({ id: 'test-tiny', label: 'Test tiny', kind: 'llm', files: [{ name: 'tiny.bin', url: 'https://example.com/tiny.bin', sizeBytes: 10 }], totalBytes: 10, minRamMB: 1024, licence: 'Test' });
-  /* A reader the test drives by hand: deliver chunk 1, pause while
-     chunk 2 is in flight, then deliver chunk 2 — the manager must
-     NOT write it after the pause. No timing races. */
-  let resolver = null;
-  ctx.fetch = () => Promise.resolve({
-    status: 200,
-    headers: { get: (n) => (String(n).toLowerCase() === 'content-length' ? '10' : null) },
-    body: { getReader: () => ({ read: () => new Promise((res) => { resolver = res; }) }) }
-  });
-  const deliver = (chunk) => { const r = resolver; resolver = null; r({ done: false, value: chunk }); };
-  const p = ctx.KsriModels.download('test-tiny');
-  await sleep(10); /* preflight done, first read pending */
-  deliver(new Uint8Array([1, 2, 3, 4, 5]));
-  await sleep(10); /* chunk 1 written, second read pending */
-  assert.equal(ctx.KsriModels.pauseDownload('test-tiny'), true);
-  deliver(new Uint8Array([6, 7, 8, 9, 10]));
-  const r = await p;
-  assert.equal(r.status, 'paused');
-  const st = ctx.KsriModels.getModelStatus('test-tiny');
-  assert.equal(st.status, 'partial');
-  assert.equal(st.downloadedBytes, 5);
-  assert.equal(fileBytes['ksri-models/test-tiny/tiny.bin'], 5);
-});
-
-test('on-device AI: delete removes the file and resets the status', async () => {
-  const vm1 = loadModelsVm();
-  const { ctx, files } = vm1;
-  ctx.KsriModels.registerModel({ id: 'test-tiny', label: 'Test tiny', kind: 'llm', files: [{ name: 'tiny.bin', url: 'https://example.com/tiny.bin', sizeBytes: 10 }], totalBytes: 10, minRamMB: 1024, licence: 'Test' });
-  ctx.fetch = streamingFetch([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])]);
-  await ctx.KsriModels.download('test-tiny');
-  assert.equal(ctx.KsriModels.getModelStatus('test-tiny').status, 'ready');
-  await ctx.KsriModels.deleteModel('test-tiny');
-  assert.equal('ksri-models/test-tiny/tiny.bin' in files, false);
-  assert.equal(ctx.KsriModels.getModelStatus('test-tiny').status, 'not-downloaded');
-});
-
-test('on-device AI: multi-file download loops all files, namespaced, aggregate progress', async () => {
-  const vm1 = loadModelsVm();
-  const { ctx, files, fileBytes } = vm1;
-  /* Two files sharing a basename with another model — the
-     namespace must keep them apart. */
-  ctx.KsriModels.registerModel({
-    id: 'test-multi', label: 'Test multi', kind: 'translate',
-    files: [
-      { name: 'encoder.bin', url: 'https://example.com/a/encoder.bin', sizeBytes: 6 },
-      { name: 'decoder.bin', url: 'https://example.com/a/decoder.bin', sizeBytes: 4 }
-    ],
-    totalBytes: 10, minRamMB: 512, licence: 'Test'
-  });
-  ctx.KsriModels.registerModel({
-    id: 'test-multi-2', label: 'Test multi 2', kind: 'translate',
-    files: [{ name: 'encoder.bin', url: 'https://example.com/b/encoder.bin', sizeBytes: 6 }],
-    totalBytes: 6, minRamMB: 512, licence: 'Test'
-  });
-  const seen = [];
-  ctx.fetch = (url) => {
-    const chunks = url.indexOf('/a/encoder') !== -1 ? [new Uint8Array([1, 2, 3]), new Uint8Array([4, 5, 6])]
-      : [new Uint8Array([7, 8, 9, 10])];
-    return streamingFetch(chunks)(url, {});
-  };
-  const r = await ctx.KsriModels.download('test-multi', (p) => seen.push(p.percent));
-  assert.equal(r.status, 'ready');
-  assert.equal(ctx.KsriModels.getModelStatus('test-multi').status, 'ready');
-  assert.deepEqual(seen, [30, 60, 100]);
-  assert.equal(fileBytes['ksri-models/test-multi/encoder.bin'], 6);
-  assert.equal(fileBytes['ksri-models/test-multi/decoder.bin'], 4);
-  assert.deepEqual(Array.from(files['ksri-models/test-multi/encoder.bin']), [1, 2, 3, 4, 5, 6]);
-  assert.deepEqual(Array.from(files['ksri-models/test-multi/decoder.bin']), [7, 8, 9, 10]);
-  /* The second model's same-named file lives elsewhere. */
-  const paths = await ctx.KsriModels.getModelPaths('test-multi');
-  assert.equal(paths.length, 2);
-  assert.ok(paths[0].indexOf('ksri-models/test-multi/encoder.bin') !== -1);
-  assert.ok(paths[1].indexOf('ksri-models/test-multi/decoder.bin') !== -1);
-  const single = await ctx.KsriModels.getModelPath('test-multi');
-  assert.ok(single.indexOf('ksri-models/test-multi/encoder.bin') !== -1);
-});
-
-/* ---------- ON-DEVICE AI: chat brain wiring in app.js ---------- */
-test('on-device AI: plugin seam, model-ready check and chat brain exist in app.js', () => {
-  assert.match(appJs, /function getAiLlmPlugin\(\)/);
-  assert.match(appJs, /getCapacitorPlugin\('KsriAiLlm'\)/);
-  assert.match(appJs, /function aiLlmModelReady\(\)/);
-  assert.match(appJs, /function ensureAiLlmLoaded\(\)/);
-  assert.match(appJs, /function generateAiText\(prompt, maxTokens, opts\)/);
-  assert.match(appJs, /function aiReply\(chat, text\)/);
-  assert.match(appJs, /function catchMeUp\(id\)/);
-  assert.match(appJs, /Catch me up/);
-  assert.match(appJs, /function refreshSmartRepliesWithModel\(chat\)/);
-  assert.match(appJs, /On-device AI — answers on this phone, may make mistakes/);
-  assert.match(appJs, /On-device AI not downloaded yet/);
-  /* The keyword replies stay as the fallback when no model is present. */
-  assert.match(appJs, /SMART_REPLIES\.slice\(0, 4\)/);
-  /* No GGUF anywhere: the runtime is MediaPipe .litertlm, never llama.cpp. */
-  assert.doesNotMatch(appJs + aiModelsJs, /gguf/i);
-});
-
-test('on-device AI: streaming answers + watchdogs — no path leaves Ksri AI spinning', () => {
-  /* Kotlin: async generation, partial events, cancellation. The
-     blocking whole-response call is gone. */
-  const pluginKt = fs.readFileSync(path.join(root, 'plugins', 'ksri-ai-llm', 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'aillm', 'KsriAiLlmPlugin.kt'), 'utf8');
-  for (const api of ['generateResponseAsync', 'ProgressListener', 'notifyListeners', 'aiPartial', 'cancelGenerateResponseAsync', 'cancelGenerate', 'CountDownLatch']) {
-    assert.ok(pluginKt.includes(api), 'plugin must use ' + api);
-  }
-  assert.doesNotMatch(pluginKt, /session\.generateResponse\(\)/);
-  /* JS: watchdogs with test overrides and defaults (60 s first
-     token, 3 min load). */
-  assert.match(appJs, /KSRI_AI_FIRST_TOKEN_MS/);
-  assert.match(appJs, /KSRI_AI_LOAD_MS/);
-  assert.match(appJs, /60000/);
-  assert.match(appJs, /180000/);
-  assert.match(appJs, /addListener\('aiPartial'/);
-  assert.match(appJs, /cancelGenerate\(\{ generationId: generationId \}\)/);
-  assert.match(appJs, /aiLlmLoadPromise = null;/);
-  /* aiReply: loading state, live bubble, typing cleared on settle. */
-  assert.match(appJs, /aiLoading/);
-  assert.match(appJs, /Loading the AI model…/);
-  assert.match(appJs, /streamed = msg\(chat\.id/);
-  assert.match(appJs, /chat\.aiLoading = false; chat\.typing = false;/);
-  assert.match(css, /\.ai-status/);
-  /* The old never-timeout shape is gone. */
-  assert.doesNotMatch(appJs, /however long that takes/);
-});
-
-test('on-device AI: Settings model-manager UI exists', () => {
-  assert.match(appJs, /On-device AI models/);
-  assert.match(appJs, /function openModelManager\(\)/);
-  assert.match(appJs, /function renderModelManager\(\)/);
-  assert.match(appJs, /function downloadModel\(id\)/);
-  assert.match(appJs, /function deleteModel\(id\)/);
-  assert.match(appJs, /function toggleModelWifiOnly\(\)/);
-  assert.match(appJs, /Download on Wi-Fi only/);
-  assert.match(appJs, /Storage used by models/);
-});
-
-test('on-device AI: plugin is registered and the MediaPipe dep is pinned', () => {
-  assert.equal(pkg.dependencies['ksri-ai-llm'], 'file:plugins/ksri-ai-llm');
-  assert.ok(pkg.dependencies['@capacitor/network'], '@capacitor/network must be a dependency (Wi-Fi detection)');
-  const gradle = fs.readFileSync(path.join(root, 'plugins', 'ksri-ai-llm', 'android', 'build.gradle'), 'utf8');
-  assert.match(gradle, /com\.google\.mediapipe:tasks-genai:0\.10\.35/);
-  const pluginKt = fs.readFileSync(path.join(root, 'plugins', 'ksri-ai-llm', 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'aillm', 'KsriAiLlmPlugin.kt'), 'utf8');
-  for (const api of ['LlmInference.createFromOptions', 'setModelPath', 'setPreferredBackend', 'LlmInferenceSession.createFromOptions', 'addQueryChunk', 'generateResponse', 'getDeviceInfo']) {
-    assert.ok(pluginKt.includes(api), 'plugin must use ' + api);
-  }
-  assert.match(pluginKt, /Backend\.CPU/);
-  /* No binary model file is committed anywhere in the repo. */
-  const noBinaries = (dir) => {
-    for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (f.name === 'node_modules' || f.name === '.git') continue;
-      const p = path.join(dir, f.name);
-      if (f.isDirectory()) noBinaries(p);
-      else assert.ok(!/\.(task|litertlm|gguf|bin)$/i.test(f.name) || f.name === 'android-debug.keystore', 'no binary model file may be committed: ' + p);
-    }
-  };
-  noBinaries(root);
-});
-
-test('on-device AI: model not ready without KsriModels; AI note + manager render in the VM', () => {
-  const ctx = loadAppVm();
-  assert.equal(ctx.aiLlmModelReady(), false);
-  assert.equal(ctx.getAiLlmPlugin(), null);
-  /* Settings lists the model-manager row. */
-  ctx.renderSettings();
-  const settingsHtml = ctx.document.getElementById('settings-list').innerHTML;
-  assert.ok(settingsHtml.indexOf('On-device AI models') !== -1);
-  assert.ok(settingsHtml.indexOf('openModelManager()') !== -1);
-  /* With a fake KsriModels (not downloaded), the manager shows the
-     Download button and the Wi-Fi-only toggle (on by default). */
-  ctx.KsriModels = {
-    MODELS: [{ id: 'gemma-4-e2b', label: 'Gemma 4 E2B — Ksri AI chat', kind: 'llm', files: [{ name: 'gemma-4-E2B-it.litertlm', url: 'https://example.com/g.task', sizeBytes: 2590000000 }], totalBytes: 2590000000, minRamMB: 8192, licence: 'Apache-2.0 (test)' }],
-    getModelStatus: () => ({ status: 'not-downloaded', downloadedBytes: 0, totalBytes: 2590000000, percent: 0, error: null }),
-    getWifiOnly: () => true, setWifiOnly: () => true, formatBytes: (n) => n + ' B'
-  };
-  ctx.openModelManager();
-  const modalHtml = ctx.document.getElementById('modal-card').innerHTML;
-  assert.ok(modalHtml.indexOf('Gemma 4 E2B') !== -1);
-  assert.ok(modalHtml.indexOf('Not downloaded') !== -1);
-  assert.ok(modalHtml.indexOf('Download') !== -1);
-  assert.ok(modalHtml.indexOf('Download on Wi-Fi only') !== -1);
-  assert.ok(modalHtml.indexOf('Storage used by models') !== -1);
-  /* Opening the AI chat shows the not-downloaded note. */
-  let aiChat = ctx.getChat('c-ai');
-  if (!aiChat) { ctx.state.chats.push({ id: 'c-ai', name: 'Ksri AI ✨', color: '#7C4DFF', isAI: true, messages: [], unread: 0, disappearing: 'off', wallpaper: 'default' }); aiChat = ctx.getChat('c-ai'); }
-  ctx.openChat('c-ai');
-  assert.ok(ctx.document.getElementById('chat-wallpaper-note').textContent.indexOf('not downloaded yet') !== -1);
-  /* Catch-me-up with no model toasts plainly instead of faking a summary. */
-  ctx.catchMeUp('c-ai');
-  assert.ok(ctx.document.getElementById('toast').textContent.indexOf('Download the AI model first') !== -1);
-});
-
-test('on-device translation: entries are registered in www/ai-models.js', () => {
-  // Load the real registry in the VM (no KsriModels before this) and
-  // check the six translate entries landed with the same data as
-  // plugins/ksri-translate/models.json.
-  const ctx = loadAppVm();
-  const vm = require('node:vm');
-  const aiModelsJs = fs.readFileSync(path.join(root, 'www', 'ai-models.js'), 'utf8');
-  vm.runInContext(aiModelsJs, ctx, { filename: 'ai-models.js' });
-  assert.ok(ctx.KsriModels, 'ai-models.js should publish window.KsriModels');
-  const mine = JSON.parse(fs.readFileSync(path.join(root, 'plugins', 'ksri-translate', 'models.json'), 'utf8')).models;
-  const reg = ctx.KsriModels.MODELS.filter(function (e) { return e.kind === 'translate'; });
-  assert.equal(reg.length, 6);
-  for (const want of mine) {
-    const got = reg.find(function (e) { return e.id === want.id; });
-    assert.ok(got, want.id + ' should be registered');
-    assert.equal(got.totalBytes, want.totalBytes);
-    assert.equal(got.licence, 'Apache-2.0');
-    // deepEqual across the vm realm fails on prototypes (same
-    // pattern as the chat-order test in this file) — compare text.
-    assert.equal(JSON.stringify(got.pairs), JSON.stringify(want.pairs));
-    assert.equal(got.files.length, want.files.length);
-    for (let i = 0; i < want.files.length; i++) {
-      assert.equal(got.files[i].name, want.files[i].name);
-      assert.equal(got.files[i].url, want.files[i].url);
-      assert.equal(got.files[i].sizeBytes, want.files[i].sizeBytes);
-    }
-    // The real getModelStatus shape is an object with a status
-    // string — the translate code must read status === 'ready'.
-    assert.equal(ctx.KsriModels.getModelStatus(want.id).status, 'not-downloaded');
-  }
-});
-
-test('whisper registry: models.json entry is complete and permissive-licensed', () => {
-  const doc = JSON.parse(fs.readFileSync(path.join(root, 'plugins', 'ksri-whisper', 'models.json'), 'utf8'));
-  assert.equal(doc.models.length, 1);
-  const m = doc.models[0];
-  assert.equal(m.id, 'whisper-tiny');
-  assert.equal(m.kind, 'whisper');
-  assert.equal(m.repo, 'pdnhan/whisper-tiny-mobile');
-  assert.equal(m.licence, 'Apache-2.0');
-  assert.equal(m.minRamMB, 1024);
-  // Every file is an https Hugging Face resolve URL under the pinned
-  // repo, with a positive size; the total is the exact sum.
-  let sum = 0;
-  for (const f of m.files) {
-    assert.ok(f.url.indexOf('https://huggingface.co/pdnhan/whisper-tiny-mobile/resolve/main/') === 0, f.name + ' URL must be under the pinned repo');
-    assert.ok(typeof f.sizeBytes === 'number' && f.sizeBytes > 0, f.name + ' needs a positive sizeBytes');
-    assert.ok(f.name.indexOf('/') === -1, f.name + ' must be a flat file name (the downloader saves into ksri-models/)');
-    sum += f.sizeBytes;
-  }
-  assert.equal(m.totalBytes, sum);
-  assert.equal(m.totalBytes, 43336408);
-  // The three files the plugin needs are all present.
-  const names = m.files.map((f) => f.name);
-  for (const need of ['encoder_model_quantized.onnx', 'decoder_model_merged_quantized.onnx', 'tokenizer.json']) {
-    assert.ok(names.indexOf(need) !== -1, 'models.json must list ' + need);
-  }
-  // The JS seam uses the same id and the same file names.
-  assert.ok(appJs.includes("'whisper-tiny'"));
-  assert.ok(appJs.includes('encoder_model_quantized.onnx'));
-  assert.ok(appJs.includes('decoder_model_merged_quantized.onnx'));
-});
-
-test('whisper: registered in the shared manager and loaded by namespaced path', () => {
-  // The registry entry lives in www/ai-models.js (not only in the
-  // plugin's models.json) — otherwise ensureModel('whisper-tiny')
-  // rejects with "Unknown model" on the phone.
-  const modelsJs = fs.readFileSync(path.join(root, 'www', 'ai-models.js'), 'utf8');
-  assert.match(modelsJs, /id: 'whisper-tiny'/);
-  assert.match(modelsJs, /kind: 'whisper'/);
-  assert.match(modelsJs, /pdnhan\/whisper-tiny-mobile/);
-  assert.match(modelsJs, /totalBytes: 43336408/);
-  // The loader passes full namespaced paths (getModelPaths), never
-  // bare file names: the downloader stores files under
-  // ksri-models/whisper-tiny/, and the plugin only resolves a bare
-  // name under ksri-models/ itself — bare names would fail on the
-  // phone with "Model file not downloaded yet".
-  assert.match(appJs, /getModelPaths\(WHISPER_MODEL_ID\)/);
-  assert.ok(appJs.includes("replace(/^file:\\/\\//, '')"), 'whisper loader strips the file:// the Filesystem URI carries');
-  assert.doesNotMatch(appJs, /loadModel\(\{ files: WHISPER_MODEL_FILES \}\)/);
-  // Deleting a model unloads the plugin that owns its kind, not
-  // always the LLM plugin.
-  assert.match(modelsJs, /entry\.kind === 'whisper' \? whisperPlugin\(\)/);
-  assert.match(modelsJs, /entry\.kind === 'translate' \? translatePlugin\(\)/);
-});
-
-test('AI video editor: script tag, menu row, handler export, plugin dep', () => {
+test('video editor: script tag, menu row, handler export, plugin dep', () => {
   // The editor module loads before app.js (app.js calls
   // window.KsriVideoEditor at runtime).
   assert.ok(fs.existsSync(path.join(root, 'www', 'video-editor.js')), 'www/video-editor.js should exist');
@@ -4723,7 +4020,7 @@ test('AI video editor: script tag, menu row, handler export, plugin dep', () => 
   assert.match(appJs, /m\.deleted \|\| m\.viewOnce/);
 });
 
-test('AI video editor export: pre-validation, MIME types, single export-failed prefix', () => {
+test('video editor export: pre-validation, MIME types, single export-failed prefix', () => {
   const exportKt = fs.readFileSync(path.join(root, 'plugins', 'ksri-video-export', 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'videoexport', 'KsriVideoExportPlugin.kt'), 'utf8');
   const veJs = fs.readFileSync(path.join(root, 'www', 'video-editor.js'), 'utf8');
   // Every shot is pre-validated before Transformer.start: the file

@@ -2889,351 +2889,57 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('app lock: forgot PIN hides the lock overlay', els['app-lock']._cls.has('hidden'));
   check('app lock: forgot PIN shows the sign-in screen', !els['auth-screen']._cls.has('hidden'));
 
-  // ---- On-device translation (worker C) ----
-  // Fake the KsriModels registry (worker A) with the six entries from
-  // plugins/ksri-translate/models.json, a fake Filesystem getUri and a
-  // fake KsriTranslate plugin. Only en→hi is "downloaded", so the
-  // other pairs must fall back to the dictionary.
-  const translateModels = JSON.parse(fs.readFileSync(path.join(root, 'plugins', 'ksri-translate', 'models.json'), 'utf8')).models;
-  const downloadedTranslate = new Set(['ksri-translate-en-hi']);
-  const translateCalls = [];
-  let translateShouldFail = false;
-  const fakeTranslate = {
-    loadModel: (o) => { translateCalls.push(['loadModel', o.srcLang, o.tgtLang, o.files.length]); return Promise.resolve({ loaded: true }); },
-    translate: (o) => {
-      translateCalls.push(['translate', o.text, o.srcLang, o.tgtLang]);
-      if (translateShouldFail) return Promise.reject(new Error('ort boom'));
-      return Promise.resolve({ text: o.tgtLang === 'hi' ? 'नमस्ते' : 'Hola' });
-    },
-    unloadModel: () => { translateCalls.push(['unloadModel']); return Promise.resolve({ unloaded: true }); },
-    getSupportedPairs: () => Promise.resolve({ pairs: [{ src: 'en', tgt: 'hi' }] })
-  };
-  const fakeTranslateFs = { getUri: (o) => { translateCalls.push(['getUri', o.path]); return Promise.resolve({ uri: 'file:///data/ksri/' + o.path }); } };
-  ctx.KsriModels = {
-    MODELS: translateModels,
-    getModelStatus: (id) => (downloadedTranslate.has(id) ? { status: 'ready', downloadedBytes: 116286658, totalBytes: 116286658, percent: 100, error: null } : { status: 'not-downloaded', downloadedBytes: 0, totalBytes: 0, percent: 0, error: null })
-  };
-  ctx.Capacitor = {
-    isNativePlatform: () => true,
-    Plugins: { KsriTranslate: fakeTranslate, Filesystem: fakeTranslateFs },
-    registerPlugin: (name) => (name === 'KsriTranslate' ? fakeTranslate : (name === 'Filesystem' ? fakeTranslateFs : null))
-  };
+  // ---- Translation is dictionary-only ----
+  // The on-device translation models were removed with on-device AI:
+  // the picker lists the same languages, but every translation comes
+  // from the built-in dictionary and no pair is marked on-device.
   ctx.currentChatId = 'dm_u1_u2';
   const trChat = ctx.getChat('dm_u1_u2');
   trChat.messages.push({ id: 'm-tr1', from: 'u2', text: 'hello', time: Date.now(), ticks: 1 });
   trChat.messages.push({ id: 'm-tr2', from: 'u2', text: 'good morning', time: Date.now(), ticks: 1 });
   trChat.messages.push({ id: 'm-tr3', from: 'u2', text: 'नमस्ते', time: Date.now(), ticks: 1 });
-  // Picker: English source offers hi/te/es, and only the downloaded
-  // pair is marked on-device.
+  // Picker: English source offers hi/te/es, none marked on-device.
   ctx.translateMessage('m-tr1');
-  check('translate picker marks the downloaded pair on-device', (els['modal-card'].innerHTML || '').indexOf('Hindi (on-device)') !== -1);
-  check('translate picker does not mark undownloaded pairs', (els['modal-card'].innerHTML || '').indexOf('Telugu (on-device)') === -1 && (els['modal-card'].innerHTML || '').indexOf('Spanish (on-device)') === -1);
-  // Model ready: shows "Translating on-device…" first, then the
-  // model text, and the plugin saw load + translate for en→hi.
+  check('translate picker lists hi/te/es with no on-device markers', (els['modal-card'].innerHTML || '').indexOf("doTranslate('m-tr1','hi')") !== -1 && (els['modal-card'].innerHTML || '').indexOf("doTranslate('m-tr1','te')") !== -1 && (els['modal-card'].innerHTML || '').indexOf("doTranslate('m-tr1','es')") !== -1 && (els['modal-card'].innerHTML || '').indexOf('(on-device)') === -1);
+  // The dictionary answers directly: no plugin, no loading state.
   ctx.doTranslate('m-tr1', 'hi');
-  check('translate with model shows the on-device state', (els['modal-card'].innerHTML || '').indexOf('Translating on-device…') !== -1);
-  await sleep(30);
-  check('translate with model ready uses the model text', trChat.messages.find((x) => x.id === 'm-tr1').translated.text === 'नमस्ते');
-  check('translate with model ready loads the model once', translateCalls.filter((c) => c[0] === 'loadModel' && c[1] === 'en' && c[2] === 'hi').length === 1);
-  check('translate with model ready calls translate en→hi', translateCalls.some((c) => c[0] === 'translate' && c[1] === 'hello' && c[2] === 'en' && c[3] === 'hi'));
-  check('translate with model ready resolves file paths', translateCalls.some((c) => c[0] === 'getUri' && c[1].indexOf('ksri-models/ksri-translate-en-hi/encoder_model_quantized.onnx') !== -1));
-  check('translate with model ready toasts on-device', els['toast'].textContent === 'Translated to Hindi (on-device)');
-  // No model: Telugu falls back to the dictionary, no plugin call.
-  const trTranslateBefore = translateCalls.filter((c) => c[0] === 'translate').length;
+  check('translate dictionary answers en→hi', trChat.messages.find((x) => x.id === 'm-tr1').translated.text === 'नमस्ते');
   ctx.doTranslate('m-tr2', 'te');
-  await sleep(30);
-  check('translate with no model falls back to the dictionary', trChat.messages.find((x) => x.id === 'm-tr2').translated.text === 'శుభోదయం');
-  check('translate with no model makes no plugin call', translateCalls.filter((c) => c[0] === 'translate').length === trTranslateBefore);
+  check('translate dictionary answers en→te', trChat.messages.find((x) => x.id === 'm-tr2').translated.text === 'శుభోదయం');
   // Picker lists only supported pairs: a Hindi message offers English only.
   ctx.translateMessage('m-tr3');
   check('translate picker for a Hindi message lists only English', (els['modal-card'].innerHTML || '').indexOf("doTranslate('m-tr3','en')") !== -1 && (els['modal-card'].innerHTML || '').indexOf("doTranslate('m-tr3','hi')") === -1 && (els['modal-card'].innerHTML || '').indexOf("doTranslate('m-tr3','te')") === -1);
-  // Failure: the plugin rejects → plain toast + dictionary fallback.
-  translateShouldFail = true;
-  trChat.messages.push({ id: 'm-tr4', from: 'u2', text: 'good morning', time: Date.now(), ticks: 1 });
-  ctx.doTranslate('m-tr4', 'hi');
-  await sleep(30);
-  check('translate failure toasts plainly', (els['toast'].textContent || '').indexOf('On-device translation failed') !== -1);
-  check('translate failure falls back to the dictionary', trChat.messages.find((x) => x.id === 'm-tr4').translated.text === 'शुभ प्रभात');
-  translateShouldFail = false;
-  // Registry absent: ensureTranslateModel toasts the setup line and
-  // does nothing (the dictionary still works through doTranslate).
-  const savedModels = ctx.KsriModels;
-  delete ctx.KsriModels;
-  const ensureAbsent = await ctx.ensureTranslateModel(null, 'en', 'hi');
-  check('translate with no registry toasts setup and does nothing', ensureAbsent === null && els['toast'].textContent === 'AI models are still setting up — try again');
-  ctx.KsriModels = savedModels;
-  delete ctx.Capacitor;
+  // hi→en: the dictionary says plainly it cannot do that direction.
+  ctx.doTranslate('m-tr3', 'en');
+  check('translate hi→en says plainly the dictionary cannot do it', (trChat.messages.find((x) => x.id === 'm-tr3').translated.text || '').indexOf('translation unavailable') !== -1);
 
-  // ---- ON-DEVICE WHISPER TRANSCRIPTION + LIVE CAPTIONS ----
-  // Fake the shared model manager (window.KsriModels, contract in
-  // www/ai-models.js) and the native KsriWhisper plugin; the real
-  // model cannot run in Node, so wiring is pinned with fakes and
-  // no live inference is ever claimed.
-  const whisperCalls = [];
-  ctx.KsriModels = {
-    ensureModel: (id) => { whisperCalls.push(['ensureModel', id]); return Promise.resolve({ ready: true }); },
-    getModelPaths: (id) => Promise.resolve(['file:///data/ksri-models/' + id + '/encoder_model_quantized.onnx', 'file:///data/ksri-models/' + id + '/decoder_model_merged_quantized.onnx', 'file:///data/ksri-models/' + id + '/tokenizer.json'])
-  };
-  ctx.Capacitor = ctx.Capacitor || {};
-  ctx.Capacitor.isNativePlatform = () => true;
-  ctx.Capacitor.Plugins = Object.assign({}, ctx.Capacitor.Plugins, {
-    KsriWhisper: {
-      loadModel: (o) => { whisperCalls.push(['loadModel', (o.files || []).join(',')]); return Promise.resolve({ loaded: true }); },
-      transcribe: (o) => {
-        whisperCalls.push(['transcribe', o.language]);
-        if (o.audioBase64 === 'QkFE') return Promise.reject(new Error('model file missing'));
-        return Promise.resolve({ text: 'meet me at the gate at six' });
-      },
-      transcribePcm: (o) => { whisperCalls.push(['transcribePcm', o.sampleRate]); return Promise.resolve({ text: 'and then she said yes' }); }
-    }
-  });
-  // A voice note in a fresh chat (the harness already has seed
-  // chats; index 0 is not ours, so keep the reference).
-  const whisperChat = {
-    id: 'whisper-c1', name: 'Chandu', color: '#29B6F6', real: false, isGroup: false, otherUid: 'u2',
-    messages: [{ id: 'w1', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,AAAA', text: 'Voice message (4s)', time: Date.now(), voiceSecs: 4 }],
-    unread: 0
-  };
-  ctx.state.chats.push(whisperChat);
-  ctx.currentChatId = 'whisper-c1';
-  ctx.transcribeVoice('w1');
-  check('whisper: transcribing state shows at once', whisperChat.messages[0].transcribing === true &&
-    (els['messages'].innerHTML || '').indexOf('Transcribing on-device') !== -1);
-  await sleep(30);
-  check('whisper: model ensured then loaded then transcribed', whisperCalls.some((c) => c[0] === 'ensureModel' && c[1] === 'whisper-tiny') &&
-    whisperCalls.some((c) => c[0] === 'loadModel' && c[1].indexOf('encoder_model_quantized.onnx') !== -1) &&
-    whisperCalls.some((c) => c[0] === 'transcribe' && c[1] === 'en'));
-  check('whisper: transcript stored and toasted', whisperChat.messages[0].transcript === 'meet me at the gate at six' &&
-    whisperChat.messages[0].transcribing === false && (els['toast'].textContent || '').indexOf('Transcript ready') !== -1);
-  check('whisper: transcript renders in the message list', (els['messages'].innerHTML || '').indexOf('meet me at the gate at six') !== -1);
-  // Failure: plain toast, flag cleared, no invented transcript.
-  // 'QkFE' is the base64 of 'BAD', which the fake rejects on.
-  const whisperChat2 = {
-    id: 'whisper-c2', name: 'Reenu', color: '#AB47BC', real: false, isGroup: false, otherUid: 'u3',
-    messages: [{ id: 'w2', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,QkFE', text: 'Voice message (2s)', time: Date.now(), voiceSecs: 2 }],
-    unread: 0
-  };
-  ctx.state.chats.push(whisperChat2);
-  ctx.currentChatId = 'whisper-c2';
-  ctx.transcribeVoice('w2');
-  await sleep(30);
-  check('whisper: failure toasts plainly, no transcript invented', whisperChat2.messages[0].transcript === undefined &&
-    whisperChat2.messages[0].transcribing === false && (els['toast'].textContent || '').indexOf('Transcription failed') !== -1);
-
-  // Live captions: fake AudioContext tap for the remote stream.
-  function FakeCaptionAC() {
-    this.state = 'running'; this.sampleRate = 48000; this.destination = {};
-    this.createdSources = []; this.processor = null; this.closed = false;
-  }
-  FakeCaptionAC.prototype.resume = function () { return Promise.resolve(); };
-  FakeCaptionAC.prototype.close = function () { this.closed = true; return Promise.resolve(); };
-  FakeCaptionAC.prototype.createGain = function () { return { gain: { value: 0 }, connect: function () {}, disconnect: function () {} }; };
-  FakeCaptionAC.prototype.createScriptProcessor = function () {
-    const p = { onaudioprocess: null, connect: function () {}, disconnect: function () {} };
-    this.processor = p; return p;
-  };
-  FakeCaptionAC.prototype.createMediaStreamSource = function (stream) {
-    const s = { stream: stream, connect: function () {}, disconnect: function () {} };
-    this.createdSources.push(s); return s;
-  };
-  ctx.AudioContext = FakeCaptionAC;
-  ctx.CAPTION_WINDOW_SAMPLES = 1000; // shrink the 8 s window for the test
-  ctx.realCall = { remoteStream: { id: 'remote-1' }, type: 'voice' };
-  ctx.toggleLiveCaptions(null);
-  await sleep(30);
-  check('captions: toggle on taps the remote stream', ctx.captionsOn === true &&
-    ctx.captionCtx && ctx.captionCtx.createdSources.length === 1 &&
-    ctx.captionCtx.createdSources[0].stream.id === 'remote-1' &&
-    els['call-captions'].textContent === 'Listening…');
-  ctx.captionPushSamples(new Array(3000).fill(0.1), 48000);
-  await sleep(30);
-  check('captions: 8 s window transcribes at 16 kHz and shows', whisperCalls.some((c) => c[0] === 'transcribePcm' && c[1] === 16000) &&
-    els['call-captions'].textContent === 'and then she said yes' && ctx.captionLastText === 'and then she said yes');
-  ctx.toggleLiveCaptions(null);
-  check('captions: toggle off stops the tap and hides the line', ctx.captionsOn === false &&
-    ctx.captionCtx === null && els['call-captions']._cls.has('hidden'));
-  // Group call: every connected peer stream is tapped at once.
-  ctx.realCall = null;
-  ctx.realGroupCall = {
-    type: 'voice',
-    peers: { u2: { remoteStream: { id: 'remote-2' } }, u3: { remoteStream: { id: 'remote-3' } }, u4: {} }
-  };
-  ctx.toggleLiveCaptions(null);
-  await sleep(30);
-  check('captions: group call taps every connected peer', ctx.captionsOn === true &&
-    ctx.captionCtx && ctx.captionCtx.createdSources.length === 2);
-  ctx.stopLiveCaptions();
-  check('captions: stop clears the tap state', ctx.captionsOn === false && ctx.captionCtx === null && ctx.captionPcm.length === 0);
-  ctx.realGroupCall = null;
-
-  // ---- On-device AI: model manager, Ksri AI chat, catch-me-up, smart replies ----
-  // Fake the KsriModels manager (www/ai-models.js) and the native
-  // KsriAiLlm plugin. The real model cannot run in Node — these
-  // fakes pin the WIRING: UI states, progress, model-ready vs
-  // not-downloaded, the load-once seam, and the keyword fallback.
-  const modelState = { 'gemma-4-e2b': { status: 'not-downloaded', downloadedBytes: 0, error: null } };
-  let modelWifiOnly = true;
-  const llmCalls = [];
-  const llmCancelCalls = [];
-  let aiPartialCb = null;
-  const fakeLlm = {
-    loadCalls: [],
-    streamMode: false,
-    hangMode: false,
-    loadModel: (opts) => { fakeLlm.loadCalls.push(opts.path); return Promise.resolve({ loaded: true }); },
-    generate: (opts) => {
-      llmCalls.push(opts.prompt);
-      if (fakeLlm.hangMode) return new Promise(() => { /* never settles: watchdog must fire */ });
-      if (fakeLlm.streamMode) {
-        setTimeout(() => { if (aiPartialCb) aiPartialCb({ generationId: opts.generationId, text: 'On-device ans', done: false }); }, 5);
-        setTimeout(() => { if (aiPartialCb) aiPartialCb({ generationId: opts.generationId, text: 'On-device answer to your question.', done: true }); }, 15);
-        return new Promise((res) => setTimeout(() => res({ text: 'On-device answer to your question.' }), 30));
-      }
-      if (opts.prompt.indexOf('Summarise') !== -1) return Promise.resolve({ text: '- Chandu asked about lunch\n- You owe a reply on the plan\n- Call on Friday' });
-      if (opts.prompt.indexOf('quick replies') !== -1) return Promise.resolve({ text: 'Yes, see you then\nSounds good to me\nLet me check first' });
-      return Promise.resolve({ text: 'On-device answer to your question.' });
-    },
-    addListener: (ev, cb) => {
-      if (ev === 'aiPartial') aiPartialCb = cb;
-      return Promise.resolve({ remove: () => { if (aiPartialCb === cb) aiPartialCb = null; } });
-    },
-    cancelGenerate: (opts) => { llmCancelCalls.push(opts.generationId); return Promise.resolve({ cancelled: true }); },
-    unloadModel: () => Promise.resolve({ unloaded: true }),
-    isLoaded: () => Promise.resolve({ loaded: true }),
-    getDeviceInfo: () => Promise.resolve({ totalRamMB: 12288, availRamMB: 6000, freeStorageMB: 20000 })
-  };
-  const fakeModels = {
-    MODELS: [{ id: 'gemma-4-e2b', label: 'Gemma 4 E2B — Ksri AI chat', kind: 'llm', files: [{ name: 'gemma-4-E2B-it.litertlm', url: 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm', sizeBytes: 2590000000 }], totalBytes: 2590000000, minRamMB: 8192, licence: 'Apache-2.0 (test)' }],
-    getModelStatus: (id) => {
-      const s = modelState[id] || { status: 'not-downloaded', downloadedBytes: 0 };
-      return { status: s.status, downloadedBytes: s.downloadedBytes, totalBytes: 2590000000, percent: s.status === 'ready' ? 100 : Math.floor(s.downloadedBytes / 2590000000 * 100), error: s.error || null };
-    },
-    getWifiOnly: () => modelWifiOnly,
-    setWifiOnly: (v) => { modelWifiOnly = !!v; return modelWifiOnly; },
-    formatBytes: (n) => (n >= 1024 * 1024 * 1024 ? (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB' : n >= 1024 * 1024 ? (n / (1024 * 1024)).toFixed(1) + ' MB' : n + ' B'),
-    download: (id, onProgress) => {
-      modelState[id] = { status: 'downloading', downloadedBytes: 1080000000, error: null };
-      if (onProgress) onProgress({ downloadedBytes: 1080000000, totalBytes: 2590000000, percent: 42 });
-      return new Promise((res) => setTimeout(() => {
-        modelState[id] = { status: 'ready', downloadedBytes: 2590000000, error: null };
-        res({ status: 'ready' });
-      }, 40));
-    },
-    pauseDownload: () => false,
-    cancelDownload: () => false,
-    ensureModel: function (id, onProgress) { return fakeModels.download(id, onProgress).then((r) => ({ ready: r.status === 'ready', status: r.status })); },
-    deleteModel: (id) => { modelState[id] = { status: 'not-downloaded', downloadedBytes: 0, error: null }; return Promise.resolve({ deleted: true }); },
-    getModelPath: () => Promise.resolve('file:///data/user/0/com.hadhvik.ksri/files/ksri-models/gemma-4-e2b/gemma-4-E2B-it.litertlm'),
-    checkDevice: () => Promise.resolve({ ok: true, totalRamMB: 12288, availRamMB: 6000, freeStorageMB: 20000 })
-  };
-  ctx.KsriModels = fakeModels;
-  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriAiLlm: fakeLlm }, registerPlugin: (n) => (n === 'KsriAiLlm' ? fakeLlm : null) };
-
-  // Model-manager UI: not downloaded yet.
-  ctx.openModelManager();
-  check('ai models: manager lists Gemma 4 E2B as not downloaded', (els['modal-card'].innerHTML || '').indexOf('Gemma 4 E2B') !== -1 && (els['modal-card'].innerHTML || '').indexOf('Not downloaded') !== -1);
-  check('ai models: manager offers Download and the Wi-Fi-only toggle (on)', (els['modal-card'].innerHTML || '').indexOf('Download') !== -1 && (els['modal-card'].innerHTML || '').indexOf('Download on Wi-Fi only') !== -1 && (els['modal-card'].innerHTML || '').indexOf('toggle on') !== -1);
-  check('ai models: manager shows storage used', (els['modal-card'].innerHTML || '').indexOf('Storage used by models') !== -1);
-
-  // Download: progress lands in place, then Ready + toast.
-  ctx.downloadModel('gemma-4-e2b');
-  check('ai models: download progress shows 42% in place', (els['model-status-gemma-4-e2b'].textContent || '').indexOf('42%') !== -1);
-  await sleep(60);
-  check('ai models: download finishes Ready', (els['modal-card'].innerHTML || '').indexOf('Ready') !== -1 && fakeModels.getModelStatus('gemma-4-e2b').status === 'ready');
-  check('ai models: download toast confirms', (els['toast'].textContent || '').indexOf('AI model ready') !== -1);
-
-  // Ksri AI chat with the model ready: note + local answer + load-once.
-  let aiChat = ctx.getChat('c-ai');
-  if (!aiChat) { ctx.state.chats.push({ id: 'c-ai', name: 'Ksri AI ✨', color: '#7C4DFF', isAI: true, messages: [], unread: 0, disappearing: 'off', wallpaper: 'default' }); aiChat = ctx.getChat('c-ai'); }
-  ctx.openChat('c-ai');
-  check('ai chat: note says on-device, may make mistakes', (els['chat-wallpaper-note'].textContent || '').indexOf('may make mistakes') !== -1);
-  const aiBefore = aiChat.messages.length;
-  ctx.aiReply(aiChat, 'plan my day');
-  await sleep(50);
-  check('ai chat: model answers from the local runtime', aiChat.messages.length === aiBefore + 1 && (aiChat.messages[aiChat.messages.length - 1].text || '').indexOf('On-device answer') !== -1);
-  check('ai chat: model loads once per session', fakeLlm.loadCalls.length === 1 && (fakeLlm.loadCalls[0] || '').indexOf('gemma-4-E2B-it.litertlm') !== -1);
-  ctx.aiReply(aiChat, 'and tomorrow?');
-  await sleep(50);
-  check('ai chat: second question reuses the loaded model', fakeLlm.loadCalls.length === 1);
-
-  // Streaming: partials grow a live bubble; the final resolve finalises it.
-  fakeLlm.streamMode = true;
-  const stBefore = aiChat.messages.length;
-  ctx.aiReply(aiChat, 'stream please');
-  await sleep(60);
-  check('ai chat: streaming partials grow a live bubble', aiChat.messages.length === stBefore + 1 && (aiChat.messages[aiChat.messages.length - 1].text || '').indexOf('On-device answer') !== -1 && aiChat.typing === false && aiChat.aiLoading === false);
-  check('ai chat: streamed bubble renders in the message list', (els['messages'].innerHTML || '').indexOf('On-device answer') !== -1);
-  fakeLlm.streamMode = false;
-
-  // Watchdog: a generation that emits nothing falls back and clears typing.
-  fakeLlm.hangMode = true;
-  ctx.KSRI_AI_FIRST_TOKEN_MS = 50;
-  const wdBefore = aiChat.messages.length;
-  ctx.aiReply(aiChat, 'hang please');
-  await sleep(150);
-  check('ai chat: silent generation trips the watchdog, cancels, and falls back', aiChat.messages.length === wdBefore + 1 && aiChat.typing === false && aiChat.aiLoading === false && llmCancelCalls.length === 1);
-  delete ctx.KSRI_AI_FIRST_TOKEN_MS;
-  fakeLlm.hangMode = false;
-
-  // Load state: a slow first load shows "Loading the AI model…" instead of bare dots.
-  ctx.aiLlmLoadedPath = null; ctx.aiLlmLoadPromise = null;
-  const origLoad = fakeLlm.loadModel;
-  let loadResolve = null;
-  fakeLlm.loadModel = (opts) => { fakeLlm.loadCalls.push(opts.path); return new Promise((res) => { loadResolve = res; }); };
-  const ldBefore = aiChat.messages.length;
-  ctx.aiReply(aiChat, 'load please');
-  check('ai chat: slow model load shows the loading state', (els['messages'].innerHTML || '').indexOf('Loading the AI model') !== -1 && aiChat.aiLoading === true);
-  await sleep(10); /* let ensureAiLlmLoaded reach the (slow) loadModel call */
-  loadResolve({ loaded: true });
-  await sleep(60);
-  check('ai chat: answer arrives after the slow load', aiChat.messages.length === ldBefore + 1 && (aiChat.messages[aiChat.messages.length - 1].text || '').indexOf('On-device answer') !== -1 && aiChat.typing === false && aiChat.aiLoading === false);
-  fakeLlm.loadModel = origLoad;
-
-  // Model not downloaded: keyword fallback + note pointing at Settings.
-  modelState['gemma-4-e2b'] = { status: 'not-downloaded', downloadedBytes: 0, error: null };
-  ctx.aiLlmLoadedPath = null; ctx.aiLlmLoadPromise = null;
-  check('ai chat: generateAiText is null without the model', (await ctx.generateAiText('hello')) === null);
-  ctx.openChat('c-ai');
-  check('ai chat: note points at Settings when not downloaded', (els['chat-wallpaper-note'].textContent || '').indexOf('not downloaded yet') !== -1);
-  const fbBefore = aiChat.messages.length;
-  ctx.aiReply(aiChat, 'hello');
-  await sleep(1300);
-  check('ai chat: keyword fallback answers without the model', aiChat.messages.length === fbBefore + 1 && (aiChat.messages[aiChat.messages.length - 1].text || '').indexOf("Hello!") !== -1);
-
-  // Catch me up: model summary as bullets; plain toast without it.
-  const dmChat = ctx.getChat('dm_u1_u2');
-  dmChat.messages.push(ctx.msg('u2', 'Are we still on for lunch tomorrow?', 0));
-  dmChat.messages.push(ctx.msg('u2', 'And did you send the plan to the group?', 0));
-  dmChat.messages.push(ctx.msg('me', 'On it', 0));
-  modelState['gemma-4-e2b'] = { status: 'ready', downloadedBytes: 2590000000, error: null };
-  ctx.catchMeUp('dm_u1_u2');
-  await sleep(50);
-  check('catch me up: modal shows the model summary bullets', (els['modal-card'].innerHTML || '').indexOf('Catch me up') !== -1 && (els['modal-card'].innerHTML || '').indexOf('Chandu asked about lunch') !== -1);
-  modelState['gemma-4-e2b'] = { status: 'not-downloaded', downloadedBytes: 0, error: null };
-  ctx.aiLlmLoadedPath = null; ctx.aiLlmLoadPromise = null;
-  ctx.catchMeUp('dm_u1_u2');
-  check('catch me up: no model toasts plainly instead of faking', (els['toast'].textContent || '').indexOf('Download the AI model first') !== -1);
-
-  // Smart replies: keyword fallback without the model, model replies with it.
-  modelState['gemma-4-e2b'] = { status: 'not-downloaded', downloadedBytes: 0, error: null };
+  // ---- On-device AI removed: Ksri AI chat, Catch me up, model smart
+  // replies, Whisper, captions, model manager (removed 2026-12-06) ----
+  // Behavioural pins: the seed has no AI chat, the chat menu has no
+  // Catch-me-up row, smart replies are the keywords only, a voice
+  // note has no Transcribe button, and the source has no AI entry
+  // points left (no CC button, no captions line, no model manager).
+  check('ai removed: no Ksri AI chat in the seed', !ctx.getChat('c-ai'));
+  ctx.openChatMenuFor('dm_u1_u2');
+  check('ai removed: chat menu has no Catch me up row', (els['modal-card'].innerHTML || '').indexOf('Catch me up') === -1);
+  ctx.closeModal();
   ctx.openChat('dm_u1_u2');
   ctx.renderSmartReplies();
-  check('smart replies: keyword fallback without the model', (els['smart-replies'].innerHTML || '').indexOf('Sure!') !== -1);
-  modelState['gemma-4-e2b'] = { status: 'ready', downloadedBytes: 2590000000, error: null };
-  ctx.renderSmartReplies();
-  await sleep(50);
-  check('smart replies: model replies replace the fallback', (els['smart-replies'].innerHTML || '').indexOf('Yes, see you then') !== -1 && (els['smart-replies'].innerHTML || '').indexOf('Sure!') === -1);
+  check('ai removed: smart replies are keyword-only', (els['smart-replies'].innerHTML || '').indexOf('Sure!') !== -1 && (els['smart-replies'].innerHTML || '').indexOf('AI:') === -1);
+  const aiVoiceChat = ctx.getChat('dm_u1_u2');
+  aiVoiceChat.messages.push({ id: 'm-ai-v', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,AAAA', text: 'Voice message (3s)', time: Date.now(), voiceSecs: 3 });
+  ctx.renderMessages();
+  check('ai removed: voice note has no Transcribe button', (els['messages'].innerHTML || '').indexOf('Transcribe') === -1);
+  const appJsReal = fs.readFileSync(path.join(root, 'www', 'app.js'), 'utf8');
+  check('ai removed: no captions, CC button, model manager or AI entry points in app.js',
+    appJsReal.indexOf('toggleLiveCaptions') === -1 && appJsReal.indexOf('call-captions') === -1 &&
+    appJsReal.indexOf('openModelManager') === -1 && appJsReal.indexOf('generateAiText') === -1 &&
+    appJsReal.indexOf('KsriModels') === -1 && appJsReal.indexOf('catchMeUp') === -1 &&
+    appJsReal.indexOf('transcribeVoice') === -1 && appJsReal.indexOf('aiLlm') === -1);
+  ctx.renderSettings();
+  check('ai removed: Settings has no On-device AI models row', (els['settings-list'].innerHTML || '').indexOf('On-device AI models') === -1);
 
-  // Delete: confirm → model gone, manager back to Not downloaded.
-  modelState['gemma-4-e2b'] = { status: 'ready', downloadedBytes: 2590000000, error: null };
-  ctx.openModelManager();
-  ctx.deleteModel('gemma-4-e2b');
-  check('ai models: delete asks for confirmation', (els['modal-card'].innerHTML || '').indexOf('Delete this model?') !== -1);
-  ctx.ksriConfirmYes();
-  await sleep(30);
-  check('ai models: delete resets to Not downloaded', fakeModels.getModelStatus('gemma-4-e2b').status === 'not-downloaded' && (els['toast'].textContent || '').indexOf('Model deleted') !== -1);
-
-  // ---- AI VIDEO EDITOR integration (www/video-editor.js + app.js hooks) ----
+  // ---- VIDEO EDITOR integration (www/video-editor.js + app.js hooks) ----
   // The module is loaded by index.html before app.js on the phone; the
   // harness loads it here the same way, before driving the UI.
   run('www/video-editor.js');

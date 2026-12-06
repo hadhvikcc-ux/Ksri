@@ -6,9 +6,8 @@
 //   'Auto-edit from your photos and clips — not AI video generation.'
 //
 // The storyboard is built synchronously from a template (buildStoryboard).
-// buildStoryboardAsync optionally asks an on-device AI engine for a shot
-// plan, but ANY failure there falls back silently to the template path, so
-// editing always works offline with no engine at all.
+// buildStoryboardAsync is the async wrapper around it: template-only,
+// no engine — editing always works offline.
 //
 // Style: plain ES5-ish JS (var/function, no modules, no dependencies), so
 // this file loads in the Capacitor webview and in Node for tests. Every
@@ -76,7 +75,7 @@
   var EMPTY_MEDIA_ERROR = 'Add at least one photo or clip first.';
   var MIN_SHOT_MS = 300;
   var MAX_SHOT_MS = 10000;
-  var MIN_AI_SHOT_MS = 500;
+  var MIN_EDIT_SHOT_MS = 500;
 
   // ---------------------------------------------------------------- helpers
 
@@ -252,153 +251,14 @@
 
   // ---------------------------------------------------------- storyboard async
 
-  // Resolve the on-device AI engine, if one is present. Accepts an explicit
-  // engine (opts.aiEngine), a factory (opts.getAiPlugin), the generic
-  // KsriAi text engine, or a dedicated video-editor AI object. Returns an
-  // object with a generateText function, or null.
-  function resolveAiEngine(opts) {
-    try {
-      if (opts && opts.aiEngine && typeof opts.aiEngine.generateText === 'function') {
-        return opts.aiEngine;
-      }
-      if (opts && typeof opts.getAiPlugin === 'function') {
-        var fromFactory = opts.getAiPlugin();
-        if (fromFactory && typeof fromFactory.generateText === 'function') return fromFactory;
-      }
-      if (typeof window !== 'undefined') {
-        if (window.KsriAi && typeof window.KsriAi.generateText === 'function') {
-          return window.KsriAi;
-        }
-        if (window.KsriVideoEditorAi && typeof window.KsriVideoEditorAi.generateText === 'function') {
-          return window.KsriVideoEditorAi;
-        }
-      }
-    } catch (e) { /* no engine — template fallback below */ }
-    return null;
-  }
-
-  function aiStoryboardPrompt(media, instruction) {
-    var ids = [];
-    var i;
-    for (i = 0; i < media.length; i++) ids.push(String((media[i] || {}).id));
-    return 'Plan a short auto-edited video from these photos and clips. ' +
-      'Instruction: "' + (instruction || '') + '". ' +
-      'Media ids in order: ' + ids.join(', ') + '. ' +
-      'Reply with ONLY a JSON object like ' +
-      '{"shots":[{"mediaId":"' + ids[0] + '","move":"zoom-in",' +
-      '"transition":"cut","caption":"Happy Birthday!","durationMs":2000}]}. ' +
-      'Use only these moves: none, zoom-in, zoom-out, pan-left, pan-right, dolly. ' +
-      'Use only these transitions: cut, fade, slide, zoom, whip-pan, cross-dissolve. ' +
-      'Keep each durationMs between 500 and 10000. ' +
-      'Do not invent media ids. This is auto-editing of existing photos and ' +
-      'clips, not video generation.';
-  }
-
-  // Pull a JSON object out of an engine reply that may be wrapped in
-  // markdown fences or extra prose. Returns the parsed object or null.
-  function parseAiPlan(raw) {
-    try {
-      var text = null;
-      if (typeof raw === 'string') text = raw;
-      else if (raw && typeof raw.text === 'string') text = raw.text;
-      else if (raw && typeof raw === 'object') return raw;
-      if (!text) return null;
-      var start = text.indexOf('{');
-      var end = text.lastIndexOf('}');
-      if (start === -1 || end === -1 || end <= start) return null;
-      return JSON.parse(text.slice(start, end + 1));
-    } catch (e) {
-      return null;
-    }
-  }
-
-  // Apply a parsed AI plan onto the template storyboard: reorder shots to
-  // the AI's order and override move/transition/caption/duration per shot.
-  // Anything invalid is ignored (the template value stays). Returns true
-  // when at least one AI shot matched a real media id.
-  function applyAiPlan(sb, plan) {
-    if (!plan || !plan.shots || !plan.shots.length) return false;
-    var byMediaId = {};
-    var i, shot;
-    for (i = 0; i < sb.shots.length; i++) byMediaId[String(sb.shots[i].mediaId)] = sb.shots[i];
-
-    var ordered = [];
-    var matched = 0;
-    for (i = 0; i < plan.shots.length; i++) {
-      var ai = plan.shots[i] || {};
-      shot = byMediaId[String(ai.mediaId)];
-      if (!shot) continue; // ignore unknown media ids
-      matched++;
-      if (isIn(MOVES, ai.move)) shot.move = ai.move;
-      if (isIn(TRANSITIONS, ai.transition)) shot.transition = ai.transition;
-      if (typeof ai.caption === 'string' && ai.caption) {
-        shot.caption = ai.caption.slice(0, 120);
-      }
-      if (typeof ai.durationMs === 'number') {
-        shot.durationMs = clamp(ai.durationMs, MIN_AI_SHOT_MS, MAX_SHOT_MS);
-      }
-      ordered.push(shot);
-    }
-    if (matched === 0) return false;
-    // Keep any media the AI plan did not mention, in original order.
-    for (i = 0; i < sb.shots.length; i++) {
-      if (ordered.indexOf(sb.shots[i]) === -1) ordered.push(sb.shots[i]);
-    }
-    sb.shots = ordered;
-    // The first shot is always a hard cut.
-    if (sb.shots.length) sb.shots[0].transition = 'cut';
-    var total = 0;
-    for (i = 0; i < sb.shots.length; i++) total += sb.shots[i].durationMs;
-    sb.totalMs = total;
-    return true;
-  }
-
   function buildStoryboardAsync(media, instruction, opts) {
     opts = opts || {};
     // Truly empty media is the only rejection: same error shape as the
-    // synchronous path.
+    // synchronous path. Template-only: no engine, no fallback flags.
     if (!media || !media.length) {
       return Promise.reject({ ok: false, error: EMPTY_MEDIA_ERROR });
     }
-    var base = buildStoryboard(media, instruction, opts);
-    var engine = resolveAiEngine(opts);
-    if (!engine) {
-      base.fallbackUsed = true;
-      return Promise.resolve(base);
-    }
-
-    var timeoutMs = opts.aiTimeoutMs || 8000;
-    var timer = null;
-    var timeoutPromise = new Promise(function (resolve, reject) {
-      timer = setTimeout(function () {
-        reject(new Error('AI storyboard timed out'));
-      }, timeoutMs);
-    });
-
-    var enginePromise;
-    try {
-      enginePromise = Promise.resolve(engine.generateText(aiStoryboardPrompt(media, instruction)));
-    } catch (e) {
-      base.fallbackUsed = true;
-      return Promise.resolve(base);
-    }
-
-    return Promise.race([enginePromise, timeoutPromise]).then(function (raw) {
-      if (timer) clearTimeout(timer);
-      var plan = parseAiPlan(raw);
-      if (plan && applyAiPlan(base, plan)) {
-        base.aiUsed = true;
-        return base;
-      }
-      base.fallbackUsed = true;
-      return base;
-    }, function () {
-      // Timeout, bad JSON, missing fields — any engine failure falls back
-      // silently to the template storyboard.
-      if (timer) clearTimeout(timer);
-      base.fallbackUsed = true;
-      return base;
-    });
+    return Promise.resolve(buildStoryboard(media, instruction, opts));
   }
 
   // --------------------------------------------------------------- keyframes
@@ -468,7 +328,7 @@
       setShotDuration: function (id, ms) {
         var shot = findShot(id);
         if (!shot || typeof ms !== 'number' || isNaN(ms)) return false;
-        shot.durationMs = clamp(ms, MIN_AI_SHOT_MS, MAX_SHOT_MS);
+        shot.durationMs = clamp(ms, MIN_EDIT_SHOT_MS, MAX_SHOT_MS);
         return true;
       },
       setShotTransition: function (id, t) {

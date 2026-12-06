@@ -2,7 +2,7 @@
 
 **Ksri** is a WhatsApp-style messenger for Android, Windows and iOS — sign
 in with your **Google account**, and chat over Cloud Firestore. And it goes
-beyond WhatsApp with scheduled messages, an AI assistant, translation, polls,
+beyond WhatsApp with scheduled messages, smart replies, translation, polls,
 chat lock, channels and more.
 
 Built with [Capacitor 8](https://capacitorjs.com/): a native Android / iOS shell
@@ -48,7 +48,7 @@ button instead of fake chats — there is no demo mode.
 - **Chats** — real chats from Firestore (DMs + groups), avatars, last
   message, time, unread badges, double-tick read receipts, online /
   typing indicators. Search chats, archive, mute, pin, delete, mark as
-  read. Ksri AI and Notes to Self are local spaces that start empty.
+  read. Notes to Self is a local space that starts empty.
 - **Chat view** — send text, emoji picker, attach photos (stored as data
   URLs), voice notes (MediaRecorder, with playback), reply, react
   (❤️👍😂😮😢🙏), edit your own messages, delete for me / for everyone,
@@ -68,8 +68,7 @@ button instead of fake chats — there is no demo mode.
 1. **Google sign-in** (above).
 2. **Scheduled messages** — schedule a message for a time, list + cancel;
    it auto-sends when the time arrives (checked on load and every 20 s).
-3. **AI Smart Replies** — 3 suggested replies under the input, tap to send;
-   plus a **Ksri AI** chat that answers questions with smart canned replies.
+3. **Smart Replies** — 3 suggested keyword replies under the input, tap to send.
 4. **Message translation** — long-press any message → Translate → Hindi,
    Telugu or Spanish (built-in dictionary, with an honest fallback note).
 5. **Chat folders** — All / Unread / Personal / Work / Groups filter chips.
@@ -80,11 +79,9 @@ button instead of fake chats — there is no demo mode.
    "Remind me about this" on any message.
 9. **Custom themes & wallpapers** — dark/light theme, font size, 6 chat
    wallpapers per chat.
-10. **Voice transcription** — a Transcribe button on voice notes shows a
-    sample transcript (on-device).
-11. **Broadcast lists + Channels** — create broadcast lists; follow
+10. **Broadcast lists + Channels** — create broadcast lists; follow
     channels, discover new ones, create your own.
-12. **More** — starred-messages view, in-chat search, larger file sharing
+11. **More** — starred-messages view, in-chat search, larger file sharing
     (photos as data URLs), disappearing messages.
 
 ## Try it in a browser
@@ -179,9 +176,9 @@ docs/WINDOWS_IOS.md     How the Windows + iOS builds work (incl. signing)
   through the app after signing out (their data stays under their UID
   in Firestore); a signed-in session is unaffected. See
   [`docs/FIREBASE.md`](docs/FIREBASE.md) for setup.
-- AI answers, translations and voice transcripts run on this device
-  with built-in data. Status and channels are local. Chats and calls
-  are real (voice/video over WebRTC).
+- Translations run on this device with the built-in dictionary.
+  Status and channels are local. Chats and calls are real (voice/video
+  over WebRTC).
 - Voice notes and photos are stored as data URLs in localStorage, so very
   large media can fill browser storage; export a backup regularly. In
   real chats, photos/voice notes must fit Firestore's ~1 MB per-message

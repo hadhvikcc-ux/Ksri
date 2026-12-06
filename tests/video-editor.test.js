@@ -1,14 +1,14 @@
 'use strict';
-/* Ksri AI video editor — contract tests for www/video-editor.js.
+/* Ksri video editor — contract tests for www/video-editor.js.
  *
  * Run: node --test tests/video-editor.test.js
  *
  * These tests are written against the worker contract for
  * window.KsriVideoEditor (also module.exports for Node). The module is
  * loaded with a minimal global stub: global.window = {} and no DOM, no
- * Capacitor, no AI engine — exactly the web/preview environment. Tests
- * that need a native plugin or an AI engine install fakes on
- * global.window and remove them afterwards.
+ * Capacitor — exactly the web/preview environment. The storyboard is
+ * template-only (no AI engine): tests that need a native plugin install
+ * fakes on global.window and remove them afterwards.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -220,84 +220,28 @@ test('template storyboard: bad aspect falls back to 9:16, valid aspect and music
   );
 });
 
-/* ---------- AI path ---------- */
+/* ---------- Template-only path (no AI engine) ---------- */
+// buildStoryboardAsync is template-only since on-device AI was
+// removed: it always builds from the mood/template path, and the
+// only rejection is empty media.
 
-test('AI path: fake engine returning a valid plan applies moves, transitions and captions', async () => {
-  const plan = {
-    shots: [
-      { mediaId: 'p1', index: 0, durationMs: 2500, move: 'zoom-in', transition: 'fade', caption: 'AI caption one' },
-      { mediaId: 'p2', index: 1, durationMs: 99999, move: 'pan-left', transition: 'slide', caption: 'AI caption two' },
-      { mediaId: 'p3', index: 2, durationMs: 1800, move: 'spin', transition: 'melt', caption: 'AI caption three' },
-    ],
-  };
-  const engine = { generateText: async () => JSON.stringify(plan) };
-  const sb = await VE.buildStoryboardAsync(threePhotos(), 'Happy birthday!', { aiEngine: engine });
-  assert.equal(sb.aiUsed, true);
-  assert.equal(sb.shots.length, 3);
-  assert.equal(sb.shots[0].move, 'zoom-in');
-  // The AI plan asked for 'fade' on shot 0, but the first shot is always
-  // a hard cut (same rule as the template path), so the plan's transition
-  // is overridden there. The plan transition survives on later shots.
-  assert.equal(sb.shots[0].transition, 'cut');
-  assert.equal(sb.shots[0].caption, 'AI caption one');
-  assert.equal(sb.shots[0].durationMs, 2500);
-  assert.equal(sb.shots[1].transition, 'slide');
-  assert.ok(sb.shots[1].durationMs <= 10000, 'AI duration is clamped, got ' + sb.shots[1].durationMs);
-  assert.ok(sb.shots[1].durationMs > 0);
-  assert.ok(
-    VE.MOVES.includes(sb.shots[2].move) && sb.shots[2].move !== 'spin',
-    'invalid AI move is replaced, got ' + sb.shots[2].move
-  );
-  assert.ok(
-    VE.TRANSITIONS.includes(sb.shots[2].transition) && sb.shots[2].transition !== 'melt',
-    'invalid AI transition is replaced, got ' + sb.shots[2].transition
-  );
-  assert.equal(sb.totalMs, sb.shots.reduce((sum, s) => sum + s.durationMs, 0));
-});
-
-test('AI path: throwing engine falls back to the template storyboard', async () => {
-  const engine = { generateText: async () => { throw new Error('boom'); } };
-  const sb = await VE.buildStoryboardAsync(threePhotos(), 'Happy birthday!', { aiEngine: engine });
-  assert.equal(sb.fallbackUsed, true);
-  assert.equal(sb.mood, 'birthday');
-  assert.equal(sb.shots.length, 3);
-  assert.equal(sb.totalMs, sb.shots.reduce((sum, s) => sum + s.durationMs, 0));
-});
-
-test('AI path: never-resolving engine falls back within a bounded time', async () => {
-  const engine = { generateText: () => new Promise(() => {}) };
-  const sb = await Promise.race([
-    VE.buildStoryboardAsync(threePhotos(), 'Happy birthday!', { aiEngine: engine, aiTimeoutMs: 50 }),
-    delay(5000).then(() => { throw new Error('buildStoryboardAsync hung past 5s'); }),
-  ]);
-  assert.equal(sb.fallbackUsed, true);
-  assert.equal(sb.shots.length, 3);
-});
-
-test('AI path: bad JSON from the engine falls back to the template', async () => {
-  const engine = { generateText: async () => 'not json {{{' };
-  const sb = await VE.buildStoryboardAsync(threePhotos(), 'travel trip', { aiEngine: engine });
-  assert.equal(sb.fallbackUsed, true);
-  assert.equal(sb.mood, 'travel');
-  assert.equal(sb.shots.length, 3);
-});
-
-test('AI path: no engine at all falls back to the template', async () => {
+test('template path: buildStoryboardAsync returns the template storyboard', async () => {
   const sb = await VE.buildStoryboardAsync(threePhotos(), 'Happy birthday!', {});
-  assert.equal(sb.fallbackUsed, true);
+  assert.equal(sb.mood, 'birthday');
+  assert.equal(sb.shots.length, 3);
+  assert.equal(sb.totalMs, sb.shots.reduce((sum, s) => sum + s.durationMs, 0));
+});
+
+test('template path: an engine option is ignored, the template still builds', async () => {
+  const sb = await VE.buildStoryboardAsync(threePhotos(), 'Happy birthday!', {
+    aiEngine: { generateText: async () => '{}' },
+    getAiPlugin: () => ({ generateText: async () => '{}' }),
+  });
   assert.equal(sb.mood, 'birthday');
   assert.equal(sb.shots.length, 3);
 });
 
-test('AI path: getAiPlugin returning a throwing engine falls back', async () => {
-  const sb = await VE.buildStoryboardAsync(threePhotos(), 'Happy birthday!', {
-    getAiPlugin: () => ({ generateText: async () => { throw new Error('nope'); } }),
-  });
-  assert.equal(sb.fallbackUsed, true);
-  assert.equal(sb.shots.length, 3);
-});
-
-test('AI path: empty media rejects and never resolves to a storyboard', async () => {
+test('template path: empty media rejects and never resolves to a storyboard', async () => {
   await assert.rejects(VE.buildStoryboardAsync([], 'birthday', {}));
   await assert.rejects(VE.buildStoryboardAsync([], 'birthday', {
     aiEngine: { generateText: async () => '{}' },
