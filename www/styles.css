@@ -346,6 +346,25 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .status-viewer{position:absolute; inset:0; background:#000; color:#fff; z-index:60; display:flex; flex-direction:column; padding:calc(20px + env(safe-area-inset-top)) 20px 20px}
 .status-viewer .progress{height:4px; background:rgba(255,255,255,.3); border-radius:2px; margin-top:14px}
 .status-viewer .progress i{display:block; height:100%; width:60%; background:#fff; border-radius:2px}
+/* Learning hub: full-screen overlay in the status-viewer pattern,
+   but on paper (not black) — flat rows, terracotta accent, same
+   type scale as the rest of the app. */
+.learning-screen{position:absolute; inset:0; background:var(--bg); color:var(--text); z-index:60; display:flex; flex-direction:column; overflow-y:auto; padding:calc(12px + env(safe-area-inset-top)) 0 24px}
+.learn-head{display:flex; gap:10px; align-items:center; padding:4px 12px 12px; position:sticky; top:0; background:var(--bg); z-index:2}
+.learn-head-info{flex:1; min-width:0}
+.learn-head-info b{font-size:var(--fs-17); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.learn-body{padding:0 20px}
+.learn-entry{padding:14px 0; border-bottom:1px solid var(--border)}
+.learn-entry:last-child{border-bottom:none}
+.learn-entry .t{font-weight:600; font-size:var(--fs-17)}
+.learn-entry .m{color:var(--muted); font-size:14px; margin-top:2px; line-height:1.45}
+.learn-entry .x{font-size:14px; margin-top:4px; font-style:italic; line-height:1.45}
+.learn-letter{font-size:34px; line-height:1.2}
+.learn-line{padding:10px 0; border-bottom:1px solid var(--border)}
+.learn-line:last-child{border-bottom:none}
+.learn-line b{color:var(--green)}
+.learn-line div{line-height:1.5; margin-top:2px}
+.today-tap .ic{width:15px; height:15px; margin-right:4px}
 /* File-upload progress bar (same 4px bar language as the status
    viewer) + the inline audio player inside a file card. */
 .upload-progress{height:4px; background:rgba(67,48,42,.15); border-radius:2px; margin-top:6px; overflow:hidden}

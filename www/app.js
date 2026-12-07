@@ -881,6 +881,7 @@ function wireChromeHideAndSwipe() {
     var dx = e.changedTouches[0].clientX - swipeX0, dy = e.changedTouches[0].clientY - swipeY0;
     if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
     if (!$('chat-screen').classList.contains('hidden')) return;
+    if (!$('learning-screen').classList.contains('hidden')) return;
     if (document.querySelector && document.querySelector('.modal:not(.hidden)')) return;
     var cur = -1;
     tabs.forEach(function (t, i) { if (!$('tab-' + t).classList.contains('hidden')) cur = i; });
@@ -986,7 +987,8 @@ function renderToday(totalUnread) {
     '<div class="micro-label">Online now</div><div class="today-line">' + onlineLine + '</div>' +
     '<div class="micro-label">Today</div><div class="today-line">' + eventsLine + '</div>' +
     '<div class="micro-label">Pinned</div><div class="today-line">' + pinnedLine + '</div>' +
-    '<div class="micro-label">Unread</div><div class="today-line">' + unreadLine + '</div>';
+    '<div class="micro-label">Unread</div><div class="today-line">' + unreadLine + '</div>' +
+    '<div class="micro-label">Learn</div><div class="today-line"><button class="today-name today-tap" onclick="openLearningHub()">' + ic('book') + 'English learning · phrases, idioms & meetings</button></div>';
 }
 
 function chatRow(c) {
@@ -3689,6 +3691,181 @@ function viewStatus(id) {
   v.classList.remove('hidden');
 }
 function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('status-viewer').innerHTML = ''; }
+
+/* ---------- ENGLISH LEARNING HUB ----------
+   Local-only content from www/learning-content.js (window.
+   KSRI_LEARNING_CONTENT) — no network, no Firebase, works
+   offline. A Learning button on the Today home and a row in
+   Settings open the same full-screen hub (the status-viewer
+   overlay pattern: a hidden div filled and shown, cleared on
+   close). Categories: phrases, idioms, words, expressions,
+   conversations (dialogue = full transcript, Listen reads it
+   aloud with speechSynthesis when the device has it), meeting
+   etiquette, and Telugu / Hindi letters in levels from
+   elementary to advanced. Letters are text only — no per-letter
+   audio. */
+var learningView = { cat: null, convo: null, level: null };
+var learningSpeaking = false;
+function learningContent() {
+  var c = (typeof window !== 'undefined' && window.KSRI_LEARNING_CONTENT) || null;
+  return (c && Array.isArray(c.categories)) ? c : { categories: [] };
+}
+function learningCategory(id) {
+  var cats = learningContent().categories;
+  for (var i = 0; i < cats.length; i++) if (cats[i].id === id) return cats[i];
+  return null;
+}
+function openLearningHub() {
+  learningView = { cat: null, convo: null, level: null };
+  var el = $('learning-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  renderLearningHub();
+}
+function closeLearningHub() {
+  stopLearningSpeech();
+  var el = $('learning-screen'); if (!el) return;
+  el.classList.add('hidden'); el.innerHTML = '';
+  learningView = { cat: null, convo: null, level: null };
+}
+function learningBack() {
+  if (learningView.convo) { learningView.convo = null; renderLearningHub(); return; }
+  if (learningView.level) { learningView.level = null; renderLearningHub(); return; }
+  if (learningView.cat) { learningView.cat = null; renderLearningHub(); return; }
+  closeLearningHub();
+}
+function showLearningCategory(id) {
+  if (!learningCategory(id)) return;
+  learningView = { cat: id, convo: null, level: null };
+  renderLearningHub();
+}
+function showLearningConversation(id) { learningView.convo = id; renderLearningHub(); }
+function showLearningLevel(catId, levelId) {
+  var cat = learningCategory(catId); if (!cat) return;
+  var found = null;
+  (cat.levels || []).forEach(function (l) { if (l.id === levelId) found = l; });
+  if (!found) return;
+  learningView.level = levelId;
+  renderLearningHub();
+}
+function stopLearningSpeech() {
+  try {
+    if (typeof window !== 'undefined' && window.speechSynthesis && window.speechSynthesis.cancel) window.speechSynthesis.cancel();
+  } catch (e) { /* ignore */ }
+  learningSpeaking = false;
+}
+function speakLearningDialogue(id) {
+  var cat = learningCategory('conversations'); if (!cat) return;
+  var convo = null;
+  (cat.conversations || []).forEach(function (c) { if (c.id === id) convo = c; });
+  if (!convo) return;
+  /* No speech engine on this device (or in the harness) — the
+     transcript below is the lesson; say so plainly, never crash. */
+  if (typeof window === 'undefined' || !window.speechSynthesis || typeof window.speechSynthesis.speak !== 'function' || typeof SpeechSynthesisUtterance === 'undefined') {
+    toast('Audio is not available on this device — read the transcript below.');
+    return;
+  }
+  try {
+    if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
+    var text = convo.lines.map(function (l) { return l.who + ': ' + l.text; }).join(' ');
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US';
+    u.onend = function () { learningSpeaking = false; renderLearningHub(); };
+    u.onerror = function () { learningSpeaking = false; };
+    learningSpeaking = true;
+    window.speechSynthesis.speak(u);
+    renderLearningHub();
+  } catch (e) {
+    learningSpeaking = false;
+    toast('Audio is not available on this device.');
+  }
+}
+function renderLearningHub() {
+  var el = $('learning-screen'); if (!el) return;
+  var head = function (title, sub, extra) {
+    return '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
+      '<div class="learn-head-info"><b>' + esc(title) + '</b>' + (sub ? '<span class="muted small">' + esc(sub) + '</span>' : '') + '</div>' + (extra || '') + '</header>';
+  };
+  var row = function (icon, name, sub, onclick) {
+    return '<div class="row" onclick="' + onclick + '"><div class="avatar">' + ic(icon) + '</div>' +
+      '<div class="body"><div class="top"><span class="name">' + esc(name) + '</span></div>' +
+      '<div class="sub">' + esc(sub) + '</div></div><span>›</span></div>';
+  };
+  var cat = learningView.cat ? learningCategory(learningView.cat) : null;
+  if (!cat) {
+    var cats = learningContent().categories;
+    el.innerHTML = head('English Learning', 'Phrases, idioms, words, conversations & meeting skills') +
+      '<div class="learn-body">' + cats.map(function (c) {
+        var count = c.kind === 'entries' ? (c.entries || []).length + ' items'
+          : c.kind === 'conversations' ? (c.conversations || []).length + ' dialogues'
+          : c.kind === 'etiquette' ? 'Do’s & don’ts'
+          : (c.levels || []).length + ' levels';
+        return row(c.icon || 'book', c.title, (c.blurb || '') + ' · ' + count, 'showLearningCategory(\'' + c.id + '\')');
+      }).join('') + '</div>';
+    return;
+  }
+  if (learningView.convo) {
+    var convo = null;
+    (cat.conversations || []).forEach(function (c) { if (c.id === learningView.convo) convo = c; });
+    if (!convo) { learningView.convo = null; renderLearningHub(); return; }
+    var listenBtn = '<button class="btn-outline" style="margin:0" onclick="speakLearningDialogue(\'' + convo.id + '\')">' + ic('volume') + ' ' + (learningSpeaking ? 'Stop' : 'Listen') + '</button>';
+    el.innerHTML = head(convo.title, convo.scene, listenBtn) +
+      '<div class="learn-body"><div class="micro-label">Transcript</div>' +
+      convo.lines.map(function (l) {
+        return '<div class="learn-line"><b>' + esc(l.who) + '</b><div>' + esc(l.text) + '</div></div>';
+      }).join('') + '</div>';
+    return;
+  }
+  if (learningView.level) {
+    var level = null;
+    (cat.levels || []).forEach(function (l) { if (l.id === learningView.level) level = l; });
+    if (!level) { learningView.level = null; renderLearningHub(); return; }
+    el.innerHTML = head(level.title, level.stage + ' · ' + (level.subtitle || '')) +
+      '<div class="learn-body">' + (level.entries || []).map(function (e) {
+        return '<div class="learn-entry"><div class="learn-letter">' + esc(e.letter) + '</div>' +
+          '<div class="t">' + esc(e.name) + ' · ' + esc(e.roman) + '</div>' +
+          '<div class="m">' + esc(e.hint) + '</div>' +
+          '<div class="x">' + esc(e.example) + '</div></div>';
+      }).join('') + '</div>';
+    return;
+  }
+  if (cat.kind === 'entries') {
+    el.innerHTML = head(cat.title, cat.blurb) +
+      '<div class="learn-body">' + (cat.entries || []).map(function (e) {
+        return '<div class="learn-entry"><div class="t">' + esc(e.title) + '</div>' +
+          '<div class="m">' + esc(e.meaning) + '</div>' +
+          '<div class="x">“' + esc(e.example) + '”</div></div>';
+      }).join('') + '</div>';
+    return;
+  }
+  if (cat.kind === 'conversations') {
+    el.innerHTML = head(cat.title, cat.blurb) +
+      '<div class="learn-body">' + (cat.conversations || []).map(function (cv) {
+        return row('users', cv.title, cv.scene + ' · ' + (cv.lines || []).length + ' lines', 'showLearningConversation(\'' + cv.id + '\')');
+      }).join('') + '</div>';
+    return;
+  }
+  if (cat.kind === 'etiquette') {
+    el.innerHTML = head(cat.title, cat.blurb) +
+      '<div class="learn-body"><div class="micro-label">Do</div>' +
+      (cat.dos || []).map(function (d) {
+        return '<div class="learn-entry"><div class="t">✓ ' + esc(d) + '</div></div>';
+      }).join('') +
+      '<div class="micro-label">Don’t</div>' +
+      (cat.donts || []).map(function (d) {
+        return '<div class="learn-entry"><div class="t" style="color:var(--danger)">✗ ' + esc(d) + '</div></div>';
+      }).join('') + '</div>';
+    return;
+  }
+  if (cat.kind === 'levels') {
+    el.innerHTML = head(cat.title, cat.blurb) +
+      '<div class="learn-body">' + (cat.levels || []).map(function (l) {
+        return row('book', l.title, l.stage + ' · ' + (l.subtitle || '') + ' · ' + (l.entries || []).length + ' items', 'showLearningLevel(\'' + cat.id + '\',\'' + l.id + '\')');
+      }).join('') + '</div>';
+    return;
+  }
+  learningView.cat = null;
+  renderLearningHub();
+}
 function replyToStatus(id) {
   var s = state.statuses.find(function (x) { return x.id === id; }); if (!s) return;
   var text = $('status-reply-input').value.trim(); if (!text) return;
@@ -7412,6 +7589,7 @@ function renderSettings() {
     row(ic('info') + ' Screen sharing help', 'How sharing works on this device', 'openScreenShareSettings()') +
     row(ic('star') + ' Starred messages', 'Your saved messages', 'viewStarred()') +
     row(ic('note') + ' Notes & reminders', state.notes.filter(function (n) { return !n.done; }).length + ' open notes · ' + state.reminders.length + ' reminders', 'openNotesPanel()') +
+    row(ic('book') + ' English learning', 'Phrases, idioms, words, conversations & meeting skills', 'openLearningHub()') +
     row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
@@ -9413,6 +9591,16 @@ try {
     viewStarred: viewStarred,
     viewStatus: viewStatus,
     votePoll: votePoll,
+    openLearningHub: openLearningHub,
+    closeLearningHub: closeLearningHub,
+    renderLearningHub: renderLearningHub,
+    showLearningCategory: showLearningCategory,
+    showLearningConversation: showLearningConversation,
+    showLearningLevel: showLearningLevel,
+    learningBack: learningBack,
+    speakLearningDialogue: speakLearningDialogue,
+    stopLearningSpeech: stopLearningSpeech,
+    renderSettings: renderSettings,
   };
   Object.keys(KSRI_HANDLERS).forEach(function (name) {
     try { window[name] = KSRI_HANDLERS[name]; } catch (e) { /* ignore */ }

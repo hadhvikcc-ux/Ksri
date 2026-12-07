@@ -203,6 +203,7 @@ ctx.KsriFirebase = {
   markViewOnceViewed: (chatId, msgId) => { calls.push(['markViewOnceViewed', chatId, msgId]); return Promise.resolve(); },
 };
 
+run('www/learning-content.js');
 run('www/app.js');
 
 // Boot waits up to 6s for Auth to restore a session in production;
@@ -3222,6 +3223,100 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.exportVideoEditor();
   await sleep(50);
   check('video editor: a 0-byte staged file falls back to the data URL', exportCalls.some((c) => c[0] === 'export-stat0' && (c[1][0] || '').indexOf('data:image/jpeg') === 0));
+
+  // ---- English Learning hub (local content, no network) ----
+  // The content module is loaded by the harness before app.js, the
+  // same order as index.html — nothing here touches Firebase.
+  check('learning: content loads from the local module', !!ctx.KSRI_LEARNING_CONTENT && ctx.KSRI_LEARNING_CONTENT.categories.length === 8);
+  check('learning: eight categories in order', ctx.KSRI_LEARNING_CONTENT.categories.map((c) => c.id).join(',') === 'phrases,idioms,words,expressions,conversations,etiquette,telugu,hindi');
+  // (a) Today home renders the Learning entry.
+  ctx.renderToday(0);
+  check('learning: Today home renders the Learning entry', (els['today-section'].innerHTML || '').indexOf('English learning') !== -1 && (els['today-section'].innerHTML || '').indexOf('openLearningHub()') !== -1);
+  // Settings row opens the same hub.
+  ctx.renderSettings();
+  check('learning: Settings has a Learning row', (els['settings-list'].innerHTML || '').indexOf('English learning') !== -1 && (els['settings-list'].innerHTML || '').indexOf('openLearningHub()') !== -1);
+  // (b) Opening the hub lists all eight categories.
+  ctx.openLearningHub();
+  let hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: hub is shown', !els['learning-screen']._cls.has('hidden'));
+  check('learning: hub lists all eight categories', ['Advanced Phrases', 'Idioms', 'Advanced Words', 'Advanced Expressions', 'Conversations', 'Meeting Etiquette', 'Telugu Letters', 'Hindi Letters'].every((t) => hubHtml.indexOf(t) !== -1));
+  // (c) Each entry category renders its entries with meaning + example.
+  ctx.showLearningCategory('phrases');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: phrases render with meaning + example', hubHtml.indexOf('To cut a long story short') !== -1 && hubHtml.indexOf('To summarise briefly') !== -1 && hubHtml.indexOf('we signed the contract yesterday') !== -1);
+  ctx.showLearningCategory('idioms');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: idioms render with meaning + example', hubHtml.indexOf('Break the ice') !== -1 && hubHtml.indexOf('To ease tension') !== -1 && hubHtml.indexOf('joke about the weather') !== -1);
+  ctx.showLearningCategory('words');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: advanced words render with meaning + example', hubHtml.indexOf('Meticulous') !== -1 && hubHtml.indexOf('Very careful and precise') !== -1 && hubHtml.indexOf('nothing is ever missed') !== -1);
+  ctx.showLearningCategory('expressions');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: expressions render with meaning + example', hubHtml.indexOf('I couldn’t agree more.') !== -1 && hubHtml.indexOf('Strong agreement') !== -1);
+  ctx.showLearningCategory('etiquette');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: etiquette renders do’s and don’ts', hubHtml.indexOf('Join on time') !== -1 && hubHtml.indexOf('Don’t interrupt') !== -1);
+  // (d) A conversation renders its full dialogue lines + transcript.
+  ctx.showLearningCategory('conversations');
+  ctx.showLearningConversation('business-meeting');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: conversation renders the full dialogue + transcript', hubHtml.indexOf('Transcript') !== -1 && hubHtml.indexOf('Priya') !== -1 && hubHtml.indexOf('kick off the new delivery-tracking project') !== -1 && hubHtml.indexOf('sign off within a day') !== -1 && hubHtml.indexOf('Listen') !== -1);
+  ctx.showLearningConversation('video-conference');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: video conference dialogue renders', hubHtml.indexOf('share your screen') !== -1 && hubHtml.indexOf('switch my camera off') !== -1);
+  ctx.showLearningConversation('review-meeting');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: review meeting dialogue renders', hubHtml.indexOf('daily updates') !== -1 && hubHtml.indexOf('clear next steps') !== -1);
+  // (e) Listen with no speechSynthesis does nothing harmful.
+  els['toast'].textContent = '';
+  ctx.speakLearningDialogue('business-meeting');
+  check('learning: Listen without speechSynthesis toasts plainly, never crashes', (els['toast'].textContent || '').indexOf('Audio is not available') !== -1);
+  // Script categories: levels in order, letters with transliteration + example.
+  ctx.showLearningCategory('telugu');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Telugu levels render in order', hubHtml.indexOf('Level 1') !== -1 && hubHtml.indexOf('Level 1') < hubHtml.indexOf('Level 2') && hubHtml.indexOf('Level 2') < hubHtml.indexOf('Level 3') && hubHtml.indexOf('Level 3') < hubHtml.indexOf('Level 4') && hubHtml.indexOf('Level 4') < hubHtml.indexOf('Level 5'));
+  ctx.showLearningLevel('telugu', 'telugu-vowels');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Telugu vowels render with transliteration + example word', hubHtml.indexOf('అ') !== -1 && hubHtml.indexOf('amma') !== -1 && hubHtml.indexOf('mother') !== -1 && hubHtml.indexOf('ఆవు') !== -1);
+  ctx.showLearningLevel('telugu', 'telugu-consonants');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Telugu consonants render', hubHtml.indexOf('కాకి') !== -1 && hubHtml.indexOf('crow') !== -1 && hubHtml.indexOf('తల్లి') !== -1);
+  ctx.showLearningLevel('telugu', 'telugu-gunintalu');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Telugu gunintalu render', hubHtml.indexOf('కా') !== -1 && hubHtml.indexOf('kāki') !== -1);
+  ctx.showLearningLevel('telugu', 'telugu-conjuncts');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Telugu conjuncts render', hubHtml.indexOf('క్క') !== -1 && hubHtml.indexOf('elder sister') !== -1);
+  ctx.showLearningLevel('telugu', 'telugu-reading');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Telugu reading practice renders whole words', hubHtml.indexOf('పుస్తకం') !== -1 && hubHtml.indexOf('pustakaṁ') !== -1 && hubHtml.indexOf('Book.') !== -1);
+  ctx.showLearningCategory('hindi');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Hindi levels render in order', hubHtml.indexOf('Level 1') !== -1 && hubHtml.indexOf('Level 1') < hubHtml.indexOf('Level 2') && hubHtml.indexOf('Level 2') < hubHtml.indexOf('Level 3') && hubHtml.indexOf('Level 3') < hubHtml.indexOf('Level 4') && hubHtml.indexOf('Level 4') < hubHtml.indexOf('Level 5'));
+  ctx.showLearningLevel('hindi', 'hindi-vowels');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Hindi vowels render with transliteration + example word', hubHtml.indexOf('अ') !== -1 && hubHtml.indexOf('anār') !== -1 && hubHtml.indexOf('pomegranate') !== -1 && hubHtml.indexOf('आम') !== -1);
+  ctx.showLearningLevel('hindi', 'hindi-consonants');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Hindi consonants render', hubHtml.indexOf('किताब') !== -1 && hubHtml.indexOf('book') !== -1 && hubHtml.indexOf('पानी') !== -1);
+  ctx.showLearningLevel('hindi', 'hindi-matras');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Hindi matras render', hubHtml.indexOf('का') !== -1 && hubHtml.indexOf('kākā') !== -1);
+  ctx.showLearningLevel('hindi', 'hindi-conjuncts');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Hindi conjuncts render', hubHtml.indexOf('क्ष') !== -1 && hubHtml.indexOf('forgiveness') !== -1);
+  ctx.showLearningLevel('hindi', 'hindi-reading');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: Hindi reading practice renders whole words', hubHtml.indexOf('माँ') !== -1 && hubHtml.indexOf('mā̃') !== -1 && hubHtml.indexOf('Mother.') !== -1);
+  // Back navigation: level → category → list → closed.
+  ctx.learningBack();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: back from a level returns to the level list', hubHtml.indexOf('Level 1') !== -1 && hubHtml.indexOf('माँ') === -1);
+  ctx.learningBack();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: back from a category returns to the hub list', hubHtml.indexOf('Advanced Phrases') !== -1 && hubHtml.indexOf('Level 1') === -1);
+  ctx.closeLearningHub();
+  check('learning: closing the hub hides it', els['learning-screen']._cls.has('hidden'));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

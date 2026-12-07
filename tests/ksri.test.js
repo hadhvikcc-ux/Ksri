@@ -8,6 +8,7 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const appJs = fs.readFileSync(path.join(root, 'www', 'app.js'), 'utf8');
+const learningJs = fs.readFileSync(path.join(root, 'www', 'learning-content.js'), 'utf8');
 const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'www', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'www', 'styles.css'), 'utf8');
@@ -1120,6 +1121,7 @@ function loadAppVm() {
   ctx.window.addEventListener = () => {};
   ctx.window.dispatchEvent = () => true;
   vm.createContext(ctx);
+  vm.runInContext(learningJs, ctx, { filename: 'learning-content.js' });
   vm.runInContext(appJs, ctx, { filename: 'app.js' });
   return ctx;
 }
@@ -3590,6 +3592,88 @@ test('Today home: renders online, events, pinned, unread from state, with empty 
   assert.match(real, /All caught up/);
 });
 
+test('Learning hub: local content module, Today entry, Settings row, wiring, guarded Listen', () => {
+  // Content module exists, loads before app.js, hub div + icon exist.
+  assert.ok(fs.existsSync(path.join(root, 'www', 'learning-content.js')), 'learning-content.js exists');
+  assert.ok(indexHtml.indexOf('learning-content.js') !== -1 && indexHtml.indexOf('learning-content.js') < indexHtml.indexOf('app.js'), 'index.html loads the content module before app.js');
+  assert.ok(indexHtml.includes('id="learning-screen"'), 'index.html has the learning screen');
+  assert.ok(indexHtml.includes('<symbol id="i-book"'), 'sprite has the book icon used by the hub');
+  assert.ok(css.includes('.learning-screen'), 'styles.css has the learning screen styles');
+  // Wiring: entry points exist and are exported for the harness.
+  for (const fn of ['openLearningHub', 'closeLearningHub', 'renderLearningHub', 'showLearningCategory', 'showLearningConversation', 'showLearningLevel', 'learningBack', 'speakLearningDialogue', 'stopLearningSpeech']) {
+    assert.ok(appJs.includes('function ' + fn), 'app.js defines ' + fn);
+    assert.ok(appJs.includes(fn + ': ' + fn) || appJs.includes(fn + ','), 'KSRI_HANDLERS exports ' + fn);
+  }
+  assert.ok(appJs.includes("onclick=\"openLearningHub()\""), 'Today home + Settings open the hub');
+  assert.ok(appJs.includes('English learning'), 'the hub is labelled English learning');
+  // Listen is guarded: no speechSynthesis must never crash.
+  assert.ok(appJs.includes('!window.speechSynthesis'), 'speakLearningDialogue guards speechSynthesis');
+  assert.ok(appJs.includes('Audio is not available on this device'), 'Listen falls back to a plain toast');
+  assert.ok(appJs.includes("u.lang = 'en-US'"), 'Listen reads dialogues in English');
+  // Swipe between tabs must not fire while the hub is open.
+  assert.ok(appJs.includes("learning-screen').classList.contains('hidden')"), 'swipe guard ignores the hub');
+  // Content: eight categories, promised counts, no incomplete entries.
+  const ctx = loadAppVm();
+  const content = ctx.KSRI_LEARNING_CONTENT;
+  assert.ok(content && Array.isArray(content.categories), 'content module exposes categories');
+  assert.equal(content.categories.map((c) => c.id).join(','), 'phrases,idioms,words,expressions,conversations,etiquette,telugu,hindi');
+  const byId = {};
+  for (const c of content.categories) byId[c.id] = c;
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    assert.equal(byId[id].kind, 'entries');
+    assert.equal(byId[id].entries.length, 12, id + ' has 12 entries');
+    for (const e of byId[id].entries) {
+      assert.ok(e.title && e.meaning && e.example, id + ' entries carry title + meaning + example: ' + JSON.stringify(e));
+    }
+  }
+  assert.equal(byId.conversations.conversations.length, 3, 'three dialogues');
+  for (const cv of byId.conversations.conversations) {
+    assert.ok(cv.lines.length >= 10 && cv.lines.length <= 14, cv.id + ' has 10-14 exchanges');
+    for (const l of cv.lines) assert.ok(l.who && l.text, cv.id + ' lines carry speaker + text');
+  }
+  assert.equal(byId.etiquette.dos.length, 8, 'eight do’s');
+  assert.equal(byId.etiquette.donts.length, 6, 'six don’ts');
+  const tel = byId.telugu;
+  assert.equal(tel.levels.map((l) => l.id).join(','), 'telugu-vowels,telugu-consonants,telugu-gunintalu,telugu-conjuncts,telugu-reading');
+  assert.equal(tel.levels.map((l) => l.entries.length).join(','), '16,36,15,14,12');
+  const hin = byId.hindi;
+  assert.equal(hin.levels.map((l) => l.id).join(','), 'hindi-vowels,hindi-consonants,hindi-matras,hindi-conjuncts,hindi-reading');
+  assert.equal(hin.levels.map((l) => l.entries.length).join(','), '13,36,12,12,10');
+  for (const cat of [tel, hin]) for (const lv of cat.levels) for (const e of lv.entries) {
+    assert.ok(e.letter && e.name && e.roman && e.hint && e.example, cat.id + ' letter entries carry letter + name + roman + hint + example: ' + JSON.stringify(e));
+  }
+  // The hub renders from that content in the VM.
+  ctx.state.chats = [];
+  ctx.renderToday(0);
+  const today = ctx.document.getElementById('today-section').innerHTML;
+  assert.match(today, /English learning/);
+  assert.match(today, /openLearningHub\(\)/);
+  ctx.openLearningHub();
+  let hub = ctx.document.getElementById('learning-screen').innerHTML;
+  for (const t of ['Advanced Phrases', 'Idioms', 'Advanced Words', 'Advanced Expressions', 'Conversations', 'Meeting Etiquette', 'Telugu Letters', 'Hindi Letters']) {
+    assert.ok(hub.indexOf(t) !== -1, 'hub lists ' + t);
+  }
+  ctx.showLearningCategory('phrases');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('To cut a long story short') !== -1 && hub.indexOf('To summarise briefly') !== -1);
+  ctx.showLearningCategory('conversations');
+  ctx.showLearningConversation('business-meeting');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Transcript') !== -1 && hub.indexOf('Priya') !== -1 && hub.indexOf('Listen') !== -1);
+  // Listen with no speechSynthesis: plain toast, no throw.
+  ctx.speakLearningDialogue('business-meeting');
+  assert.match(ctx.document.getElementById('toast').textContent || '', /Audio is not available/);
+  ctx.showLearningCategory('telugu');
+  ctx.showLearningLevel('telugu', 'telugu-vowels');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('అ') !== -1 && hub.indexOf('amma') !== -1);
+  ctx.learningBack();
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Level 1') !== -1 && hub.indexOf('అ') === -1, 'back returns to the level list');
+  ctx.closeLearningHub();
+  assert.ok(ctx.document.getElementById('learning-screen').classList.contains('hidden'), 'hub closes');
+});
+
 test('profile photo: edit-profile modal has the picker, save writes the photo + visibility live', () => {
   // Modal contains the photo row, the file input and the actions.
   assert.match(appJs, /<label>Profile photo<\/label>/);
@@ -4290,7 +4374,7 @@ test('video editor: script tag, menu row, handler export, plugin dep', () => {
   // The editor module loads before app.js (app.js calls
   // window.KsriVideoEditor at runtime).
   assert.ok(fs.existsSync(path.join(root, 'www', 'video-editor.js')), 'www/video-editor.js should exist');
-  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="app\.js"><\/script>/);
+  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="app\.js"><\/script>/);
   // Chat ⋮ menu offers the entry point, with the existing video icon.
   assert.match(appJs, /Create video from photos/);
   assert.match(appJs, /closeModal\(\);openVideoEditor\(\\'/);
