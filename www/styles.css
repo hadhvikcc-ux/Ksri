@@ -364,6 +364,8 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .learn-line:last-child{border-bottom:none}
 .learn-line b{color:var(--green)}
 .learn-line div{line-height:1.5; margin-top:2px}
+.learn-progress{height:6px; background:var(--border); border-radius:3px; overflow:hidden; margin:8px 0 2px}
+.learn-progress-fill{height:100%; background:var(--green); border-radius:3px}
 .today-tap .ic{width:15px; height:15px; margin-right:4px}
 /* File-upload progress bar (same 4px bar language as the status
    viewer) + the inline audio player inside a file card. */

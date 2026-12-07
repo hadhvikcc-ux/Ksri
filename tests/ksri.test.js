@@ -9,6 +9,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const appJs = fs.readFileSync(path.join(root, 'www', 'app.js'), 'utf8');
 const learningJs = fs.readFileSync(path.join(root, 'www', 'learning-content.js'), 'utf8');
+const courseJs = fs.readFileSync(path.join(root, 'www', 'learning-course.js'), 'utf8');
 const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'www', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'www', 'styles.css'), 'utf8');
@@ -1122,6 +1123,7 @@ function loadAppVm() {
   ctx.window.dispatchEvent = () => true;
   vm.createContext(ctx);
   vm.runInContext(learningJs, ctx, { filename: 'learning-content.js' });
+  vm.runInContext(courseJs, ctx, { filename: 'learning-course.js' });
   vm.runInContext(appJs, ctx, { filename: 'app.js' });
   return ctx;
 }
@@ -3621,18 +3623,19 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   for (const c of content.categories) byId[c.id] = c;
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
     assert.equal(byId[id].kind, 'entries');
-    assert.equal(byId[id].entries.length, 12, id + ' has 12 entries');
+    assert.equal(byId[id].entries.length, 30, id + ' has 30 entries');
+    assert.equal(new Set(byId[id].entries.map((e) => e.title)).size, 30, id + ' has no duplicate titles');
     for (const e of byId[id].entries) {
       assert.ok(e.title && e.meaning && e.example, id + ' entries carry title + meaning + example: ' + JSON.stringify(e));
     }
   }
-  assert.equal(byId.conversations.conversations.length, 3, 'three dialogues');
+  assert.equal(byId.conversations.conversations.length, 8, 'eight dialogues');
   for (const cv of byId.conversations.conversations) {
     assert.ok(cv.lines.length >= 10 && cv.lines.length <= 14, cv.id + ' has 10-14 exchanges');
     for (const l of cv.lines) assert.ok(l.who && l.text, cv.id + ' lines carry speaker + text');
   }
-  assert.equal(byId.etiquette.dos.length, 8, 'eight do’s');
-  assert.equal(byId.etiquette.donts.length, 6, 'six don’ts');
+  assert.equal(byId.etiquette.dos.length, 12, 'twelve do’s');
+  assert.equal(byId.etiquette.donts.length, 10, 'ten don’ts');
   const tel = byId.telugu;
   assert.equal(tel.levels.map((l) => l.id).join(','), 'telugu-vowels,telugu-consonants,telugu-gunintalu,telugu-conjuncts,telugu-reading');
   assert.equal(tel.levels.map((l) => l.entries.length).join(','), '16,36,15,14,12');
@@ -3670,6 +3673,50 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   ctx.learningBack();
   hub = ctx.document.getElementById('learning-screen').innerHTML;
   assert.ok(hub.indexOf('Level 1') !== -1 && hub.indexOf('అ') === -1, 'back returns to the level list');
+  // Structured course: module loads before app.js, four stages in
+  // order, five lessons each, progress in its own localStorage key.
+  assert.ok(fs.existsSync(path.join(root, 'www', 'learning-course.js')), 'learning-course.js exists');
+  assert.ok(indexHtml.indexOf('learning-course.js') !== -1 && indexHtml.indexOf('learning-course.js') < indexHtml.indexOf('app.js'), 'index.html loads the course module before app.js');
+  assert.ok(css.includes('.learn-progress'), 'styles.css has the course progress bar styles');
+  for (const fn of ['showLearningStage', 'showLearningLesson', 'toggleLearningLessonDone', 'continueLearning', 'learningProgressCount', 'learningNextLesson']) {
+    assert.ok(appJs.includes('function ' + fn), 'app.js defines ' + fn);
+    assert.ok(appJs.includes(fn + ': ' + fn) || appJs.includes(fn + ','), 'KSRI_HANDLERS exports ' + fn);
+  }
+  assert.ok(appJs.includes("localStorage.getItem('ksri_learning_progress')"), 'progress reads its own localStorage key');
+  assert.ok(appJs.includes("localStorage.setItem('ksri_learning_progress'"), 'progress writes its own localStorage key');
+  const course = ctx.KSRI_LEARNING_COURSE;
+  assert.ok(course && Array.isArray(course.stages), 'course module exposes stages');
+  assert.equal(course.stages.map((s) => s.id).join(','), 'elementary,intermediate,advanced,mastery');
+  const lessonIds = [];
+  for (const st of course.stages) {
+    assert.equal(st.lessons.length, 5, st.id + ' has 5 lessons');
+    for (const l of st.lessons) {
+      assert.ok(l.id && l.title && l.intro && l.takeaway, st.id + ' lesson carries id + title + intro + takeaway: ' + l.id);
+      assert.equal(l.items.length, 6, l.id + ' has 6 items');
+      for (const it of l.items) assert.ok(it.term && it.meaning && it.example, l.id + ' items carry term + meaning + example');
+      assert.ok(l.dialogue && l.dialogue.lines.length >= 6 && l.dialogue.lines.length <= 8, l.id + ' dialogue has 6-8 lines');
+      for (const ln of l.dialogue.lines) assert.ok(ln.who && ln.text, l.id + ' dialogue lines carry speaker + text');
+      lessonIds.push(l.id);
+    }
+  }
+  assert.equal(lessonIds.length, 20, '20 lessons in total');
+  assert.equal(new Set(lessonIds).size, 20, 'lesson ids are unique');
+  // The hub renders the course section with 0 of 20 complete.
+  ctx.openLearningHub();
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('0 of 20 lessons complete') !== -1, 'hub shows the course section at 0 of 20');
+  for (const t of ['Stage 1 — Elementary', 'Stage 2 — Intermediate', 'Stage 3 — Advanced', 'Stage 4 — Mastery']) {
+    assert.ok(hub.indexOf(t) !== -1, 'hub lists ' + t);
+  }
+  ctx.showLearningStage('elementary');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Greetings') !== -1 && hub.indexOf('Asking for Help') !== -1, 'stage lists its lessons');
+  ctx.showLearningLesson('elementary', 'greetings-introductions');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Good morning, everyone.') !== -1 && hub.indexOf('Nice to meet you, Anita') !== -1 && hub.indexOf('Greet first, say your name and team') !== -1 && hub.indexOf('Mark complete') !== -1, 'lesson renders items + dialogue + takeaway + Mark complete');
+  ctx.learningBack();
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Greetings') !== -1 && hub.indexOf('Good morning, everyone.') === -1, 'back from a lesson returns to the stage');
   ctx.closeLearningHub();
   assert.ok(ctx.document.getElementById('learning-screen').classList.contains('hidden'), 'hub closes');
 });
@@ -4374,7 +4421,7 @@ test('video editor: script tag, menu row, handler export, plugin dep', () => {
   // The editor module loads before app.js (app.js calls
   // window.KsriVideoEditor at runtime).
   assert.ok(fs.existsSync(path.join(root, 'www', 'video-editor.js')), 'www/video-editor.js should exist');
-  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="app\.js"><\/script>/);
+  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="app\.js"><\/script>/);
   // Chat ⋮ menu offers the entry point, with the existing video icon.
   assert.match(appJs, /Create video from photos/);
   assert.match(appJs, /closeModal\(\);openVideoEditor\(\\'/);

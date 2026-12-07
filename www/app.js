@@ -3703,12 +3703,87 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
    aloud with speechSynthesis when the device has it), meeting
    etiquette, and Telugu / Hindi letters in levels from
    elementary to advanced. Letters are text only — no per-letter
-   audio. */
-var learningView = { cat: null, convo: null, level: null };
+   audio. On top of the categories sits the structured course
+   (www/learning-course.js, window.KSRI_LEARNING_COURSE): four
+   stages, five lessons each, with mark-complete progress saved
+   in localStorage under ksri_learning_progress — a small map of
+   completed lesson ids, separate from the ksri_v1 app state. */
+var learningView = { cat: null, convo: null, level: null, stage: null, lesson: null };
 var learningSpeaking = false;
 function learningContent() {
   var c = (typeof window !== 'undefined' && window.KSRI_LEARNING_CONTENT) || null;
   return (c && Array.isArray(c.categories)) ? c : { categories: [] };
+}
+function learningCourse() {
+  var c = (typeof window !== 'undefined' && window.KSRI_LEARNING_COURSE) || null;
+  return (c && Array.isArray(c.stages)) ? c : { stages: [] };
+}
+function learningStage(id) {
+  var stages = learningCourse().stages;
+  for (var i = 0; i < stages.length; i++) if (stages[i].id === id) return stages[i];
+  return null;
+}
+function learningLesson(stageId, lessonId) {
+  var st = learningStage(stageId); if (!st) return null;
+  var lessons = st.lessons || [];
+  for (var i = 0; i < lessons.length; i++) if (lessons[i].id === lessonId) return lessons[i];
+  return null;
+}
+function learningProgress() {
+  try {
+    var raw = (typeof localStorage !== 'undefined') ? localStorage.getItem('ksri_learning_progress') : null;
+    var p = raw ? JSON.parse(raw) : null;
+    return (p && typeof p === 'object') ? p : {};
+  } catch (e) { return {}; }
+}
+function learningSaveProgress(p) {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem('ksri_learning_progress', JSON.stringify(p)); } catch (e) { /* ignore */ }
+}
+function learningTotalLessons() {
+  var n = 0;
+  learningCourse().stages.forEach(function (st) { n += (st.lessons || []).length; });
+  return n;
+}
+function learningProgressCount() {
+  var p = learningProgress(); var n = 0;
+  learningCourse().stages.forEach(function (st) {
+    (st.lessons || []).forEach(function (l) { if (p[l.id]) n++; });
+  });
+  return n;
+}
+function learningNextLesson() {
+  var p = learningProgress();
+  var stages = learningCourse().stages;
+  for (var i = 0; i < stages.length; i++) {
+    var lessons = stages[i].lessons || [];
+    for (var j = 0; j < lessons.length; j++) {
+      if (!p[lessons[j].id]) return { stage: stages[i], lesson: lessons[j] };
+    }
+  }
+  return null;
+}
+function toggleLearningLessonDone(stageId, lessonId) {
+  if (!learningLesson(stageId, lessonId)) return;
+  var p = learningProgress();
+  if (p[lessonId]) delete p[lessonId]; else p[lessonId] = true;
+  learningSaveProgress(p);
+  renderLearningHub();
+}
+function continueLearning() {
+  var next = learningNextLesson();
+  if (!next) { toast('Course complete — well done!'); return; }
+  learningView = { cat: null, convo: null, level: null, stage: next.stage.id, lesson: next.lesson.id };
+  renderLearningHub();
+}
+function showLearningStage(id) {
+  if (!learningStage(id)) return;
+  learningView = { cat: null, convo: null, level: null, stage: id, lesson: null };
+  renderLearningHub();
+}
+function showLearningLesson(stageId, lessonId) {
+  if (!learningLesson(stageId, lessonId)) return;
+  learningView = { cat: null, convo: null, level: null, stage: stageId, lesson: lessonId };
+  renderLearningHub();
 }
 function learningCategory(id) {
   var cats = learningContent().categories;
@@ -3716,7 +3791,7 @@ function learningCategory(id) {
   return null;
 }
 function openLearningHub() {
-  learningView = { cat: null, convo: null, level: null };
+  learningView = { cat: null, convo: null, level: null, stage: null, lesson: null };
   var el = $('learning-screen'); if (!el) return;
   el.classList.remove('hidden');
   renderLearningHub();
@@ -3725,9 +3800,11 @@ function closeLearningHub() {
   stopLearningSpeech();
   var el = $('learning-screen'); if (!el) return;
   el.classList.add('hidden'); el.innerHTML = '';
-  learningView = { cat: null, convo: null, level: null };
+  learningView = { cat: null, convo: null, level: null, stage: null, lesson: null };
 }
 function learningBack() {
+  if (learningView.lesson) { learningView.lesson = null; renderLearningHub(); return; }
+  if (learningView.stage) { learningView.stage = null; renderLearningHub(); return; }
   if (learningView.convo) { learningView.convo = null; renderLearningHub(); return; }
   if (learningView.level) { learningView.level = null; renderLearningHub(); return; }
   if (learningView.cat) { learningView.cat = null; renderLearningHub(); return; }
@@ -3735,7 +3812,7 @@ function learningBack() {
 }
 function showLearningCategory(id) {
   if (!learningCategory(id)) return;
-  learningView = { cat: id, convo: null, level: null };
+  learningView = { cat: id, convo: null, level: null, stage: null, lesson: null };
   renderLearningHub();
 }
 function showLearningConversation(id) { learningView.convo = id; renderLearningHub(); }
@@ -3791,10 +3868,62 @@ function renderLearningHub() {
       '<div class="sub">' + esc(sub) + '</div></div><span>›</span></div>';
   };
   var cat = learningView.cat ? learningCategory(learningView.cat) : null;
+  var stage = learningView.stage ? learningStage(learningView.stage) : null;
+  if (learningView.lesson && stage) {
+    var lesson = learningLesson(learningView.stage, learningView.lesson);
+    if (!lesson) { learningView.lesson = null; renderLearningHub(); return; }
+    var done = !!learningProgress()[lesson.id];
+    var doneBtn = '<button class="btn-outline" style="margin:0" onclick="toggleLearningLessonDone(\'' + stage.id + '\',\'' + lesson.id + '\')">' + (done ? '✓ Completed — tap to undo' : 'Mark complete') + '</button>';
+    var dlg = lesson.dialogue || { lines: [] };
+    el.innerHTML = head(lesson.title, stage.title + ' · ' + (lesson.intro || ''), doneBtn) +
+      '<div class="learn-body">' +
+      '<div class="micro-label">Key phrases</div>' +
+      (lesson.items || []).map(function (e) {
+        return '<div class="learn-entry"><div class="t">' + esc(e.term) + '</div>' +
+          '<div class="m">' + esc(e.meaning) + '</div>' +
+          '<div class="x">“' + esc(e.example) + '”</div></div>';
+      }).join('') +
+      '<div class="micro-label">Practice dialogue — ' + esc(dlg.title || 'Practice') + '</div>' +
+      (dlg.scene ? '<div class="muted small" style="margin-bottom:6px">' + esc(dlg.scene) + '</div>' : '') +
+      (dlg.lines || []).map(function (l) {
+        return '<div class="learn-line"><b>' + esc(l.who) + '</b><div>' + esc(l.text) + '</div></div>';
+      }).join('') +
+      '<div class="micro-label">Takeaway</div>' +
+      '<div class="learn-entry"><div class="t">' + esc(lesson.takeaway) + '</div></div>' +
+      '</div>';
+    return;
+  }
+  if (stage) {
+    var prog = learningProgress();
+    var stageDone = (stage.lessons || []).filter(function (l) { return prog[l.id]; }).length;
+    el.innerHTML = head(stage.title, (stage.subtitle || '') + ' · ' + stageDone + ' of ' + (stage.lessons || []).length + ' complete') +
+      '<div class="learn-body">' + (stage.lessons || []).map(function (l) {
+        return row('book', (prog[l.id] ? '✓ ' : '') + l.title, (l.intro || ''), 'showLearningLesson(\'' + stage.id + '\',\'' + l.id + '\')');
+      }).join('') + '</div>';
+    return;
+  }
   if (!cat) {
     var cats = learningContent().categories;
+    var total = learningTotalLessons();
+    var doneCount = learningProgressCount();
+    var next = learningNextLesson();
+    var pct = total ? Math.round(doneCount / total * 100) : 0;
+    var progNow = learningProgress();
+    var courseHtml = '<div class="micro-label">Your course</div>' +
+      '<div class="learn-entry"><div class="t">Advanced English — end to end</div>' +
+      '<div class="m">' + doneCount + ' of ' + total + ' lessons complete</div>' +
+      '<div class="learn-progress"><div class="learn-progress-fill" style="width:' + pct + '%"></div></div>' +
+      (next
+        ? '<button class="btn-outline" style="margin:10px 0 0" onclick="continueLearning()">Continue: ' + esc(next.lesson.title) + '</button>'
+        : '<div class="m" style="margin-top:8px">✓ Course complete — well done!</div>') +
+      '</div>' +
+      learningCourse().stages.map(function (st) {
+        var sd = (st.lessons || []).filter(function (l) { return progNow[l.id]; }).length;
+        return row('book', st.title, (st.subtitle || '') + ' · ' + sd + ' of ' + (st.lessons || []).length + ' complete', 'showLearningStage(\'' + st.id + '\')');
+      }).join('') +
+      '<div class="micro-label">Browse by topic</div>';
     el.innerHTML = head('English Learning', 'Phrases, idioms, words, conversations & meeting skills') +
-      '<div class="learn-body">' + cats.map(function (c) {
+      '<div class="learn-body">' + courseHtml + cats.map(function (c) {
         var count = c.kind === 'entries' ? (c.entries || []).length + ' items'
           : c.kind === 'conversations' ? (c.conversations || []).length + ' dialogues'
           : c.kind === 'etiquette' ? 'Do’s & don’ts'
@@ -9597,6 +9726,12 @@ try {
     showLearningCategory: showLearningCategory,
     showLearningConversation: showLearningConversation,
     showLearningLevel: showLearningLevel,
+    showLearningStage: showLearningStage,
+    showLearningLesson: showLearningLesson,
+    toggleLearningLessonDone: toggleLearningLessonDone,
+    continueLearning: continueLearning,
+    learningProgressCount: learningProgressCount,
+    learningNextLesson: learningNextLesson,
     learningBack: learningBack,
     speakLearningDialogue: speakLearningDialogue,
     stopLearningSpeech: stopLearningSpeech,

@@ -204,6 +204,7 @@ ctx.KsriFirebase = {
 };
 
 run('www/learning-content.js');
+run('www/learning-course.js');
 run('www/app.js');
 
 // Boot waits up to 6s for Auth to restore a session in production;
@@ -3317,6 +3318,97 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('learning: back from a category returns to the hub list', hubHtml.indexOf('Advanced Phrases') !== -1 && hubHtml.indexOf('Level 1') === -1);
   ctx.closeLearningHub();
   check('learning: closing the hub hides it', els['learning-screen']._cls.has('hidden'));
+
+  // ---- Structured course path + bigger lists ----
+  // (a) Hub shows the course section with 4 stages in order, progress bar at 0 of 20.
+  ctx.openLearningHub();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: hub shows Your course with 4 stages in order', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('Stage 1') !== -1 && hubHtml.indexOf('Stage 1') < hubHtml.indexOf('Stage 2') && hubHtml.indexOf('Stage 2') < hubHtml.indexOf('Stage 3') && hubHtml.indexOf('Stage 3') < hubHtml.indexOf('Stage 4') && ['Elementary', 'Intermediate', 'Advanced', 'Mastery'].every((t) => hubHtml.indexOf(t) !== -1));
+  check('course: progress bar starts at 0 of 20 with a Continue entry', hubHtml.indexOf('0 of 20 lessons complete') !== -1 && hubHtml.indexOf('Continue:') !== -1 && hubHtml.indexOf('Greetings') !== -1);
+  // (b) Each stage lists its 5 lessons in order.
+  ctx.showLearningStage('elementary');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Elementary stage lists its 5 lessons in order', ['Greetings', 'Everyday Phrases', 'Basic Meeting Language', 'Time', 'Asking for Help'].every((t) => hubHtml.indexOf(t) !== -1) && hubHtml.indexOf('Greetings') < hubHtml.indexOf('Everyday') && hubHtml.indexOf('Everyday') < hubHtml.indexOf('Basic Meeting') && hubHtml.indexOf('Basic Meeting') < hubHtml.indexOf('Time') && hubHtml.indexOf('Time') < hubHtml.indexOf('Asking for Help'));
+  ctx.showLearningStage('intermediate');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Intermediate stage lists its 5 lessons', ['Writing Emails', 'Phone Calls', 'Small Talk', 'Giving Opinions', 'Agreeing'].every((t) => hubHtml.indexOf(t) !== -1));
+  ctx.showLearningStage('advanced');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Advanced stage lists its 5 lessons', ['Leading a Meeting', 'Presenting with Confidence', 'Negotiating', 'Difficult Conversations', 'Idioms in Context'].every((t) => hubHtml.indexOf(t) !== -1));
+  ctx.showLearningStage('mastery');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Mastery stage lists its 5 lessons', ['Performance Reviews', 'Handling Conflict', 'Cross-Cultural Etiquette', 'Pitching Ideas', 'Executive Summaries'].every((t) => hubHtml.indexOf(t) !== -1));
+  // (c) A lesson renders its items, dialogue lines and takeaway.
+  ctx.showLearningLesson('elementary', 'greetings-introductions');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: lesson renders items with term + meaning + example', hubHtml.indexOf('Good morning, everyone.') !== -1 && hubHtml.indexOf('A polite way to open a meeting') !== -1 && hubHtml.indexOf('thank you for joining') !== -1);
+  check('course: lesson renders its dialogue lines + takeaway', hubHtml.indexOf('Nice to meet you, Anita') !== -1 && hubHtml.indexOf('Welcome aboard, Vikram') !== -1 && hubHtml.indexOf('Greet first, say your name and team') !== -1);
+  check('course: lesson shows a Mark complete button', hubHtml.indexOf('Mark complete') !== -1);
+  // (d) Marking a lesson complete updates the progress bar and persists.
+  ctx.toggleLearningLessonDone('elementary', 'greetings-introductions');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: marking a lesson complete shows it completed', hubHtml.indexOf('Completed') !== -1);
+  ctx.openLearningHub();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: progress bar shows 1 of 20 and the stage shows 1 of 5', hubHtml.indexOf('1 of 20 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1);
+  check('course: progress persists in localStorage under ksri_learning_progress', (store['ksri_learning_progress'] || '').indexOf('greetings-introductions') !== -1);
+  // (e) Continue jumps to the next uncompleted lesson.
+  ctx.continueLearning();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Continue jumps to the next uncompleted lesson', hubHtml.indexOf('Everyday Phrases') !== -1 && hubHtml.indexOf('The small phrases that keep work conversations smooth') !== -1);
+  // (f) The four bigger lists render their new counts with meaning + example, no duplicate titles.
+  const bigger = ['phrases', 'idioms', 'words', 'expressions'].map((id) => ctx.KSRI_LEARNING_CONTENT.categories.find((c) => c.id === id));
+  check('course: four lists are 30 each with no duplicate titles', bigger.every((c) => c.entries.length === 30 && new Set(c.entries.map((e) => e.title)).size === 30));
+  ctx.showLearningCategory('phrases');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: phrases grew to 30 with meaning + example', (hubHtml.match(/class="learn-entry"/g) || []).length === 30 && hubHtml.indexOf('To play it by ear') !== -1 && hubHtml.indexOf('decide as you go along') !== -1 && hubHtml.indexOf('To see eye to eye') !== -1 && hubHtml.indexOf('agree with someone') !== -1);
+  ctx.showLearningCategory('idioms');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: idioms grew to 30', (hubHtml.match(/class="learn-entry"/g) || []).length === 30 && hubHtml.indexOf('A piece of cake') !== -1 && hubHtml.indexOf('Very easy') !== -1 && hubHtml.indexOf('Miss the boat') !== -1);
+  ctx.showLearningCategory('words');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: words grew to 30', (hubHtml.match(/class="learn-entry"/g) || []).length === 30 && hubHtml.indexOf('Diligent') !== -1 && hubHtml.indexOf('Hard-working and careful') !== -1 && hubHtml.indexOf('Proactive') !== -1);
+  ctx.showLearningCategory('expressions');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: expressions grew to 30', (hubHtml.match(/class="learn-entry"/g) || []).length === 30 && hubHtml.indexOf('Could you walk me through it?') !== -1 && hubHtml.indexOf('explain it step by step') !== -1);
+  // (g) The five new conversations render full lines + transcript + Listen.
+  ctx.showLearningCategory('conversations');
+  ctx.showLearningConversation('job-interview');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: job interview dialogue renders full lines + transcript + Listen', hubHtml.indexOf('Transcript') !== -1 && hubHtml.indexOf('Tell me about yourself') !== -1 && hubHtml.indexOf('what does success look like') !== -1 && hubHtml.indexOf('Listen') !== -1);
+  ctx.showLearningConversation('salary-negotiation');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: salary negotiation dialogue renders', hubHtml.indexOf('discuss my compensation') !== -1 && hubHtml.indexOf('meet in the middle') !== -1);
+  ctx.showLearningConversation('presentation-qa');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: presentation Q&A dialogue renders', hubHtml.indexOf('one-off licence fee') !== -1 && hubHtml.indexOf('Happy to take questions') !== -1);
+  ctx.showLearningConversation('client-call');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: client call dialogue renders', hubHtml.indexOf('dashboard has been down') !== -1 && hubHtml.indexOf('keep you updated every hour') !== -1);
+  ctx.showLearningConversation('networking');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: networking dialogue renders', hubHtml.indexOf('What brings you here today') !== -1 && hubHtml.indexOf('best coffee stand') !== -1);
+  els['toast'].textContent = '';
+  ctx.speakLearningDialogue('job-interview');
+  check('course: Listen on a new dialogue toasts plainly without speechSynthesis', (els['toast'].textContent || '').indexOf('Audio is not available') !== -1);
+  // (h) Etiquette renders 12 do’s and 10 don’ts.
+  ctx.showLearningCategory('etiquette');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: etiquette renders 12 do’s and 10 don’ts', (hubHtml.match(/class="learn-entry"/g) || []).length === 22 && hubHtml.indexOf('Start and end the meeting on time') !== -1 && hubHtml.indexOf('Don’t multitask') !== -1);
+  // (i) The eight categories, Telugu/Hindi levels and Listen guard still behave as before.
+  ctx.openLearningHub();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: the eight categories still list after the course additions', ['Advanced Phrases', 'Idioms', 'Advanced Words', 'Advanced Expressions', 'Conversations', 'Meeting Etiquette', 'Telugu Letters', 'Hindi Letters'].every((t) => hubHtml.indexOf(t) !== -1));
+  ctx.showLearningCategory('telugu');
+  ctx.showLearningLevel('telugu', 'telugu-vowels');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Telugu levels still render after the course additions', hubHtml.indexOf('అ') !== -1 && hubHtml.indexOf('amma') !== -1);
+  ctx.learningBack();
+  ctx.learningBack();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: back from a level returns to the hub list', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('అ') === -1);
+  ctx.closeLearningHub();
+  check('course: closing the hub hides it', els['learning-screen']._cls.has('hidden'));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

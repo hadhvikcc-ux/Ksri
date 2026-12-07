@@ -20,7 +20,25 @@ window.KSRI_LEARNING_CONTENT = {
         { title: 'To take something into account', meaning: 'To consider something when deciding.', example: 'We need to take the holiday season into account when we plan the launch.' },
         { title: 'As a matter of fact', meaning: 'Actually; in truth.', example: 'As a matter of fact, we finished ahead of schedule.' },
         { title: 'To keep someone in the loop', meaning: 'To keep someone informed about what is happening.', example: 'I will keep you in the loop on the hiring decision.' },
-        { title: 'To get the ball rolling', meaning: 'To start something happening.', example: 'Let us get the ball rolling on the new campaign this week.' }
+        { title: 'To get the ball rolling', meaning: 'To start something happening.', example: 'Let us get the ball rolling on the new campaign this week.' },
+        { title: 'To play it by ear', meaning: 'To decide as you go along, without a fixed plan.', example: 'We don’t have the full agenda yet — let’s play it by ear on Friday.' },
+        { title: 'To be on top of things', meaning: 'To be in control; aware of everything.', example: 'She is on top of things — every deadline is tracked.' },
+        { title: 'To go the extra mile', meaning: 'To do more than is expected.', example: 'The support team went the extra mile and fixed it overnight.' },
+        { title: 'To be in the same boat', meaning: 'To be in the same difficult situation.', example: 'We’re all in the same boat — the budget cut hits every team.' },
+        { title: 'To hit the ground running', meaning: 'To start fast and effectively.', example: 'She hit the ground running in her first week.' },
+        { title: 'To keep an eye on something', meaning: 'To watch it carefully.', example: 'Keep an eye on the server load during the launch.' },
+        { title: 'To be under pressure', meaning: 'To be stressed by demands.', example: 'The team is under pressure to ship by Friday.' },
+        { title: 'To think on your feet', meaning: 'To react quickly and well.', example: 'In client calls you have to think on your feet.' },
+        { title: 'To be on the right track', meaning: 'To be going in the right direction.', example: 'The prototype is rough, but we are on the right track.' },
+        { title: 'To take the lead', meaning: 'To be the one in charge.', example: 'Ravi took the lead on the redesign and it shipped on time.' },
+        { title: 'To be in good hands', meaning: 'To be looked after by capable people.', example: 'Don’t worry — the project is in good hands with Meera.' },
+        { title: 'To get your head around something', meaning: 'To understand something difficult.', example: 'It took me a while to get my head around the new pricing.' },
+        { title: 'To be a step ahead', meaning: 'To be ahead of others, or ahead of problems.', example: 'We stay a step ahead by reviewing competitors every month.' },
+        { title: 'To make up your mind', meaning: 'To decide.', example: 'We need to make up our minds by Thursday.' },
+        { title: 'To be on the back burner', meaning: 'To be postponed; low priority for now.', example: 'The new office can stay on the back burner until Q3.' },
+        { title: 'To bring something to the table', meaning: 'To contribute something useful.', example: 'Every member brings something different to the table.' },
+        { title: 'To be on a roll', meaning: 'To be having a run of success.', example: 'Three wins in a row — the sales team is on a roll.' },
+        { title: 'To see eye to eye', meaning: 'To agree with someone.', example: 'We don’t always see eye to eye, but we respect each other.' }
       ]
     },
     {
@@ -38,7 +56,25 @@ window.KSRI_LEARNING_CONTENT = {
         { title: 'On the same wavelength', meaning: 'Thinking in the same way as someone else.', example: 'She and I are on the same wavelength about the project.' },
         { title: 'Pull someone’s leg', meaning: 'To tease or joke with someone.', example: 'I was only pulling your leg — the meeting is at three, not two.' },
         { title: 'The elephant in the room', meaning: 'An obvious problem that nobody mentions.', example: 'Let us address the elephant in the room: the budget is gone.' },
-        { title: 'Think outside the box', meaning: 'To think creatively, beyond the usual ideas.', example: 'We need to think outside the box to win this client.' }
+        { title: 'Think outside the box', meaning: 'To think creatively, beyond the usual ideas.', example: 'We need to think outside the box to win this client.' },
+        { title: 'A piece of cake', meaning: 'Very easy.', example: 'The onboarding was a piece of cake.' },
+        { title: 'Once in a blue moon', meaning: 'Very rarely.', example: 'We meet in person once in a blue moon.' },
+        { title: 'Burn the midnight oil', meaning: 'To work late into the night.', example: 'We burned the midnight oil to finish the proposal.' },
+        { title: 'The best of both worlds', meaning: 'The advantages of two different things.', example: 'Working from home twice a week is the best of both worlds.' },
+        { title: 'Cost an arm and a leg', meaning: 'To be very expensive.', example: 'The new office cost an arm and a leg.' },
+        { title: 'On cloud nine', meaning: 'Extremely happy.', example: 'She was on cloud nine after the promotion.' },
+        { title: 'Spill the beans', meaning: 'To reveal a secret.', example: 'Don’t spill the beans about the surprise party.' },
+        { title: 'Break the bank', meaning: 'To cost too much money.', example: 'The new laptops won’t break the bank.' },
+        { title: 'A drop in the ocean', meaning: 'A tiny amount compared with what is needed.', example: 'Five thousand is a drop in the ocean next to our target.' },
+        { title: 'In hot water', meaning: 'In trouble.', example: 'He was in hot water after missing the client deadline.' },
+        { title: 'Let the cat out of the bag', meaning: 'To reveal a secret by accident.', example: 'She let the cat out of the bag about the merger.' },
+        { title: 'No pain, no gain', meaning: 'You must work hard to succeed.', example: 'Learning a language takes effort — no pain, no gain.' },
+        { title: 'Sit on the fence', meaning: 'To avoid taking sides.', example: 'He sat on the fence while the team argued.' },
+        { title: 'The icing on the cake', meaning: 'An extra good thing on top of something already good.', example: 'The bonus was the icing on the cake after a great year.' },
+        { title: 'Turn a blind eye', meaning: 'To pretend not to notice something wrong.', example: 'The manager turned a blind eye to the late starts.' },
+        { title: 'Up in the air', meaning: 'Uncertain; not decided yet.', example: 'The launch date is still up in the air.' },
+        { title: 'By the skin of your teeth', meaning: 'Only just barely.', example: 'We finished by the skin of our teeth.' },
+        { title: 'Miss the boat', meaning: 'To miss an opportunity.', example: 'We missed the boat on that contract — they signed with a rival.' }
       ]
     },
     {
@@ -56,7 +92,25 @@ window.KSRI_LEARNING_CONTENT = {
         { title: 'Transparent (adjective)', meaning: 'Open and honest; nothing hidden.', example: 'Be transparent about the delay — clients respect honesty.' },
         { title: 'Versatile (adjective)', meaning: 'Able to do many different things well.', example: 'She is versatile — she codes, designs and writes.' },
         { title: 'Empathy (noun)', meaning: 'Understanding and sharing what others feel.', example: 'Good leaders listen with empathy, not just authority.' },
-        { title: 'Accountability (noun)', meaning: 'Taking responsibility for results.', example: 'Accountability means owning the result, good or bad.' }
+        { title: 'Accountability (noun)', meaning: 'Taking responsibility for results.', example: 'Accountability means owning the result, good or bad.' },
+        { title: 'Diligent (adjective)', meaning: 'Hard-working and careful.', example: 'A diligent analyst checks the numbers twice.' },
+        { title: 'Candid (adjective)', meaning: 'Honest and direct.', example: 'Let me be candid — the plan needs more work.' },
+        { title: 'Tedious (adjective)', meaning: 'Boring because it is long and repetitive.', example: 'Manual data entry is tedious; let’s automate it.' },
+        { title: 'Lucrative (adjective)', meaning: 'Producing a lot of money.', example: 'The new contract is our most lucrative deal yet.' },
+        { title: 'Scrutinise (verb)', meaning: 'To examine very carefully.', example: 'The finance team will scrutinise every expense.' },
+        { title: 'Plausible (adjective)', meaning: 'Believable; possibly true.', example: 'That is a plausible explanation, but we need proof.' },
+        { title: 'Impeccable (adjective)', meaning: 'Perfect; without a single fault.', example: 'Her timing was impeccable — she launched just as demand peaked.' },
+        { title: 'Reluctant (adjective)', meaning: 'Unwilling; not keen to do something.', example: 'He was reluctant to change the deadline.' },
+        { title: 'Forthcoming (adjective)', meaning: 'Willing to share information openly.', example: 'Please be forthcoming with the data so we can decide.' },
+        { title: 'Eloquent (adjective)', meaning: 'Fluent and persuasive in speaking.', example: 'Her eloquent pitch won over the investors.' },
+        { title: 'Dwindle (verb)', meaning: 'To gradually become smaller.', example: 'Our leads dwindled after the campaign ended.' },
+        { title: 'Bolster (verb)', meaning: 'To strengthen or support.', example: 'Good reviews bolster the team’s confidence.' },
+        { title: 'Succinct (adjective)', meaning: 'Brief and clear.', example: 'A succinct summary fits on one slide.' },
+        { title: 'Hurdle (noun)', meaning: 'An obstacle to overcome.', example: 'The final hurdle is getting legal approval.' },
+        { title: 'Momentum (noun)', meaning: 'The force that keeps something moving once it has started.', example: 'The launch has real momentum now — don’t slow it down.' },
+        { title: 'Prevalent (adjective)', meaning: 'Common; widespread.', example: 'Remote work is now prevalent in our industry.' },
+        { title: 'Mundane (adjective)', meaning: 'Dull and ordinary.', example: 'Automate the mundane tasks so the team can focus.' },
+        { title: 'Proactive (adjective)', meaning: 'Acting before problems appear.', example: 'Be proactive — flag the risk before it becomes a delay.' }
       ]
     },
     {
@@ -74,7 +128,25 @@ window.KSRI_LEARNING_CONTENT = {
         { title: 'From my perspective…', meaning: 'In my opinion; as I see it.', example: 'From my perspective, the risk is worth taking.' },
         { title: 'Let’s not jump to conclusions.', meaning: 'Let’s not decide too quickly without evidence.', example: 'One bad review is not a trend — let’s not jump to conclusions.' },
         { title: 'That’s easier said than done.', meaning: 'It sounds simple, but it is hard in practice.', example: 'Hire ten engineers in a month? That’s easier said than done.' },
-        { title: 'At first glance…', meaning: 'On a quick first look.', example: 'At first glance the report looks fine, but the details worry me.' }
+        { title: 'At first glance…', meaning: 'On a quick first look.', example: 'At first glance the report looks fine, but the details worry me.' },
+        { title: 'Let’s put our heads together.', meaning: 'Let’s think about this together.', example: 'Let’s put our heads together and fix the onboarding.' },
+        { title: 'Could you shed some light on this?', meaning: 'Could you explain this?', example: 'Could you shed some light on why the costs went up?' },
+        { title: 'Let’s play devil’s advocate for a moment.', meaning: 'Let’s argue the opposite side, to test the idea.', example: 'Let me play devil’s advocate — what if the client says no?' },
+        { title: 'That makes perfect sense.', meaning: 'I completely understand, and I agree.', example: 'We should test before launch. — That makes perfect sense.' },
+        { title: 'I see where you’re coming from.', meaning: 'I understand your point of view.', example: 'I see where you’re coming from, but the budget won’t stretch.' },
+        { title: 'Let’s call it a day.', meaning: 'Let’s stop working for now.', example: 'It’s past seven — let’s call it a day.' },
+        { title: 'Could you walk me through it?', meaning: 'Could you explain it step by step?', example: 'Could you walk me through the new dashboard?' },
+        { title: 'Let’s agree to disagree.', meaning: 'Let’s accept that we disagree and move on.', example: 'We won’t settle this today — let’s agree to disagree.' },
+        { title: 'That’s not my cup of tea.', meaning: 'That’s not something I enjoy.', example: 'Public speaking is not my cup of tea.' },
+        { title: 'I’m all ears.', meaning: 'I’m listening carefully.', example: 'Tell me about the plan — I’m all ears.' },
+        { title: 'Let’s cross that bridge when we come to it.', meaning: 'Deal with a problem when it actually happens.', example: 'If the client asks for more, we’ll cross that bridge then.' },
+        { title: 'To be fair…', meaning: 'Considering both sides honestly.', example: 'To be fair, the team did warn us about the delay.' },
+        { title: 'The bottom line is…', meaning: 'The most important point is.', example: 'The bottom line is we need two more weeks.' },
+        { title: 'Let’s not beat around the bush.', meaning: 'Let’s speak directly.', example: 'Let’s not beat around the bush — the budget is gone.' },
+        { title: 'I’m swamped at the moment.', meaning: 'I’m very busy right now.', example: 'Can we talk tomorrow? I’m swamped at the moment.' },
+        { title: 'That goes without saying.', meaning: 'It’s obvious; it doesn’t need saying.', example: 'Quality comes first — that goes without saying.' },
+        { title: 'Let’s keep it short and sweet.', meaning: 'Let’s make it brief.', example: 'The update is ready — let’s keep it short and sweet.' },
+        { title: 'I’m not sure I follow.', meaning: 'I don’t understand.', example: 'I’m not sure I follow — could you explain that step again?' }
       ]
     },
     {
@@ -135,6 +207,96 @@ window.KSRI_LEARNING_CONTENT = {
             { who: 'Anita', text: 'Yes — let’s book it for the second week. To sum up: keep the quality high, post daily updates, and start the dashboard next Monday.' },
             { who: 'Vikram', text: 'Got it. Thanks for the feedback, Anita — I appreciate the clear next steps.' }
           ]
+        },
+        {
+          id: 'job-interview', title: 'Job Interview — Software Engineer',
+          scene: 'Nisha interviews Arjun for a backend engineer role.',
+          lines: [
+            { who: 'Nisha', text: 'Good morning, Arjun. Thanks for coming in. Shall we begin?' },
+            { who: 'Arjun', text: 'Good morning, Nisha. Thank you for the opportunity — I’m looking forward to it.' },
+            { who: 'Nisha', text: 'Tell me about yourself — in two minutes, if you can.' },
+            { who: 'Arjun', text: 'I’m a backend engineer with four years of experience, mostly in fintech. My last project cut payment failures by forty percent.' },
+            { who: 'Nisha', text: 'Impressive. Why are you looking to move?' },
+            { who: 'Arjun', text: 'I want a bigger challenge — and your team works on the problems I care about.' },
+            { who: 'Nisha', text: 'What is your biggest strength?' },
+            { who: 'Arjun', text: 'I stay calm under pressure. During our last launch, I fixed a live bug in twenty minutes without downtime.' },
+            { who: 'Nisha', text: 'And a weakness?' },
+            { who: 'Arjun', text: 'I used to take on too much alone. Now I delegate early and check in daily.' },
+            { who: 'Nisha', text: 'Good answer. Do you have any questions for me?' },
+            { who: 'Arjun', text: 'Yes — what does success look like in this role in the first six months?' }
+          ]
+        },
+        {
+          id: 'salary-negotiation', title: 'Salary Negotiation — Asking for a Raise',
+          scene: 'Rohan asks his manager Anita for a pay rise.',
+          lines: [
+            { who: 'Rohan', text: 'Thank you for meeting me, Anita. I’d like to discuss my compensation.' },
+            { who: 'Anita', text: 'Of course, Rohan. I’m glad you raised it. What do you have in mind?' },
+            { who: 'Rohan', text: 'I’ve been here three years, and my role has grown — I now lead a team of four.' },
+            { who: 'Anita', text: 'That’s true, and your work has been excellent. What figure are you thinking of?' },
+            { who: 'Rohan', text: 'Based on the market and my scope, I’m looking for a twenty percent raise.' },
+            { who: 'Anita', text: 'That’s higher than the usual band. Help me understand the market data.' },
+            { who: 'Rohan', text: 'Two similar roles in the city pay that range, and I also turned down an offer last month.' },
+            { who: 'Anita', text: 'I appreciate your honesty. I can offer twelve percent now, and a review in six months.' },
+            { who: 'Rohan', text: 'Could we meet in the middle — fifteen percent, with the review in six months?' },
+            { who: 'Anita', text: 'Let me check with HR, but I think that’s fair. I’ll confirm by Friday.' },
+            { who: 'Rohan', text: 'Thank you. I really value working here — I just want the pay to match the role.' },
+            { who: 'Anita', text: 'Understood. And thank you for raising it directly — that’s the right way to do it.' }
+          ]
+        },
+        {
+          id: 'presentation-qa', title: 'Presentation Q&A — Handling Questions',
+          scene: 'Sara presents the plan and takes questions from the room.',
+          lines: [
+            { who: 'Sara', text: 'That covers the plan. Happy to take questions — yes, Tom?' },
+            { who: 'Tom', text: 'You said the budget is flat, but the chart shows a rise in March. Could you explain?' },
+            { who: 'Sara', text: 'Good catch — March included a one-off licence fee. Without it, the budget is flat.' },
+            { who: 'Lena', text: 'What happens if the vendor delays again?' },
+            { who: 'Sara', text: 'We have a backup vendor ready. If you can give me a week, I’ll confirm the dates.' },
+            { who: 'David', text: 'How confident are you in the timeline?' },
+            { who: 'Sara', text: 'Fairly confident — we built in two weeks of buffer.' },
+            { who: 'Tom', text: 'And the hiring — two engineers, or three?' },
+            { who: 'Sara', text: 'Two for now. If growth continues, we will revisit in Q3.' },
+            { who: 'Lena', text: 'One more — who owns the testing?' },
+            { who: 'Sara', text: 'Rahul owns testing, and I’ll review the plan with him on Monday.' },
+            { who: 'David', text: 'Thank you, Sara — that was clear. Let’s move on to the next item.' }
+          ]
+        },
+        {
+          id: 'client-call', title: 'Client Call — Handling a Complaint',
+          scene: 'Meera from support takes a call from an unhappy client.',
+          lines: [
+            { who: 'Meera', text: 'Good morning, this is Meera from support. How can I help you today?' },
+            { who: 'Mr Kapoor', text: 'Good morning. I’m afraid I’m not happy — our dashboard has been down since yesterday.' },
+            { who: 'Meera', text: 'I’m very sorry to hear that, Mr Kapoor. Let me check your account right away.' },
+            { who: 'Mr Kapoor', text: 'This is the second time this month. My team can’t work like this.' },
+            { who: 'Meera', text: 'I completely understand your frustration. I can see the issue — a failed update at 2 am.' },
+            { who: 'Mr Kapoor', text: 'When will it be fixed?' },
+            { who: 'Meera', text: 'Our engineers are on it now. I expect it back within two hours.' },
+            { who: 'Mr Kapoor', text: 'And what happens to the data from yesterday?' },
+            { who: 'Meera', text: 'Nothing is lost — it’s all backed up. I’ll send you a full report once it’s restored.' },
+            { who: 'Mr Kapoor', text: 'I appreciate that. But I need a call from your manager too.' },
+            { who: 'Meera', text: 'Of course — I’ll ask her to call you today. And I’ll keep you updated every hour.' },
+            { who: 'Mr Kapoor', text: 'Thank you, Meera. That helps. Please keep me posted.' }
+          ]
+        },
+        {
+          id: 'networking', title: 'Networking — Small Talk at a Conference',
+          scene: 'Kiran and Sofia meet before a keynote at a conference.',
+          lines: [
+            { who: 'Kiran', text: 'Hi, I’m Kiran — mind if I join you? The keynote was packed.' },
+            { who: 'Sofia', text: 'Please do! I’m Sofia. That keynote was brilliant, wasn’t it?' },
+            { who: 'Kiran', text: 'It was. What brings you here today — the AI track?' },
+            { who: 'Sofia', text: 'Yes — I work in healthtech, and we’re exploring AI triage.' },
+            { who: 'Kiran', text: 'That’s fascinating — tell me more. How does the triage work?' },
+            { who: 'Sofia', text: 'The model reads symptoms and flags urgent cases for doctors. What do you do?' },
+            { who: 'Kiran', text: 'I run engineering at a logistics startup. We’re drowning in data.' },
+            { who: 'Sofia', text: 'We should stay in touch — I might have some ideas for you.' },
+            { who: 'Kiran', text: 'I’d love that. Are you free for coffee after the next session?' },
+            { who: 'Sofia', text: 'Absolutely. How’s your week going otherwise — enjoying the conference?' },
+            { who: 'Kiran', text: 'Very much. It’s my first time here — have you been here before?' },
+            { who: 'Sofia', text: 'Third year in a row. Let me show you the best coffee stand — this way.' }
+          ]
         }
       ]
     },
@@ -149,7 +311,11 @@ window.KSRI_LEARNING_CONTENT = {
         'Take notes and share the action items afterwards.',
         'Look at the camera, not at yourself, during video calls.',
         'Keep your points short and on topic.',
-        'End with clear owners and deadlines for every action.'
+        'End with clear owners and deadlines for every action.',
+        'Start and end the meeting on time — respect everyone’s calendar.',
+        'Send a short summary and next steps within a day.',
+        'Ask quiet people for their view — don’t let the loudest voice win.',
+        'If you join late, catch up quietly instead of asking for a recap.'
       ],
       donts: [
         'Don’t interrupt — let people finish their thought.',
@@ -157,7 +323,11 @@ window.KSRI_LEARNING_CONTENT = {
         'Don’t arrive without reading the agenda.',
         'Don’t let one person do all the talking.',
         'Don’t schedule a meeting when an email would do.',
-        'Don’t keep the meeting running past its end time.'
+        'Don’t keep the meeting running past its end time.',
+        'Don’t multitask — typing during a call is visible to everyone.',
+        'Don’t share someone else’s update as your own.',
+        'Don’t bring a problem without a suggested solution.',
+        'Don’t use jargon the whole room may not know.'
       ]
     },
     {
