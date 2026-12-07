@@ -1115,11 +1115,19 @@ function messageHtml(chat, m, isNew) {
       : ic('image') + ' Photo unavailable' + linkifyHtml(esc(m.text || ''));
   }
   else if (m.type === 'video') {
-    var videoSrc = safeMediaSrc(m.dataUrl, 'video') || safeFileUrl(m.fileUrl);
+    /* A received direct-transfer video plays from the in-memory blob
+       for this session (p2pBlobUrl) — after a restart the blob is
+       gone and the durable Documents/Ksri copy is the file. */
+    var videoSrc = p2pBlobUrl(m) || safeMediaSrc(m.dataUrl, 'video') || safeFileUrl(m.fileUrl);
+    /* A video still arriving over a direct transfer shows a live
+       progress bar instead of the Save button: there is nothing to
+       save yet. */
+    var vProg = m.pendingUpload ? '<div class="upload-progress"><i style="width:' + (m.uploadPct || 0) + '%"></i></div><span class="tiny muted">' + (m.p2pGroupLabel || (m.p2pDirection === 'receiving' ? 'Receiving… ' : 'Uploading… ')) + (m.uploadPct || 0) + '%</span>' : '';
     body = videoSrc
-      ? '<video class="attached-video" controls preload="metadata" src="' + videoSrc + '"></video>' + linkifyHtml(esc(m.text || '')) +
-        '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">' + ic('download') + ' Save video</button>'
-      : ic('video') + ' Video unavailable' + linkifyHtml(esc(m.text || ''));
+      ? '<video class="attached-video" controls preload="metadata" src="' + videoSrc + '"></video>' + linkifyHtml(esc(m.text || '')) + vProg +
+        (m.pendingUpload ? '' : '<button class="btn-link" style="text-align:left;margin:2px 0 0" onclick="event.stopPropagation();saveSharedFile(\'' + m.id + '\')">' + ic('download') + ' Save video</button>') +
+        (m._autoSaved ? '<span class="tiny muted"> ✓ Saved to Ksri folder</span>' : '')
+      : (m.pendingUpload ? vProg + linkifyHtml(esc(m.text || '')) : ic('video') + ' Video unavailable' + linkifyHtml(esc(m.text || '')));
   }
   else if (m.type === 'file') {
     var icon = FILE_ICONS[m.fileKind] || ic('file');
@@ -3684,9 +3692,41 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
 function replyToStatus(id) {
   var s = state.statuses.find(function (x) { return x.id === id; }); if (!s) return;
   var text = $('status-reply-input').value.trim(); if (!text) return;
+  var body = '↪ Replied to status: ' + text;
+  /* REAL MODE: the reply must reach the owner's phone — send it to
+     their real DM through Firestore, like a normal message. The live
+     listener echoes it back, so nothing is pushed locally. The DM is
+     found by the status owner's uid (otherUid), never by display
+     name: names are not unique and the local chat list may not even
+     have a chat with that name. */
+  if (s.real && firebaseReady && window.KsriFirebase && window.KsriFirebase.sendChatMessage) {
+    var ownerUid = s.userId;
+    if (!ownerUid) { toastError('Could not send: that status has no owner.'); return; }
+    var chat = state.chats.find(function (c) { return c.real && !c.isGroup && c.otherUid === ownerUid; });
+    var sendTo = function (chatId) {
+      window.KsriFirebase.sendChatMessage(chatId, body, {}).then(function () {
+        closeStatusViewer(); openChat(chatId);
+      }).catch(function (e) {
+        toastError('Could not send: ' + plainError(e));
+      });
+    };
+    if (chat) { sendTo(chat.id); return; }
+    /* No DM yet — create/open it through the existing new-chat flow
+       (ensureDM + upsertRealChat, as startRealChatWith does), then
+       send. */
+    window.KsriFirebase.ensureDM(ownerUid).then(function (chatId) {
+      var doc = { _id: chatId, participants: [myUid(), ownerUid], type: 'dm', name: '', lastMessage: '', typing: {} };
+      var c = upsertRealChat(doc);
+      if (c && s.user) c.name = s.user;
+      save(); renderChats();
+      sendTo(chatId);
+    }).catch(function (e) { toastError('Could not send: ' + plainError(e)); });
+    return;
+  }
+  /* Local-only chats: the reply lives on this phone only. */
   var chat = state.chats.find(function (c) { return c.name === s.user; });
   if (!chat) { startChatWith(s.user); chat = state.chats.find(function (c) { return c.name === s.user; }); }
-  pushMessage(chat, msg('me', '↪ Replied to status: ' + text, 0, { ticks: 1 }));
+  pushMessage(chat, msg('me', body, 0, { ticks: 1 }));
   save(); closeStatusViewer(); renderChats(); toast('Reply sent to ' + s.user);
 }
 

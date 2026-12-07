@@ -1793,6 +1793,18 @@ test('direct file transfer: data-channel protocol, routing, and rendering', () =
   // transfer id flows from Firestore docs into local messages.
   assert.match(appJs, /function p2pBlobUrl\(m\)/);
   assert.match(appJs, /p2pDirection === 'receiving' \? 'Receiving… '/);
+  // A direct-transfer video renders from its received blob: the
+  // plain 'video' branch must consult p2pBlobUrl like the file
+  // branch does, or every P2P video shows "Video unavailable"
+  // even after the transfer completes — and it shows the same
+  // live progress bar while the transfer is still arriving.
+  const videoBranch = appJs.slice(appJs.indexOf("else if (m.type === 'video')"), appJs.indexOf("else if (m.type === 'file')"));
+  assert.ok(videoBranch.includes('p2pBlobUrl(m)'), 'video renderer must play the received P2P blob');
+  assert.ok(videoBranch.includes("p2pBlobUrl(m) || safeMediaSrc(m.dataUrl, 'video')"), 'video renderer checks the blob before the data URL');
+  assert.ok(videoBranch.includes('upload-progress'), 'video renderer shows transfer progress while arriving');
+  assert.ok(videoBranch.includes('Video unavailable'), 'video renderer still says so plainly with no source');
+  // The file branch keeps its own blob-first rendering.
+  assert.match(appJs, /var fVid = p2pUrl \|\| safeMediaSrc\(m\.dataUrl, 'video'\)/);
   assert.match(appJs, /p2pTransferId: d\.p2pTransferId/);
   assert.match(appJs, /p2pStatus: d\.p2pStatus/);
   // The prompt lifts above the call screen (z-60) so a file can be
@@ -3914,6 +3926,29 @@ test('my status: tapping My status views your posted status, not just the compos
   ctx.renderStatus();
   assert.equal(ctx.state.statuses.some(function (s) { return s.id === 'old-vm'; }), false);
   assert.equal(ctx.state.statuses.some(function (s) { return s.id === 'mine-vm'; }), true);
+});
+
+test('status reply: a real reply is sent to the owner DM through Firestore', () => {
+  // The old code only ever pushed locally (never sendChatMessage) and
+  // found the chat by display name — the owner never got the reply,
+  // and it could land in a made-up local chat. Scope the pins to the
+  // replyToStatus body so they cannot match the normal send path.
+  var fn = appJs.slice(appJs.indexOf('function replyToStatus(id) {'));
+  fn = fn.slice(0, fn.indexOf('\n}\n') + 3);
+  assert.ok(fn.indexOf('function replyToStatus(id) {') === 0);
+  // Real mode: the DM is found by the status owner's uid, not name.
+  assert.match(fn, /c\.real && !c\.isGroup && c\.otherUid === ownerUid/);
+  // ... and the reply goes through Firestore (no local push on that path).
+  assert.match(fn, /window\.KsriFirebase\.sendChatMessage\(chatId, body, \{\}\)/);
+  // No DM yet: create it through the existing new-chat flow first.
+  assert.match(fn, /window\.KsriFirebase\.ensureDM\(ownerUid\)/);
+  assert.match(fn, /upsertRealChat\(doc\)/);
+  // A failed send toasts plainly, like a normal send.
+  assert.match(fn, /toastError\('Could not send: ' \+ plainError\(e\)\)/);
+  // The reply text and the local-only fallback are unchanged.
+  assert.match(fn, /var body = '↪ Replied to status: ' \+ text;/);
+  assert.match(fn, /pushMessage\(chat, msg\('me', body, 0, \{ ticks: 1 \}\)\)/);
+  assert.match(fn, /Local-only chats: the reply lives on this phone only\./);
 });
 
 test('live location sharing: durations, permission path, map bubble, rules', () => {

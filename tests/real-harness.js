@@ -1557,6 +1557,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.getChat('dm_u1_u2').messages.push({ id: 'vid1', from: 'u2', senderId: 'u2', text: '🎥 Video', time: Date.now(), type: 'video', dataUrl: 'data:video/mp4;base64,AAAA', ticks: 2, starred: false, reactions: {} });
   ctx.renderMessages();
   check('video message shows a player', (els['messages'].innerHTML || '').indexOf('<video') !== -1);
+  // A small inline video plays from its data URL.
+  check('small inline video plays from its data URL', (els['messages'].innerHTML || '').indexOf('src="data:video/mp4;base64,AAAA"') !== -1);
+  // A video message with no playable source says so plainly.
+  ctx.getChat('dm_u1_u2').messages.push({ id: 'vid2', from: 'u2', senderId: 'u2', text: '🎥 Video', time: Date.now(), type: 'video', ticks: 2, starred: false, reactions: {} });
+  ctx.renderMessages();
+  check('video message with no source says Video unavailable', (els['messages'].innerHTML || '').indexOf('Video unavailable') !== -1);
 
   // ---- Auto-save attachments into Documents/Ksri (native) ----
   // Ported from the old demo harness: auto-save defaults on.
@@ -2109,6 +2115,51 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.viewStatus('st_peer');
   check('viewing a synced peer status keeps the reply row', (els['status-viewer'].innerHTML || '').indexOf('status-reply-input') !== -1);
   ctx.closeStatusViewer();
+  // Replying to a status sends a real DM, not a local echo.
+  // (a) DM exists: the reply goes through Firestore, nothing is
+  // pushed locally, the viewer closes and the DM opens.
+  var dmChat = ctx.getChat('dm_u1_u2');
+  ctx.viewStatus('st_peer');
+  ctx.document.getElementById('status-reply-input').value = 'Nice status!';
+  ctx.replyToStatus('st_peer');
+  await sleep(10);
+  check('status reply sends through Firestore to the DM', calls.some(function (c) { return c[0] === 'sendChatMessage' && c[1] === 'dm_u1_u2' && c[2] === '↪ Replied to status: Nice status!'; }));
+  check('status reply pushes nothing locally', !dmChat.messages.some(function (m) { return (m.text || '').indexOf('↪ Replied to status:') === 0; }));
+  check('status reply closes the viewer', els['status-viewer']._cls.has('hidden'));
+  check('status reply opens the DM', ctx.currentChatId === 'dm_u1_u2');
+  // (b) No DM yet: the real DM is created first, then the reply sends.
+  // The original chat object is restored afterwards so later checks
+  // see the DM exactly as before.
+  var chatsBefore = ctx.state.chats.slice();
+  ctx.state.chats = ctx.state.chats.filter(function (c) { return c.id !== 'dm_u1_u2'; });
+  var ensureBefore = calls.filter(function (c) { return c[0] === 'ensureDM' && c[1] === 'u1'; }).length;
+  ctx.viewStatus('st_peer');
+  ctx.document.getElementById('status-reply-input').value = 'Second reply!';
+  ctx.replyToStatus('st_peer');
+  await sleep(10);
+  check('status reply without a DM creates it first', calls.filter(function (c) { return c[0] === 'ensureDM' && c[1] === 'u1'; }).length === ensureBefore + 1);
+  check('status reply sends after the DM is created', calls.some(function (c) { return c[0] === 'sendChatMessage' && c[1] === 'dm_u1_u2' && c[2] === '↪ Replied to status: Second reply!'; }));
+  ctx.state.chats = chatsBefore;
+  // (d) Empty reply text sends nothing.
+  var sentBeforeEmpty = calls.filter(function (c) { return c[0] === 'sendChatMessage'; }).length;
+  ctx.viewStatus('st_peer');
+  ctx.document.getElementById('status-reply-input').value = '   ';
+  ctx.replyToStatus('st_peer');
+  await sleep(10);
+  check('empty status reply sends nothing', calls.filter(function (c) { return c[0] === 'sendChatMessage'; }).length === sentBeforeEmpty);
+  ctx.closeStatusViewer();
+  // (c) Local-mode reply still pushes locally (a non-real status).
+  ctx.state.statuses.push({ id: 'local1', user: 'Notes to Self 📝', color: '#667781', text: 'LOCAL-STATUS-XYZ', image: null, time: Date.now(), viewed: false, mine: false });
+  ctx.viewStatus('local1');
+  var notesChat = ctx.getChat('c-notes');
+  var sentBeforeLocal = calls.filter(function (c) { return c[0] === 'sendChatMessage'; }).length;
+  ctx.document.getElementById('status-reply-input').value = 'Local hello';
+  ctx.replyToStatus('local1');
+  check('local status reply pushes locally', notesChat.messages.some(function (m) { return m.text === '↪ Replied to status: Local hello'; }));
+  check('local status reply does not touch Firestore', calls.filter(function (c) { return c[0] === 'sendChatMessage'; }).length === sentBeforeLocal);
+  check('local status reply toasts the recipient', (els['toast'].textContent || '').indexOf('Reply sent to') === 0);
+  ctx.closeStatusViewer();
+  ctx.state.statuses = ctx.state.statuses.filter(function (s) { return s.id !== 'local1'; });
   // Nobody hides: flip the peer profile live — the status disappears
   // without the statuses listener re-firing.
   ctx._profileCb['u1']({ uid: 'u1', displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user', statusVisibility: 'Nobody' });
@@ -2375,7 +2426,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // the p2p message so progress has a row to stamp onto.
   ctx._messagesCb([
     { _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' },
-    { _id: 'm-p2p1', senderId: ctx.myUid(), text: 'big-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'file', fileName: 'big-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: 'tr_1', p2pStatus: 'sending' }
+    { _id: 'm-p2p1', senderId: ctx.myUid(), text: 'big-video.mp4', createdAt: { toMillis: () => Date.now() }, status: 'sent', type: 'video', fileName: 'big-video.mp4', fileSize: 3000000, fileType: 'video/mp4', fileKind: 'video', p2pTransferId: 'tr_1', p2pStatus: 'sending' }
   ]);
   await sleep(10);
   check('sender message echo carries the transfer id', !!p2pChat.messages.find((m) => m.p2pTransferId === 'tr_1'));
@@ -2412,6 +2463,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('first chunk sent after the buffer drains', senderT.dc.sent.length === 2 && senderT.sentBytes === 16384);
   const p2pMsg = p2pChat.messages.find((m) => m.p2pTransferId === 'tr_1');
   check('progress bubble shows live % mid-transfer', !!p2pMsg && p2pMsg.pendingUpload === true && p2pMsg.uploadPct === 1 && (els['messages'].innerHTML || '').indexOf('upload-progress') !== -1);
+  check('video bubble shows progress, not "Video unavailable", while arriving', (els['messages'].innerHTML || '').indexOf('Video unavailable') === -1);
   // Let the rest flow: the gated second chunk releases, then the
   // transfer runs to completion on both sides.
   releaseSecond();
@@ -2421,6 +2473,8 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('transfer marked done', calls.some((c) => c[0] === 'endTransfer' && c[1] === 'tr_1' && c[2] === 'done'));
   check('sender marks the message delivered', calls.some((c) => c[0] === 'updateMessageFields' && c[2] === 'm-p2p1' && c[3] && c[3].p2pStatus === 'delivered'));
   check('received file plays in the chat from its blob', (els['messages'].innerHTML || '').indexOf('<video') !== -1 && (els['messages'].innerHTML || '').indexOf('blob:fake-3000000') !== -1);
+  check('received P2P video bubble plays from the blob URL', (els['messages'].innerHTML || '').indexOf('src="blob:fake-3000000"') !== -1);
+  check('received P2P video bubble offers Save video', (els['messages'].innerHTML || '').indexOf('Save video') !== -1);
   check('received file shows the Saved mark', (els['messages'].innerHTML || '').indexOf('Saved to Ksri folder') !== -1);
   check('transfer toast confirms the save', els['toast'].textContent === 'File received — saved to Documents/Ksri');
   delete ctx.Capacitor;
