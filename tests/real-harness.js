@@ -2448,6 +2448,60 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('unanswered transfer expires', calls.some((c) => c[0] === 'endTransfer' && c[1] === 'tr_3' && c[2] === 'expired'));
   check('expiry tells the sender plainly', (els['toast'].textContent || '').indexOf('No answer') !== -1);
   delete ctx.KSRI_TRANSFER_OFFER_TIMEOUT_MS;
+  // ---- Accept waits for the sender's offer ----
+  // The sender writes the transfer doc first and attaches the offer
+  // in a second write, so the invite can arrive offer-less. Accept
+  // used to fall through to createAnswer on a fresh 'stable' peer
+  // connection, which throws ("cannot create an answer in a state
+  // other than have-remote-offer") — every big file (APK/ZIP) failed.
+  ctx.KSRI_TRANSFER_OFFER_WAIT_MS = 50;
+  // The shown invite refreshes when its snapshot updates: fire the
+  // same transfer again, now carrying the offer, and Accept answers
+  // at once from the refreshed doc.
+  ctx._incomingTransferCb([{ _id: 'tr_refresh', from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'refresh.apk', fileSize: 13000000, fileType: 'application/vnd.android.package-archive', fileKind: 'file', status: 'offered' }]);
+  await sleep(10);
+  ctx._incomingTransferCb([{ _id: 'tr_refresh', from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'refresh.apk', fileSize: 13000000, fileType: 'application/vnd.android.package-archive', fileKind: 'file', status: 'offered', offer: { type: 'offer', sdp: 'fake-offer-refresh' } }]);
+  await sleep(10);
+  ctx.acceptTransfer('tr_refresh');
+  await sleep(20);
+  check('refreshed invite answers at once from the new offer', calls.some((c) => c[0] === 'answerTransfer' && c[1] === 'tr_refresh' && c[2] === 'answer'));
+  check('refreshed invite applies the refreshed offer', ctx.p2pTransfers['tr_refresh'] && ctx.p2pTransfers['tr_refresh'].pc.remoteDescription && ctx.p2pTransfers['tr_refresh'].pc.remoteDescription.sdp === 'fake-offer-refresh');
+  ctx._transferDocCbs['tr_refresh']({ status: 'done' });
+  await sleep(10);
+  check('refreshed receiver transfer is cleaned up', !ctx.p2pTransfers['tr_refresh']);
+  // Accept with no offer on the snapshot waits instead of answering.
+  ctx._incomingTransferCb([{ _id: 'tr_wait_offer', from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'late-offer.apk', fileSize: 13000000, fileType: 'application/vnd.android.package-archive', fileKind: 'file', status: 'offered' }]);
+  await sleep(10);
+  ctx.acceptTransfer('tr_wait_offer');
+  await sleep(20);
+  check('accept with no offer does not answer immediately', !calls.some((c) => c[0] === 'answerTransfer' && c[1] === 'tr_wait_offer'));
+  check('accept with no offer keeps the transfer waiting', !!ctx.p2pTransfers['tr_wait_offer'] && !ctx.p2pTransfers['tr_wait_offer'].ended);
+  // The offer lands on the live doc: the wait ends and it answers.
+  ctx._transferDocCbs['tr_wait_offer']({ status: 'offered', offer: { type: 'offer', sdp: 'fake-offer-late' } });
+  await sleep(20);
+  check('accept answers once the late offer arrives', calls.some((c) => c[0] === 'answerTransfer' && c[1] === 'tr_wait_offer' && c[2] === 'answer'));
+  check('late offer is applied as the remote description', ctx.p2pTransfers['tr_wait_offer'] && ctx.p2pTransfers['tr_wait_offer'].pc.remoteDescription && ctx.p2pTransfers['tr_wait_offer'].pc.remoteDescription.sdp === 'fake-offer-late');
+  ctx._transferDocCbs['tr_wait_offer']({ status: 'done' });
+  await sleep(10);
+  check('late-offer receiver transfer is cleaned up', !ctx.p2pTransfers['tr_wait_offer']);
+  // The offer never arrives: the wait times out plainly.
+  ctx._incomingTransferCb([{ _id: 'tr_wait_timeout', from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'never-offer.zip', fileSize: 9000000, fileType: 'application/zip', fileKind: 'file', status: 'offered' }]);
+  await sleep(10);
+  ctx.acceptTransfer('tr_wait_timeout');
+  await sleep(120);
+  check('offer wait times out plainly', (els['toast'].textContent || '').indexOf("The sender's offer never arrived") !== -1);
+  check('offer wait timeout answers nothing', !calls.some((c) => c[0] === 'answerTransfer' && c[1] === 'tr_wait_timeout'));
+  check('offer wait timeout cleans the transfer up', !ctx.p2pTransfers['tr_wait_timeout']);
+  // The normal offer-present path still answers at once, no delay.
+  ctx._incomingTransferCb([{ _id: 'tr_direct', from: p2pPeerUid, to: ctx.myUid(), chatId: 'dm_u1_u2', fileName: 'direct.apk', fileSize: 13000000, fileType: 'application/vnd.android.package-archive', fileKind: 'file', status: 'offered', offer: { type: 'offer', sdp: 'fake-offer-direct' } }]);
+  await sleep(10);
+  ctx.acceptTransfer('tr_direct');
+  await sleep(20);
+  check('offer-present accept answers at once', calls.some((c) => c[0] === 'answerTransfer' && c[1] === 'tr_direct' && c[2] === 'answer'));
+  ctx._transferDocCbs['tr_direct']({ status: 'done' });
+  await sleep(10);
+  check('direct receiver transfer is cleaned up', !ctx.p2pTransfers['tr_direct']);
+  delete ctx.KSRI_TRANSFER_OFFER_WAIT_MS;
   // ---- Group P2P fan-out + resume ----
   // A big file in a real group starts one transfer per ONLINE
   // member, writes ONE message for the whole send, and names the

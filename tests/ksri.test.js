@@ -1772,6 +1772,23 @@ test('direct file transfer: data-channel protocol, routing, and rendering', () =
   assert.match(appJs, /onclick="declineTransfer\(\\?'/);
   assert.match(appJs, /acceptTransfer: acceptTransfer/);
   assert.match(appJs, /declineTransfer: declineTransfer/);
+  // Accept never answers without a remote offer: the sender writes
+  // the doc first and attaches the offer in a second write, so the
+  // invite can arrive offer-less — Accept waits for the offer on
+  // the live doc (10 s, well under the 60 s expiry) instead of
+  // calling createAnswer on a fresh 'stable' peer connection,
+  // which throws ("cannot create an answer in a state other than
+  // have-remote-offer"). The shown invite's stored doc also
+  // refreshes when its snapshot updates, so Accept sees the offer
+  // that arrived after the prompt opened.
+  assert.match(appJs, /function transferOfferWaitMs\(\) \{[\s\S]*?10000/);
+  assert.match(appJs, /function answerWithOffer\(offer\)/);
+  assert.match(appJs, /if \(doc\.offer\) \{\s*answerWithOffer\(doc\.offer\);/);
+  assert.match(appJs, /pc\.setRemoteDescription\(offer\)\.then\(function \(\) \{ return pc\.createAnswer\(\); \}\)/);
+  assert.ok(!appJs.includes('var offerP = doc.offer ? pc.setRemoteDescription(doc.offer) : Promise.resolve();'), 'accept must not fall through to createAnswer with no offer');
+  assert.match(appJs, /The sender's offer never arrived/);
+  assert.match(appJs, /The shown prompt's own snapshot refreshed/);
+  assert.match(appJs, /incomingTransferDoc = doc;\s*return;/);
   // Rendering: blob URL for received files, Receiving label, and the
   // transfer id flows from Firestore docs into local messages.
   assert.match(appJs, /function p2pBlobUrl\(m\)/);

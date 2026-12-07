@@ -5649,6 +5649,14 @@ function p2pSupported() { return typeof RTCPeerConnection !== 'undefined'; }
 function transferOfferTimeoutMs() {
   return (typeof window !== 'undefined' && window.KSRI_TRANSFER_OFFER_TIMEOUT_MS) || 60000;
 }
+/* How long the receiver waits for the sender's offer after Accept:
+   the sender writes the transfer doc first and attaches the offer
+   in a second write, so the invite can reach the receiver before
+   the offer lands. Well under the 60 s offer expiry above — the
+   transfer is still 'offered' when this gives up. */
+function transferOfferWaitMs() {
+  return (typeof window !== 'undefined' && window.KSRI_TRANSFER_OFFER_WAIT_MS) || 10000;
+}
 /* A received direct-transfer file plays from its in-memory blob URL
    for this session. The URL is created once on receipt — a fresh
    object URL per render would leak one per re-render. */
@@ -6184,7 +6192,18 @@ function startIncomingTransferListener() {
         return;
       }
       docs.forEach(function (doc) {
-        if (!doc || doc._id === incomingTransferShown) return;
+        if (!doc) return;
+        if (doc._id === incomingTransferShown) {
+          /* The shown prompt's own snapshot refreshed — the sender
+             attaches the offer in a second write, so the first
+             snapshot can arrive offer-less. Keep the stored doc
+             current so Accept answers the offer that is there now.
+             The visible prompt is unchanged (it never shows the
+             offer); a different transfer still goes through the
+             path below and replaces the prompt as before. */
+          incomingTransferDoc = doc;
+          return;
+        }
         /* No "already handling" skip here: this query only returns
            transfers addressed TO me, and I am never the sender of
            one of those — the sender's own entry lives on their
@@ -6287,19 +6306,68 @@ function acceptTransfer(transferId) {
     t.dc = ch;
     onTransferDataChannel(t, ch);
   };
-  /* The offer lives on the transfer doc — apply it, then answer. */
-  var offerP = doc.offer ? pc.setRemoteDescription(doc.offer) : Promise.resolve();
-  offerP.then(function () { return pc.createAnswer(); }).then(function (answer) {
-    return pc.setLocalDescription(answer).then(function () { return answer; });
-  }).then(function (answer) {
-    return window.KsriFirebase.answerTransfer(transferId, answer, resumeFrom);
-  }).then(function () {
-    t.answered = true;
-    t.unsubs.push(window.KsriFirebase.listenToTransfer(transferId, function (d, err) { onTransferDoc(t, d, err); }));
-    t.unsubs.push(window.KsriFirebase.listenToTransferCandidates(transferId, function (docs) { addTransferCandidates(t, docs); }));
-  }).catch(function (e) {
-    failP2pTransfer(t, 'Could not accept the transfer: ' + plainError(e));
+  /* The offer lives on the transfer doc — apply it, then answer.
+     The sender writes the doc first and attaches the offer in a
+     second write, so the invite can reach the receiver before the
+     offer lands — and the stored invite snapshot used to never
+     refresh. Never answer without a remote offer: a fresh peer
+     connection in 'stable' state throws on createAnswer ("cannot
+     create an answer in a state other than have-remote-offer").
+     If the offer is not on the doc yet, wait for it on the live
+     doc instead. */
+  function answerWithOffer(offer) {
+    pc.setRemoteDescription(offer).then(function () { return pc.createAnswer(); }).then(function (answer) {
+      return pc.setLocalDescription(answer).then(function () { return answer; });
+    }).then(function (answer) {
+      return window.KsriFirebase.answerTransfer(transferId, answer, resumeFrom);
+    }).then(function () {
+      t.answered = true;
+      t.unsubs.push(window.KsriFirebase.listenToTransfer(transferId, function (d, err) { onTransferDoc(t, d, err); }));
+      t.unsubs.push(window.KsriFirebase.listenToTransferCandidates(transferId, function (docs) { addTransferCandidates(t, docs); }));
+    }).catch(function (e) {
+      failP2pTransfer(t, 'Could not accept the transfer: ' + plainError(e));
+    });
+  }
+  if (doc.offer) {
+    answerWithOffer(doc.offer);
+    return;
+  }
+  /* No offer on the snapshot yet — wait for it on the live doc.
+     Well under the sender's 60 s offer expiry, so the transfer is
+     still 'offered' when this gives up. */
+  var offerWaited = false;
+  var offerWaitUnsub = null;
+  var offerWaitTimer = setTimeout(function () {
+    if (offerWaited) return;
+    offerWaited = true;
+    if (offerWaitUnsub) { try { offerWaitUnsub(); } catch (e) { /* ignore */ } }
+    failP2pTransfer(t, "The sender's offer never arrived — ask them to send the file again.");
+  }, transferOfferWaitMs());
+  offerWaitUnsub = window.KsriFirebase.listenToTransfer(transferId, function (d, err) {
+    if (offerWaited || t.ended) return;
+    if (err) {
+      offerWaited = true;
+      clearTimeout(offerWaitTimer);
+      failP2pTransfer(t, 'Could not accept the transfer: ' + plainError(err));
+      return;
+    }
+    if (!d || (d.status && d.status !== 'offered')) {
+      /* Withdrawn, declined or expired while waiting — give up
+         plainly instead of answering a dead transfer. */
+      offerWaited = true;
+      clearTimeout(offerWaitTimer);
+      failP2pTransfer(t, 'That transfer is no longer available.');
+      return;
+    }
+    if (d.offer) {
+      offerWaited = true;
+      clearTimeout(offerWaitTimer);
+      if (offerWaitUnsub) { try { offerWaitUnsub(); } catch (e) { /* ignore */ } }
+      answerWithOffer(d.offer);
+    }
+    /* Still no offer — keep waiting until the timer gives up. */
   });
+  t.unsubs.push(function () { try { if (offerWaitUnsub) offerWaitUnsub(); } catch (e) { /* ignore */ } });
 }
 function onTransferDataChannel(t, dc) {
   dc.binaryType = 'arraybuffer';
