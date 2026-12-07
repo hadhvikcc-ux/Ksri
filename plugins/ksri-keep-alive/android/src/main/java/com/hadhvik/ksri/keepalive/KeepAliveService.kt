@@ -47,6 +47,20 @@ import com.google.firebase.firestore.ListenerRegistration
  *       backgrounded and then ends without ever connecting
  *       raises one "Missed call from <name>" notification.
  *       Answered and declined calls never do.
+ *    d. `groupCalls` (participants array-contains myUid, status
+ *       == 'ringing') — a group call arriving while the app is
+ *       closed raises the same full-screen incoming-call
+ *       notification, titled with the group's name, and the
+ *       page's invite listener takes it over from there. Without
+ *       this, a group call with the app closed never rang at
+ *       all: the page's invite listener only runs while the
+ *       WebView is alive, and this service only watched `calls`.
+ *    e. `groupCalls` outcomes (participants array-contains
+ *       myUid, status == 'ended') — a group call that was seen
+ *       ringing while backgrounded and then ends while my member
+ *       state is still 'ringing' raises one "Missed group call
+ *       in <name>" notification. Joined, declined and left
+ *       members never do.
  *
  * Mute is LOCAL-only: the page stores chat.muted in localStorage
  * (toggleMute in www/app.js), never in the chat doc — so the
@@ -65,9 +79,14 @@ import com.google.firebase.firestore.ListenerRegistration
  *   service and Android will NOT restart it until the user opens
  *   the app again. No code can bypass that.
  * - Aggressive battery optimization (OnePlus especially) can kill
- *   the service. The Settings row tells the user to turn battery
- *   optimization off for Ksri; without it, calls may not wake the
- *   phone.
+ *   the service. The first time the app opens it asks for the
+ *   battery-optimization exemption and Do Not Disturb access
+ *   (promptSystemAccess in the plugin) — the Settings row still
+ *   tells the user to turn battery optimization off for Ksri as
+ *   the fallback. OnePlus auto-start has no standard API and
+ *   cannot be toggled by code; if the service is ever killed
+ *   despite the exemption, that is the remaining manual step.
+ *   Without the exemption, calls may not wake the phone.
  * - After a reboot the service restarts itself (BootReceiver) only
  *   if "Keep Ksri running" was left on — and only after the app
  *   has been opened once since install, so the plugin could record
@@ -94,6 +113,7 @@ class KeepAliveService : Service() {
         private const val PREF_ENABLED = "keep_alive_enabled"
         private const val PREF_NOTIF_MESSAGES = "notif_messages"
         private const val PREF_NOTIF_CALLS = "notif_calls"
+        private const val PREF_CALL_CHANNEL_DND_BYPASS = "call_channel_dnd_bypass"
 
         /** True while the service is up. */
         @Volatile
@@ -160,6 +180,30 @@ class KeepAliveService : Service() {
                 // A lost preference only affects closed-app notifying.
             }
         }
+
+        /** True once the incoming-call channel was recreated with
+            DND bypass (see showCallNotification). A channel's
+            settings are locked once it exists, so a phone upgrading
+            from an older build needs the old channel deleted and
+            recreated once instead of keeping a stale no-bypass
+            channel forever. */
+        fun isCallChannelDndBypassApplied(context: Context): Boolean {
+            return try {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(PREF_CALL_CHANNEL_DND_BYPASS, false)
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        fun setCallChannelDndBypassApplied(context: Context) {
+            try {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().putBoolean(PREF_CALL_CHANNEL_DND_BYPASS, true).apply()
+            } catch (e: Exception) {
+                // Next call re-attempts the recreate; harmless.
+            }
+        }
     }
 
     private var authListener: FirebaseAuth.AuthStateListener? = null
@@ -177,6 +221,15 @@ class KeepAliveService : Service() {
     private val ringingWhileBackgrounded = mutableSetOf<String>()
     private val notifiedMissedCallIds = mutableSetOf<String>()
     private var callOutcomeBaselineDone = false
+    private var groupCallsListener: ListenerRegistration? = null
+    private var groupCallOutcomeListener: ListenerRegistration? = null
+    private val notifiedGroupCallIds = mutableSetOf<String>()
+    /** Group call ids that rang while the app was backgrounded —
+        only these can later become a missed-group-call
+        notification. */
+    private val ringingGroupWhileBackgrounded = mutableSetOf<String>()
+    private val notifiedMissedGroupCallIds = mutableSetOf<String>()
+    private var groupCallOutcomeBaselineDone = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -244,6 +297,8 @@ class KeepAliveService : Service() {
                     startCallsListener(user.uid)
                     startChatsListener(user.uid)
                     startCallOutcomeListener(user.uid)
+                    startGroupCallsListener(user.uid)
+                    startGroupCallOutcomeListener(user.uid)
                 } else {
                     stopNativeListeners()
                 }
@@ -255,12 +310,15 @@ class KeepAliveService : Service() {
         }
     }
 
-    /** Stops the ringing-call, message and call-outcome listeners
-        together and forgets which user they watched. */
+    /** Stops the ringing-call, message, call-outcome, group-call
+        and group-call-outcome listeners together and forgets which
+        user they watched. */
     private fun stopNativeListeners() {
         stopCallsListener()
         stopChatsListener()
         stopCallOutcomeListener()
+        stopGroupCallsListener()
+        stopGroupCallOutcomeListener()
         currentListenUid = null
     }
 
@@ -312,6 +370,78 @@ class KeepAliveService : Service() {
         notifiedCallIds.clear()
     }
 
+    /**
+     * Group-call watch: the same query the page uses
+     * (www/firebase.js listenForIncomingGroupCalls) — group calls
+     * I participate in that are still ringing. The Firestore
+     * rules already allow a participant to read, so no rules
+     * change is needed. Without this, a group call with the app
+     * closed never rang at all: the page's invite listener only
+     * runs while the WebView is alive, and this service only
+     * watched `calls` (1:1).
+     */
+    private fun startGroupCallsListener(uid: String) {
+        if (currentListenUid == uid && groupCallsListener != null) return
+        stopGroupCallsListener()
+        try {
+            groupCallsListener = FirebaseFirestore.getInstance()
+                .collection("groupCalls")
+                .whereArrayContains("participants", uid)
+                .whereEqualTo("status", "ringing")
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Incoming group-call listen failed: " + (error.message ?: "unknown error"))
+                        return@addSnapshotListener
+                    }
+                    val docs = snapshot?.documents ?: return@addSnapshotListener
+                    // Docs that left `ringing` (ended) drop out of
+                    // the set, so a later re-ring of the same call
+                    // id can notify again.
+                    val liveIds = docs.map { it.id }.toSet()
+                    notifiedGroupCallIds.retainAll(liveIds)
+                    for (doc in docs) {
+                        if (notifiedGroupCallIds.add(doc.id)) {
+                            onRingingGroupCall(doc.id, doc.getString("groupName"), doc.getString("type"))
+                        }
+                    }
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not start the incoming group-call listener: " + (e.message ?: "unknown error"))
+        }
+    }
+
+    private fun stopGroupCallsListener() {
+        try {
+            groupCallsListener?.remove()
+        } catch (e: Exception) {
+            // Already gone — nothing to stop.
+        }
+        groupCallsListener = null
+        notifiedGroupCallIds.clear()
+    }
+
+    /**
+     * A group call ringing while the app is closed: the same
+     * full-screen call notification as a 1:1 call, titled with
+     * the group name (the doc's groupName, plain fallback).
+     * Tapping it opens the app and the page's invite listener
+     * shows the Join prompt — the service hands the call over,
+     * it never joins it. The doc's `type` ("video"/"voice")
+     * picks the notification text, same as the 1:1 path.
+     */
+    private fun onRingingGroupCall(groupCallId: String, groupName: String?, type: String?) {
+        // A re-ring of the same call id may produce a fresh
+        // missed-group-call notification later — clear the
+        // once-guard (the ringing listener's retainAll already
+        // allows a second ring).
+        notifiedMissedGroupCallIds.remove(groupCallId)
+        // Only a call that rang while the app was backgrounded can
+        // later become a missed call the service reports: while
+        // the app is in the foreground the page owns the call.
+        if (!isAppInForeground()) ringingGroupWhileBackgrounded.add(groupCallId)
+        showCallNotification(groupCallId, type, if (!groupName.isNullOrBlank()) groupName else "Group call")
+    }
+
     private fun stopChatsListener() {
         try {
             chatsListener?.remove()
@@ -333,6 +463,80 @@ class KeepAliveService : Service() {
         ringingWhileBackgrounded.clear()
         notifiedMissedCallIds.clear()
         callOutcomeBaselineDone = false
+    }
+
+    /**
+     * Group-call outcome watch, for missed group calls — mirrors
+     * the 1:1 outcome listener. Group calls have no 'connected'
+     * status (the doc stays 'ringing' while live and flips
+     * straight to 'ended'), so the query only watches 'ended'.
+     * Both filters are equality filters, so no composite index is
+     * needed, and the groupCalls read rule already allows a
+     * participant — no rules change.
+     *
+     * First snapshot is the baseline. Later, a doc that turns
+     * 'ended' while its id is in ringingGroupWhileBackgrounded
+     * AND my member state is still 'ringing' — I never joined,
+     * declined or left — notifies once as a missed group call. A
+     * doc can arrive as ADDED (ringing -> ended, it was never in
+     * this query) or MODIFIED.
+     */
+    private fun startGroupCallOutcomeListener(uid: String) {
+        if (currentListenUid == uid && groupCallOutcomeListener != null) return
+        stopGroupCallOutcomeListener()
+        try {
+            groupCallOutcomeListener = FirebaseFirestore.getInstance()
+                .collection("groupCalls")
+                .whereArrayContains("participants", uid)
+                .whereIn("status", listOf("ended"))
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Group-call outcome listen failed: " + (error.message ?: "unknown error"))
+                        return@addSnapshotListener
+                    }
+                    val changes = snapshot?.documentChanges ?: return@addSnapshotListener
+                    if (!groupCallOutcomeBaselineDone) {
+                        groupCallOutcomeBaselineDone = true
+                        return@addSnapshotListener
+                    }
+                    for (change in changes) {
+                        if (change.type != DocumentChange.Type.ADDED && change.type != DocumentChange.Type.MODIFIED) continue
+                        val doc = change.document
+                        if (doc.getString("status") != "ended") continue
+                        val members = doc.get("members") as? Map<*, *>
+                        val myState = members?.get(uid) as? String
+                        if (myState != "ringing") continue
+                        if (ringingGroupWhileBackgrounded.remove(doc.id) && notifiedMissedGroupCallIds.add(doc.id)) {
+                            onMissedGroupCall(doc.id, doc.getString("groupName"))
+                        }
+                    }
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not start the group-call outcome listener: " + (e.message ?: "unknown error"))
+        }
+    }
+
+    private fun stopGroupCallOutcomeListener() {
+        try {
+            groupCallOutcomeListener?.remove()
+        } catch (e: Exception) {
+            // Already gone — nothing to stop.
+        }
+        groupCallOutcomeListener = null
+        ringingGroupWhileBackgrounded.clear()
+        notifiedMissedGroupCallIds.clear()
+        groupCallOutcomeBaselineDone = false
+    }
+
+    /**
+     * Missed group call: the same tray row as a missed 1:1 call,
+     * titled with the group name. Tapping it opens the app.
+     */
+    private fun onMissedGroupCall(groupCallId: String, groupName: String?) {
+        showMissedCallNotification(
+            groupCallId,
+            if (!groupName.isNullOrBlank()) "Missed group call in $groupName" else "Missed group call"
+        )
     }
 
     /**
@@ -398,6 +602,22 @@ class KeepAliveService : Service() {
                 }
                 channel.enableVibration(true)
                 channel.vibrationPattern = longArrayOf(0, 400, 400, 400, 400, 2000)
+                // Do Not Disturb: calls must ring through once the
+                // user grants DND access (asked on first launch —
+                // promptSystemAccess in the plugin). setBypassDnd is
+                // honoured only with that grant. Calls only: the
+                // message and missed-call channels deliberately do
+                // NOT bypass — every message buzzing through DND is
+                // not wanted. A channel's settings lock once it
+                // exists, so a phone upgrading from an older build
+                // gets the old channel deleted and recreated once
+                // (flagged in prefs) instead of keeping a stale
+                // no-bypass channel forever.
+                channel.setBypassDnd(true)
+                if (!isCallChannelDndBypassApplied(this)) {
+                    nm.deleteNotificationChannel(CALL_CHANNEL_ID)
+                    setCallChannelDndBypassApplied(this)
+                }
                 nm.createNotificationChannel(channel)
             }
             // Same null-guard as the keep-alive notification:

@@ -4174,6 +4174,25 @@ function maybeStartKeepAlive() {
      must not stick — force it on every time the app is entered. */
   if (state.settings && state.settings.keepAlive === false) { state.settings.keepAlive = true; save(); }
   startKeepAlive();
+  maybePromptSystemAccess();
+}
+var systemAccessPrompted = false; /* First-launch prompts, once per page load (cold start) — see maybePromptSystemAccess. */
+function maybePromptSystemAccess() {
+  /* First launch after install: Android cannot grant the battery
+     exemption or Do Not Disturb access silently — each needs one
+     user tap on a system prompt. Ask for both in one flow, battery
+     first, so the user never has to hunt through Settings: the
+     plugin checks each grant first and only prompts for the ones
+     still missing, so an already-granted one is never re-asked and
+     a denied one is only re-asked on the next cold start, never
+     twice in one session. The DND prompt opens the system settings
+     page (not a one-tap dialog) — that is the only way Android
+     offers it. Plugin-absent safe (web / preview / older APK). */
+  if (systemAccessPrompted) return;
+  systemAccessPrompted = true;
+  var p = getKeepAlivePlugin();
+  if (!p || !p.promptSystemAccess) return;
+  try { var r = p.promptSystemAccess(); if (r && r.catch) r.catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
 }
 /* ---------- ANDROID BACK BUTTON (installed app) ----------
    With no handler the system back button does the WebView default:
@@ -9255,6 +9274,7 @@ try {
     stopKeepAlive: stopKeepAlive,
     syncNotifPrefsToNative: syncNotifPrefsToNative,
     maybeStartKeepAlive: maybeStartKeepAlive,
+    maybePromptSystemAccess: maybePromptSystemAccess,
     handleBackButton: handleBackButton,
     setupAppStateListener: setupAppStateListener,
     tryBiometricUnlock: tryBiometricUnlock,

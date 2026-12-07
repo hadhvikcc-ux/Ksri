@@ -1,7 +1,13 @@
 package com.hadhvik.ksri.keepalive
 
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.util.Log
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -52,9 +58,24 @@ import com.getcapacitor.annotation.CapacitorPlugin
  *       while the app is closed — it cannot read the WebView's
  *       localStorage. (www/app.js syncNotifPrefsToNative calls
  *       these from the toggles and when the service starts.)
+ *   promptSystemAccess() -> Promise<{ batteryPrompted, dndOpened }>
+ *       First launch after install: Android cannot grant the
+ *       battery-optimization exemption or Do Not Disturb access
+ *       silently — each needs one user tap. This fires both
+ *       prompts in one flow (battery dialog first, then the DND
+ *       settings page), but only for the ones still missing —
+ *       each grant is checked first and never re-asked. The page
+ *       calls it at most once per cold start (see
+ *       maybePromptSystemAccess in www/app.js). The DND prompt
+ *       opens the system settings page, not a one-tap dialog —
+ *       that is the only way Android offers it.
  */
 @CapacitorPlugin(name = "KsriKeepAlive")
 class KsriKeepAlivePlugin : Plugin() {
+
+    companion object {
+        private const val TAG = "KsriKeepAlive"
+    }
 
     @PluginMethod
     fun start(call: PluginCall) {
@@ -107,6 +128,66 @@ class KsriKeepAlivePlugin : Plugin() {
     fun setNotifCalls(call: PluginCall) {
         KeepAliveService.setNotifCallsEnabled(context, call.getBoolean("enabled", true) == true)
         call.resolve()
+    }
+
+    @PluginMethod
+    fun promptSystemAccess(call: PluginCall) {
+        // First launch after install: ask for the two system
+        // grants that keep calls ringing while the app is closed
+        // — the battery-optimization exemption (without it OnePlus
+        // kills the service) and Do Not Disturb access (without it
+        // the call channel cannot ring through DND). Each grant is
+        // checked first, so an already-granted one is never
+        // re-asked; a denied one is only re-asked on the next cold
+        // start, never twice in one session — the page guards that
+        // (maybePromptSystemAccess in www/app.js). Both intents
+        // fire back to back from this one call: the DND settings
+        // page lands on top of the battery dialog, and backing out
+        // of it reveals the battery dialog underneath, so the user
+        // meets them in order (battery first) and returns to the
+        // app after both. The grants themselves are asynchronous —
+        // the user decides after this call resolves — so the result
+        // only says what was prompted, not what was granted.
+        var batteryPrompted = false
+        var dndOpened = false
+        try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:" + context.packageName)
+                }
+                startSystemAccessActivity(intent)
+                batteryPrompted = true
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not prompt for the battery exemption: " + (e.message ?: "unknown error"))
+        }
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (!nm.isNotificationPolicyAccessGranted()) {
+                val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                startSystemAccessActivity(intent)
+                dndOpened = true
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not open the Do Not Disturb access page: " + (e.message ?: "unknown error"))
+        }
+        call.resolve(
+            JSObject()
+                .put("batteryPrompted", batteryPrompted)
+                .put("dndOpened", dndOpened)
+        )
+    }
+
+    private fun startSystemAccessActivity(intent: Intent) {
+        // Always via the application context with a new task: the
+        // plugin's activity is an AppCompatActivity and touching it
+        // here would drag the fragment supertype into the compile,
+        // and a startActivity from a non-activity context without
+        // this flag throws. A new task is right for a system page
+        // anyway — backing out of it returns to the app.
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
     }
 
     override fun handleOnDestroy() {

@@ -431,6 +431,117 @@ test('keep-alive: closed-app message + missed-call notifications (native chat wa
   assert.match(appJs, /syncNotifPrefsToNative: syncNotifPrefsToNative/);
 });
 
+test('keep-alive: closed-app group-call notification (native groupCalls watch, missed group call)', () => {
+  // A group call with the app closed never rang: the page's invite
+  // listener only runs while the WebView is alive, and the service
+  // only watched `calls` (1:1). The service now also watches
+  // `groupCalls` with the same query as the page's
+  // listenForIncomingGroupCalls, and raises the same full-screen
+  // call notification — plus a missed-group-call notification
+  // when a call ends unanswered. Still no FCM, no Blaze, no
+  // server. The real harness cannot run native code, so this test
+  // pins the Kotlin statically (same style as the call-watch and
+  // missed-call tests above).
+  const pluginRoot = path.join(root, 'plugins', 'ksri-keep-alive');
+  const serviceKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KeepAliveService.kt'), 'utf8');
+  // Group-call watch: same query as the page — participants
+  // array-contains me, status ringing. Same dedupe rule as the
+  // 1:1 listener (a doc leaving `ringing` drops out of the set
+  // so a later re-ring can notify again).
+  assert.match(serviceKt, /\.collection\("groupCalls"\)/);
+  assert.match(serviceKt, /whereArrayContains\("participants", uid\)/);
+  assert.match(serviceKt, /whereEqualTo\("status", "ringing"\)/);
+  assert.match(serviceKt, /startGroupCallsListener/);
+  assert.match(serviceKt, /stopGroupCallsListener/);
+  assert.match(serviceKt, /notifiedGroupCallIds/);
+  // Wired to the same full-screen notification path as the 1:1
+  // listener — group name as the title, the doc's type picks the
+  // text — and the service never does WebRTC (no answer, no peer
+  // connection anywhere in this file).
+  assert.match(serviceKt, /showCallNotification\(groupCallId, type,/);
+  assert.match(serviceKt, /getString\("groupName"\)/);
+  assert.doesNotMatch(serviceKt, /setRemoteDescription/);
+  assert.doesNotMatch(serviceKt, /createAnswer/);
+  // Missed group calls: the ringing listener only sees calls
+  // while they ring, so a second listener watches outcomes.
+  // Group calls have no 'connected' status — the doc flips
+  // straight to 'ended' — and only a member still 'ringing'
+  // (never joined, declined or left) counts as missed.
+  assert.match(serviceKt, /whereIn\("status", listOf\("ended"\)\)/);
+  assert.match(serviceKt, /startGroupCallOutcomeListener/);
+  assert.match(serviceKt, /stopGroupCallOutcomeListener/);
+  assert.match(serviceKt, /ringingGroupWhileBackgrounded/);
+  assert.match(serviceKt, /notifiedMissedGroupCallIds/);
+  assert.match(serviceKt, /groupCallOutcomeBaselineDone/);
+  assert.match(serviceKt, /"Missed group call in \$groupName"/);
+  // Both new listeners start from the auth listener and stop on
+  // sign-out / service destroy, like the existing three.
+  assert.match(serviceKt, /startGroupCallsListener\(user\.uid\)/);
+  assert.match(serviceKt, /startGroupCallOutcomeListener\(user\.uid\)/);
+  // The 1:1 listener is unchanged: still `calls`, to == me,
+  // status ringing, deduped per call id, same notification path.
+  assert.match(serviceKt, /startCallsListener\(user\.uid\)/);
+  assert.match(serviceKt, /\.collection\("calls"\)/);
+  assert.match(serviceKt, /whereEqualTo\("to", uid\)/);
+  assert.match(serviceKt, /notifiedCallIds/);
+});
+
+test('keep-alive: first-launch prompts for battery exemption + Do Not Disturb access (auto-prompt, once per cold start)', () => {
+  // Android cannot grant either silently — each needs one user
+  // tap. The agreed behaviour: the first time the app opens after
+  // install it asks for both in one flow (battery dialog first,
+  // then the DND settings page), so the user never hunts through
+  // Settings. The plugin checks each grant before prompting, the
+  // JS side prompts at most once per page load (cold start), and
+  // calls — only calls — ring through DND once access is granted.
+  const pluginRoot = path.join(root, 'plugins', 'ksri-keep-alive');
+  const pluginManifest = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  // The declarations only let the app ASK; they grant nothing by
+  // themselves. Play Store policy forbids the battery one for
+  // store apps — Ksri is side-loaded, so the manifest says so.
+  assert.match(pluginManifest, /REQUEST_IGNORE_BATTERY_OPTIMIZATIONS/);
+  assert.match(pluginManifest, /ACCESS_NOTIFICATION_POLICY/);
+  assert.match(pluginManifest, /side-loaded/i);
+  const pluginKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KsriKeepAlivePlugin.kt'), 'utf8');
+  // Battery: check first, prompt only while not exempt, with the
+  // package Uri the system dialog needs.
+  assert.match(pluginKt, /fun promptSystemAccess/);
+  assert.match(pluginKt, /isIgnoringBatteryOptimizations\(context\.packageName\)/);
+  assert.match(pluginKt, /ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS/);
+  assert.match(pluginKt, /Uri\.parse\("package:" \+ context\.packageName\)/);
+  // DND: check first, then open the system settings page (a page,
+  // not a one-tap dialog — the code must not claim otherwise).
+  assert.match(pluginKt, /isNotificationPolicyAccessGranted\(\)/);
+  assert.match(pluginKt, /ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS/);
+  // Battery is fired before DND in the same method.
+  assert.ok(pluginKt.indexOf('ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS') < pluginKt.indexOf('ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS'));
+  // The JS side: once per page load, from the enterApp path
+  // (maybeStartKeepAlive), plugin-absent safe.
+  assert.match(appJs, /var systemAccessPrompted = false/);
+  assert.match(appJs, /function maybePromptSystemAccess\(\)/);
+  assert.match(appJs, /if \(systemAccessPrompted\) return;/);
+  assert.match(appJs, /if \(!p \|\| !p\.promptSystemAccess\) return;/);
+  assert.match(appJs, /function maybeStartKeepAlive\(\)[\s\S]{0,600}?maybePromptSystemAccess\(\);/);
+  const serviceKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KeepAliveService.kt'), 'utf8');
+  // Call channel only: bypassDnd on the incoming-call channel so
+  // calls ring through DND once access is granted. Messages and
+  // missed calls must NOT bypass — every message buzzing through
+  // DND is not wanted.
+  assert.equal((serviceKt.match(/setBypassDnd\(true\)/g) || []).length, 1);
+  assert.match(serviceKt, /NotificationChannel\(\s*CALL_CHANNEL_ID[\s\S]{0,1500}?setBypassDnd\(true\)/);
+  // An existing channel locks its settings, so a phone upgrading
+  // from an older build gets the old channel deleted and recreated
+  // once (flagged in prefs) instead of keeping a stale no-bypass
+  // channel forever.
+  assert.match(serviceKt, /deleteNotificationChannel\(CALL_CHANNEL_ID\)/);
+  assert.match(serviceKt, /isCallChannelDndBypassApplied/);
+  assert.match(serviceKt, /setCallChannelDndBypassApplied/);
+  // The 1:1/group-call behaviour is otherwise unchanged: the same
+  // full-screen call notification path, same channel id.
+  assert.match(serviceKt, /setFullScreenIntent\(pi, true\)/);
+  assert.match(serviceKt, /CATEGORY_CALL/);
+});
+
 test('notifications: permission asked when the app opens, not on first delivery', () => {
   const ctx = loadAppVm();
   // The bug: permission was only asked when a notification was about

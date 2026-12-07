@@ -14,6 +14,20 @@
          carries them into the app manifest — no workflow change needed. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- First-launch prompts (Dec 2026): Android cannot grant the
+         battery-optimization exemption or Do Not Disturb access
+         silently — each needs one user tap. The plugin asks for
+         both the first time the app opens (promptSystemAccess in
+         KsriKeepAlivePlugin), so the user never has to hunt through
+         Settings. These two declarations only let the app ASK; they
+         grant nothing by themselves. HONEST LIMIT: Play Store
+         policy forbids REQUEST_IGNORE_BATTERY_OPTIMIZATIONS for
+         store apps — this app is side-loaded from GitHub Actions,
+         never published to the Play Store, so it is fine here.
+         The manifest merger carries them into the app manifest —
+         no workflow change is needed. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- The service raises a full-screen incoming-call notification
          while the app is closed (Android 14+ needs this permission
          for setFullScreenIntent), and the boot receiver restarts it
