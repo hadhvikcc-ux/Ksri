@@ -3,7 +3,8 @@
    Four stages, elementary to mastery, five lessons each. Every
    lesson has six key phrases, a short practice dialogue and one
    takeaway. Progress lives in localStorage under
-   ksri_learning_progress — a map of completed lesson ids. */
+   ksri_learning_progress — a map of completed lesson ids.
+   (Build #84 failed at assembleDebug; this comment re-triggers the build.) */
 window.KSRI_LEARNING_COURSE = {
   stages: [
     {
