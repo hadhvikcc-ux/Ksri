@@ -3272,6 +3272,116 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   els['toast'].textContent = '';
   ctx.speakLearningDialogue('business-meeting');
   check('learning: Listen without speechSynthesis toasts plainly, never crashes', (els['toast'].textContent || '').indexOf('Audio is not available') !== -1);
+  // ---- Listen: native TTS plugin first, WebView engine second ----
+  // (a) Fake native TTS plugin present: Listen calls the plugin
+  // (not speechSynthesis) and Stop cancels it.
+  const savedCapTts = ctx.Capacitor;
+  const ttsCalls = [];
+  let ttsResolve;
+  const fakeTts = {
+    speak: (o) => { ttsCalls.push(['speak', o.text, o.lang, o.rate]); return new Promise((res) => { ttsResolve = res; }); },
+    stop: () => { ttsCalls.push(['stop']); return Promise.resolve(); }
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { TextToSpeech: fakeTts }, registerPlugin: (n) => (n === 'TextToSpeech' ? fakeTts : null) };
+  ctx.showLearningConversation('business-meeting');
+  els['toast'].textContent = '';
+  ctx.speakLearningDialogue('business-meeting');
+  await sleep(10);
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning tts: native plugin speaks first', ttsCalls.length === 1 && ttsCalls[0][0] === 'speak' && ttsCalls[0][1].indexOf('Priya') !== -1 && ttsCalls[0][1].indexOf('kick off the new delivery-tracking project') !== -1 && ttsCalls[0][2] === 'en-US' && ttsCalls[0][3] === 1 && hubHtml.indexOf('Stop') !== -1 && (els['toast'].textContent || '') === '');
+  check('learning tts: transcript still renders while the plugin speaks', hubHtml.indexOf('Transcript') !== -1 && hubHtml.indexOf('Priya') !== -1);
+  // Tapping Listen again while speaking stops the plugin.
+  ctx.speakLearningDialogue('business-meeting');
+  await sleep(10);
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning tts: Listen again stops the native speech', ttsCalls.some((c) => c[0] === 'stop') && hubHtml.indexOf('Listen') !== -1 && hubHtml.indexOf('Stop') === -1);
+  // Resolving the stopped speak promise must NOT fall back to the WebView.
+  ttsResolve();
+  await sleep(10);
+  check('learning tts: stopped native speech does not fall back to WebView', (els['toast'].textContent || '') === '');
+  // A fresh Listen that finishes resets the button to Listen.
+  els['toast'].textContent = '';
+  ctx.speakLearningDialogue('business-meeting');
+  await sleep(10);
+  check('learning tts: second Listen speaks through the plugin again', ttsCalls.filter((c) => c[0] === 'speak').length === 2);
+  ttsResolve();
+  await sleep(10);
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning tts: native completion resets the button to Listen', hubHtml.indexOf('Listen') !== -1 && hubHtml.indexOf('Stop') === -1 && (els['toast'].textContent || '') === '');
+  // A rejected plugin falls through to the WebView engine.
+  const failTts = { speak: () => Promise.reject(new Error('not implemented')), stop: () => Promise.resolve() };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { TextToSpeech: failTts }, registerPlugin: (n) => (n === 'TextToSpeech' ? failTts : null) };
+  const synthCalls = [];
+  ctx.SpeechSynthesisUtterance = function (text) { this.text = text; this.lang = ''; this.voice = null; this.onend = null; this.onerror = null; };
+  ctx.speechSynthesis = {
+    getVoices: () => [{ lang: 'en-GB', name: 'English GB' }, { lang: 'hi-IN', name: 'Hindi' }],
+    speak: (u) => { synthCalls.push(['speak', u.lang, u.voice && u.voice.lang]); },
+    cancel: () => { synthCalls.push(['cancel']); },
+    addEventListener: () => {}
+  };
+  ctx.stopLearningSpeech();
+  synthCalls.length = 0;
+  els['toast'].textContent = '';
+  ctx.speakLearningDialogue('business-meeting');
+  await sleep(10);
+  check('learning tts: rejected plugin falls back to speechSynthesis with an English voice', synthCalls.length === 1 && synthCalls[0][1] === 'en-US' && synthCalls[0][2] === 'en-GB' && (els['toast'].textContent || '') === '');
+  // (b) Plugin absent + speechSynthesis with voices: WebView speaks.
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: {}, registerPlugin: () => null };
+  ctx.stopLearningSpeech();
+  synthCalls.length = 0;
+  els['toast'].textContent = '';
+  ctx.speakLearningDialogue('business-meeting');
+  await sleep(10);
+  check('learning tts: no plugin + WebView voices uses speechSynthesis with an English voice', synthCalls.length === 1 && synthCalls[0][1] === 'en-US' && synthCalls[0][2] === 'en-GB' && (els['toast'].textContent || '') === '');
+  // (c) Plugin absent + no voices after the wait: toast, no crash.
+  ctx.stopLearningSpeech();
+  ctx.speechSynthesis = {
+    getVoices: () => [],
+    speak: (u) => { synthCalls.push(['speak', u.lang]); },
+    cancel: () => { synthCalls.push(['cancel']); },
+    addEventListener: () => {}
+  };
+  ctx.KSRI_TTS_VOICES_WAIT_MS = 10;
+  synthCalls.length = 0;
+  els['toast'].textContent = '';
+  ctx.speakLearningDialogue('business-meeting');
+  await sleep(50);
+  check('learning tts: no voices after the wait toasts plainly, never crashes', (els['toast'].textContent || '').indexOf('Audio is not available') !== -1 && synthCalls.filter((c) => c[0] === 'speak').length === 0);
+  // Voices arriving late via voiceschanged are used, not missed.
+  ctx.stopLearningSpeech();
+  let lateVoices = [];
+  let voicesCb = null;
+  ctx.speechSynthesis = {
+    getVoices: () => lateVoices,
+    speak: (u) => { synthCalls.push(['speak', u.lang, u.voice && u.voice.lang]); },
+    cancel: () => {},
+    addEventListener: (type, fn) => { if (type === 'voiceschanged') voicesCb = fn; }
+  };
+  ctx.KSRI_TTS_VOICES_WAIT_MS = 200;
+  synthCalls.length = 0;
+  els['toast'].textContent = '';
+  ctx.speakLearningDialogue('business-meeting');
+  await sleep(10);
+  lateVoices = [{ lang: 'en-US', name: 'English US' }];
+  if (voicesCb) voicesCb();
+  await sleep(10);
+  check('learning tts: voices arriving late via voiceschanged are used', synthCalls.length === 1 && synthCalls[0][2] === 'en-US' && (els['toast'].textContent || '') === '');
+  // (d) Neither engine: toast, no crash, transcript still renders.
+  ctx.stopLearningSpeech();
+  delete ctx.speechSynthesis;
+  delete ctx.SpeechSynthesisUtterance;
+  delete ctx.KSRI_TTS_VOICES_WAIT_MS;
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: {}, registerPlugin: () => null };
+  els['toast'].textContent = '';
+  ctx.speakLearningDialogue('business-meeting');
+  // Re-render: stopLearningSpeech alone does not refresh the view,
+  // and the toast path returns before any render.
+  ctx.showLearningConversation('business-meeting');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning tts: neither engine toasts plainly, never crashes', (els['toast'].textContent || '').indexOf('Audio is not available') !== -1);
+  check('learning tts: transcript still renders with no audio engine', hubHtml.indexOf('Transcript') !== -1 && hubHtml.indexOf('Priya') !== -1 && hubHtml.indexOf('Listen') !== -1);
+  // Restore the pre-TTS-check state for the checks that follow.
+  ctx.Capacitor = savedCapTts;
   // Script categories: levels in order, letters with transliteration + example.
   ctx.showLearningCategory('telugu');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3320,42 +3430,103 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('learning: closing the hub hides it', els['learning-screen']._cls.has('hidden'));
 
   // ---- Structured course path + bigger lists ----
-  // (a) Hub shows the course section with 4 stages in order, progress bar at 0 of 20.
+  // (a) Hub shows the C1 Speaking course with 4 modules in order, progress bar at 0 of 40.
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: hub shows Your course with 4 stages in order', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('Stage 1') !== -1 && hubHtml.indexOf('Stage 1') < hubHtml.indexOf('Stage 2') && hubHtml.indexOf('Stage 2') < hubHtml.indexOf('Stage 3') && hubHtml.indexOf('Stage 3') < hubHtml.indexOf('Stage 4') && ['Elementary', 'Intermediate', 'Advanced', 'Mastery'].every((t) => hubHtml.indexOf(t) !== -1));
-  check('course: progress bar starts at 0 of 20 with a Continue entry', hubHtml.indexOf('0 of 20 lessons complete') !== -1 && hubHtml.indexOf('Continue:') !== -1 && hubHtml.indexOf('Greetings') !== -1);
-  // (b) Each stage lists its 5 lessons in order.
-  ctx.showLearningStage('elementary');
+  check('course: hub shows Your course as C1 Speaking with 4 modules in order', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('C1 Speaking') !== -1 && hubHtml.indexOf('Module 1') !== -1 && hubHtml.indexOf('Module 1') < hubHtml.indexOf('Module 2') && hubHtml.indexOf('Module 2') < hubHtml.indexOf('Module 3') && hubHtml.indexOf('Module 3') < hubHtml.indexOf('Module 4') && ['Speaking Foundations', 'Speaking at Work', 'Advanced Speaking', 'Mastery Speaking'].every((t) => hubHtml.indexOf(t) !== -1));
+  check('course: progress bar starts at 0 of 40 with a Continue entry', hubHtml.indexOf('0 of 40 lessons complete') !== -1 && hubHtml.indexOf('Continue:') !== -1 && hubHtml.indexOf('Fluency') !== -1);
+  // (b) Each module lists its 10 lessons in order — the 5 originals first, then the 5 new ones.
+  ctx.showLearningStage('c1-foundations');
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: Elementary stage lists its 5 lessons in order', ['Greetings', 'Everyday Phrases', 'Basic Meeting Language', 'Time', 'Asking for Help'].every((t) => hubHtml.indexOf(t) !== -1) && hubHtml.indexOf('Greetings') < hubHtml.indexOf('Everyday') && hubHtml.indexOf('Everyday') < hubHtml.indexOf('Basic Meeting') && hubHtml.indexOf('Basic Meeting') < hubHtml.indexOf('Time') && hubHtml.indexOf('Time') < hubHtml.indexOf('Asking for Help'));
-  ctx.showLearningStage('intermediate');
+  check('course: Foundations module lists its 10 lessons in order', ['Fluency', 'Structuring a Spoken Answer', 'Sentence Stress', 'Giving Opinions with Nuance', 'Agreeing', 'Active Listening', 'Connected Speech', 'Natural Fillers', 'Asking Clarifying', 'Turn-Taking'].every((t) => hubHtml.indexOf(t) !== -1) && hubHtml.indexOf('Fluency') < hubHtml.indexOf('Structuring') && hubHtml.indexOf('Structuring') < hubHtml.indexOf('Sentence Stress') && hubHtml.indexOf('Sentence Stress') < hubHtml.indexOf('Giving Opinions') && hubHtml.indexOf('Giving Opinions') < hubHtml.indexOf('Agreeing') && hubHtml.indexOf('Agreeing') < hubHtml.indexOf('Active Listening') && hubHtml.indexOf('Active Listening') < hubHtml.indexOf('Connected Speech') && hubHtml.indexOf('Connected Speech') < hubHtml.indexOf('Natural Fillers') && hubHtml.indexOf('Natural Fillers') < hubHtml.indexOf('Asking Clarifying') && hubHtml.indexOf('Asking Clarifying') < hubHtml.indexOf('Turn-Taking'));
+  ctx.showLearningStage('c1-work');
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: Intermediate stage lists its 5 lessons', ['Writing Emails', 'Phone Calls', 'Small Talk', 'Giving Opinions', 'Agreeing'].every((t) => hubHtml.indexOf(t) !== -1));
-  ctx.showLearningStage('advanced');
+  check('course: Speaking at Work module lists its 10 lessons in order', ['Leading a Discussion', 'Presenting with Confidence', 'Handling Tough Questions', 'Summarising', 'Small Talk', 'Giving Feedback', 'Handling Interruptions', 'Running a Q', 'Presenting Data', 'Conference Calls'].every((t) => hubHtml.indexOf(t) !== -1) && hubHtml.indexOf('Leading a Discussion') < hubHtml.indexOf('Presenting with Confidence') && hubHtml.indexOf('Presenting with Confidence') < hubHtml.indexOf('Handling Tough Questions') && hubHtml.indexOf('Handling Tough Questions') < hubHtml.indexOf('Summarising') && hubHtml.indexOf('Summarising') < hubHtml.indexOf('Small Talk') && hubHtml.indexOf('Small Talk') < hubHtml.indexOf('Giving Feedback') && hubHtml.indexOf('Giving Feedback') < hubHtml.indexOf('Handling Interruptions') && hubHtml.indexOf('Handling Interruptions') < hubHtml.indexOf('Running a Q') && hubHtml.indexOf('Running a Q') < hubHtml.indexOf('Presenting Data') && hubHtml.indexOf('Presenting Data') < hubHtml.indexOf('Conference Calls'));
+  ctx.showLearningStage('c1-advanced');
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: Advanced stage lists its 5 lessons', ['Leading a Meeting', 'Presenting with Confidence', 'Negotiating', 'Difficult Conversations', 'Idioms in Context'].every((t) => hubHtml.indexOf(t) !== -1));
-  ctx.showLearningStage('mastery');
+  check('course: Advanced Speaking module lists its 10 lessons in order', ['Arguing a Case', 'Hedging', 'Persuading', 'Negotiating Out Loud', 'Debating', 'Making Concessions', 'Rebutting an Argument', 'Using Humour', 'Emphasising a Point', 'Strong Disagreement'].every((t) => hubHtml.indexOf(t) !== -1) && hubHtml.indexOf('Arguing a Case') < hubHtml.indexOf('Hedging') && hubHtml.indexOf('Hedging') < hubHtml.indexOf('Persuading') && hubHtml.indexOf('Persuading') < hubHtml.indexOf('Negotiating Out Loud') && hubHtml.indexOf('Negotiating Out Loud') < hubHtml.indexOf('Debating') && hubHtml.indexOf('Debating') < hubHtml.indexOf('Making Concessions') && hubHtml.indexOf('Making Concessions') < hubHtml.indexOf('Rebutting an Argument') && hubHtml.indexOf('Rebutting an Argument') < hubHtml.indexOf('Using Humour') && hubHtml.indexOf('Using Humour') < hubHtml.indexOf('Emphasising a Point') && hubHtml.indexOf('Emphasising a Point') < hubHtml.indexOf('Strong Disagreement'));
+  ctx.showLearningStage('c1-mastery');
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: Mastery stage lists its 5 lessons', ['Performance Reviews', 'Handling Conflict', 'Cross-Cultural Etiquette', 'Pitching Ideas', 'Executive Summaries'].every((t) => hubHtml.indexOf(t) !== -1));
-  // (c) A lesson renders its items, dialogue lines and takeaway.
-  ctx.showLearningLesson('elementary', 'greetings-introductions');
+  check('course: Mastery Speaking module lists its 10 lessons in order', ['Storytelling', 'Impromptu Speaking', 'Cross-Cultural Speaking', 'Difficult Conversations', 'Leadership Speaking', 'Mentoring Conversations', 'Public Speaking', 'Media Interviews', 'Crisis Communication', 'Inspiring a Team'].every((t) => hubHtml.indexOf(t) !== -1) && hubHtml.indexOf('Storytelling') < hubHtml.indexOf('Impromptu Speaking') && hubHtml.indexOf('Impromptu Speaking') < hubHtml.indexOf('Cross-Cultural Speaking') && hubHtml.indexOf('Cross-Cultural Speaking') < hubHtml.indexOf('Difficult Conversations') && hubHtml.indexOf('Difficult Conversations') < hubHtml.indexOf('Leadership Speaking') && hubHtml.indexOf('Leadership Speaking') < hubHtml.indexOf('Mentoring Conversations') && hubHtml.indexOf('Mentoring Conversations') < hubHtml.indexOf('Public Speaking') && hubHtml.indexOf('Public Speaking') < hubHtml.indexOf('Media Interviews') && hubHtml.indexOf('Media Interviews') < hubHtml.indexOf('Crisis Communication') && hubHtml.indexOf('Crisis Communication') < hubHtml.indexOf('Inspiring a Team'));
+  // (c) A lesson renders its C1 items, model dialogue, practice task, takeaway and Listen.
+  ctx.showLearningLesson('c1-foundations', 'c1-fluency-linking');
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: lesson renders items with term + meaning + example', hubHtml.indexOf('Good morning, everyone.') !== -1 && hubHtml.indexOf('A polite way to open a meeting') !== -1 && hubHtml.indexOf('thank you for joining') !== -1);
-  check('course: lesson renders its dialogue lines + takeaway', hubHtml.indexOf('Nice to meet you, Anita') !== -1 && hubHtml.indexOf('Welcome aboard, Vikram') !== -1 && hubHtml.indexOf('Greet first, say your name and team') !== -1);
-  check('course: lesson shows a Mark complete button', hubHtml.indexOf('Mark complete') !== -1);
+  check('course: lesson renders C1 items with term + meaning + spoken example', hubHtml.indexOf('On top of that,') !== -1 && hubHtml.indexOf('Adding a strong extra point') !== -1 && hubHtml.indexOf('cheaper to run') !== -1);
+  check('course: lesson renders its model dialogue + takeaway', hubHtml.indexOf('The launch is on track') !== -1 && hubHtml.indexOf('no excuses') !== -1 && hubHtml.indexOf('Fluency is not speed') !== -1);
+  check('course: lesson shows a speaking practice task with tips', hubHtml.indexOf('Speaking practice') !== -1 && hubHtml.indexOf('describe your last project') !== -1 && hubHtml.indexOf('Use a different linker') !== -1);
+  check('course: lesson shows Mark complete + a Listen button', hubHtml.indexOf('Mark complete') !== -1 && hubHtml.indexOf('Listen') !== -1);
+  // Lesson Listen: native TTS plugin first, WebView second, toast last.
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { TextToSpeech: fakeTts }, registerPlugin: (n) => (n === 'TextToSpeech' ? fakeTts : null) };
+  ttsCalls.length = 0;
+  els['toast'].textContent = '';
+  ctx.speakLearningLessonDialogue('c1-foundations', 'c1-fluency-linking');
+  await sleep(10);
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: lesson Listen calls the native plugin first', ttsCalls.length === 1 && ttsCalls[0][0] === 'speak' && ttsCalls[0][1].indexOf('Sara') !== -1 && ttsCalls[0][1].indexOf('The launch is on track') !== -1 && ttsCalls[0][2] === 'en-US' && ttsCalls[0][3] === 1 && hubHtml.indexOf('Stop') !== -1 && (els['toast'].textContent || '') === '');
+  ctx.speakLearningLessonDialogue('c1-foundations', 'c1-fluency-linking');
+  await sleep(10);
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: lesson Listen again stops the native speech', ttsCalls.some((c) => c[0] === 'stop') && hubHtml.indexOf('Listen') !== -1 && hubHtml.indexOf('Stop') === -1);
+  ttsResolve();
+  await sleep(10);
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { TextToSpeech: failTts }, registerPlugin: (n) => (n === 'TextToSpeech' ? failTts : null) };
+  ctx.SpeechSynthesisUtterance = function (text) { this.text = text; this.lang = ''; this.voice = null; this.onend = null; this.onerror = null; };
+  ctx.speechSynthesis = {
+    getVoices: () => [{ lang: 'en-GB', name: 'English GB' }, { lang: 'hi-IN', name: 'Hindi' }],
+    speak: (u) => { synthCalls.push(['speak', u.lang, u.voice && u.voice.lang]); },
+    cancel: () => { synthCalls.push(['cancel']); },
+    addEventListener: () => {}
+  };
+  ctx.stopLearningSpeech();
+  synthCalls.length = 0;
+  els['toast'].textContent = '';
+  ctx.showLearningLesson('c1-foundations', 'c1-fluency-linking');
+  ctx.speakLearningLessonDialogue('c1-foundations', 'c1-fluency-linking');
+  await sleep(10);
+  check('course: lesson Listen with a rejected plugin falls back to speechSynthesis', synthCalls.length === 1 && synthCalls[0][1] === 'en-US' && synthCalls[0][2] === 'en-GB' && (els['toast'].textContent || '') === '');
+  ctx.stopLearningSpeech();
+  delete ctx.speechSynthesis;
+  delete ctx.SpeechSynthesisUtterance;
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: {}, registerPlugin: () => null };
+  els['toast'].textContent = '';
+  ctx.speakLearningLessonDialogue('c1-foundations', 'c1-fluency-linking');
+  check('course: lesson Listen with neither engine toasts plainly, never crashes', (els['toast'].textContent || '').indexOf('Audio is not available') !== -1);
+  ctx.Capacitor = savedCapTts;
   // (d) Marking a lesson complete updates the progress bar and persists.
-  ctx.toggleLearningLessonDone('elementary', 'greetings-introductions');
+  ctx.toggleLearningLessonDone('c1-foundations', 'c1-fluency-linking');
   hubHtml = els['learning-screen'].innerHTML || '';
   check('course: marking a lesson complete shows it completed', hubHtml.indexOf('Completed') !== -1);
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress bar shows 1 of 20 and the stage shows 1 of 5', hubHtml.indexOf('1 of 20 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1);
-  check('course: progress persists in localStorage under ksri_learning_progress', (store['ksri_learning_progress'] || '').indexOf('greetings-introductions') !== -1);
+  check('course: progress bar shows 1 of 40 and the module shows 1 of 10', hubHtml.indexOf('1 of 40 lessons complete') !== -1 && hubHtml.indexOf('1 of 10 complete') !== -1);
+  check('course: progress persists in localStorage under ksri_learning_progress', (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1);
   // (e) Continue jumps to the next uncompleted lesson.
   ctx.continueLearning();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: Continue jumps to the next uncompleted lesson', hubHtml.indexOf('Everyday Phrases') !== -1 && hubHtml.indexOf('The small phrases that keep work conversations smooth') !== -1);
+  check('course: Continue jumps to the next uncompleted lesson', hubHtml.indexOf('Structuring a Spoken Answer') !== -1 && hubHtml.indexOf('Give answers with a clear shape') !== -1);
+  // (e2) New lessons: a 6th lesson of each module renders fully, its Listen goes native-first,
+  // and progress counts the original completed lesson plus a new one.
+  ctx.showLearningLesson('c1-foundations', 'c1-active-listening');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: new Foundations lesson renders C1 items + dialogue + practice + takeaway + Listen', hubHtml.indexOf('Am I right in thinking') !== -1 && hubHtml.indexOf('So what you’re saying is') !== -1 && hubHtml.indexOf('Listening is visible') !== -1 && hubHtml.indexOf('Speaking practice') !== -1 && hubHtml.indexOf('Listen') !== -1);
+  ctx.showLearningLesson('c1-mastery', 'c1-public-speaking');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: new Mastery lesson renders', hubHtml.indexOf('Thank you for having me') !== -1 && hubHtml.indexOf('Let that sink in') !== -1 && hubHtml.indexOf('A talk is a story with pauses') !== -1 && hubHtml.indexOf('Mark complete') !== -1);
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { TextToSpeech: fakeTts }, registerPlugin: (n) => (n === 'TextToSpeech' ? fakeTts : null) };
+  ttsCalls.length = 0;
+  els['toast'].textContent = '';
+  ctx.speakLearningLessonDialogue('c1-mastery', 'c1-public-speaking');
+  await sleep(10);
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: new lesson Listen calls the native plugin first', ttsCalls.length === 1 && ttsCalls[0][0] === 'speak' && ttsCalls[0][1].indexOf('Sara') !== -1 && ttsCalls[0][1].indexOf('Thank you for having me') !== -1 && ttsCalls[0][2] === 'en-US' && hubHtml.indexOf('Stop') !== -1 && (els['toast'].textContent || '') === '');
+  ctx.stopLearningSpeech();
+  ttsResolve();
+  await sleep(10);
+  ctx.Capacitor = savedCapTts;
+  ctx.toggleLearningLessonDone('c1-foundations', 'c1-active-listening');
+  ctx.openLearningHub();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: progress counts the original + the new lesson (2 of 40, module 2 of 10)', hubHtml.indexOf('2 of 40 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1);
   // (f) The four bigger lists render their new counts with meaning + example, no duplicate titles.
   const bigger = ['phrases', 'idioms', 'words', 'expressions'].map((id) => ctx.KSRI_LEARNING_CONTENT.categories.find((c) => c.id === id));
   check('course: four lists are 30 each with no duplicate titles', bigger.every((c) => c.entries.length === 30 && new Set(c.entries.map((e) => e.title)).size === 30));

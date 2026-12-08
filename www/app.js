@@ -3700,14 +3700,20 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
    overlay pattern: a hidden div filled and shown, cleared on
    close). Categories: phrases, idioms, words, expressions,
    conversations (dialogue = full transcript, Listen reads it
-   aloud with speechSynthesis when the device has it), meeting
+   aloud through the native TTS plugin first, WebView speech
+   second, plain toast if neither can speak), meeting
    etiquette, and Telugu / Hindi letters in levels from
    elementary to advanced. Letters are text only — no per-letter
-   audio. On top of the categories sits the structured course
-   (www/learning-course.js, window.KSRI_LEARNING_COURSE): four
-   stages, five lessons each, with mark-complete progress saved
-   in localStorage under ksri_learning_progress — a small map of
-   completed lesson ids, separate from the ksri_v1 app state. */
+   audio. On top of the categories sits the structured C1
+   Speaking course (www/learning-course.js, window.
+   KSRI_LEARNING_COURSE): four modules, ten lessons each —
+   six C1 speaking expressions, a model dialogue with a Listen
+   button (same native-first TTS as conversations), a speaking
+   practice task, and a takeaway — with mark-complete progress
+   saved in localStorage under ksri_learning_progress — a small
+   map of completed lesson ids, separate from the ksri_v1 app
+   state. Lesson ids carry the c1- prefix, so the course starts
+   clean at 0 of 40. */
 var learningView = { cat: null, convo: null, level: null, stage: null, lesson: null };
 var learningSpeaking = false;
 function learningContent() {
@@ -3824,7 +3830,37 @@ function showLearningLevel(catId, levelId) {
   learningView.level = levelId;
   renderLearningHub();
 }
+/* ---------- LEARNING LISTEN: NATIVE TTS, THEN WEBVIEW ----------
+   The user's phone has no usable window.speechSynthesis, so Listen
+   now tries the phone's own engine first through the
+   @capacitor-community/text-to-speech plugin (Android TTS needs no
+   permission). The WebView engine is the fallback, with a wait for
+   voices to load; only when neither can speak does the plain toast
+   appear. The transcript stays visible in all cases. */
+var learningTtsSession = 0;
+function getLearningTtsPlugin() {
+  /* Fresh lookup each time: the bridge proxy is cheap, and a cached
+     proxy would go stale if the harness swaps Capacitor between
+     checks (or an old build lacks the plugin). Returns null when
+     there is no Capacitor (web preview) or the plugin is missing. */
+  try {
+    var p = getCapacitorPlugin('TextToSpeech');
+    if (p && typeof p.speak === 'function') return p;
+  } catch (e) { /* no plugin */ }
+  return null;
+}
+function learningTtsVoicesWaitMs() {
+  return (typeof window !== 'undefined' && window.KSRI_TTS_VOICES_WAIT_MS) || 1000;
+}
 function stopLearningSpeech() {
+  learningTtsSession++;
+  try {
+    var tts = getLearningTtsPlugin();
+    if (tts && typeof tts.stop === 'function') {
+      var r = tts.stop();
+      if (r && typeof r.catch === 'function') r.catch(function () {});
+    }
+  } catch (e) { /* ignore */ }
   try {
     if (typeof window !== 'undefined' && window.speechSynthesis && window.speechSynthesis.cancel) window.speechSynthesis.cancel();
   } catch (e) { /* ignore */ }
@@ -3835,26 +3871,100 @@ function speakLearningDialogue(id) {
   var convo = null;
   (cat.conversations || []).forEach(function (c) { if (c.id === id) convo = c; });
   if (!convo) return;
+  if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
+  speakLearningText(convo.lines.map(function (l) { return l.who + ': ' + l.text; }).join(' '));
+}
+function speakLearningLessonDialogue(stageId, lessonId) {
+  var lesson = learningLesson(stageId, lessonId); if (!lesson || !lesson.dialogue) return;
+  if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
+  speakLearningText((lesson.dialogue.lines || []).map(function (l) { return l.who + ': ' + l.text; }).join(' '));
+}
+/* The shared Listen core: native TTS plugin first, WebView engine
+   second, plain toast last. Both conversation and lesson dialogues
+   speak through it, so the fallback order is pinned in one place. */
+function speakLearningText(text) {
+  /* 1. Native TTS plugin first — the phone's own engine. */
+  var tts = getLearningTtsPlugin();
+  if (tts) {
+    var session = learningTtsSession;
+    var settled = false;
+    var onNativeDone = function () {
+      if (settled || session !== learningTtsSession) return;
+      settled = true;
+      learningSpeaking = false;
+      renderLearningHub();
+    };
+    var onNativeFail = function () {
+      if (settled || session !== learningTtsSession) return;
+      settled = true;
+      learningSpeaking = false;
+      /* Plugin could not speak (not implemented on this build, or
+         the language is missing) — fall through to the WebView. */
+      speakLearningViaWebView(text);
+    };
+    learningSpeaking = true;
+    renderLearningHub();
+    try {
+      var p = tts.speak({ text: text, lang: 'en-US', rate: 1 });
+      if (p && typeof p.then === 'function') p.then(onNativeDone, onNativeFail);
+      /* No promise to wait on: the Stop button stays up; tapping it
+         (or closing the hub) stops the speech. */
+    } catch (e) {
+      onNativeFail();
+    }
+    return;
+  }
+  /* 2. WebView engine, then the plain toast. */
+  speakLearningViaWebView(text);
+}
+function speakLearningViaWebView(text) {
   /* No speech engine on this device (or in the harness) — the
      transcript below is the lesson; say so plainly, never crash. */
   if (typeof window === 'undefined' || !window.speechSynthesis || typeof window.speechSynthesis.speak !== 'function' || typeof SpeechSynthesisUtterance === 'undefined') {
     toast('Audio is not available on this device — read the transcript below.');
     return;
   }
+  var synth = window.speechSynthesis;
+  var start = function () {
+    var voices = [];
+    try { voices = synth.getVoices ? synth.getVoices() : []; } catch (e) { voices = []; }
+    if (!voices.length) {
+      toast('Audio is not available on this device — read the transcript below.');
+      return;
+    }
+    var voice = null;
+    for (var i = 0; i < voices.length; i++) {
+      var lang = String((voices[i] && voices[i].lang) || '').toLowerCase();
+      if (lang.indexOf('en') === 0) { voice = voices[i]; break; }
+    }
+    if (!voice) voice = voices[0];
+    try {
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US';
+      u.voice = voice;
+      u.onend = function () { learningSpeaking = false; renderLearningHub(); };
+      u.onerror = function () { learningSpeaking = false; };
+      learningSpeaking = true;
+      synth.speak(u);
+      renderLearningHub();
+    } catch (e) {
+      learningSpeaking = false;
+      toast('Audio is not available on this device.');
+    }
+  };
+  /* Voices load asynchronously in a WebView — what looks like "no
+     voices" at first may just be slow loading. Wait for the
+     voiceschanged event (or a short timeout), then decide. */
+  var voicesNow = [];
+  try { voicesNow = synth.getVoices ? synth.getVoices() : []; } catch (e) { voicesNow = []; }
+  if (voicesNow.length) { start(); return; }
+  var done = false;
+  var timer = setTimeout(function () { if (!done) { done = true; start(); } }, learningTtsVoicesWaitMs());
+  var onVoices = function () { if (done) return; done = true; clearTimeout(timer); start(); };
   try {
-    if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
-    var text = convo.lines.map(function (l) { return l.who + ': ' + l.text; }).join(' ');
-    var u = new SpeechSynthesisUtterance(text);
-    u.lang = 'en-US';
-    u.onend = function () { learningSpeaking = false; renderLearningHub(); };
-    u.onerror = function () { learningSpeaking = false; };
-    learningSpeaking = true;
-    window.speechSynthesis.speak(u);
-    renderLearningHub();
-  } catch (e) {
-    learningSpeaking = false;
-    toast('Audio is not available on this device.');
-  }
+    if (typeof synth.addEventListener === 'function') synth.addEventListener('voiceschanged', onVoices);
+    else synth.onvoiceschanged = onVoices;
+  } catch (e) { /* the timeout still fires */ }
 }
 function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
@@ -3885,9 +3995,13 @@ function renderLearningHub() {
       }).join('') +
       '<div class="micro-label">Practice dialogue — ' + esc(dlg.title || 'Practice') + '</div>' +
       (dlg.scene ? '<div class="muted small" style="margin-bottom:6px">' + esc(dlg.scene) + '</div>' : '') +
+      '<div style="margin:2px 0 10px"><button class="btn-outline" style="margin:0" onclick="speakLearningLessonDialogue(\'' + stage.id + '\',\'' + lesson.id + '\')">' + ic('volume') + ' ' + (learningSpeaking ? 'Stop' : 'Listen') + '</button></div>' +
       (dlg.lines || []).map(function (l) {
         return '<div class="learn-line"><b>' + esc(l.who) + '</b><div>' + esc(l.text) + '</div></div>';
       }).join('') +
+      (lesson.practice ? '<div class="micro-label">Speaking practice</div>' +
+      '<div class="learn-entry"><div class="t">' + esc(lesson.practice.task) + '</div>' +
+      (lesson.practice.tips || []).map(function (t) { return '<div class="m">• ' + esc(t) + '</div>'; }).join('') + '</div>' : '') +
       '<div class="micro-label">Takeaway</div>' +
       '<div class="learn-entry"><div class="t">' + esc(lesson.takeaway) + '</div></div>' +
       '</div>';
@@ -3910,7 +4024,7 @@ function renderLearningHub() {
     var pct = total ? Math.round(doneCount / total * 100) : 0;
     var progNow = learningProgress();
     var courseHtml = '<div class="micro-label">Your course</div>' +
-      '<div class="learn-entry"><div class="t">Advanced English — end to end</div>' +
+      '<div class="learn-entry"><div class="t">C1 Speaking — end to end</div>' +
       '<div class="m">' + doneCount + ' of ' + total + ' lessons complete</div>' +
       '<div class="learn-progress"><div class="learn-progress-fill" style="width:' + pct + '%"></div></div>' +
       (next
@@ -9734,6 +9848,7 @@ try {
     learningNextLesson: learningNextLesson,
     learningBack: learningBack,
     speakLearningDialogue: speakLearningDialogue,
+    speakLearningLessonDialogue: speakLearningLessonDialogue,
     stopLearningSpeech: stopLearningSpeech,
     renderSettings: renderSettings,
   };

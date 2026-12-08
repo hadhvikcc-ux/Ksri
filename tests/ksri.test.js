@@ -3612,6 +3612,29 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.ok(appJs.includes('!window.speechSynthesis'), 'speakLearningDialogue guards speechSynthesis');
   assert.ok(appJs.includes('Audio is not available on this device'), 'Listen falls back to a plain toast');
   assert.ok(appJs.includes("u.lang = 'en-US'"), 'Listen reads dialogues in English');
+  // Listen uses the phone's native TTS first, WebView second:
+  // the plugin is installed (Capacitor 8 line), the code looks it
+  // up through the bridge, and the WebView path waits for voices.
+  assert.ok(pkg.dependencies && pkg.dependencies['@capacitor-community/text-to-speech'], 'package.json lists the TTS plugin');
+  const ttsPkg = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', '@capacitor-community', 'text-to-speech', 'package.json'), 'utf8'));
+  assert.ok(/^8\./.test(ttsPkg.version), 'TTS plugin is the Capacitor 8 line: ' + ttsPkg.version);
+  const ttsManifest = fs.readFileSync(path.join(root, 'node_modules', '@capacitor-community', 'text-to-speech', 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.ok(ttsManifest.indexOf('uses-permission') === -1, 'TTS plugin declares no Android permission');
+  assert.ok(appJs.includes("getCapacitorPlugin('TextToSpeech')"), 'Listen looks up the native TextToSpeech plugin');
+  assert.ok(appJs.includes('function speakLearningViaWebView'), 'WebView speech is a separate fallback');
+  // The native-first core is shared: conversation and lesson
+  // dialogues both speak through speakLearningText.
+  const coreStart = appJs.indexOf('function speakLearningText');
+  const webStart = appJs.indexOf('function speakLearningViaWebView');
+  const coreBody = appJs.slice(coreStart, webStart);
+  assert.ok(coreBody.indexOf("tts.speak({ text: text, lang: 'en-US'") !== -1, 'speakLearningText tries the native plugin');
+  assert.ok(coreBody.indexOf('onNativeFail') !== -1 && coreBody.indexOf('speakLearningViaWebView(text)') !== -1, 'native failure falls through to the WebView');
+  assert.ok(appJs.includes('function speakLearningLessonDialogue'), 'lesson dialogues have their own Listen entry point');
+  const lessonDlgStart = appJs.indexOf('function speakLearningLessonDialogue');
+  const lessonDlgBody = appJs.slice(lessonDlgStart, coreStart);
+  assert.ok(lessonDlgBody.indexOf('speakLearningText(') !== -1, 'lesson Listen speaks through the shared core');
+  assert.ok(appJs.includes('voiceschanged'), 'WebView path waits for voices to load');
+  assert.ok(appJs.includes('KSRI_TTS_VOICES_WAIT_MS'), 'voices wait is overridable for tests');
   // Swipe between tabs must not fire while the hub is open.
   assert.ok(appJs.includes("learning-screen').classList.contains('hidden')"), 'swipe guard ignores the hub');
   // Content: eight categories, promised counts, no incomplete entries.
@@ -3674,11 +3697,11 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   hub = ctx.document.getElementById('learning-screen').innerHTML;
   assert.ok(hub.indexOf('Level 1') !== -1 && hub.indexOf('అ') === -1, 'back returns to the level list');
   // Structured course: module loads before app.js, four stages in
-  // order, five lessons each, progress in its own localStorage key.
+  // order, ten lessons each, progress in its own localStorage key.
   assert.ok(fs.existsSync(path.join(root, 'www', 'learning-course.js')), 'learning-course.js exists');
   assert.ok(indexHtml.indexOf('learning-course.js') !== -1 && indexHtml.indexOf('learning-course.js') < indexHtml.indexOf('app.js'), 'index.html loads the course module before app.js');
   assert.ok(css.includes('.learn-progress'), 'styles.css has the course progress bar styles');
-  for (const fn of ['showLearningStage', 'showLearningLesson', 'toggleLearningLessonDone', 'continueLearning', 'learningProgressCount', 'learningNextLesson']) {
+  for (const fn of ['showLearningStage', 'showLearningLesson', 'toggleLearningLessonDone', 'continueLearning', 'learningProgressCount', 'learningNextLesson', 'speakLearningLessonDialogue']) {
     assert.ok(appJs.includes('function ' + fn), 'app.js defines ' + fn);
     assert.ok(appJs.includes(fn + ': ' + fn) || appJs.includes(fn + ','), 'KSRI_HANDLERS exports ' + fn);
   }
@@ -3686,37 +3709,41 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.ok(appJs.includes("localStorage.setItem('ksri_learning_progress'"), 'progress writes its own localStorage key');
   const course = ctx.KSRI_LEARNING_COURSE;
   assert.ok(course && Array.isArray(course.stages), 'course module exposes stages');
-  assert.equal(course.stages.map((s) => s.id).join(','), 'elementary,intermediate,advanced,mastery');
+  assert.equal(course.stages.map((s) => s.id).join(','), 'c1-foundations,c1-work,c1-advanced,c1-mastery');
+  assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking');
   const lessonIds = [];
   for (const st of course.stages) {
-    assert.equal(st.lessons.length, 5, st.id + ' has 5 lessons');
+    assert.equal(st.lessons.length, 10, st.id + ' has 10 lessons');
     for (const l of st.lessons) {
       assert.ok(l.id && l.title && l.intro && l.takeaway, st.id + ' lesson carries id + title + intro + takeaway: ' + l.id);
+      assert.ok(l.id.indexOf('c1-') === 0, l.id + ' carries the c1- prefix so the new course starts clean');
       assert.equal(l.items.length, 6, l.id + ' has 6 items');
       for (const it of l.items) assert.ok(it.term && it.meaning && it.example, l.id + ' items carry term + meaning + example');
       assert.ok(l.dialogue && l.dialogue.lines.length >= 6 && l.dialogue.lines.length <= 8, l.id + ' dialogue has 6-8 lines');
       for (const ln of l.dialogue.lines) assert.ok(ln.who && ln.text, l.id + ' dialogue lines carry speaker + text');
+      assert.ok(l.practice && l.practice.task && Array.isArray(l.practice.tips) && l.practice.tips.length === 3, l.id + ' carries a speaking practice task + 3 tips');
+      for (const tip of l.practice.tips) assert.ok(tip, l.id + ' practice tips are non-empty');
       lessonIds.push(l.id);
     }
   }
-  assert.equal(lessonIds.length, 20, '20 lessons in total');
-  assert.equal(new Set(lessonIds).size, 20, 'lesson ids are unique');
-  // The hub renders the course section with 0 of 20 complete.
+  assert.equal(lessonIds.length, 40, '40 lessons in total');
+  assert.equal(new Set(lessonIds).size, 40, 'lesson ids are unique');
+  // The hub renders the C1 Speaking course section with 0 of 40 complete.
   ctx.openLearningHub();
   hub = ctx.document.getElementById('learning-screen').innerHTML;
-  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('0 of 20 lessons complete') !== -1, 'hub shows the course section at 0 of 20');
-  for (const t of ['Stage 1 — Elementary', 'Stage 2 — Intermediate', 'Stage 3 — Advanced', 'Stage 4 — Mastery']) {
+  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 Speaking') !== -1 && hub.indexOf('0 of 40 lessons complete') !== -1, 'hub shows the C1 Speaking course section at 0 of 40');
+  for (const t of ['Module 1 — C1 Speaking Foundations', 'Module 2 — Speaking at Work', 'Module 3 — Advanced Speaking', 'Module 4 — Mastery Speaking']) {
     assert.ok(hub.indexOf(t) !== -1, 'hub lists ' + t);
   }
-  ctx.showLearningStage('elementary');
+  ctx.showLearningStage('c1-foundations');
   hub = ctx.document.getElementById('learning-screen').innerHTML;
-  assert.ok(hub.indexOf('Greetings') !== -1 && hub.indexOf('Asking for Help') !== -1, 'stage lists its lessons');
-  ctx.showLearningLesson('elementary', 'greetings-introductions');
+  assert.ok(hub.indexOf('Fluency') !== -1 && hub.indexOf('Agreeing') !== -1, 'module lists its lessons');
+  ctx.showLearningLesson('c1-foundations', 'c1-fluency-linking');
   hub = ctx.document.getElementById('learning-screen').innerHTML;
-  assert.ok(hub.indexOf('Good morning, everyone.') !== -1 && hub.indexOf('Nice to meet you, Anita') !== -1 && hub.indexOf('Greet first, say your name and team') !== -1 && hub.indexOf('Mark complete') !== -1, 'lesson renders items + dialogue + takeaway + Mark complete');
+  assert.ok(hub.indexOf('On top of that,') !== -1 && hub.indexOf('The launch is on track') !== -1 && hub.indexOf('Fluency is not speed') !== -1 && hub.indexOf('Mark complete') !== -1 && hub.indexOf('Speaking practice') !== -1 && hub.indexOf('Listen') !== -1, 'lesson renders items + dialogue + practice + takeaway + Mark complete + Listen');
   ctx.learningBack();
   hub = ctx.document.getElementById('learning-screen').innerHTML;
-  assert.ok(hub.indexOf('Greetings') !== -1 && hub.indexOf('Good morning, everyone.') === -1, 'back from a lesson returns to the stage');
+  assert.ok(hub.indexOf('Fluency') !== -1 && hub.indexOf('On top of that,') === -1, 'back from a lesson returns to the module');
   ctx.closeLearningHub();
   assert.ok(ctx.document.getElementById('learning-screen').classList.contains('hidden'), 'hub closes');
 });

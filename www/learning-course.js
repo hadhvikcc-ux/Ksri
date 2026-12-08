@@ -1,276 +1,284 @@
-/* Ksri — structured English course (local only, works offline).
+/* Ksri — C1 Speaking course (local only, works offline).
    Rendered by the Learning hub in app.js (openLearningHub).
-   Four stages, elementary to mastery, five lessons each. Every
-   lesson has six key phrases, a short practice dialogue and one
-   takeaway. Progress lives in localStorage under
+   Four modules, ten lessons each. Every lesson teaches C1
+   speaking: six expressions and techniques, a model dialogue
+   you can listen to and shadow, a speaking practice task, and
+   one takeaway. Progress lives in localStorage under
    ksri_learning_progress — a map of completed lesson ids.
-   (Build #84 failed at assembleDebug; this comment re-triggers the build.) */
+   Lesson ids carry the c1- prefix, so this course starts
+   clean at 0 of 40 even if an older course was completed. */
 window.KSRI_LEARNING_COURSE = {
   stages: [
     {
-      id: 'elementary', title: 'Stage 1 — Elementary', subtitle: 'Foundations',
+      id: 'c1-foundations', title: 'Module 1 — C1 Speaking Foundations', subtitle: 'Fluency, linking & structure',
       lessons: [
         {
-          id: 'greetings-introductions', title: 'Greetings & Introductions',
-          intro: 'How to greet people and introduce yourself at work.',
+          id: 'c1-fluency-linking', title: 'Fluency & Linking Words',
+          intro: 'Link your ideas smoothly and keep talking without long pauses.',
           items: [
-            { term: 'Good morning, everyone.', meaning: 'A polite way to open a meeting.', example: 'Good morning, everyone — thank you for joining.' },
-            { term: 'Let me introduce myself.', meaning: 'Use this to begin your own introduction.', example: 'Let me introduce myself — I’m Ravi, the new designer.' },
-            { term: 'Nice to meet you.', meaning: 'Said when meeting someone for the first time.', example: 'Nice to meet you — I’ve heard a lot about your team.' },
-            { term: 'I’m from the marketing team.', meaning: 'Saying which team you belong to.', example: 'I’m from the marketing team, based in Hyderabad.' },
-            { term: 'How do you do?', meaning: 'A formal greeting, answered the same way.', example: 'How do you do? — How do you do?' },
-            { term: 'Please call me Ravi.', meaning: 'Telling people to use your first name.', example: 'Please call me Ravi — no need for Mr Sharma.' }
+            { term: 'On top of that, …', meaning: 'Adding a strong extra point.', example: 'On top of that, the new system is cheaper to run.' },
+            { term: 'What’s more, …', meaning: 'Adding an even stronger point.', example: 'What’s more, our users asked for this exact feature.' },
+            { term: 'Having said that, …', meaning: 'Adding a contrast after agreeing.', example: 'Having said that, the cost is still a worry.' },
+            { term: 'As a matter of fact, …', meaning: 'Adding a surprising or correcting fact.', example: 'As a matter of fact, sales rose even before the launch.' },
+            { term: 'In other words, …', meaning: 'Saying the same thing more simply.', example: 'In other words, we need more time, not more people.' },
+            { term: 'Let me put it this way…', meaning: 'Rephrasing your point more clearly.', example: 'Let me put it this way: if we wait, we lose the client.' }
           ],
-          dialogue: { title: 'Meeting a new colleague', scene: 'Anita welcomes Vikram on his first day.',
+          dialogue: { title: 'Linking ideas in a team update', scene: 'Sara updates the team on the launch, linking each point to the next.',
             lines: [
-              { who: 'Anita', text: 'Good morning — I’m Anita, the project manager.' },
-              { who: 'Vikram', text: 'Nice to meet you, Anita. I’m Vikram, the new developer.' },
-              { who: 'Anita', text: 'Welcome aboard, Vikram. Let me introduce you to the team.' },
-              { who: 'Vikram', text: 'Thank you. I’m from the backend team in the Hyderabad office.' },
-              { who: 'Anita', text: 'Great — you’ll be working closely with Meera. Shall I take you to her desk?' },
-              { who: 'Vikram', text: 'That would be lovely, thank you.' }
+              { who: 'Sara', text: 'The launch is on track. On top of that, testing finished early.' },
+              { who: 'David', text: 'That’s good news. What’s more, the client approved the design?' },
+              { who: 'Sara', text: 'Yes. Having said that, the budget is tight this month.' },
+              { who: 'David', text: 'As a matter of fact, finance offered us a small buffer.' },
+              { who: 'Sara', text: 'Perfect. In other words, we can go ahead as planned.' },
+              { who: 'David', text: 'Let me put it this way: we launch on the 20th, no excuses.' }
             ] },
-          takeaway: 'Greet first, say your name and team, and keep it short — people remember warmth, not job titles.'
+          practice: { task: 'Speak for 60 seconds: describe your last project, linking every sentence with a linking word.', tips: ['Use a different linker for each sentence.', 'If you pause, say “let me think” — never stay silent.', 'Record yourself and count your linkers.'] },
+          takeaway: 'Fluency is not speed — it is linking one idea to the next without a gap.'
         },
         {
-          id: 'everyday-phrases', title: 'Everyday Phrases',
-          intro: 'The small phrases that keep work conversations smooth.',
+          id: 'c1-structuring-answers', title: 'Structuring a Spoken Answer',
+          intro: 'Give answers with a clear shape: point, reason, example, point.',
           items: [
-            { term: 'Excuse me, could you help me?', meaning: 'A polite way to ask for help.', example: 'Excuse me, could you help me find the meeting room?' },
-            { term: 'Thank you for your time.', meaning: 'Said at the end of a meeting.', example: 'Thank you for your time — I’ll send the notes today.' },
-            { term: 'No worries.', meaning: 'A friendly way to say “it is fine”.', example: 'Sorry I’m late. — No worries, we just started.' },
-            { term: 'Could you repeat that, please?', meaning: 'Asking someone to say it again.', example: 'Could you repeat that, please? The line broke up.' },
-            { term: 'Let me check and get back to you.', meaning: 'You will find the answer later.', example: 'Let me check the figures and get back to you.' },
-            { term: 'See you tomorrow.', meaning: 'A friendly goodbye at work.', example: 'The report is sent — see you tomorrow.' }
+            { term: 'First of all, …', meaning: 'Starting a structured answer.', example: 'First of all, the data says our users want speed.' },
+            { term: 'The way I see it, …', meaning: 'Opening your view before the reason.', example: 'The way I see it, we should hire first and train later.' },
+            { term: 'The reason is simple: …', meaning: 'Giving a clear reason.', example: 'The reason is simple: the old tool keeps breaking.' },
+            { term: 'To give you an example, …', meaning: 'Making your point concrete.', example: 'To give you an example, last month we lost two days to it.' },
+            { term: 'And finally, …', meaning: 'Signalling your last point.', example: 'And finally, the cost is lower than the old contract.' },
+            { term: 'So, all in all, …', meaning: 'Closing your answer with a summary.', example: 'So, all in all, the new tool saves us time and money.' }
           ],
-          dialogue: { title: 'A quick favour', scene: 'Arjun asks Meera for help with the printer.',
+          dialogue: { title: 'A structured answer in a meeting', scene: 'Arjun answers Priya’s question about the new tool.',
             lines: [
-              { who: 'Arjun', text: 'Excuse me, could you help me with the printer?' },
-              { who: 'Meera', text: 'Of course — it needs paper in the top tray.' },
-              { who: 'Arjun', text: 'Thank you. Could you repeat that, please? Which tray?' },
-              { who: 'Meera', text: 'The top one. Here — I’ll show you.' },
-              { who: 'Arjun', text: 'Got it. Thank you for your time!' },
-              { who: 'Meera', text: 'No worries. See you at lunch?' }
+              { who: 'Priya', text: 'Arjun, why should we switch tools now?' },
+              { who: 'Arjun', text: 'First of all, the data says our users want speed.' },
+              { who: 'Priya', text: 'Go on.' },
+              { who: 'Arjun', text: 'The reason is simple: the old tool keeps breaking. To give you an example, last month we lost two days to it.' },
+              { who: 'Priya', text: 'And the cost?' },
+              { who: 'Arjun', text: 'And finally, the new tool is cheaper. So, all in all, we save time and money.' }
             ] },
-          takeaway: 'Polite phrases cost nothing and buy goodwill — use them every day.'
+          practice: { task: 'Speak for 60 seconds: answer “Why should we hire more engineers?” with point, reason, example, point.', tips: ['Say your point in the first sentence.', 'Use “to give you an example” before your evidence.', 'Close with “so, all in all” and repeat your point.'] },
+          takeaway: 'A spoken answer needs a shape — point, reason, example, point — or listeners lose the thread.'
         },
         {
-          id: 'basic-meeting-language', title: 'Basic Meeting Language',
-          intro: 'The phrases you need to follow and join a meeting.',
+          id: 'c1-stress-intonation', title: 'Sentence Stress & Intonation',
+          intro: 'Stress the key words and let your voice rise and fall — that is what makes English clear.',
           items: [
-            { term: 'Shall we begin?', meaning: 'Asking if everyone is ready to start.', example: 'Shall we begin? We have a lot to cover.' },
-            { term: 'Could you speak a little slower, please?', meaning: 'Asking someone to slow down.', example: 'Could you speak a little slower, please? I’m taking notes.' },
-            { term: 'Sorry, I didn’t catch that.', meaning: 'You did not hear or understand.', example: 'Sorry, I didn’t catch that — could you say it again?' },
-            { term: 'What do you think?', meaning: 'Asking for someone’s opinion.', example: 'What do you think about the new timeline?' },
-            { term: 'Let’s move on to the next point.', meaning: 'Time to change topic.', example: 'Let’s move on to the next point — the budget.' },
-            { term: 'Any questions before we wrap up?', meaning: 'Asking if anyone needs clarity.', example: 'Any questions before we wrap up?' }
+            { term: 'Stress the new information.', meaning: 'Say the important word louder and slower.', example: 'We need it by FRIDAY — not next week.' },
+            { term: 'Rise at the end of a yes/no question.', meaning: 'Your voice goes up to ask.', example: 'Are you coming with us?' },
+            { term: 'Fall at the end of a statement.', meaning: 'Your voice goes down to sound sure.', example: 'We launch on Monday. That is final.' },
+            { term: 'Pause before the important point.', meaning: 'A short silence makes people listen.', example: 'The result was… surprising.' },
+            { term: 'Chunk your speech into phrases.', meaning: 'Speak in short groups of words, not one long run.', example: 'First, we check the data. Then, we decide.' },
+            { term: 'Say the contrast word louder.', meaning: 'Stress the word that changes the meaning.', example: 'I said TUESDAY, not Thursday.' }
           ],
-          dialogue: { title: 'Following a meeting', scene: 'Priya runs a short planning meeting.',
+          dialogue: { title: 'Practising stress with a colleague', scene: 'Lena coaches Tom on saying the deadline clearly.',
             lines: [
-              { who: 'Priya', text: 'Shall we begin? Today we plan the launch.' },
-              { who: 'Arjun', text: 'Sorry, I didn’t catch that — which launch?' },
-              { who: 'Priya', text: 'The app launch, on the 20th. What do you think of the date?' },
-              { who: 'Meera', text: 'It works for me, but design needs two more days.' },
-              { who: 'Priya', text: 'Noted. Let’s move on to the next point — the budget.' },
-              { who: 'Rahul', text: 'Any questions before we wrap up? No? Thank you, everyone.' }
+              { who: 'Lena', text: 'Say it again — stress the new information. We need it by FRIDAY.' },
+              { who: 'Tom', text: 'We need it by Friday — not next week.' },
+              { who: 'Lena', text: 'Better. Now pause before the important point.' },
+              { who: 'Tom', text: 'The result was… surprising. The client said yes.' },
+              { who: 'Lena', text: 'Good. And remember to fall at the end of a statement — sound sure.' },
+              { who: 'Tom', text: 'We launch on Monday. That is final.' }
             ] },
-          takeaway: 'In meetings, the most useful phrases are the ones that ask, clarify and move things forward.'
+          practice: { task: 'Read this aloud three times, stressing a different word each time: “I didn’t say we should delay the launch.”', tips: ['Notice how the meaning changes with each stress.', 'Record yourself and listen for the rise and fall.', 'Pause for one second before your key point.'] },
+          takeaway: 'In English, what you stress matters as much as what you say.'
         },
         {
-          id: 'time-scheduling', title: 'Time & Scheduling',
-          intro: 'How to talk about dates, times and deadlines.',
+          id: 'c1-opinions-nuance', title: 'Giving Opinions with Nuance',
+          intro: 'At C1, opinions are rarely black and white — show the shades.',
           items: [
-            { term: 'Are you free on Thursday?', meaning: 'Asking if someone is available.', example: 'Are you free on Thursday for a quick call?' },
-            { term: 'Let’s schedule it for 3 pm.', meaning: 'Fixing a time.', example: 'Let’s schedule it for 3 pm — I’ll send the invite.' },
-            { term: 'The deadline is Friday.', meaning: 'The last day something is due.', example: 'The deadline is Friday, so please send your part by Thursday.' },
-            { term: 'Could we move it to next week?', meaning: 'Asking to change the time.', example: 'Could we move it to next week? I’m travelling on Monday.' },
-            { term: 'I’ll be five minutes late.', meaning: 'Warning that you are delayed.', example: 'I’ll be five minutes late — please start without me.' },
-            { term: 'Does that work for you?', meaning: 'Checking if a time suits someone.', example: 'Tuesday at 11 — does that work for you?' }
+            { term: 'Broadly speaking, …', meaning: 'Giving a general view, not a detail.', example: 'Broadly speaking, the plan works — the details need care.' },
+            { term: 'To my mind, …', meaning: 'A softer, more thoughtful “in my opinion”.', example: 'To my mind, quality matters more than speed here.' },
+            { term: 'There’s a lot to be said for …', meaning: 'Saying something has real merit.', example: 'There’s a lot to be said for keeping the old design.' },
+            { term: 'I’m inclined to think …', meaning: 'You lean towards a view, but stay open.', example: 'I’m inclined to think we should wait one more week.' },
+            { term: 'On balance, …', meaning: 'After weighing both sides.', example: 'On balance, the risk is worth taking.' },
+            { term: 'It’s not so much X as Y.', meaning: 'Correcting the real issue.', example: 'It’s not so much the price as the timing that worries me.' }
           ],
-          dialogue: { title: 'Fixing a review meeting', scene: 'Sara and David agree a time for the review.',
+          dialogue: { title: 'A nuanced view on remote work', scene: 'Tom and Lena discuss the new remote-work policy.',
             lines: [
-              { who: 'Sara', text: 'Are you free on Thursday for the review?' },
-              { who: 'David', text: 'Thursday works. Let’s schedule it for 3 pm?' },
-              { who: 'Sara', text: 'Done. The deadline for your slides is Wednesday, though.' },
-              { who: 'David', text: 'Could we move it to Friday? I’m travelling on Thursday.' },
-              { who: 'Sara', text: 'Friday at 11, then — does that work for you?' },
-              { who: 'David', text: 'Perfect. I’ll send the slides by Thursday evening.' }
+              { who: 'Tom', text: 'Should we go fully remote?' },
+              { who: 'Lena', text: 'Broadly speaking, yes — but the details need care.' },
+              { who: 'Tom', text: 'To my mind, new joiners suffer most without an office.' },
+              { who: 'Lena', text: 'There’s a lot to be said for that. I’m inclined to think a hybrid week works best.' },
+              { who: 'Tom', text: 'It’s not so much the office as the mentoring that matters.' },
+              { who: 'Lena', text: 'Exactly. On balance, two office days a week is the right call.' }
             ] },
-          takeaway: 'Always confirm the day, the time and the deadline — and say so in writing.'
+          practice: { task: 'Speak for 60 seconds: give your view on “AI in the workplace”, using three hedged opinions.', tips: ['Start with “broadly speaking” or “to my mind”.', 'Use “I’m inclined to think” instead of “I think”.', 'End with “on balance” and your final call.'] },
+          takeaway: 'C1 opinions are shaded, not shouted — hedge, weigh, then decide.'
         },
         {
-          id: 'asking-for-help', title: 'Asking for Help',
-          intro: 'How to ask for help without sounding unsure.',
+          id: 'c1-agreeing-disagreeing', title: 'Agreeing & Disagreeing Politely',
+          intro: 'Disagree without a fight — agree first, then add your concern.',
           items: [
-            { term: 'Could you give me a hand with this?', meaning: 'Asking for help with a task.', example: 'Could you give me a hand with this report?' },
-            { term: 'I’m stuck on this part.', meaning: 'Saying you cannot move forward.', example: 'I’m stuck on this part — the formula won’t work.' },
-            { term: 'Would you mind showing me how?', meaning: 'Asking someone to teach you.', example: 'Would you mind showing me how to run the report?' },
-            { term: 'I could use your advice.', meaning: 'Asking for guidance.', example: 'I could use your advice on the client email.' },
-            { term: 'No rush — whenever you have time.', meaning: 'Saying there is no hurry.', example: 'No rush — whenever you have time, please review it.' },
-            { term: 'Thanks a lot — that really helped.', meaning: 'Thanking someone properly.', example: 'Thanks a lot — that really helped me finish on time.' }
+            { term: 'I see your point, but …', meaning: 'Acknowledging, then disagreeing.', example: 'I see your point, but the timeline is too tight.' },
+            { term: 'I’m not entirely convinced.', meaning: 'A polite way to doubt.', example: 'I’m not entirely convinced the new design will convert better.' },
+            { term: 'I couldn’t agree more.', meaning: 'Strong, warm agreement.', example: 'We need more testing. — I couldn’t agree more.' },
+            { term: 'That’s a fair point, and …', meaning: 'Accepting the point, then building on it.', example: 'That’s a fair point, and it’s why we need a pilot first.' },
+            { term: 'I take your point, however …', meaning: 'Formal disagreement.', example: 'I take your point, however the cost worries me.' },
+            { term: 'Let’s agree to disagree — for now.', meaning: 'Parking a disagreement politely.', example: 'Let’s agree to disagree — for now — and check the data.' }
           ],
-          dialogue: { title: 'Stuck on a spreadsheet', scene: 'Vikram asks Anita for help.',
-            lines: [
-              { who: 'Vikram', text: 'Could you give me a hand with this spreadsheet?' },
-              { who: 'Anita', text: 'Sure — what are you stuck on?' },
-              { who: 'Vikram', text: 'The totals won’t add up. Would you mind showing me how?' },
-              { who: 'Anita', text: 'Of course. See — this column is text, not numbers.' },
-              { who: 'Vikram', text: 'Ah, I see it now. Thanks a lot — that really helped.' },
-              { who: 'Anita', text: 'Any time. And no rush on the rest — send it when it’s ready.' }
-            ] },
-          takeaway: 'Asking for help is a strength — ask early, ask clearly, and thank people properly.'
-        }
-      ]
-    },
-    {
-      id: 'intermediate', title: 'Stage 2 — Intermediate', subtitle: 'Workplace English',
-      lessons: [
-        {
-          id: 'writing-emails', title: 'Writing Emails',
-          intro: 'Clear, polite emails people actually read.',
-          items: [
-            { term: 'I hope this email finds you well.', meaning: 'A polite email opening.', example: 'I hope this email finds you well. I’m writing about the invoice.' },
-            { term: 'Please find attached…', meaning: 'Telling the reader a file is attached.', example: 'Please find attached the updated budget.' },
-            { term: 'Could you please confirm…?', meaning: 'Asking for a reply.', example: 'Could you please confirm the meeting time?' },
-            { term: 'As discussed…', meaning: 'Referring to an earlier conversation.', example: 'As discussed, the launch moves to the 20th.' },
-            { term: 'Looking forward to hearing from you.', meaning: 'A polite email close.', example: 'Looking forward to hearing from you.' },
-            { term: 'Best regards,', meaning: 'A standard polite sign-off.', example: 'Best regards, Ravi' }
-          ],
-          dialogue: { title: 'Checking an email before sending', scene: 'Meera asks Arjun to check her email.',
-            lines: [
-              { who: 'Meera', text: 'Arjun, could you read this email before I send it?' },
-              { who: 'Arjun', text: 'Sure. “I hope this email finds you well” — good opening.' },
-              { who: 'Meera', text: 'Then I wrote “Please find attached the proposal.” Is that right?' },
-              { who: 'Arjun', text: 'Yes — but add “Could you please confirm the date?” so they reply.' },
-              { who: 'Meera', text: 'Good idea. And I’ll close with “Looking forward to hearing from you.”' },
-              { who: 'Arjun', text: 'Perfect. Sign off with “Best regards,” and send it.' }
-            ] },
-          takeaway: 'A good email is short, polite and ends with a clear ask.'
-        },
-        {
-          id: 'phone-calls', title: 'Phone Calls',
-          intro: 'How to sound confident on work calls.',
-          items: [
-            { term: 'This is Ravi from Ksri.', meaning: 'Introducing yourself on the phone.', example: 'Hello, this is Ravi from Ksri.' },
-            { term: 'May I speak to Ms Rao, please?', meaning: 'Asking for someone.', example: 'May I speak to Ms Rao, please?' },
-            { term: 'Could you hold on a moment, please?', meaning: 'Asking the caller to wait.', example: 'Could you hold on a moment, please? I’ll check.' },
-            { term: 'I’m afraid the line is breaking up.', meaning: 'The call quality is poor.', example: 'I’m afraid the line is breaking up — could you repeat that?' },
-            { term: 'I’ll call you back in ten minutes.', meaning: 'Saying you will ring again.', example: 'I’ll call you back in ten minutes with the answer.' },
-            { term: 'Thanks for calling.', meaning: 'A polite way to end a call.', example: 'Thanks for calling — I’ll email the details today.' }
-          ],
-          dialogue: { title: 'Calling a client', scene: 'Ravi calls Ms Rao about a delivery.',
-            lines: [
-              { who: 'Ravi', text: 'Hello, this is Ravi from Ksri. May I speak to Ms Rao, please?' },
-              { who: 'Receptionist', text: 'One moment, please. I’ll put you through.' },
-              { who: 'Ms Rao', text: 'Hello, Ms Rao speaking.' },
-              { who: 'Ravi', text: 'Good morning. I’m calling about the delivery on Friday.' },
-              { who: 'Ms Rao', text: 'Could you hold on a moment, please? I’ll check the schedule.' },
-              { who: 'Ravi', text: 'Of course. Thanks for calling — I’ll wait.' }
-            ] },
-          takeaway: 'On the phone, introduce yourself, speak slowly and confirm what was agreed.'
-        },
-        {
-          id: 'small-talk-networking', title: 'Small Talk & Networking',
-          intro: 'Friendly conversation that builds work relationships.',
-          items: [
-            { term: 'How’s your week going?', meaning: 'A friendly opener.', example: 'How’s your week going? Busy?' },
-            { term: 'What do you do?', meaning: 'Asking about someone’s job.', example: 'Nice to meet you — what do you do?' },
-            { term: 'That’s interesting — tell me more.', meaning: 'Showing interest.', example: 'You work in robotics? That’s interesting — tell me more.' },
-            { term: 'We should stay in touch.', meaning: 'Saying you’d like to keep contact.', example: 'Great talking to you — we should stay in touch.' },
-            { term: 'Have you been here before?', meaning: 'A natural opener at events.', example: 'Have you been here before, or is this your first time?' },
-            { term: 'What brings you here today?', meaning: 'Asking why someone came.', example: 'What brings you here today — the keynote?' }
-          ],
-          dialogue: { title: 'First chat at a conference', scene: 'Kiran and Lena meet before a keynote.',
-            lines: [
-              { who: 'Kiran', text: 'Hi, I’m Kiran. What brings you here today?' },
-              { who: 'Lena', text: 'The keynote on AI. Have you been here before?' },
-              { who: 'Kiran', text: 'First time! What do you do?' },
-              { who: 'Lena', text: 'I run product at a fintech. How’s your week going?' },
-              { who: 'Kiran', text: 'Busy, but good. That’s interesting — tell me more about your product.' },
-              { who: 'Lena', text: 'Happy to — let’s grab coffee after. We should stay in touch.' }
-            ] },
-          takeaway: 'Small talk is not small — ask questions, listen, and trade one useful detail.'
-        },
-        {
-          id: 'giving-opinions', title: 'Giving Opinions',
-          intro: 'How to share your view clearly and politely.',
-          items: [
-            { term: 'In my opinion…', meaning: 'Stating your view.', example: 'In my opinion, we should test before we launch.' },
-            { term: 'I think the best option is…', meaning: 'Recommending a choice.', example: 'I think the best option is to hire one senior engineer.' },
-            { term: 'From my experience…', meaning: 'Backing your view with experience.', example: 'From my experience, clients notice speed first.' },
-            { term: 'I feel strongly that…', meaning: 'Saying you care about this point.', example: 'I feel strongly that we should not cut the testing time.' },
-            { term: 'The way I see it…', meaning: 'Your view of the situation.', example: 'The way I see it, the delay is a chance to improve quality.' },
-            { term: 'I’d rather we…', meaning: 'Preferring one option.', example: 'I’d rather we ship late than ship broken.' }
-          ],
-          dialogue: { title: 'A pricing debate', scene: 'Tom and Lena disagree about the new pricing.',
-            lines: [
-              { who: 'Tom', text: 'What do you think about the new pricing?' },
-              { who: 'Lena', text: 'In my opinion, it’s too low — we look cheap.' },
-              { who: 'Tom', text: 'The way I see it, low pricing wins us the first clients.' },
-              { who: 'Lena', text: 'From my experience, clients who join on price leave on price.' },
-              { who: 'Tom', text: 'Fair point. I feel strongly that we need growth, though.' },
-              { who: 'Lena', text: 'Then I’d rather we offer a trial month than cut the price.' }
-            ] },
-          takeaway: 'Give your opinion with a reason — “I think X because Y” beats “I think X” every time.'
-        },
-        {
-          id: 'agreeing-disagreeing', title: 'Agreeing & Disagreeing',
-          intro: 'How to agree warmly and disagree without a fight.',
-          items: [
-            { term: 'I completely agree.', meaning: 'Full agreement.', example: 'We need more testing. — I completely agree.' },
-            { term: 'You have a point, but…', meaning: 'Agreeing partly, then adding a concern.', example: 'You have a point, but the cost worries me.' },
-            { term: 'I see it differently.', meaning: 'A gentle disagreement.', example: 'I see it differently — I think the risk is low.' },
-            { term: 'I’m not convinced.', meaning: 'You need more proof.', example: 'I’m not convinced the new design will convert better.' },
-            { term: 'Let’s find a middle ground.', meaning: 'Suggesting a compromise.', example: 'Let’s find a middle ground — launch in two cities first.' },
-            { term: 'Fair enough.', meaning: 'Accepting the other person’s point.', example: 'We can’t afford it yet. — Fair enough, let’s wait.' }
-          ],
-          dialogue: { title: 'Settling a launch date', scene: 'David, Sara and Tom pick a date.',
+          dialogue: { title: 'A polite disagreement', scene: 'David and Sara disagree about the launch date.',
             lines: [
               { who: 'David', text: 'I think we should launch in June.' },
-              { who: 'Sara', text: 'I completely agree — the market is ready.' },
-              { who: 'Tom', text: 'I see it differently — our app still has bugs.' },
-              { who: 'Sara', text: 'You have a point, but the bugs are minor.' },
-              { who: 'Tom', text: 'I’m not convinced. Let’s find a middle ground — launch in July?' },
-              { who: 'David', text: 'Fair enough. July it is, with a full test pass first.' }
+              { who: 'Sara', text: 'I see your point, but the app still has bugs.' },
+              { who: 'David', text: 'The bugs are minor, though.' },
+              { who: 'Sara', text: 'That’s a fair point, and it’s why I want a full test pass first.' },
+              { who: 'David', text: 'I’m not entirely convinced we need it.' },
+              { who: 'Sara', text: 'Let’s agree to disagree — for now — and check the test results on Friday.' }
             ] },
+          practice: { task: 'Speak for 60 seconds: disagree politely with “We should cut all meetings to 15 minutes.”', tips: ['Open with “I see your point, but…”.', 'Give one reason, then offer a middle ground.', 'Never say “you’re wrong” — disagree with the idea, not the person.'] },
           takeaway: 'Disagree with the idea, never the person — and always offer a middle ground.'
+        },
+        {
+          id: 'c1-active-listening', title: 'Active Listening & Responding',
+          intro: 'Show you are listening — paraphrase, check, and respond to what was actually said.',
+          items: [
+            { term: 'Am I right in thinking …?', meaning: 'Checking you heard right.', example: 'Am I right in thinking the deadline moved to Friday?' },
+            { term: 'So what you’re saying is …', meaning: 'Paraphrasing the other person.', example: 'So what you’re saying is we need a bigger team.' },
+            { term: 'That makes sense — and …', meaning: 'Showing you followed, then adding.', example: 'That makes sense — and it explains the delay.' },
+            { term: 'Mm-hm, go on.', meaning: 'Encouraging the speaker to continue.', example: 'Mm-hm, go on — I’m listening.' },
+            { term: 'Just to be clear, …', meaning: 'Checking a detail before you reply.', example: 'Just to be clear, do you mean the whole project or just phase one?' },
+            { term: 'I hear you — let’s come back to that.', meaning: 'Acknowledging, then parking a point.', example: 'I hear you — let’s come back to that after the demo.' }
+          ],
+          dialogue: { title: 'Checking understanding in a handover', scene: 'Meera hands over a project to Rahul and checks he has it right.',
+            lines: [
+              { who: 'Meera', text: 'So, the handover: the client wants the dashboard by Thursday.' },
+              { who: 'Rahul', text: 'Am I right in thinking the dashboard — not the report — is due by Thursday?' },
+              { who: 'Meera', text: 'Exactly. Just to be clear, the report can wait until next week.' },
+              { who: 'Rahul', text: 'So what you’re saying is dashboard first, report second.' },
+              { who: 'Meera', text: 'That makes sense — and it gives us room to test.' },
+              { who: 'Rahul', text: 'I hear you — let’s come back to the report after Thursday.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: a friend explains a problem — paraphrase it back twice before you give any advice.', tips: ['Start with “am I right in thinking…?”', 'Paraphrase before you advise.', 'Say “just to be clear” once to check a detail.'] },
+          takeaway: 'Listening is visible — paraphrase what you heard before you reply.'
+        },
+        {
+          id: 'c1-connected-speech', title: 'Connected Speech & Natural Pronunciation',
+          intro: 'Sound natural by linking words together — English is spoken in chunks, not one word at a time.',
+          items: [
+            { term: 'gonna', meaning: '“Going to” in fast, natural speech.', example: 'I’m gonna send the draft tonight.' },
+            { term: 'wanna', meaning: '“Want to” in fast, natural speech.', example: 'Do you wanna review it first?' },
+            { term: 'kind of', meaning: 'Softening, almost.', example: 'I’m kind of stuck on the design.' },
+            { term: 'sort of', meaning: 'Softening, approximately.', example: 'It sort of works, but it’s slow.' },
+            { term: 'What d’you…?', meaning: 'Linked “what do you…?”', example: 'What d’you think of the new plan?' },
+            { term: 'Dunno', meaning: 'Casual “I don’t know” — with friends, not in a formal meeting.', example: 'Dunno yet — let me check.' }
+          ],
+          dialogue: { title: 'Chatting naturally over coffee', scene: 'Tom and Lena talk about the new office.',
+            lines: [
+              { who: 'Tom', text: 'What d’you think of the new office?' },
+              { who: 'Lena', text: 'It’s kind of nice, sort of bright and open.' },
+              { who: 'Tom', text: 'I’m gonna miss the old place, though.' },
+              { who: 'Lena', text: 'Wanna grab lunch there one last time?' },
+              { who: 'Tom', text: 'Dunno yet — let me check my calendar.' },
+              { who: 'Lena', text: 'Fair enough. Kind of sad, really — five years there.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: describe your morning using three linked forms — gonna, kind of, what d’you.', tips: ['Link words together — don’t pronounce each word separately.', 'Use “kind of” and “sort of” to soften, not to fill every gap.', 'Record yourself and listen for the links.'] },
+          takeaway: 'Natural speech links words together — practise in chunks, not word by word.'
+        },
+        {
+          id: 'c1-natural-fillers', title: 'Natural Fillers & Buying Time',
+          intro: 'Fillers keep you talking while you think — the good ones sound confident, not hesitant.',
+          items: [
+            { term: 'Well, …', meaning: 'Buying a second to think.', example: 'Well, that depends on the budget.' },
+            { term: 'Let me think…', meaning: 'An honest pause that holds the floor.', example: 'Let me think… yes, Tuesday works.' },
+            { term: 'You know, …', meaning: 'Inviting the listener to share your view.', example: 'You know, I think we should wait a week.' },
+            { term: 'The thing is, …', meaning: 'Introducing the real point.', example: 'The thing is, the client changed the brief.' },
+            { term: 'Actually, …', meaning: 'Correcting yourself gently.', example: 'Actually, the meeting is at three, not two.' },
+            { term: 'I mean, …', meaning: 'Clarifying what you just said.', example: 'I mean, it works — it’s just slow.' }
+          ],
+          dialogue: { title: 'Buying time in a tough call', scene: 'Priya is asked a surprise question on a client call.',
+            lines: [
+              { who: 'Client', text: 'Can you deliver by Friday?' },
+              { who: 'Priya', text: 'Well, that depends on the design sign-off.' },
+              { who: 'Client', text: 'And if it signs off today?' },
+              { who: 'Priya', text: 'Let me think… yes, Friday is possible.' },
+              { who: 'Client', text: 'Good. Any risks?' },
+              { who: 'Priya', text: 'The thing is, the test window is short. I mean, we’ll make it — but it’ll be tight.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: answer “Should we launch now or wait?” — use three different fillers while you think.', tips: ['Use “well” or “let me think” instead of silence.', 'Never fill with “um” five times in a row — vary it.', 'A short pause is fine — a filler just holds your turn.'] },
+          takeaway: 'A good filler buys you time and keeps your turn — silence hands it away.'
+        },
+        {
+          id: 'c1-clarifying-questions', title: 'Asking Clarifying Questions',
+          intro: 'Ask before you answer — a good clarifying question saves a wrong answer.',
+          items: [
+            { term: 'Could you clarify what you mean by …?', meaning: 'Asking for a sharper definition.', example: 'Could you clarify what you mean by “done”?' },
+            { term: 'Do you mean … or …?', meaning: 'Offering two readings.', example: 'Do you mean the app, or the website?' },
+            { term: 'Sorry, did you say …?', meaning: 'Checking a word you half-heard.', example: 'Sorry, did you say the 15th or the 50th?' },
+            { term: 'Just to double-check, …', meaning: 'Confirming before you act.', example: 'Just to double-check, this goes to all clients?' },
+            { term: 'What exactly do you need from me?', meaning: 'Pinning down the ask.', example: 'What exactly do you need from me by Friday?' },
+            { term: 'Could you give me an example?', meaning: 'Making the abstract concrete.', example: 'Could you give me an example of what “fast” means here?' }
+          ],
+          dialogue: { title: 'Clarifying a vague brief', scene: 'Arjun asks Priya to pin down a vague request.',
+            lines: [
+              { who: 'Priya', text: 'Can you make the report better?' },
+              { who: 'Arjun', text: 'Could you clarify what you mean by “better”?' },
+              { who: 'Priya', text: 'Shorter. And clearer.' },
+              { who: 'Arjun', text: 'Do you mean shorter text, or fewer pages?' },
+              { who: 'Priya', text: 'Both, really. Just to double-check — one page?' },
+              { who: 'Arjun', text: 'Could you give me an example of a report you liked? Then I’ll know exactly what you want.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: your manager says “improve the process” — ask three clarifying questions before you answer.', tips: ['Ask “what exactly do you need” first.', 'Offer two readings: “do you mean X or Y?”', 'End with “could you give me an example?”'] },
+          takeaway: 'Ask before you answer — one clarifying question beats ten minutes of guessing.'
+        },
+        {
+          id: 'c1-turn-taking', title: 'Turn-Taking in Conversation',
+          intro: 'Take your turn, hold it, and hand it back — smooth turn-taking is what makes talk feel easy.',
+          items: [
+            { term: 'Can I just come in here?', meaning: 'Joining a conversation politely.', example: 'Can I just come in here? I think I have the answer.' },
+            { term: 'Sorry to interrupt, but …', meaning: 'Cutting in without sounding rude.', example: 'Sorry to interrupt, but the client just called.' },
+            { term: 'Bear with me a second…', meaning: 'Holding the floor briefly.', example: 'Bear with me a second — I’m almost done.' },
+            { term: 'To go back to what you said earlier…', meaning: 'Returning to a parked point.', example: 'To go back to what you said earlier — you’re right about the cost.' },
+            { term: 'What do you think?', meaning: 'Handing the turn to someone else.', example: 'That’s my view — what do you think?' },
+            { term: 'Anyway, …', meaning: 'Moving the conversation on.', example: 'Anyway, let’s get back to the launch plan.' }
+          ],
+          dialogue: { title: 'Taking turns in a busy meeting', scene: 'Sara and David discuss the budget without talking over each other.',
+            lines: [
+              { who: 'Sara', text: 'The budget is tight this quarter.' },
+              { who: 'David', text: 'Can I just come in here? I think we can save on travel.' },
+              { who: 'Sara', text: 'Go on.' },
+              { who: 'David', text: 'Bear with me a second — the flights alone are half the spend.' },
+              { who: 'Sara', text: 'To go back to what you said earlier — you’re right, travel is the problem. What do you think, Priya?' },
+              { who: 'Priya', text: 'Anyway, let’s agree: we cut travel, keep the launch.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: in a group chat, take a turn, hold it with “bear with me a second”, then hand it over with “what do you think?”', tips: ['Ask “can I just come in here?” before you jump in.', 'Hold your turn with one sentence, then finish.', 'Hand it back with a question, not a full stop.'] },
+          takeaway: 'Conversation is a relay — take your turn, hold it briefly, then pass it on.'
         }
       ]
     },
     {
-      id: 'advanced', title: 'Stage 3 — Advanced', subtitle: 'Business Fluency',
+      id: 'c1-work', title: 'Module 2 — Speaking at Work', subtitle: 'Meetings, calls & clients',
       lessons: [
         {
-          id: 'leading-a-meeting', title: 'Leading a Meeting',
-          intro: 'How to run a meeting that ends with decisions, not just talk.',
+          id: 'c1-leading-discussion', title: 'Leading a Discussion',
+          intro: 'Chair a discussion so every voice is heard and it ends with a decision.',
           items: [
-            { term: 'Let’s kick things off.', meaning: 'Starting the meeting.', example: 'Let’s kick things off — we have five items today.' },
-            { term: 'To keep us on track…', meaning: 'Bringing the discussion back.', example: 'To keep us on track, let’s park that topic for later.' },
+            { term: 'Let’s kick things off.', meaning: 'Starting the discussion.', example: 'Let’s kick things off — we have five items today.' },
             { term: 'Could we hear from everyone?', meaning: 'Inviting quiet people to speak.', example: 'Could we hear from everyone before we decide?' },
-            { term: 'Let’s put it to a vote.', meaning: 'Deciding by voting.', example: 'We can’t agree — let’s put it to a vote.' },
-            { term: 'To sum up…', meaning: 'Summarising the decisions.', example: 'To sum up: design by Friday, code by Monday.' },
-            { term: 'Let’s park that for now.', meaning: 'Postponing a topic.', example: 'That’s a good point — let’s park that for now.' }
+            { term: 'To keep us on track, …', meaning: 'Bringing the discussion back.', example: 'To keep us on track, let’s park that topic for later.' },
+            { term: 'Let’s bring it back to the main point.', meaning: 'Refocusing after a side-track.', example: 'Let’s bring it back to the main point — the launch date.' },
+            { term: 'So, where does that leave us?', meaning: 'Asking for a decision.', example: 'So, where does that leave us — June or July?' },
+            { term: 'Let’s put it to a vote.', meaning: 'Deciding by voting.', example: 'We can’t agree — let’s put it to a vote.' }
           ],
-          dialogue: { title: 'Chairing the launch meeting', scene: 'Priya chairs the launch planning meeting.',
+          dialogue: { title: 'Chairing the launch discussion', scene: 'Priya chairs the launch planning discussion.',
             lines: [
               { who: 'Priya', text: 'Let’s kick things off. First item: the launch date.' },
               { who: 'Arjun', text: 'I think the 20th is too soon.' },
               { who: 'Priya', text: 'To keep us on track, let’s park the date and discuss the scope first.' },
               { who: 'Meera', text: 'Could we hear from everyone? Rahul, what do you think?' },
               { who: 'Rahul', text: 'The 20th works if testing starts Monday.' },
-              { who: 'Priya', text: 'To sum up: launch on the 20th, testing from Monday. Thank you, all.' }
+              { who: 'Priya', text: 'So, where does that leave us? Launch on the 20th, testing from Monday.' }
             ] },
-          takeaway: 'A good chair keeps time, invites every voice, and ends with owners and dates.'
+          practice: { task: 'Speak for 60 seconds: open a meeting, invite two quiet people to speak, and close with a decision.', tips: ['Use “could we hear from…” to invite people by name.', 'Park off-topic points instead of arguing them.', 'End by saying where the decision leaves you.'] },
+          takeaway: 'A good chair keeps time, invites every voice, and ends with a decision.'
         },
         {
-          id: 'presenting-with-confidence', title: 'Presenting with Confidence',
+          id: 'c1-presenting-confidence', title: 'Presenting with Confidence',
           intro: 'How to present so people listen — and remember.',
           items: [
             { term: 'Today, I’ll walk you through…', meaning: 'Opening a presentation.', example: 'Today, I’ll walk you through our results.' },
             { term: 'The key takeaway is…', meaning: 'The main point to remember.', example: 'The key takeaway is: growth is up, costs are flat.' },
-            { term: 'As you can see from this slide…', meaning: 'Pointing to data.', example: 'As you can see from this slide, sales doubled.' },
+            { term: 'As you can see from this slide, …', meaning: 'Pointing to data.', example: 'As you can see from this slide, sales doubled.' },
             { term: 'Let me give you an example.', meaning: 'Making a point concrete.', example: 'Let me give you an example from last month.' },
-            { term: 'To wrap up…', meaning: 'Closing the presentation.', example: 'To wrap up, we need your approval by Friday.' },
+            { term: 'To wrap up, …', meaning: 'Closing the presentation.', example: 'To wrap up, we need your approval by Friday.' },
             { term: 'Happy to take questions.', meaning: 'Inviting the audience.', example: 'That’s the plan — happy to take questions.' }
           ],
           dialogue: { title: 'Presenting the quarter', scene: 'Sara presents the quarterly results.',
@@ -282,17 +290,278 @@ window.KSRI_LEARNING_COURSE = {
               { who: 'Sara', text: 'Exactly. To wrap up, we need two hires and your approval.' },
               { who: 'David', text: 'Happy to take questions — yes, Tom?' }
             ] },
+          practice: { task: 'Speak for 60 seconds: present one result from your work — open, give one number, one example, and close with an ask.', tips: ['Open with “today, I’ll walk you through…”.', 'Say the key takeaway before the detail, not after.', 'End with an ask, then stop talking.'] },
           takeaway: 'Present in threes: one story, one number, one ask — then stop talking.'
         },
         {
-          id: 'negotiating', title: 'Negotiating',
+          id: 'c1-handling-questions', title: 'Handling Tough Questions',
+          intro: 'A tough question is not an attack — pause, answer what you can, promise the rest.',
+          items: [
+            { term: 'That’s a fair question.', meaning: 'Buying a second to think, warmly.', example: 'That’s a fair question — let me think about the numbers.' },
+            { term: 'To be honest, I don’t have the exact figure.', meaning: 'Admitting a gap without losing trust.', example: 'To be honest, I don’t have the exact figure — I’ll confirm by email.' },
+            { term: 'What I can say is…', meaning: 'Answering the part you can answer.', example: 'What I can say is the launch is on track.' },
+            { term: 'If I understand you correctly, …', meaning: 'Checking the question before answering.', example: 'If I understand you correctly, you’re asking about the cost?' },
+            { term: 'Let me come back to that.', meaning: 'Parking a question you can’t answer now.', example: 'Let me come back to that — I want to give you the right number.' },
+            { term: 'The short answer is yes.', meaning: 'Answering directly, then adding detail.', example: 'The short answer is yes — and here’s why.' }
+          ],
+          dialogue: { title: 'Tough questions after a presentation', scene: 'Sara takes questions after presenting the plan.',
+            lines: [
+              { who: 'Tom', text: 'What happens if the vendor slips again?' },
+              { who: 'Sara', text: 'That’s a fair question. What I can say is we now have a backup vendor.' },
+              { who: 'Tom', text: 'And the exact cost of the delay?' },
+              { who: 'Sara', text: 'To be honest, I don’t have the exact figure — let me come back to that by email.' },
+              { who: 'Tom', text: 'So, are we still on track?' },
+              { who: 'Sara', text: 'The short answer is yes — and the backup plan is already in place.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: answer “Why did the project fail?” without blaming anyone.', tips: ['Start with “that’s a fair question”.', 'Admit what you don’t know — then say what you will do.', 'Give the short answer first, detail second.'] },
+          takeaway: 'A tough question is not an attack — pause, answer what you can, and promise the rest.'
+        },
+        {
+          id: 'c1-summarising-closing', title: 'Summarising & Closing',
+          intro: 'A meeting is only finished when everyone leaves knowing who does what, by when.',
+          items: [
+            { term: 'To sum up, …', meaning: 'Starting your summary.', example: 'To sum up: design by Friday, code by Monday.' },
+            { term: 'The main points were…', meaning: 'Listing what mattered.', example: 'The main points were the date, the budget and the owners.' },
+            { term: 'So, to recap, …', meaning: 'Repeating the key decisions.', example: 'So, to recap, we launch on the 20th with two owners.' },
+            { term: 'The action points are…', meaning: 'Saying who does what.', example: 'The action points are: Meera on design, Arjun on testing.' },
+            { term: 'Let’s agree on next steps.', meaning: 'Closing with a plan.', example: 'Let’s agree on next steps before we finish.' },
+            { term: 'Thanks, everyone — same time next week?', meaning: 'Closing warmly with a next meeting.', example: 'Thanks, everyone — same time next week?' }
+          ],
+          dialogue: { title: 'Closing the weekly review', scene: 'Priya closes the team’s weekly review.',
+            lines: [
+              { who: 'Priya', text: 'To sum up, the week went well — testing is ahead of plan.' },
+              { who: 'Arjun', text: 'The main points were the launch date and the budget.' },
+              { who: 'Priya', text: 'So, to recap, we launch on the 20th. The action points are: Meera on design, Arjun on testing.' },
+              { who: 'Meera', text: 'And the vendor call?' },
+              { who: 'Priya', text: 'Let’s agree on next steps: I’ll call them tomorrow.' },
+              { who: 'Priya', text: 'Thanks, everyone — same time next week?' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: summarise a meeting you were in this week — decisions, owners, next steps.', tips: ['Start with “to sum up” and keep it under five sentences.', 'Name an owner for every action point.', 'End with the next step and its date.'] },
+          takeaway: 'A meeting is only finished when everyone leaves knowing who does what, by when.'
+        },
+        {
+          id: 'c1-small-talk-networking', title: 'Small Talk & Networking',
+          intro: 'Friendly conversation that builds work relationships.',
+          items: [
+            { term: 'How’s your week going?', meaning: 'A friendly opener.', example: 'How’s your week going? Busy?' },
+            { term: 'What brings you here today?', meaning: 'Asking why someone came.', example: 'What brings you here today — the keynote?' },
+            { term: 'That’s interesting — tell me more.', meaning: 'Showing real interest.', example: 'You work in robotics? That’s interesting — tell me more.' },
+            { term: 'We should stay in touch.', meaning: 'Saying you’d like to keep contact.', example: 'Great talking to you — we should stay in touch.' },
+            { term: 'By the way, …', meaning: 'Adding a point casually.', example: 'By the way, we’re hiring a designer — know anyone?' },
+            { term: 'It was great catching up.', meaning: 'A warm goodbye.', example: 'It was great catching up — let’s do coffee next week.' }
+          ],
+          dialogue: { title: 'First chat at a conference', scene: 'Kiran and Lena meet before a keynote.',
+            lines: [
+              { who: 'Kiran', text: 'Hi, I’m Kiran. What brings you here today?' },
+              { who: 'Lena', text: 'The keynote on AI. How’s your week going?' },
+              { who: 'Kiran', text: 'Busy, but good. What do you do?' },
+              { who: 'Lena', text: 'I run product at a fintech. That’s interesting — tell me more about your work.' },
+              { who: 'Kiran', text: 'By the way, we’re hiring a designer — know anyone?' },
+              { who: 'Lena', text: 'I do, actually. It was great catching up — we should stay in touch.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: introduce yourself to a stranger at a conference and keep the chat going.', tips: ['Open with “what brings you here today?”', 'Follow every answer with “tell me more”.', 'Close with “we should stay in touch” and one concrete next step.'] },
+          takeaway: 'Small talk is not small — ask questions, listen, and trade one useful detail.'
+        },
+        {
+          id: 'c1-giving-feedback', title: 'Giving Feedback Out Loud',
+          intro: 'Feedback lands when it is specific, kind, and said to the person — not about them.',
+          items: [
+            { term: 'One thing that worked really well was …', meaning: 'Starting with specific praise.', example: 'One thing that worked really well was your opening.' },
+            { term: 'You might want to consider …', meaning: 'A gentle suggestion.', example: 'You might want to consider a shorter intro.' },
+            { term: 'What I’d love to see more of is …', meaning: 'Asking for more of a strength.', example: 'What I’d love to see more of is your stories.' },
+            { term: 'The tricky part is …', meaning: 'Naming the hard bit kindly.', example: 'The tricky part is the ending — it trails off a bit.' },
+            { term: 'Have you thought about …?', meaning: 'Suggesting without ordering.', example: 'Have you thought about opening with the result?' },
+            { term: 'Overall, …', meaning: 'Summing up fairly.', example: 'Overall, it was strong — just tighten the ending.' }
+          ],
+          dialogue: { title: 'Feedback after a presentation', scene: 'Sara gives David feedback on his pitch.',
+            lines: [
+              { who: 'Sara', text: 'One thing that worked really well was your opening story.' },
+              { who: 'David', text: 'Thanks — I was nervous about that.' },
+              { who: 'Sara', text: 'The tricky part is the ending — it trails off a bit.' },
+              { who: 'David', text: 'Have you thought about how to fix it?' },
+              { who: 'Sara', text: 'You might want to consider ending with the number — the 30% saving.' },
+              { who: 'David', text: 'Overall, then — strong start, tighter end. I can do that.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: give feedback on a colleague’s talk — one strength, one suggestion, one summary.', tips: ['Start with something specific that worked.', 'Use “you might want to consider” — never “you should”.', 'Close with “overall” and one clear next step.'] },
+          takeaway: 'Good feedback is specific, kind, and ends with a next step.'
+        },
+        {
+          id: 'c1-handling-interruptions', title: 'Handling Interruptions',
+          intro: 'Interruptions happen — handle them calmly, finish your point, and keep the room with you.',
+          items: [
+            { term: 'If I could just finish…', meaning: 'Holding your turn politely.', example: 'If I could just finish — the number is the key point.' },
+            { term: 'Hang on, let me finish this point.', meaning: 'A firmer hold.', example: 'Hang on, let me finish this point, then I’ll take questions.' },
+            { term: 'Sorry, I was just saying…', meaning: 'Returning to your point.', example: 'Sorry, I was just saying the budget is the blocker.' },
+            { term: 'Good point — hold that thought.', meaning: 'Parking an interruption kindly.', example: 'Good point — hold that thought, I’ll come to it.' },
+            { term: 'Let me come back to you on that.', meaning: 'Deferring without dismissing.', example: 'Let me come back to you on that after the demo.' },
+            { term: 'One at a time, please.', meaning: 'Calming a noisy room.', example: 'One at a time, please — I want to hear everyone.' }
+          ],
+          dialogue: { title: 'Interrupted mid-presentation', scene: 'Arjun keeps his pitch on track despite two interruptions.',
+            lines: [
+              { who: 'Arjun', text: 'The new plan saves us 20% —' },
+              { who: 'Rahul', text: 'Is that real, though?' },
+              { who: 'Arjun', text: 'Good point — hold that thought, I’ll come to it.' },
+              { who: 'Arjun', text: 'As I was saying, the 20% comes from the new tool.' },
+              { who: 'Meera', text: 'What about training costs?' },
+              { who: 'Arjun', text: 'Let me come back to you on that after the demo — one at a time, please.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: present an idea while a friend interrupts you twice — hold your turn both times.', tips: ['Say “if I could just finish” and keep going.', 'Park the interruption: “good point — hold that thought”.', 'Stay calm — your voice sets the room’s temperature.'] },
+          takeaway: 'An interruption is a test of calm — hold your turn, park the point, carry on.'
+        },
+        {
+          id: 'c1-running-qa', title: 'Running a Q&A Session',
+          intro: 'A good Q&A is hosted, not survived — invite questions, answer in parts, and close cleanly.',
+          items: [
+            { term: 'Great question — let me take that in two parts.', meaning: 'Structuring a big answer.', example: 'Great question — let me take that in two parts: cost, then timing.' },
+            { term: 'I’ll come back to that.', meaning: 'Parking a question for later.', example: 'I’ll come back to that once we’ve seen the demo.' },
+            { term: 'Does that answer your question?', meaning: 'Checking the asker is satisfied.', example: 'Does that answer your question, or shall I go deeper?' },
+            { term: 'Anyone else?', meaning: 'Inviting more questions.', example: 'Anyone else? Don’t be shy.' },
+            { term: 'Let me make sure I’ve understood the question…', meaning: 'Checking before answering.', example: 'Let me make sure I’ve understood the question — you’re asking about the price?' },
+            { term: 'That’s one for after the session.', meaning: 'Deferring a long one.', example: 'That’s one for after the session — let’s grab a coffee.' }
+          ],
+          dialogue: { title: 'Hosting the Q&A', scene: 'Priya fields questions after her product demo.',
+            lines: [
+              { who: 'Priya', text: 'Thanks — anyone else? Yes, Arjun?' },
+              { who: 'Arjun', text: 'Does it work offline?' },
+              { who: 'Priya', text: 'Let me make sure I’ve understood the question — offline mode, no internet?' },
+              { who: 'Arjun', text: 'Exactly.' },
+              { who: 'Priya', text: 'Great question — let me take that in two parts: reading works offline, syncing doesn’t. Does that answer your question?' },
+              { who: 'Arjun', text: 'It does. And the price?' },
+              { who: 'Priya', text: 'That’s one for after the session — let’s grab a coffee.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: answer three questions about your project — take one in two parts, park one, and check “does that answer your question?”', tips: ['Check the question before you answer it.', 'Take big answers in two parts.', 'Close every answer by checking the asker is happy.'] },
+          takeaway: 'Host the Q&A — check the question, answer in parts, and always check it landed.'
+        },
+        {
+          id: 'c1-presenting-data', title: 'Presenting Data & Numbers',
+          intro: 'Numbers only land when you round them, compare them, and tell people what they mean.',
+          items: [
+            { term: 'The key figure here is …', meaning: 'Pointing at the one number that matters.', example: 'The key figure here is 30% — that’s our saving.' },
+            { term: 'This is up 20% on last quarter.', meaning: 'Comparing with the past.', example: 'Sign-ups are up 20% on last quarter.' },
+            { term: 'Roughly speaking, …', meaning: 'Rounding for spoken clarity.', example: 'Roughly speaking, that’s one user in three.' },
+            { term: 'As you can see from the chart, …', meaning: 'Guiding the eye.', example: 'As you can see from the chart, the blue line is us.' },
+            { term: 'That’s about double what we expected.', meaning: 'Making scale vivid.', example: 'That’s about double what we expected — in a good way.' },
+            { term: 'To put that in context, …', meaning: 'Giving the number meaning.', example: 'To put that in context, that’s our best month ever.' }
+          ],
+          dialogue: { title: 'Presenting the numbers', scene: 'Meera walks Rahul through the quarterly results.',
+            lines: [
+              { who: 'Meera', text: 'The key figure here is 30% — that’s our cost saving.' },
+              { who: 'Rahul', text: 'That’s big. What drove it?' },
+              { who: 'Meera', text: 'Sign-ups are up 20% on last quarter. Roughly speaking, that’s one user in three.' },
+              { who: 'Rahul', text: 'And the chart?' },
+              { who: 'Meera', text: 'As you can see from the chart, the blue line is us — that’s about double what we expected.' },
+              { who: 'Rahul', text: 'To put that in context — best month ever?' },
+              { who: 'Meera', text: 'Exactly. Our best month ever.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: present three numbers from your work — round them, compare them, and say what they mean.', tips: ['Round every number — “roughly 30%”, not 29.7%.', 'Always compare: “up on last quarter”.', 'End with what the number means, not the number itself.'] },
+          takeaway: 'In speech, a number needs a comparison and a meaning — otherwise it is just noise.'
+        },
+        {
+          id: 'c1-conference-calls', title: 'Speaking on Conference Calls',
+          intro: 'Calls hide your face, so your voice must do the work — check the line, speak clearly, and hand over cleanly.',
+          items: [
+            { term: 'Can everyone hear me?', meaning: 'Checking the line first.', example: 'Can everyone hear me? Thumbs up if yes.' },
+            { term: 'Sorry, you broke up there.', meaning: 'Naming a bad line.', example: 'Sorry, you broke up there — could you repeat that?' },
+            { term: 'You’re on mute.', meaning: 'The most-used phrase in calls.', example: 'Arjun — you’re on mute.' },
+            { term: 'Let me hand over to …', meaning: 'Passing the turn cleanly.', example: 'Let me hand over to Meera for the design update.' },
+            { term: 'Just to check we’re all on the same page…', meaning: 'Confirming shared understanding.', example: 'Just to check we’re all on the same page — launch is Friday?' },
+            { term: 'I’ll follow up by email.', meaning: 'Closing a call with a record.', example: 'I’ll follow up by email so it’s all in writing.' }
+          ],
+          dialogue: { title: 'A wobbly conference call', scene: 'David runs a call with a bad line and a muted speaker.',
+            lines: [
+              { who: 'David', text: 'Can everyone hear me? Thumbs up if yes.' },
+              { who: 'Sara', text: 'Loud and clear.' },
+              { who: 'David', text: 'Great. Arjun, the update? Arjun — you’re on mute.' },
+              { who: 'Arjun', text: 'Sorry — the update is ready.' },
+              { who: 'Sara', text: 'Sorry, you broke up there — could you repeat the date?' },
+              { who: 'Arjun', text: 'Friday. Just to check we’re all on the same page — launch is Friday? I’ll follow up by email.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: run a fake call opening — check the line, hand over to a colleague, and close with a follow-up.', tips: ['Check the line before you start.', 'Say names when you hand over — “over to you, Meera”.', 'Close with “I’ll follow up by email” so nothing is lost.'] },
+          takeaway: 'On a call, your voice is your face — check the line, name names, and follow up in writing.'
+        }
+      ]
+    },
+    {
+      id: 'c1-advanced', title: 'Module 3 — Advanced Speaking', subtitle: 'Argument, persuasion & debate',
+      lessons: [
+        {
+          id: 'c1-arguing-a-case', title: 'Arguing a Case',
+          intro: 'A strong argument shows both sides — then explains why yours still wins.',
+          items: [
+            { term: 'My argument is that…', meaning: 'Stating your claim clearly.', example: 'My argument is that we should invest in training, not tools.' },
+            { term: 'The evidence for this is…', meaning: 'Backing your claim.', example: 'The evidence for this is our attrition rate — it doubled.' },
+            { term: 'On the other hand, …', meaning: 'Showing the other side fairly.', example: 'On the other hand, training takes time we don’t have.' },
+            { term: 'That said, …', meaning: 'Adding a counterpoint briefly.', example: 'That said, the new tool does save an hour a day.' },
+            { term: 'It follows that…', meaning: 'Drawing the logical conclusion.', example: 'It follows that we should start with a pilot.' },
+            { term: 'In light of this, …', meaning: 'Concluding from the evidence.', example: 'In light of this, I’d suggest we delay by a week.' }
+          ],
+          dialogue: { title: 'Arguing for training', scene: 'Lena argues for a training budget in the planning meeting.',
+            lines: [
+              { who: 'Lena', text: 'My argument is that we should invest in training, not tools.' },
+              { who: 'Tom', text: 'The evidence for this is our attrition rate — it doubled this year.' },
+              { who: 'Lena', text: 'On the other hand, training takes time we don’t have.' },
+              { who: 'Tom', text: 'That said, the new tool does save an hour a day.' },
+              { who: 'Lena', text: 'True. But it follows that people leave when they don’t grow.' },
+              { who: 'Tom', text: 'In light of this, I’d suggest a small pilot — training for one team.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: argue that your company should allow two work-from-home days a week.', tips: ['State your claim in the first sentence.', 'Give one piece of evidence, then the other side.', 'Close with “in light of this” and your proposal.'] },
+          takeaway: 'A strong argument shows both sides — then explains why yours still wins.'
+        },
+        {
+          id: 'c1-hedging-speculating', title: 'Hedging & Speculating',
+          intro: 'At C1, you rarely state facts — you weigh chances, and say so.',
+          items: [
+            { term: 'It could be argued that…', meaning: 'Presenting a view carefully.', example: 'It could be argued that remote work hurts new joiners.' },
+            { term: 'In all likelihood, …', meaning: 'Saying what will probably happen.', example: 'In all likelihood, the launch will slip by a week.' },
+            { term: 'It’s hard to say for sure, but…', meaning: 'Speculating honestly.', example: 'It’s hard to say for sure, but I expect growth to slow.' },
+            { term: 'Chances are, …', meaning: 'Saying something is likely.', example: 'Chances are, the client will ask for a discount.' },
+            { term: 'To some extent, …', meaning: 'Limiting your claim.', example: 'To some extent, the delay was our fault.' },
+            { term: 'There’s every chance that…', meaning: 'Saying something is very likely.', example: 'There’s every chance that the market will recover by June.' }
+          ],
+          dialogue: { title: 'Speculating about next quarter', scene: 'David and Sara guess how the quarter will end.',
+            lines: [
+              { who: 'David', text: 'Will we hit the target?' },
+              { who: 'Sara', text: 'It’s hard to say for sure, but I expect us to get close.' },
+              { who: 'David', text: 'In all likelihood, the launch will slip by a week.' },
+              { who: 'Sara', text: 'Chances are, the client will ask for a discount first.' },
+              { who: 'David', text: 'To some extent, the delay was our fault.' },
+              { who: 'Sara', text: 'True — but there’s every chance the market will recover by June.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: speculate about your industry in five years — use three hedges.', tips: ['Use “in all likelihood” for your main prediction.', 'Soften every claim with “to some extent” or “chances are”.', 'Never state a guess as a fact.'] },
+          takeaway: 'At C1, you rarely state facts — you weigh chances, and say so.'
+        },
+        {
+          id: 'c1-persuading', title: 'Persuading & Influencing',
+          intro: 'Persuasion is not pressure — it is showing the other person their own benefit.',
+          items: [
+            { term: 'Imagine if…', meaning: 'Painting a picture of the result.', example: 'Imagine if onboarding took one day instead of five.' },
+            { term: 'The benefit for you is…', meaning: 'Saying what’s in it for them.', example: 'The benefit for you is half the support tickets.' },
+            { term: 'What’s in it for you is…', meaning: 'Focusing on their gain.', example: 'What’s in it for you is a quieter inbox.' },
+            { term: 'Wouldn’t it be better to…?', meaning: 'A gentle persuasive question.', example: 'Wouldn’t it be better to test with real users first?' },
+            { term: 'The way I see it, everyone wins if…', meaning: 'Framing it as shared gain.', example: 'The way I see it, everyone wins if we pilot first.' },
+            { term: 'Just think about it: …', meaning: 'Inviting them to consider.', example: 'Just think about it: two hours saved every single day.' }
+          ],
+          dialogue: { title: 'Persuading the team to pilot', scene: 'Ravi persuades Priya to try a one-day setup.',
+            lines: [
+              { who: 'Ravi', text: 'Imagine if onboarding took one day instead of five.' },
+              { who: 'Priya', text: 'The benefit for you is half the support tickets, right?' },
+              { who: 'Ravi', text: 'Exactly. What’s in it for you is a quieter inbox.' },
+              { who: 'Priya', text: 'Wouldn’t it be better to test with real users first?' },
+              { who: 'Ravi', text: 'The way I see it, everyone wins if we pilot with one team.' },
+              { who: 'Priya', text: 'Just think about it: two hours saved every single day. Let’s pilot it.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: persuade a friend to join your morning gym class.', tips: ['Start with “imagine if…”.', 'Say what’s in it for them, not for you.', 'End with a small, easy first step.'] },
+          takeaway: 'Persuasion is not pressure — it is showing the other person their own benefit.'
+        },
+        {
+          id: 'c1-negotiating', title: 'Negotiating Out Loud',
           intro: 'How to negotiate a deal both sides can accept.',
           items: [
-            { term: 'What’s your bottom line?', meaning: 'The lowest price you will accept.', example: 'What’s your bottom line on the annual fee?' },
+            { term: 'If you can do X, we can do Y.', meaning: 'A conditional offer.', example: 'If you can sign this week, we can offer a ten percent discount.' },
             { term: 'We can meet you halfway.', meaning: 'Offering a compromise.', example: 'We can meet you halfway on the price.' },
+            { term: 'What’s your bottom line?', meaning: 'The lowest price you will accept.', example: 'What’s your bottom line on the annual fee?' },
             { term: 'That’s a deal-breaker for us.', meaning: 'A condition you cannot accept.', example: 'No support on weekends is a deal-breaker for us.' },
             { term: 'Let’s look at the bigger picture.', meaning: 'Considering the whole deal.', example: 'Let’s look at the bigger picture — a three-year deal helps us both.' },
-            { term: 'If you can do X, we can do Y.', meaning: 'A conditional offer.', example: 'If you can sign this week, we can offer a ten percent discount.' },
             { term: 'We need some time to think it over.', meaning: 'Asking for time to decide.', example: 'We need some time to think it over — we’ll reply tomorrow.' }
           ],
           dialogue: { title: 'Closing a deal', scene: 'Anita negotiates the price with a client.',
@@ -304,11 +573,224 @@ window.KSRI_LEARNING_COURSE = {
               { who: 'Client', text: 'Eighty-two, and we need weekend support.' },
               { who: 'Anita', text: 'We can meet you halfway — eighty-three, with weekend support. Deal?' }
             ] },
+          practice: { task: 'Speak for 60 seconds: negotiate a later deadline with your manager — offer something in return.', tips: ['Open with a conditional: “if you can…, we can…”.', 'Name your bottom line only when you must.', 'End with a clear yes or a time to decide.'] },
           takeaway: 'Negotiate on interests, not positions — and never accept the first offer.'
         },
         {
-          id: 'difficult-conversations', title: 'Difficult Conversations',
-          intro: 'How to say hard things clearly and kindly.',
+          id: 'c1-debating', title: 'Debating',
+          intro: 'A good debater steelmans the other side — then shows why their case still wins.',
+          items: [
+            { term: 'I’d like to challenge that point.', meaning: 'Disagreeing in a debate.', example: 'I’d like to challenge that point — the data says otherwise.' },
+            { term: 'Let me play devil’s advocate.', meaning: 'Arguing the other side to test it.', example: 'Let me play devil’s advocate: what if users hate it?' },
+            { term: 'To rebut that, …', meaning: 'Answering an argument directly.', example: 'To rebut that, the pilot showed the opposite.' },
+            { term: 'I concede that point, but…', meaning: 'Giving ground, then pushing back.', example: 'I concede that point, but the cost is still too high.' },
+            { term: 'The crux of the matter is…', meaning: 'The heart of the issue.', example: 'The crux of the matter is trust — do users trust us?' },
+            { term: 'In conclusion, …', meaning: 'Closing your case.', example: 'In conclusion, the evidence favours waiting.' }
+          ],
+          dialogue: { title: 'A debate about working from home', scene: 'Tom and Lena debate the office policy.',
+            lines: [
+              { who: 'Tom', text: 'I’d like to challenge that point — the data says remote workers are happier.' },
+              { who: 'Lena', text: 'Let me play devil’s advocate: what if new joiners never learn the culture?' },
+              { who: 'Tom', text: 'To rebut that, our last three joiners were all remote — and they’re thriving.' },
+              { who: 'Lena', text: 'I concede that point, but the cost of empty desks is real.' },
+              { who: 'Tom', text: 'The crux of the matter is trust — do we trust people to work?' },
+              { who: 'Lena', text: 'In conclusion, the evidence favours a hybrid week.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: debate “Social media does more harm than good” — argue one side, then rebut yourself.', tips: ['Open with “I’d like to challenge that point”.', 'Concede one point, then push back.', 'Close with “in conclusion” and your verdict.'] },
+          takeaway: 'A good debater steelmans the other side — then shows why their case still wins.'
+        },
+        {
+          id: 'c1-making-concessions', title: 'Making Concessions',
+          intro: 'Conceding a point shows strength, not weakness — it buys you trust for the point that matters.',
+          items: [
+            { term: 'I take your point, but …', meaning: 'Accepting, then pushing back.', example: 'I take your point, but the timing still worries me.' },
+            { term: 'Granted, …', meaning: 'Admitting something is true.', example: 'Granted, the design is better — but it costs twice as much.' },
+            { term: 'Fair enough, however …', meaning: 'Giving ground gracefully.', example: 'Fair enough, however the risk is still ours.' },
+            { term: 'I’ll concede that …', meaning: 'A formal concession.', example: 'I’ll concede that the pilot worked — in one city.' },
+            { term: 'You’re right about that.', meaning: 'A clean, warm concession.', example: 'You’re right about that — the old tool was slow.' },
+            { term: 'That much is true, and yet …', meaning: 'Conceding, then turning.', example: 'That much is true, and yet the market has moved on.' }
+          ],
+          dialogue: { title: 'Conceding to win the bigger point', scene: 'Lena concedes small points to win the pricing argument.',
+            lines: [
+              { who: 'Tom', text: 'Your price is too high.' },
+              { who: 'Lena', text: 'Granted, we’re not the cheapest — but we’re the fastest.' },
+              { who: 'Tom', text: 'Speed isn’t everything.' },
+              { who: 'Lena', text: 'You’re right about that. Fair enough, however the delay costs you more than the fee.' },
+              { who: 'Tom', text: 'That much is true, and yet I need a lower number.' },
+              { who: 'Lena', text: 'I’ll concede that — let’s meet in the middle.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: argue for working from home — concede two points first, then win your case.', tips: ['Concede early — it makes you sound fair.', 'Use “granted” for small points, not your main one.', 'After a concession, say “and yet” and return to your case.'] },
+          takeaway: 'Concede the small points — it buys you the credibility to win the big one.'
+        },
+        {
+          id: 'c1-rebutting-arguments', title: 'Rebutting an Argument',
+          intro: 'A rebuttal takes the other side’s best point apart — calmly, with evidence, not volume.',
+          items: [
+            { term: 'That doesn’t quite hold up, because …', meaning: 'Challenging gently.', example: 'That doesn’t quite hold up, because the pilot says otherwise.' },
+            { term: 'The flaw in that argument is …', meaning: 'Naming the weak spot.', example: 'The flaw in that argument is the sample — ten users.' },
+            { term: 'With respect, the evidence suggests otherwise.', meaning: 'A firm, polite rebuttal.', example: 'With respect, the evidence suggests otherwise.' },
+            { term: 'That’s true, but it doesn’t follow that …', meaning: 'Breaking the logic.', example: 'That’s true, but it doesn’t follow that we should wait.' },
+            { term: 'Let’s look at the facts.', meaning: 'Returning to evidence.', example: 'Let’s look at the facts — sales rose in both test cities.' },
+            { term: 'If that were true, then …', meaning: 'Testing the claim.', example: 'If that were true, then the old tool would have worked.' }
+          ],
+          dialogue: { title: 'Rebutting the “too expensive” claim', scene: 'Arjun rebuts Rahul’s claim about the new tool.',
+            lines: [
+              { who: 'Rahul', text: 'The new tool is too expensive.' },
+              { who: 'Arjun', text: 'That doesn’t quite hold up, because it replaces three tools.' },
+              { who: 'Rahul', text: 'Still — the licence alone is huge.' },
+              { who: 'Arjun', text: 'Let’s look at the facts — last year we paid more for the three together.' },
+              { who: 'Rahul', text: 'But the training cost…' },
+              { who: 'Arjun', text: 'With respect, the evidence suggests otherwise — the pilot team needed half a day.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: rebut “We should never work from home” — challenge the logic, then bring the facts.', tips: ['Attack the argument, never the person.', 'Use “let’s look at the facts” before your evidence.', 'Test the claim: “if that were true, then…”'] },
+          takeaway: 'A rebuttal is surgery, not a shouting match — find the weak link, then cut it with facts.'
+        },
+        {
+          id: 'c1-using-humour', title: 'Using Humour in Speech',
+          intro: 'A little humour opens a room — keep it light, kind, and on your side, never theirs.',
+          items: [
+            { term: 'Don’t quote me on this, but …', meaning: 'A playful opener.', example: 'Don’t quote me on this, but I actually liked the old logo.' },
+            { term: 'I wish I could say …', meaning: 'Self-deprecating humour.', example: 'I wish I could say I planned it — I got lucky.' },
+            { term: 'That’s one way to put it.', meaning: 'A dry, amused reply.', example: '“A challenge”? That’s one way to put it.' },
+            { term: 'The good news is …', meaning: 'Humour that reframes.', example: 'The good news is we found the bug before the client did.' },
+            { term: 'I’ll take that as a compliment.', meaning: 'Turning a tease around.', example: '“You’re obsessed with the detail.” I’ll take that as a compliment.' },
+            { term: 'Famous last words, but …', meaning: 'Joking about your own confidence.', example: 'Famous last words, but this time the launch will be smooth.' }
+          ],
+          dialogue: { title: 'Lightening a tense meeting', scene: 'Meera uses humour to ease a tense budget review.',
+            lines: [
+              { who: 'Meera', text: 'Don’t quote me on this, but I actually liked the old logo.' },
+              { who: 'Rahul', text: 'You would — it was your design.' },
+              { who: 'Meera', text: 'I wish I could say I planned the saving — I got lucky.' },
+              { who: 'Rahul', text: '“Lucky”? That’s one way to put it.' },
+              { who: 'Meera', text: 'The good news is we found the overspend before the client did.' },
+              { who: 'Rahul', text: 'Famous last words, but this time the budget will hold.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: open a team update with one light, kind joke — then get serious.', tips: ['Joke about yourself, never about a colleague.', 'Keep it to one line — then move on.', 'If it doesn’t land, smile and carry on — never explain the joke.'] },
+          takeaway: 'Humour is a door-opener — light, kind, and brief, or not at all.'
+        },
+        {
+          id: 'c1-emphasising-point', title: 'Emphasising a Point',
+          intro: 'If everything is important, nothing is — mark the one point that must survive the meeting.',
+          items: [
+            { term: 'What really matters here is …', meaning: 'Marking the priority.', example: 'What really matters here is the user, not the feature list.' },
+            { term: 'The crucial thing is …', meaning: 'Naming the decisive point.', example: 'The crucial thing is the launch date — it can’t move.' },
+            { term: 'Above all, …', meaning: 'The strongest marker.', example: 'Above all, we must not break trust.' },
+            { term: 'I can’t stress this enough: …', meaning: 'Urgent emphasis.', example: 'I can’t stress this enough: test before you ship.' },
+            { term: 'At the end of the day, …', meaning: 'Cutting to what counts.', example: 'At the end of the day, the client pays for results.' },
+            { term: 'The bottom line is …', meaning: 'The summary that lands.', example: 'The bottom line is we need two more weeks.' }
+          ],
+          dialogue: { title: 'Marking the one thing that matters', scene: 'Priya makes sure the team remembers the deadline.',
+            lines: [
+              { who: 'Priya', text: 'What really matters here is the deadline — Friday, no exceptions.' },
+              { who: 'Arjun', text: 'What about the design polish?' },
+              { who: 'Priya', text: 'Above all, we must ship on time. I can’t stress this enough: the client has a launch event.' },
+              { who: 'Arjun', text: 'So polish can wait?' },
+              { who: 'Priya', text: 'At the end of the day, the client pays for results, not polish.' },
+              { who: 'Arjun', text: 'The bottom line is — ship Friday, polish next week.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: argue for one change — mark it with “what really matters here is” and close with “the bottom line is”.', tips: ['Pick one point to emphasise — not three.', 'Stress the key words: “the crucial thing is”.', 'Close with “the bottom line is” and stop talking.'] },
+          takeaway: 'Emphasis is a highlighter — use it on one point, or it highlights nothing.'
+        },
+        {
+          id: 'c1-strong-disagreement', title: 'Dealing with Strong Disagreement',
+          intro: 'When tempers rise, lower your voice and raise your structure — stay calm, stay specific, stay kind.',
+          items: [
+            { term: 'I hear what you’re saying, and yet …', meaning: 'Holding firm, kindly.', example: 'I hear what you’re saying, and yet the data says otherwise.' },
+            { term: 'I’m afraid I have to disagree.', meaning: 'A clear, calm no.', example: 'I’m afraid I have to disagree — the risk is too high.' },
+            { term: 'Let’s agree to differ on this one.', meaning: 'Parking a clash.', example: 'Let’s agree to differ on this one and move on.' },
+            { term: 'We’re going round in circles.', meaning: 'Naming a stuck debate.', example: 'We’re going round in circles — let’s check the facts.' },
+            { term: 'Can we take a step back?', meaning: 'Cooling the room.', example: 'Can we take a step back and look at the goal?' },
+            { term: 'I’m not comfortable with that.', meaning: 'A firm boundary.', example: 'I’m not comfortable with that — it breaks our promise to users.' }
+          ],
+          dialogue: { title: 'Cooling a heated argument', scene: 'David and Sara clash over the budget — then cool it down.',
+            lines: [
+              { who: 'David', text: 'We have to cut the design team.' },
+              { who: 'Sara', text: 'I’m afraid I have to disagree — the design is what sells.' },
+              { who: 'David', text: 'The numbers say otherwise!' },
+              { who: 'Sara', text: 'Can we take a step back and look at the goal?' },
+              { who: 'David', text: 'We’re going round in circles.' },
+              { who: 'Sara', text: 'Let’s agree to differ on this one — and ask finance for the real numbers.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: disagree strongly with “We should fire the whole team” — stay calm, specific, and kind.', tips: ['Lower your voice when the room gets loud.', 'Say “I hear what you’re saying, and yet…” — never “you’re wrong”.', 'If it loops, say “we’re going round in circles” and suggest facts.'] },
+          takeaway: 'In a clash, the calmest voice wins — lower your volume, raise your structure.'
+        }
+      ]
+    },
+    {
+      id: 'c1-mastery', title: 'Module 4 — Mastery Speaking', subtitle: 'Stories, spontaneity & leadership',
+      lessons: [
+        {
+          id: 'c1-storytelling', title: 'Storytelling',
+          intro: 'A story is not what happened — it is what it meant.',
+          items: [
+            { term: 'It all started when…', meaning: 'Opening a story.', example: 'It all started when the server crashed on launch day.' },
+            { term: 'And then, out of nowhere, …', meaning: 'Adding a surprise turn.', example: 'And then, out of nowhere, the client called to say yes.' },
+            { term: 'To cut a long story short, …', meaning: 'Skipping to the end.', example: 'To cut a long story short, we shipped on time.' },
+            { term: 'The moral of the story is…', meaning: 'The lesson of the story.', example: 'The moral of the story is: always have a backup.' },
+            { term: 'You should have seen their faces!', meaning: 'Showing the reaction.', example: 'You should have seen their faces when the demo worked!' },
+            { term: 'Looking back, …', meaning: 'Reflecting on the story.', example: 'Looking back, the failure taught us more than the win.' }
+          ],
+          dialogue: { title: 'The launch-day story', scene: 'Ravi tells the team how the first launch went.',
+            lines: [
+              { who: 'Ravi', text: 'It all started when the server crashed on launch day.' },
+              { who: 'Meera', text: 'And then, out of nowhere, the client called to say yes?' },
+              { who: 'Ravi', text: 'Almost. First we fixed it in two hours — you should have seen their faces when the demo worked!' },
+              { who: 'Meera', text: 'To cut a long story short, we shipped on time.' },
+              { who: 'Ravi', text: 'We did. The moral of the story is: always have a backup.' },
+              { who: 'Meera', text: 'Looking back, the failure taught us more than the win.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: tell the story of your biggest work mistake — and what it taught you.', tips: ['Open with “it all started when…”.', 'Add one surprise turn with “out of nowhere”.', 'End with “the moral of the story is…”.'] },
+          takeaway: 'A story is not what happened — it is what it meant.'
+        },
+        {
+          id: 'c1-impromptu-speaking', title: 'Impromptu Speaking',
+          intro: 'Impromptu speaking is a skill, not a talent — buy time, start simple, land the point.',
+          items: [
+            { term: 'Off the top of my head, …', meaning: 'Saying what you think right now.', example: 'Off the top of my head, I’d say the launch will slip.' },
+            { term: 'Let me think about that for a second.', meaning: 'Buying thinking time, politely.', example: 'Let me think about that for a second — the numbers matter here.' },
+            { term: 'The first thing that comes to mind is…', meaning: 'Starting with your first idea.', example: 'The first thing that comes to mind is the cost.' },
+            { term: 'Where was I? Oh yes, …', meaning: 'Getting back on track.', example: 'Where was I? Oh yes — the timeline.' },
+            { term: 'In a nutshell, …', meaning: 'Summing up quickly.', example: 'In a nutshell, we need more time and fewer features.' },
+            { term: 'That’s all I’ve got for now.', meaning: 'Closing honestly when you’re done.', example: 'That’s all I’ve got for now — happy to discuss.' }
+          ],
+          dialogue: { title: 'Put on the spot', scene: 'The manager asks Tom for an update with no warning.',
+            lines: [
+              { who: 'Manager', text: 'Tom, quick update on the project — no slides, just tell us.' },
+              { who: 'Tom', text: 'Let me think about that for a second. Off the top of my head, we’re on track.' },
+              { who: 'Manager', text: 'And the risks?' },
+              { who: 'Tom', text: 'The first thing that comes to mind is the vendor — they’re a week late.' },
+              { who: 'Manager', text: 'What do we do?' },
+              { who: 'Tom', text: 'In a nutshell, we need a backup. That’s all I’ve got for now — happy to discuss.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds with no preparation: “The best job I ever had.”', tips: ['Buy time with “let me think about that for a second”.', 'Start with the first thing that comes to mind.', 'If you lose the thread, say “where was I?” and carry on.'] },
+          takeaway: 'Impromptu speaking is a skill, not a talent — buy time, start simple, land the point.'
+        },
+        {
+          id: 'c1-cross-cultural-speaking', title: 'Cross-Cultural Speaking',
+          intro: 'When cultures differ, ask before you act — curiosity is the best etiquette.',
+          items: [
+            { term: 'How do you usually handle this?', meaning: 'Asking about their norms.', example: 'How do you usually handle deadlines in your team?' },
+            { term: 'Please correct me if I’m wrong.', meaning: 'Inviting correction politely.', example: 'Please correct me if I’m wrong — in Japan, the senior speaks first?' },
+            { term: 'In our culture, we…', meaning: 'Explaining your own norms.', example: 'In our culture, we say no indirectly — “let me think about it” often means no.' },
+            { term: 'Let’s be mindful of time zones.', meaning: 'Respecting other people’s hours.', example: 'Let’s be mindful of time zones — 9 am here is 5:30 am there.' },
+            { term: 'Could you explain what that means?', meaning: 'Asking about an unfamiliar custom.', example: 'Could you explain what that gesture means?' },
+            { term: 'Respect looks different everywhere.', meaning: 'A reminder to stay curious.', example: 'Respect looks different everywhere — ask, don’t assume.' }
+          ],
+          dialogue: { title: 'Preparing for a Tokyo client', scene: 'Lena and Tom prepare for a first meeting.',
+            lines: [
+              { who: 'Lena', text: 'Our new client is in Tokyo. How do you usually handle first meetings?' },
+              { who: 'Tom', text: 'Please correct me if I’m wrong — the senior speaks first, and we exchange cards with both hands.' },
+              { who: 'Lena', text: 'That’s right. And in our culture, we say “let me think about it” when we mean no — let’s be direct with them instead.' },
+              { who: 'Tom', text: 'Good point. Let’s be mindful of time zones too — no 7 am calls for them.' },
+              { who: 'Lena', text: 'Agreed. Could you explain what that bow means, so I don’t get it wrong?' },
+              { who: 'Tom', text: 'Happy to. Respect looks different everywhere — let’s ask, not assume.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: explain one custom from your culture to someone from another country.', tips: ['Start with “in our culture, we…”.', 'Invite correction: “please correct me if I’m wrong”.', 'Ask how they handle the same thing.'] },
+          takeaway: 'When cultures differ, ask before you act — curiosity is the best etiquette.'
+        },
+        {
+          id: 'c1-difficult-conversations', title: 'Difficult Conversations',
+          intro: 'Hard conversations work when you open with care, stick to facts, and end with a plan.',
           items: [
             { term: 'I wanted to talk about something important.', meaning: 'Opening a serious talk.', example: 'I wanted to talk about something important — the missed deadlines.' },
             { term: 'I understand how you feel.', meaning: 'Showing empathy first.', example: 'I understand how you feel — the workload has been heavy.' },
@@ -327,144 +809,148 @@ window.KSRI_LEARNING_COURSE = {
               { who: 'Vikram', text: 'A daily check-in would help — and I’ll flag blockers the same day.' },
               { who: 'Anita', text: 'Good. I appreciate your honesty — let’s fix this together.' }
             ] },
+          practice: { task: 'Speak for 60 seconds: tell a colleague their work needs redoing — kindly, with facts, ending in a plan.', tips: ['Open with care, not the problem.', 'Stick to facts: what, when, impact.', 'End with a plan you both agree on.'] },
           takeaway: 'Hard conversations work when you open with care, stick to facts, and end with a plan.'
         },
         {
-          id: 'idioms-in-context', title: 'Idioms in Context',
-          intro: 'How to use idioms naturally in real meetings.',
+          id: 'c1-leadership-speaking', title: 'Leadership Speaking',
+          intro: 'Leaders don’t just inform — they give direction, meaning, and thanks.',
           items: [
-            { term: 'Let’s not reinvent the wheel.', meaning: 'Use what already works.', example: 'Let’s not reinvent the wheel — copy last year’s format.' },
-            { term: 'We’re on the same page now.', meaning: 'We agree now.', example: 'After that call, we’re on the same page now.' },
-            { term: 'The ball is in their court.', meaning: 'They must act next.', example: 'We sent the contract — the ball is in their court.' },
-            { term: 'Don’t put all your eggs in one basket.', meaning: 'Don’t risk everything on one thing.', example: 'Don’t put all your eggs in one basket — keep two vendors.' },
-            { term: 'It’s a steep learning curve.', meaning: 'Something is hard to learn at first.', example: 'The new tool has a steep learning curve, but it’s worth it.' },
-            { term: 'Let’s get down to business.', meaning: 'Let’s start the real work.', example: 'Coffee’s here — let’s get down to business.' }
+            { term: 'Here’s where we’re headed.', meaning: 'Painting the direction.', example: 'Here’s where we’re headed: the best support team in the industry.' },
+            { term: 'I’m asking you to trust me on this.', meaning: 'Asking for trust directly.', example: 'I’m asking you to trust me on this — the pivot will pay off.' },
+            { term: 'This matters because…', meaning: 'Giving the why.', example: 'This matters because our users depend on us.' },
+            { term: 'I know this is hard, and…', meaning: 'Acknowledging difficulty, then leading.', example: 'I know this is hard, and I’m proud of how the team has responded.' },
+            { term: 'Let’s own this together.', meaning: 'Sharing responsibility.', example: 'Let’s own this together — the win and the risk.' },
+            { term: 'Thank you — you made this happen.', meaning: 'Crediting the team.', example: 'Thank you — you made this happen, not me.' }
           ],
-          dialogue: { title: 'Idioms in a team meeting', scene: 'Tom and Lena plan the week.',
+          dialogue: { title: 'Rallying the team', scene: 'Anita addresses the team before a hard quarter.',
             lines: [
-              { who: 'Tom', text: 'Shall we start? Let’s get down to business.' },
-              { who: 'Lena', text: 'First, the vendor — the ball is in their court since Tuesday.' },
-              { who: 'Tom', text: 'And the new tool? It’s a steep learning curve for the team.' },
-              { who: 'Lena', text: 'True. But let’s not reinvent the wheel — the old process worked.' },
-              { who: 'Tom', text: 'Agreed. And don’t put all your eggs in one basket — keep the old tool too.' },
-              { who: 'Lena', text: 'Good call. I think we’re on the same page now.' }
+              { who: 'Anita', text: 'Here’s where we’re headed: the best support team in the industry.' },
+              { who: 'Vikram', text: 'That’s a big goal. How do we get there?' },
+              { who: 'Anita', text: 'This matters because our users depend on us — every single day.' },
+              { who: 'Vikram', text: 'The hours will be long, though.' },
+              { who: 'Anita', text: 'I know this is hard, and I’m proud of how the team has responded.' },
+              { who: 'Anita', text: 'Let’s own this together. Thank you — you made this happen.' }
             ] },
-          takeaway: 'Use one idiom per meeting, not ten — natural beats impressive.'
-        }
-      ]
-    },
-    {
-      id: 'mastery', title: 'Stage 4 — Mastery', subtitle: 'Leadership English',
-      lessons: [
-        {
-          id: 'performance-reviews', title: 'Performance Reviews',
-          intro: 'How to give feedback that helps people grow.',
-          items: [
-            { term: 'Your biggest strength is…', meaning: 'Naming what someone does well.', example: 'Your biggest strength is how calmly you handle crises.' },
-            { term: 'An area to develop is…', meaning: 'A polite way to name a weakness.', example: 'An area to develop is delegating — you do too much alone.' },
-            { term: 'Let’s set a clear goal for next quarter.', meaning: 'Agreeing what to improve.', example: 'Let’s set a clear goal for next quarter: lead one project.' },
-            { term: 'How do you see your own progress?', meaning: 'Asking for self-assessment.', example: 'How do you see your own progress this year?' },
-            { term: 'I want to support your growth.', meaning: 'Saying you will help them develop.', example: 'I want to support your growth — let’s plan your next role.' },
-            { term: 'Let’s review this again in three months.', meaning: 'Setting a follow-up.', example: 'Let’s review this again in three months.' }
-          ],
-          dialogue: { title: 'A yearly review', scene: 'Anita reviews Vikram’s year.',
-            lines: [
-              { who: 'Anita', text: 'Vikram, how do you see your own progress this year?' },
-              { who: 'Vikram', text: 'Good overall — I shipped three features and mentored a new joiner.' },
-              { who: 'Anita', text: 'I agree. Your biggest strength is how calmly you handle crises.' },
-              { who: 'Vikram', text: 'Thank you. And an area to develop?' },
-              { who: 'Anita', text: 'Delegating — you do too much alone. Let’s set a clear goal: lead one project next quarter.' },
-              { who: 'Vikram', text: 'That sounds right. Let’s review this again in three months.' }
-            ] },
-          takeaway: 'A great review balances praise, one clear growth area, and a goal with a date.'
+          practice: { task: 'Speak for 60 seconds: rally your team before a hard week — direction, why, and thanks.', tips: ['Say where you’re headed in one sentence.', 'Give the why: “this matters because…”.', 'End by crediting the team, not yourself.'] },
+          takeaway: 'Leaders don’t just inform — they give direction, meaning, and thanks.'
         },
         {
-          id: 'handling-conflict', title: 'Handling Conflict',
-          intro: 'How to defuse tension and find a way forward.',
+          id: 'c1-mentoring-conversations', title: 'Mentoring Conversations',
+          intro: 'A mentor doesn’t give answers — they ask the question that lets the other person find one.',
           items: [
-            { term: 'Let’s take a step back.', meaning: 'Pause and look at the bigger picture.', example: 'Let’s take a step back — what do we actually disagree on?' },
-            { term: 'I hear what you’re saying.', meaning: 'Acknowledging the other person.', example: 'I hear what you’re saying, and I understand the frustration.' },
-            { term: 'Let’s focus on the problem, not the person.', meaning: 'Keeping it professional.', example: 'Let’s focus on the problem, not the person — the process failed.' },
-            { term: 'Can we find a way forward together?', meaning: 'Inviting a joint solution.', example: 'Can we find a way forward together on the deadline?' },
-            { term: 'I take responsibility for my part.', meaning: 'Owning your share.', example: 'I take responsibility for my part — I should have flagged it.' },
-            { term: 'Let’s agree on what happens next.', meaning: 'Ending with action.', example: 'Let’s agree on what happens next — and who does what.' }
+            { term: 'What would you do differently next time?', meaning: 'A coaching question.', example: 'What would you do differently next time?' },
+            { term: 'Let’s think through your options.', meaning: 'Opening the choice.', example: 'Let’s think through your options — there are three.' },
+            { term: 'What’s holding you back?', meaning: 'Finding the real blocker.', example: 'What’s holding you back — the skill, or the confidence?' },
+            { term: 'You’ve got this — and here’s why.', meaning: 'Encouragement with evidence.', example: 'You’ve got this — and here’s why: you did it last quarter.' },
+            { term: 'What does success look like here?', meaning: 'Setting the target together.', example: 'What does success look like here — for you, not for me?' },
+            { term: 'I’m here if you get stuck.', meaning: 'Offering support without taking over.', example: 'I’m here if you get stuck — but try it first.' }
           ],
-          dialogue: { title: 'A slipped launch', scene: 'David confronts Sara about a missed update.',
+          dialogue: { title: 'A mentoring chat', scene: 'Anita mentors Vikram after a tough first presentation.',
             lines: [
-              { who: 'David', text: 'Sara, the launch slipped and nobody told me.' },
-              { who: 'Sara', text: 'I hear what you’re saying — and you’re right to be upset.' },
-              { who: 'David', text: 'The team knew on Tuesday.' },
-              { who: 'Sara', text: 'I take responsibility for my part — I should have flagged it.' },
-              { who: 'David', text: 'Let’s focus on the problem, not the person. What do we do now?' },
-              { who: 'Sara', text: 'Can we find a way forward together? Let’s agree on what happens next.' }
+              { who: 'Anita', text: 'How did it feel?' },
+              { who: 'Vikram', text: 'Terrible. I froze on the second slide.' },
+              { who: 'Anita', text: 'What would you do differently next time?' },
+              { who: 'Vikram', text: 'Practise the opening until it’s automatic.' },
+              { who: 'Anita', text: 'You’ve got this — and here’s why: your content was strong.' },
+              { who: 'Vikram', text: 'What does success look like here — for the next one?' },
+              { who: 'Anita', text: 'You, calm, telling the story. I’m here if you get stuck — but try it first.' }
             ] },
-          takeaway: 'In conflict, listen first, own your part, and end with a shared next step.'
+          practice: { task: 'Speak for 60 seconds: mentor a colleague who failed a task — ask two questions before you give any advice.', tips: ['Ask “what would you do differently?” first.', 'Encourage with evidence: “you’ve got this — and here’s why”.', 'End with “I’m here if you get stuck”.'] },
+          takeaway: 'A mentor asks the question that lets the other person find the answer.'
         },
         {
-          id: 'cross-cultural-etiquette', title: 'Cross-Cultural Etiquette',
-          intro: 'How to work well with people from different cultures.',
+          id: 'c1-public-speaking', title: 'Public Speaking',
+          intro: 'A stage is just a bigger room — open with a hook, slow down, pause, and close on the one line they’ll remember.',
           items: [
-            { term: 'How do you usually handle this?', meaning: 'Asking about their norms.', example: 'How do you usually handle deadlines in your team?' },
-            { term: 'Please correct me if I’m wrong.', meaning: 'Inviting correction politely.', example: 'Please correct me if I’m wrong — in Japan, the senior speaks first?' },
-            { term: 'In our culture, we…', meaning: 'Explaining your own norms.', example: 'In our culture, we say no indirectly — “let me think about it” often means no.' },
-            { term: 'Let’s be mindful of time zones.', meaning: 'Respecting other people’s hours.', example: 'Let’s be mindful of time zones — 9 am here is 5:30 am there.' },
-            { term: 'Could you explain what that means?', meaning: 'Asking about an unfamiliar custom.', example: 'Could you explain what that gesture means?' },
-            { term: 'Respect looks different everywhere.', meaning: 'A reminder to stay curious.', example: 'Respect looks different everywhere — ask, don’t assume.' }
+            { term: 'Thank you for having me.', meaning: 'The warm opener.', example: 'Thank you for having me — it’s good to be here.' },
+            { term: 'Let me start with a story.', meaning: 'The hook that wins attention.', example: 'Let me start with a story — about a user called Meera.' },
+            { term: 'Here’s the thing.', meaning: 'A pause-and-punch phrase.', example: 'Here’s the thing: our users don’t want more features.' },
+            { term: 'Let that sink in.', meaning: 'Pausing after a big point.', example: 'We doubled in a year. Let that sink in.' },
+            { term: 'So, what does this mean for you?', meaning: 'Turning to the audience.', example: 'So, what does this mean for you? Faster work, less waiting.' },
+            { term: 'I’ll leave you with this.', meaning: 'The memorable close.', example: 'I’ll leave you with this: build for one user, not for everyone.' }
           ],
-          dialogue: { title: 'Preparing for a Tokyo client', scene: 'Lena and Tom prepare for a first meeting.',
+          dialogue: { title: 'Opening a talk', scene: 'Sara opens her conference talk.',
             lines: [
-              { who: 'Lena', text: 'Our new client is in Tokyo. How do you usually handle first meetings?' },
-              { who: 'Tom', text: 'Please correct me if I’m wrong — the senior speaks first, and we exchange cards with both hands.' },
-              { who: 'Lena', text: 'That’s right. And in our culture, we say “let me think about it” when we mean no — let’s be direct with them instead.' },
-              { who: 'Tom', text: 'Good point. Let’s be mindful of time zones too — no 7 am calls for them.' },
-              { who: 'Lena', text: 'Agreed. Could you explain what that bow means, so I don’t get it wrong?' },
-              { who: 'Tom', text: 'Happy to. Respect looks different everywhere — let’s ask, not assume.' }
+              { who: 'Host', text: 'Please welcome Sara.' },
+              { who: 'Sara', text: 'Thank you for having me — it’s good to be here.' },
+              { who: 'Sara', text: 'Let me start with a story — about a user called Meera.' },
+              { who: 'Sara', text: 'Here’s the thing: Meera didn’t want more features. She wanted less waiting.' },
+              { who: 'Sara', text: 'We doubled in a year. Let that sink in.' },
+              { who: 'Sara', text: 'So, what does this mean for you? Faster work. I’ll leave you with this: build for one user, not for everyone.' }
             ] },
-          takeaway: 'When cultures differ, ask before you act — curiosity is the best etiquette.'
+          practice: { task: 'Speak for 60 seconds: open a talk with a story, pause after your big number, and close with “I’ll leave you with this”.', tips: ['Open with “let me start with a story”.', 'Pause after a big number — “let that sink in”.', 'Close on one line, then stop.'] },
+          takeaway: 'A talk is a story with pauses — hook them, slow down, and close on one line.'
         },
         {
-          id: 'pitching-ideas', title: 'Pitching Ideas',
-          intro: 'How to pitch an idea so people say yes.',
+          id: 'c1-media-interviews', title: 'Media Interviews',
+          intro: 'In an interview, you don’t answer the question — you answer with your message, bridged from their question.',
           items: [
-            { term: 'The problem we’re solving is…', meaning: 'Starting with the problem.', example: 'The problem we’re solving is slow onboarding.' },
-            { term: 'Here’s what I’m proposing…', meaning: 'Stating the idea clearly.', example: 'Here’s what I’m proposing: a one-day onboarding sprint.' },
-            { term: 'The benefit for you is…', meaning: 'Saying what’s in it for them.', example: 'The benefit for you is half the support tickets.' },
-            { term: 'What would it take to try it?', meaning: 'Asking for a small first step.', example: 'What would it take to try it with one team?' },
-            { term: 'The risk of doing nothing is…', meaning: 'Showing the cost of waiting.', example: 'The risk of doing nothing is losing the client.' },
-            { term: 'Let’s pilot it for a month.', meaning: 'Suggesting a trial.', example: 'Let’s pilot it for a month and measure the results.' }
+            { term: 'The real question is …', meaning: 'Bridging to your message.', example: 'The real question is whether users are safer now.' },
+            { term: 'What matters most is …', meaning: 'Reframing to your point.', example: 'What matters most is what we do next.' },
+            { term: 'I can’t speak to that, but I can tell you …', meaning: 'Dodging cleanly.', example: 'I can’t speak to that, but I can tell you our plan.' },
+            { term: 'Let me be clear: …', meaning: 'A firm, quotable line.', example: 'Let me be clear: we will fix this.' },
+            { term: 'That’s not quite how I’d put it.', meaning: 'Correcting a loaded question.', example: 'That’s not quite how I’d put it — we grew, we didn’t cut corners.' },
+            { term: 'The bottom line for our users is …', meaning: 'Closing on the user.', example: 'The bottom line for our users is a faster, safer app.' }
           ],
-          dialogue: { title: 'Pitching faster onboarding', scene: 'Ravi pitches Priya on a one-day setup.',
+          dialogue: { title: 'A tricky interview', scene: 'A journalist presses Priya about a delay.',
             lines: [
-              { who: 'Ravi', text: 'The problem we’re solving is slow onboarding — new users quit on day one.' },
-              { who: 'Priya', text: 'Here’s what I’m proposing: a one-day guided setup.' },
-              { who: 'Ravi', text: 'The benefit for you is half the support tickets.' },
-              { who: 'Priya', text: 'What would it take to try it?' },
-              { who: 'Ravi', text: 'One engineer for two weeks. The risk of doing nothing is losing the client.' },
-              { who: 'Priya', text: 'Let’s pilot it for a month — and measure the results.' }
+              { who: 'Journalist', text: 'Your launch was late — was it a failure?' },
+              { who: 'Priya', text: 'That’s not quite how I’d put it — we chose quality over speed.' },
+              { who: 'Journalist', text: 'But users waited months.' },
+              { who: 'Priya', text: 'The real question is whether users are safer now — and they are.' },
+              { who: 'Journalist', text: 'What about the cost?' },
+              { who: 'Priya', text: 'I can’t speak to that, but I can tell you our plan. Let me be clear: we will fix this — the bottom line for our users is a faster, safer app.' }
             ] },
-          takeaway: 'Pitch in this order: problem, proposal, benefit, small ask — then stop.'
+          practice: { task: 'Speak for 60 seconds: answer “Why did the project fail?” — bridge to your message twice, and close on the user.', tips: ['Bridge with “the real question is…”.', 'Never repeat a loaded word back at them.', 'Close with “the bottom line for our users is…”.'] },
+          takeaway: 'In an interview, bridge from their question to your message — and close on the user.'
         },
         {
-          id: 'executive-summaries', title: 'Executive Summaries',
-          intro: 'How to say in one minute what took a week to do.',
+          id: 'c1-crisis-communication', title: 'Crisis Communication',
+          intro: 'In a crisis, people need three things: honesty, facts, and the next step — in that order.',
           items: [
-            { term: 'In short…', meaning: 'Starting a summary.', example: 'In short, we shipped on time and under budget.' },
-            { term: 'The headline number is…', meaning: 'The most important figure.', example: 'The headline number is forty percent growth.' },
-            { term: 'What this means is…', meaning: 'Explaining the implication.', example: 'What this means is we can hire two more engineers.' },
-            { term: 'The three things to remember are…', meaning: 'Structuring the summary.', example: 'The three things to remember are: growth, cost, hiring.' },
-            { term: 'The ask is…', meaning: 'What you need from the listener.', example: 'The ask is approval for the new budget.' },
-            { term: 'Happy to go deeper on any of this.', meaning: 'Offering detail after the summary.', example: 'Happy to go deeper on any of this — the full report is attached.' }
+            { term: 'I want to be straight with you.', meaning: 'Opening with honesty.', example: 'I want to be straight with you — we made a mistake.' },
+            { term: 'Here’s what we know so far.', meaning: 'Facts first, no guessing.', example: 'Here’s what we know so far: the outage started at 9am.' },
+            { term: 'Here’s what we don’t know yet.', meaning: 'Admitting the gaps.', example: 'Here’s what we don’t know yet: how many users are affected.' },
+            { term: 'Here’s what we’re doing about it.', meaning: 'The action.', example: 'Here’s what we’re doing about it: a fix is going out tonight.' },
+            { term: 'We’ll keep you updated.', meaning: 'Promising the next message.', example: 'We’ll keep you updated — the next message comes at 6pm.' },
+            { term: 'I’m sorry — and here’s how we’ll make it right.', meaning: 'Apology plus action.', example: 'I’m sorry — and here’s how we’ll make it right: a full refund.' }
           ],
-          dialogue: { title: 'One minute for the leadership team', scene: 'Sara and David summarise the quarter.',
+          dialogue: { title: 'Telling users about an outage', scene: 'David tells the team how to talk about the outage.',
             lines: [
-              { who: 'Sara', text: 'In short, the quarter was strong.' },
-              { who: 'David', text: 'The headline number is forty percent growth.' },
-              { who: 'Sara', text: 'What this means is we can hire two more engineers.' },
-              { who: 'David', text: 'The three things to remember are: growth, cost, hiring.' },
-              { who: 'Sara', text: 'The ask is approval for the new budget.' },
-              { who: 'David', text: 'Happy to go deeper on any of this — the full report is attached.' }
+              { who: 'David', text: 'I want to be straight with you — the service went down at 9am.' },
+              { who: 'Meera', text: 'What do we tell users?' },
+              { who: 'David', text: 'Here’s what we know so far: it’s our server, not theirs. Here’s what we don’t know yet: how many are affected.' },
+              { who: 'Meera', text: 'And the fix?' },
+              { who: 'David', text: 'Here’s what we’re doing about it: a fix goes out tonight. We’ll keep you updated — the next message comes at 6pm.' },
+              { who: 'Meera', text: 'And an apology?' },
+              { who: 'David', text: 'I’m sorry — and here’s how we’ll make it right: a full refund.' }
             ] },
-          takeaway: 'An executive summary is one minute: result, number, meaning, ask — details on request.'
+          practice: { task: 'Speak for 60 seconds: tell your team the launch slipped a week — honesty, facts, action, apology.', tips: ['Open with “I want to be straight with you”.', 'Separate what you know from what you don’t.', 'Always end with the next step and when you’ll update.'] },
+          takeaway: 'In a crisis, say what happened, what you know, what you’re doing — and when you’ll update.'
+        },
+        {
+          id: 'c1-inspiring-team', title: 'Inspiring a Team',
+          intro: 'Inspiration is a picture of the future, painted in words the team can see themselves in.',
+          items: [
+            { term: 'Here’s the bigger picture.', meaning: 'Zooming out to the vision.', example: 'Here’s the bigger picture: every school in the country using our app.' },
+            { term: 'Imagine where we could be …', meaning: 'Painting the future.', example: 'Imagine where we could be in a year — the best team in the company.' },
+            { term: 'Every one of you played a part.', meaning: 'Crediting the team.', example: 'Every one of you played a part in this launch.' },
+            { term: 'This is bigger than any one of us.', meaning: 'Making it a shared cause.', example: 'This is bigger than any one of us — it’s about the users.' },
+            { term: 'We’ve come so far — and we’re just getting started.', meaning: 'Momentum plus promise.', example: 'We’ve come so far — and we’re just getting started.' },
+            { term: 'Let’s make it happen.', meaning: 'The call to action.', example: 'Let’s make it happen — starting today.' }
+          ],
+          dialogue: { title: 'Rallying the team for the final push', scene: 'Anita rallies the team before launch week.',
+            lines: [
+              { who: 'Anita', text: 'Here’s the bigger picture: every school in the country using our app.' },
+              { who: 'Vikram', text: 'That’s a long way off.' },
+              { who: 'Anita', text: 'Imagine where we could be in a year — the best team in the company.' },
+              { who: 'Vikram', text: 'What got us here?' },
+              { who: 'Anita', text: 'Every one of you played a part. This is bigger than any one of us — it’s about the users.' },
+              { who: 'Anita', text: 'We’ve come so far — and we’re just getting started. Let’s make it happen.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: inspire your team before a hard week — the bigger picture, their part in it, and the call to action.', tips: ['Paint the future: “imagine where we could be…”.', 'Credit the team: “every one of you played a part”.', 'Close with “let’s make it happen” — then stop.'] },
+          takeaway: 'Inspiration is a picture of the future the team can see themselves in.'
         }
       ]
     }
