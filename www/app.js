@@ -3716,7 +3716,7 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
    — with mark-complete progress saved in localStorage under
    ksri_learning_progress — a small map of completed lesson ids,
    separate from the ksri_v1 app state. Lesson ids carry the c1-
-   or c2- prefix, so the course starts clean at 0 of 65. Story
+   or c2- prefix, so the course starts clean at 0 of 70. Story
    lessons carry a story instead of a dialogue: the full story text
    with its own Listen button (speakLearningStory), key phrases
    drawn from the story, and a reference to the source. */

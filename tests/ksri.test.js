@@ -3724,7 +3724,7 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking | Module 5 — C1 US English Vocabulary | Module 6 — C2 US English Vocabulary | Module 7 — Articulation & Confident Speaking | Module 8 — Stories of Great Speakers');
   const lessonIds = [];
   for (const st of course.stages) {
-    assert.equal(st.lessons.length, (st.id === 'c1-us-vocab' || st.id === 'c2-us-vocab' || st.id === 'c1-stories') ? 5 : 10, st.id + ' has its lessons');
+    assert.equal(st.lessons.length, (st.id === 'c1-us-vocab' || st.id === 'c2-us-vocab') ? 5 : 10, st.id + ' has its lessons');
     for (const l of st.lessons) {
       assert.ok(l.id && l.title && l.intro && l.takeaway, st.id + ' lesson carries id + title + intro + takeaway: ' + l.id);
       assert.ok(l.id.indexOf('c1-') === 0 || l.id.indexOf('c2-') === 0, l.id + ' carries the c1- or c2- prefix so the new course starts clean');
@@ -3744,12 +3744,12 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
       lessonIds.push(l.id);
     }
   }
-  assert.equal(lessonIds.length, 65, '65 lessons in total');
-  assert.equal(new Set(lessonIds).size, 65, 'lesson ids are unique');
-  // The hub renders the C1 & C2 English course section with 0 of 65 complete.
+  assert.equal(lessonIds.length, 70, '70 lessons in total');
+  assert.equal(new Set(lessonIds).size, 70, 'lesson ids are unique');
+  // The hub renders the C1 & C2 English course section with 0 of 70 complete.
   ctx.openLearningHub();
   hub = ctx.document.getElementById('learning-screen').innerHTML;
-  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 65 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 65');
+  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 70 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 70');
   for (const t of ['Module 1 — C1 Speaking Foundations', 'Module 2 — Speaking at Work', 'Module 3 — Advanced Speaking', 'Module 4 — Mastery Speaking', 'Module 5 — C1 US English Vocabulary', 'Module 6 — C2 US English Vocabulary', 'Module 7 — Articulation &amp; Confident Speaking', 'Module 8 — Stories of Great Speakers']) {
     assert.ok(hub.indexOf(t) !== -1, 'hub lists ' + t);
   }

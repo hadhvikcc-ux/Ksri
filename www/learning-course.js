@@ -3,14 +3,14 @@
    Eight modules: the first four teach C1 speaking, ten lessons
    each; the next two teach C1 and C2 US vocabulary, five
    lessons each; Module 7 teaches articulation and confident
-   speaking in ten lessons, and Module 8 tells five great-speaker
-   stories in five lessons. Every lesson teaches six expressions
+   speaking in ten lessons, and Module 8 tells ten great-speaker
+   stories in ten lessons. Every lesson teaches six expressions
    or vocabulary items, a model dialogue you can listen to and
    shadow (or, for story lessons, the full story text you can
    listen to), a speaking practice task, and one takeaway.
    Progress lives in localStorage under ksri_learning_progress
    — a map of completed lesson ids. Lesson ids carry the c1-
-   or c2- prefix, so this course starts clean at 0 of 65 even
+   or c2- prefix, so this course starts clean at 0 of 70 even
    if an older course was completed. */
 window.KSRI_LEARNING_COURSE = {
   stages: [
@@ -1438,7 +1438,7 @@ window.KSRI_LEARNING_COURSE = {
       ]
     },
 {
-      id: 'c1-stories', title: 'Module 8 — Stories of Great Speakers', subtitle: 'Five speeches that teach speaking',
+      id: 'c1-stories', title: 'Module 8 — Stories of Great Speakers', subtitle: 'Ten speeches that teach speaking',
       lessons: [
         {
           id: 'c1-story-jobs', title: 'Steve Jobs: Three Stories, No Slides',
@@ -1534,6 +1534,101 @@ window.KSRI_LEARNING_COURSE = {
           ],
           practice: { task: 'Speak for 60 seconds on a topic you care about — do it again, and again, until the feeling catches up.', tips: ['Take up space for two minutes before you speak — stand tall, stretch out.', 'Do the talk even if you’re terrified: confidence follows action, not the other way round.', 'Replace the negative loop with a true sentence: “I’m going to be fine. I am passionate about this topic.”'] },
           takeaway: 'Confidence is not a trait you wait for; it is a skill you rehearse — do the talk until you become the speaker.'
+        },
+        {
+          id: 'c1-story-malala', title: 'Malala Yousafzai: The Girl Who Would Not Be Silenced',
+          intro: 'How a 16-year-old turned her own story into a speech the world still quotes.',
+          story: {
+            title: 'The girl who would not be silenced',
+            text: 'On 9 October 2012, a 15-year-old schoolgirl in Pakistan’s Swat Valley was shot in the head on her school bus. The Taliban had targeted Malala Yousafzai for speaking up for girls’ right to go to school. They thought the bullets would silence her. They failed. Nine months later, on her 16th birthday, Malala stood at the United Nations in New York and gave her first public speech since the attack. She began simply, thanking the thousands who had prayed for her, and said plainly: “Malala Day is not my day. Today is the day of every woman, every boy and every girl who have raised their voice for their rights.” She told the room what she had learned in Swat: “The pen is mightier than the sword.” The extremists, she said, are afraid of books and pens — and afraid of women, because the power of the voice of women frightens them. Then she closed with the line the world still quotes: “One child, one teacher, one book and one pen can change the world. Education is the only solution. Education First.”',
+            reference: 'Malala Yousafzai, Address to the United Nations Youth Assembly, New York, 12 July 2013 — transcript as published on American Rhetoric (americanrhetoric.com, authenticity certified from audio) and Rev (rev.com).'
+          },
+          items: [
+            { term: 'One child, one teacher, one book and one pen can change the world', meaning: 'One small, clear action can change everything.', example: 'One child, one teacher, one book and one pen can change the world — so start with the classroom in front of you.', source: 'Malala Yousafzai, UN, 12 July 2013' },
+            { term: 'The pen is mightier than the sword', meaning: 'Words and education beat violence.', example: 'The pen is mightier than the sword, and that is exactly why they fear the classroom.', source: 'Malala Yousafzai, UN, 12 July 2013' },
+            { term: 'Raise your voice', meaning: 'Speak up publicly for what you believe.', example: 'She raised her voice for girls’ education, and the world heard her.', source: 'Malala Yousafzai, UN, 12 July 2013' },
+            { term: 'Education is the only solution', meaning: 'Learning is the one answer that fixes the rest.', example: 'Education is the only solution, and that is where the money should go.', source: 'Malala Yousafzai, UN, 12 July 2013' },
+            { term: 'Speak up for your rights', meaning: 'Say openly what you are owed.', example: 'If you do not speak up for your rights, nobody else will do it for you.', source: 'Malala Yousafzai, UN, 12 July 2013' },
+            { term: 'Be the voice of the voiceless', meaning: 'Speak for people who cannot speak for themselves.', example: 'A good leader is the voice of the voiceless in the room.', source: 'Malala Yousafzai, UN, 12 July 2013' }
+          ],
+          practice: { task: 'Speak for 60 seconds: tell one thing from your own life, then close on one short line worth repeating.', tips: ['Open with your own story — it is your strongest evidence.', 'Keep it plain and personal: short sentences land harder than long arguments.', 'Close on one short line, then repeat it — the repeat is what the room carries out.'] },
+          takeaway: 'Speak plainly and personally — your own story is your strongest evidence, and one short line, repeated at the end, lands harder than a long argument.'
+        },
+        {
+          id: 'c1-story-brown', title: 'Brené Brown: The Power of Vulnerability',
+          intro: 'How admitting what you feel builds trust faster than polished confidence.',
+          story: {
+            title: 'The researcher who hated vulnerability',
+            text: 'In 2010, research professor Brené Brown walked onto a TEDx stage in Houston with a confession: she had spent her career studying human connection, and the research had led her somewhere she did not want to go. She had set out to measure connection. What she found, in thousands of interviews, was shame — “the fear of disconnection: is there something about me that, if other people know it or see it, that I won’t be worthy of connection?” Her instinct was to fight it. “I hate vulnerability,” she told the audience. “I thought, this is my chance to beat it back with my measuring stick... I’m going to outsmart it.” Her one-year study turned into six. And the people who lived with a strong sense of love and belonging had one thing in common: they believed they were worthy of it — and they let themselves be seen. Vulnerability, she concluded, “is the birthplace of joy, of creativity, of belonging, of love.” The talk became one of the most watched TED talks ever.',
+            reference: 'Brené Brown, “The Power of Vulnerability”, TEDxHouston, June 2010 — transcript from the official TED captions, read via Rev (rev.com), getyoutubetext.com and Thinkers Archive (thinkersarchive.com).'
+          },
+          items: [
+            { term: 'Connection is why we are here', meaning: 'Human beings are wired to belong.', example: 'Connection is why we are here, and it is what makes the work matter.', source: 'Brené Brown, TEDxHouston, June 2010' },
+            { term: 'Shame is the fear of disconnection', meaning: 'Shame is the worry that a flaw makes you unworthy of belonging.', example: 'Shame is the fear of disconnection, and it keeps people quiet in meetings.', source: 'Brené Brown, TEDxHouston, June 2010' },
+            { term: 'Allow yourself to be seen', meaning: 'Let people see the real you, flaws included.', example: 'Allow yourself to be seen, and the room will trust you more, not less.', source: 'Brené Brown, TEDxHouston, June 2010' },
+            { term: 'Vulnerability is the birthplace of joy', meaning: 'Openness is where love, creativity and belonging start.', example: 'Vulnerability is the birthplace of joy, so don’t hide the part that makes you human.', source: 'Brené Brown, TEDxHouston, June 2010' },
+            { term: 'You are enough', meaning: 'You are worthy of love and belonging as you are.', example: 'Before you present, remind yourself: you are enough, and your work is ready.', source: 'Brené Brown, TEDxHouston, June 2010' },
+            { term: 'You cannot selectively numb emotion', meaning: 'You cannot switch off fear without switching off joy too.', example: 'You cannot selectively numb emotion — numb the fear and you numb the good stuff as well.', source: 'Brené Brown, TEDxHouston, June 2010' }
+          ],
+          practice: { task: 'Speak for 60 seconds: admit one thing you don’t know about your topic, then say what you do know.', tips: ['Say the honest thing first — “I don’t know yet” builds trust fast.', 'Let yourself be seen: one real detail beats a polished performance.', 'End by naming what you are sure of — the room follows confidence that is honest.'] },
+          takeaway: 'Admit what you don’t know and what you feel — honesty about weakness builds trust faster than polished confidence.'
+        },
+        {
+          id: 'c1-story-adichie', title: 'Chimamanda Ngozi Adichie: The Happy Feminist',
+          intro: 'How small personal stories carried a big idea from a small London stage.',
+          story: {
+            title: 'The happy feminist',
+            text: 'In December 2012, Nigerian novelist Chimamanda Ngozi Adichie stood on a small TEDx stage in London and opened with a story about her childhood friend Okoloma — the first person ever to call her a feminist. “It was not a compliment,” she said. At 14, arguing with him, she had brushed the word aside and looked it up in the dictionary. Years later, a well-meaning journalist advised her never to call herself a feminist, because feminists were “women who are unhappy because they cannot find husbands.” So she called herself a “happy feminist.” Then she told story after story from her own life — a school test, a parking attendant, a marriage proposal — to show how gender rules limit everyone. “The problem with gender,” she said, “is that it prescribes how we should be rather than recognizing how we are.” She closed with her own definition: a feminist is a man or a woman who says there is a problem with gender as it is today, and we must do better.',
+            reference: 'Chimamanda Ngozi Adichie, “We Should All Be Feminists”, TEDxEuston, London, December 2012 — transcript from the official TEDx captions, read via Rev (rev.com) and getyoutubetext.com; essay version published 2014.'
+          },
+          items: [
+            { term: 'Happy feminist', meaning: 'A feminist who refuses the stereotype of the angry, unhappy woman.', example: 'She calls herself a happy feminist, and the label stops the argument before it starts.', source: 'Chimamanda Ngozi Adichie, TEDxEuston, December 2012' },
+            { term: 'Culture does not make people, people make culture', meaning: 'Traditions are made by us, so we can remake them.', example: 'Culture does not make people, people make culture — so change the culture.', source: 'Chimamanda Ngozi Adichie, TEDxEuston, December 2012' },
+            { term: 'The problem with gender is that it prescribes how we should be', meaning: 'Gender rules tell people who to be instead of seeing who they are.', example: 'The problem with gender is that it prescribes how we should be, and it holds everyone back.', source: 'Chimamanda Ngozi Adichie, TEDxEuston, December 2012' },
+            { term: 'We teach girls to aspire to marriage', meaning: 'Girls are raised to aim for marriage while boys are raised to aim for careers.', example: 'We teach girls to aspire to marriage, and we teach boys to aspire to success — and then we wonder why the gap stays.', source: 'Chimamanda Ngozi Adichie, TEDxEuston, December 2012' },
+            { term: 'A feminist is a man or a woman who says', meaning: 'Feminism is a position anyone can take, not a women’s club.', example: 'A feminist is a man or a woman who says the system is unfair and we must fix it.', source: 'Chimamanda Ngozi Adichie, TEDxEuston, December 2012' },
+            { term: 'Gender is not an easy conversation', meaning: 'Talking about gender meets instant resistance from everyone.', example: 'Gender is not an easy conversation, so start it with a story, not a slogan.', source: 'Chimamanda Ngozi Adichie, TEDxEuston, December 2012' }
+          ],
+          practice: { task: 'Speak for 60 seconds: tell one small story from your life, then say the big idea it carries.', tips: ['Start with the story, not the argument — the story is what they remember.', 'Use one concrete detail — a test, a parking attendant, a proposal — to carry the idea.', 'Close with your own definition in one sentence.'] },
+          takeaway: 'Use small personal stories to carry a big idea — the audience remembers the story long after the argument fades.'
+        },
+        {
+          id: 'c1-story-mandela', title: 'Nelson Mandela: The Humble Servant',
+          intro: 'How the quietest opening in the room commanded the biggest crowd.',
+          story: {
+            title: 'The humble servant',
+            text: 'On 11 February 1990, after more than 27 years in prison, Nelson Mandela walked through the gates of Victor Verster Prison a free man. Hours later he stood before a huge crowd at Cape Town City Hall, the whole world watching live, to give his first speech in freedom. He did not open with anger or triumph. “Friends, comrades and fellow South Africans,” he said. “I greet you all in the name of peace, democracy and freedom for all. I stand here before you not as a prophet but as a humble servant of you, the people.” Then he did something remarkable: he gave the credit away. “Your tireless and heroic sacrifices have made it possible for me to be here today. I therefore place the remaining years of my life in your hands.” He warned that the struggle was not over — “We have waited too long for our freedom” — and closed by quoting his own words from his 1964 trial: “It is an ideal for which I am prepared to die.” Four years later he was president.',
+            reference: 'Nelson Mandela, Rally Address Following Release from Victor Verster Prison, Cape Town, 11 February 1990 — full text on un.org (United Nations) and American Rhetoric (americanrhetoric.com, authenticity certified from audio).'
+          },
+          items: [
+            { term: 'Our march to freedom is irreversible', meaning: 'The move toward freedom cannot be stopped or turned back.', example: 'Our march to freedom is irreversible, and no setback changes that.', source: 'Nelson Mandela, Cape Town, 11 February 1990' },
+            { term: 'We must not allow fear to stand in our way', meaning: 'Do not let fear block the work.', example: 'We must not allow fear to stand in our way when the decision is already clear.', source: 'Nelson Mandela, Cape Town, 11 February 1990' },
+            { term: 'Not as a prophet but as a humble servant', meaning: 'Lead by serving people, not by claiming to know the future.', example: 'I stand here not as a prophet but as a humble servant of this team.', source: 'Nelson Mandela, Cape Town, 11 February 1990' },
+            { term: 'We have waited too long for our freedom', meaning: 'The time for delay is over.', example: 'We have waited too long for our freedom to accept one more delay.', source: 'Nelson Mandela, Cape Town, 11 February 1990' },
+            { term: 'An ideal for which I am prepared to die', meaning: 'A principle worth everything.', example: 'It is an ideal for which I am prepared to die, and I will not trade it for comfort.', source: 'Nelson Mandela, Cape Town, 11 February 1990' },
+            { term: 'Place the remaining years of my life in your hands', meaning: 'Trust people completely with your future.', example: 'I place the remaining years of my life in your hands — now let us build this together.', source: 'Nelson Mandela, Cape Town, 11 February 1990' }
+          ],
+          practice: { task: 'Speak for 60 seconds: open quietly, give the credit to others, then close on a line you have lived by.', tips: ['Open quietly — a humble opening can command the biggest crowd.', 'Give the credit away: “your sacrifices made this possible” is stronger than boasting.', 'Close on a line you have already lived by, not one you made up for the moment.'] },
+          takeaway: 'Humility is authority — the quietest opening in the room can command the biggest crowd, and end with a line you have already lived by.'
+        },
+        {
+          id: 'c1-story-oprah', title: 'Oprah Winfrey: Speaking Your Truth',
+          intro: 'How one personal story stood for many people — and changed the room.',
+          story: {
+            title: 'Speaking your truth',
+            text: 'On 7 January 2018, Oprah Winfrey became the first black woman to receive the Cecil B. DeMille Award at the Golden Globes. Her nine-minute acceptance speech began in 1964, when she was a little girl on the linoleum floor in Milwaukee, watching Anne Bancroft open the envelope and say five words that made history: “The winner is Sidney Poitier.” “I’d never seen a black man being celebrated like that,” she said. Then she turned to the present. The press, she said, is under siege — but “speaking your truth is the most powerful tool we all have.” And she told the room about Recy Taylor, a young wife and mother abducted and raped by six white men in Alabama in 1944, whose case a young Rosa Parks investigated for the NAACP. Taylor had died ten days earlier, just short of her 98th birthday, without ever seeing justice. “For too long, women have not been heard or believed if they dare speak the truth to the power of those men,” Oprah said. “But their time is up.” She closed with hope: “a new day is on the horizon.”',
+            reference: 'Oprah Winfrey, Cecil B. DeMille Award acceptance speech, 75th Golden Globe Awards, Beverly Hills, 7 January 2018 — full transcript read on Scroll.in (scroll.in, published 8 January 2018); also Hindustan Times and Essence.'
+          },
+          items: [
+            { term: 'Speaking your truth is the most powerful tool we all have', meaning: 'Honest speech beats polish and power.', example: 'Speaking your truth is the most powerful tool we all have, so use it before the moment passes.', source: 'Oprah Winfrey, Golden Globes, 7 January 2018' },
+            { term: 'Their time is up', meaning: 'The powerful who abused their position are finished.', example: 'Their time is up, and the room knew it the moment she said it.', source: 'Oprah Winfrey, Golden Globes, 7 January 2018' },
+            { term: 'A new day is on the horizon', meaning: 'A better future is close and visible.', example: 'A new day is on the horizon, and this team is going to build it.', source: 'Oprah Winfrey, Golden Globes, 7 January 2018' },
+            { term: 'We became the story', meaning: 'The people in the room are themselves the news.', example: 'We became the story that night, and the world was watching.', source: 'Oprah Winfrey, Golden Globes, 7 January 2018' },
+            { term: 'The press is under siege', meaning: 'Journalists are under attack.', example: 'The press is under siege, and that is exactly why it matters.', source: 'Oprah Winfrey, Golden Globes, 7 January 2018' },
+            { term: 'Every woman who chooses to say “me too”', meaning: 'Each person who speaks up adds to a movement.', example: 'It is here with every woman who chooses to say “me too” — and every man who chooses to listen.', source: 'Oprah Winfrey, Golden Globes, 7 January 2018' }
+          ],
+          practice: { task: 'Speak for 60 seconds: tell your own story, then widen it until it stands for the whole room.', tips: ['Start with one personal memory — a floor, a face, a moment.', 'Connect it to a bigger story: your moment stands for many people.', 'Close with hope in one line — “a new day is on the horizon.”'] },
+          takeaway: 'Connect your personal story to a bigger story — when your moment stands for many people, the room listens differently.'
         }
       ]
     }
