@@ -1,12 +1,14 @@
-/* Ksri — C1 Speaking course (local only, works offline).
+/* Ksri — C1 & C2 English course (local only, works offline).
    Rendered by the Learning hub in app.js (openLearningHub).
-   Four modules, ten lessons each. Every lesson teaches C1
-   speaking: six expressions and techniques, a model dialogue
-   you can listen to and shadow, a speaking practice task, and
-   one takeaway. Progress lives in localStorage under
-   ksri_learning_progress — a map of completed lesson ids.
-   Lesson ids carry the c1- prefix, so this course starts
-   clean at 0 of 40 even if an older course was completed. */
+   Six modules: the first four teach C1 speaking, ten lessons
+   each; the last two teach C1 and C2 US vocabulary, five
+   lessons each. Every lesson teaches six expressions or
+   vocabulary items, a model dialogue you can listen to and
+   shadow, a speaking practice task, and one takeaway.
+   Progress lives in localStorage under ksri_learning_progress
+   — a map of completed lesson ids. Lesson ids carry the c1-
+   or c2- prefix, so this course starts clean at 0 of 50 even
+   if an older course was completed. */
 window.KSRI_LEARNING_COURSE = {
   stages: [
     {
@@ -951,6 +953,249 @@ window.KSRI_LEARNING_COURSE = {
             ] },
           practice: { task: 'Speak for 60 seconds: inspire your team before a hard week — the bigger picture, their part in it, and the call to action.', tips: ['Paint the future: “imagine where we could be…”.', 'Credit the team: “every one of you played a part”.', 'Close with “let’s make it happen” — then stop.'] },
           takeaway: 'Inspiration is a picture of the future the team can see themselves in.'
+        }
+      ]
+    },
+    {
+      id: 'c1-us-vocab', title: 'Module 5 — C1 US English Vocabulary', subtitle: 'Everyday American vocabulary',
+      lessons: [
+        {
+          id: 'c1-us-everyday-expressions', title: 'Everyday American Expressions',
+          intro: 'Sound natural in the US: the short, friendly expressions Americans use every day.',
+          items: [
+            { term: 'What’s up?', meaning: 'A casual American greeting — “how are you?”', example: 'Hey, what’s up? Long time no see!' },
+            { term: 'No worries.', meaning: '“It’s fine” or “you’re welcome” — a relaxed reply.', example: 'Thanks for covering my shift. — No worries.' },
+            { term: 'Sounds good.', meaning: 'Agreeing to a plan in a friendly way.', example: 'Let’s meet at noon. — Sounds good.' },
+            { term: 'I’m good.', meaning: '“I’m fine” — also a polite way to say no, thanks.', example: 'Want another coffee? — I’m good, thanks.' },
+            { term: 'Hang out', meaning: 'Spend time together, casually.', example: 'We should hang out this weekend.' },
+            { term: 'Grab a bite', meaning: 'Get something quick to eat.', example: 'Let’s grab a bite before the movie.' }
+          ],
+          dialogue: { title: 'Bumping into a friend in Chicago', scene: 'Jake runs into Maya outside a coffee shop in Chicago.',
+            lines: [
+              { who: 'Jake', text: 'Hey Maya — what’s up? Long time no see!' },
+              { who: 'Maya', text: 'Jake! I’m good — just grabbing a coffee before work.' },
+              { who: 'Jake', text: 'Want to grab a bite after work? There’s a great taco place nearby.' },
+              { who: 'Maya', text: 'Sounds good. What time?' },
+              { who: 'Jake', text: 'Around six. We can hang out for an hour — I’ve got an early meeting tomorrow.' },
+              { who: 'Maya', text: 'Perfect. See you at six!' },
+              { who: 'Jake', text: 'No worries — I’ll text you the address.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: greet a friend you haven’t seen in months, using all six expressions.', tips: ['Start with “what’s up?” — not “how do you do?”.', 'Use “sounds good” to accept a plan.', 'End with “no worries” to keep it relaxed.'] },
+          takeaway: 'American everyday English is short, warm, and casual — “what’s up?”, “sounds good”, “no worries”.'
+        },
+        {
+          id: 'c1-us-workplace-vocab', title: 'American Workplace Vocabulary',
+          intro: 'The words and phrases you’ll hear in every American office, from standup to performance review.',
+          items: [
+            { term: 'Touch base', meaning: 'Check in briefly with someone.', example: 'Let’s touch base on Friday about the launch.' },
+            { term: 'Circle back', meaning: 'Return to a topic later.', example: 'We’ll circle back to the budget next week.' },
+            { term: 'Bandwidth', meaning: 'Time and energy available for work.', example: 'I don’t have the bandwidth for another project right now.' },
+            { term: 'On my plate', meaning: 'Work I already have to do.', example: 'I’ve got a lot on my plate this quarter.' },
+            { term: 'Move the needle', meaning: 'Make a real, measurable difference.', example: 'This feature won’t move the needle on sales.' },
+            { term: 'Take this offline', meaning: 'Discuss it separately, not in the meeting.', example: 'Let’s take this offline and sort out the details.' }
+          ],
+          dialogue: { title: 'A Monday standup in Austin', scene: 'Sara runs the standup with her team at a startup in Austin.',
+            lines: [
+              { who: 'Sara', text: 'Morning, everyone. Quick standup — who wants to touch base first?' },
+              { who: 'Ben', text: 'I’ve got a lot on my plate, so I’ll keep it short — the login fix is done.' },
+              { who: 'Sara', text: 'Great. Did it move the needle on sign-ups?' },
+              { who: 'Ben', text: 'Not yet. Let’s take this offline — I need ten minutes with the data team.' },
+              { who: 'Sara', text: 'Sounds fair. And Priya, do you have the bandwidth to help Ben?' },
+              { who: 'Priya', text: 'I do — let’s circle back after lunch and pair on it.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: run a fake standup for your team, using all six phrases.', tips: ['Open with “let’s touch base”.', 'Use “on my plate” and “bandwidth” to talk about workload.', 'Close with “let’s circle back” and a time.'] },
+          takeaway: 'American office English is full of short verbs — touch base, circle back, move the needle.'
+        },
+        {
+          id: 'c1-us-idioms-conversation', title: 'American Idioms in Conversation',
+          intro: 'Idioms Americans use without thinking — learn them, and everyday conversation opens up.',
+          items: [
+            { term: 'Break the ice', meaning: 'Get people talking and relaxed.', example: 'A joke is a great way to break the ice.' },
+            { term: 'Hit the nail on the head', meaning: 'Say exactly the right thing.', example: 'You hit the nail on the head — that’s the real problem.' },
+            { term: 'The ball’s in your court', meaning: 'It’s your turn to act now.', example: 'I’ve sent the offer — the ball’s in your court.' },
+            { term: 'Cut to the chase', meaning: 'Get straight to the point.', example: 'Let’s cut to the chase — do we have the budget or not?' },
+            { term: 'Under the weather', meaning: 'Feeling slightly sick.', example: 'I’m a bit under the weather today, so I’ll work from home.' },
+            { term: 'A blessing in disguise', meaning: 'Something bad that turns out to be good.', example: 'Losing that job was a blessing in disguise — I found a better one.' }
+          ],
+          dialogue: { title: 'Catching up over coffee in New York', scene: 'Dan and Emily catch up at a café in New York.',
+            lines: [
+              { who: 'Dan', text: 'You look tired — are you under the weather?' },
+              { who: 'Emily', text: 'A little. But the new job? A blessing in disguise — I love it.' },
+              { who: 'Dan', text: 'You hit the nail on the head — you needed a change.' },
+              { who: 'Emily', text: 'Let’s cut to the chase, though — are you coming to the reunion?' },
+              { who: 'Dan', text: 'I’d love to. The ball’s in your court — send me the details.' },
+              { who: 'Emily', text: 'Done. And next time, let’s break the ice with something other than work talk.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: tell a friend about a change in your life, using three of these idioms.', tips: ['Pick idioms that fit your story — don’t force all six.', '“Hit the nail on the head” works when you agree with someone.', 'Use “cut to the chase” only when you want to be direct.'] },
+          takeaway: 'Idioms are shortcuts — one phrase carries a whole idea, and Americans use them constantly.'
+        },
+        {
+          id: 'c1-us-phrasal-verbs', title: 'US Phrasal Verbs',
+          intro: 'Phrasal verbs are the engine of American English — six of the most useful ones.',
+          items: [
+            { term: 'Figure out', meaning: 'Understand or solve something.', example: 'We need to figure out why the app keeps crashing.' },
+            { term: 'Look into', meaning: 'Investigate something.', example: 'I’ll look into the billing error today.' },
+            { term: 'Run into', meaning: 'Meet someone by chance.', example: 'I ran into my old teacher at the grocery store.' },
+            { term: 'Come up with', meaning: 'Think of an idea or a plan.', example: 'Can you come up with a better name for the feature?' },
+            { term: 'Put off', meaning: 'Delay something to later.', example: 'Don’t put off the dentist — just book it.' },
+            { term: 'Catch up on', meaning: 'Do the things you missed.', example: 'I spent the weekend catching up on emails.' }
+          ],
+          dialogue: { title: 'Two coworkers sort out a problem', scene: 'Alex and Jordan talk through a bug report in the office.',
+            lines: [
+              { who: 'Alex', text: 'We still haven’t figured out why the checkout fails.' },
+              { who: 'Jordan', text: 'I’ll look into the logs after lunch — can you come up with a quick fix meanwhile?' },
+              { who: 'Alex', text: 'Maybe. By the way, I ran into the client at the grocery store yesterday.' },
+              { who: 'Jordan', text: 'And? Did they put off the launch?' },
+              { who: 'Alex', text: 'No — but they want us to catch up on the old tickets first.' },
+              { who: 'Jordan', text: 'Fair enough. Let’s figure out the bug first, then clear the backlog.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: describe your last week at work using all six phrasal verbs.', tips: ['Say the full verb, not just the main word.', '“Run into” is only for chance meetings.', '“Catch up on” always takes a thing you missed.'] },
+          takeaway: 'Phrasal verbs are everyday American English — figure out, look into, come up with.'
+        },
+        {
+          id: 'c1-us-small-talk', title: 'American Small Talk & Social Vocabulary',
+          intro: 'Small talk is how Americans build trust — the questions and replies that open every conversation.',
+          items: [
+            { term: 'How’s it going?', meaning: 'The standard American greeting — “how are you?”', example: 'Hey, how’s it going? Good to see you.' },
+            { term: 'Nice to meet you.', meaning: 'The polite line on first meeting.', example: 'Nice to meet you — I’ve heard a lot about you.' },
+            { term: 'What do you do?', meaning: 'Asking about someone’s job.', example: 'So, what do you do for a living?' },
+            { term: 'Grab a coffee sometime?', meaning: 'A friendly invitation to meet again.', example: 'We should grab a coffee sometime and talk about the project.' },
+            { term: 'Have a good one!', meaning: 'A warm goodbye — “have a good day”.', example: 'See you Monday — have a good one!' },
+            { term: 'Long time no see.', meaning: 'Greeting someone you haven’t seen in a while.', example: 'Long time no see! How have you been?' }
+          ],
+          dialogue: { title: 'Meeting someone new at a conference', scene: 'Rachel meets Tom at a tech conference in San Francisco.',
+            lines: [
+              { who: 'Rachel', text: 'Hi, I’m Rachel. Nice to meet you.' },
+              { who: 'Tom', text: 'Tom — nice to meet you too. How’s it going?' },
+              { who: 'Rachel', text: 'Great — first day here. So, what do you do?' },
+              { who: 'Tom', text: 'I run product at a startup in Austin. What about you?' },
+              { who: 'Rachel', text: 'I’m an engineer in Seattle. We should grab a coffee sometime and swap notes.' },
+              { who: 'Tom', text: 'Absolutely — have a good one, and I’ll find you after the keynote!' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: introduce yourself to a stranger at a conference, using the six phrases.', tips: ['Open with “nice to meet you” and your name.', 'Ask “what do you do?” — Americans expect it.', 'Close with an invitation: “grab a coffee sometime?”'] },
+          takeaway: 'Small talk is a skill, not small — it’s how every American relationship starts.'
+        }
+      ]
+    },
+    {
+      id: 'c2-us-vocab', title: 'Module 6 — C2 US English Vocabulary', subtitle: 'Advanced American vocabulary',
+      lessons: [
+        {
+          id: 'c2-us-business', title: 'Advanced American Business Vocabulary',
+          intro: 'The precise business words that mark out a C2 speaker in an American boardroom.',
+          items: [
+            { term: 'Leverage', meaning: 'Use an advantage to get a bigger result.', example: 'We can leverage our brand to enter the US market.' },
+            { term: 'Buy-in', meaning: 'Support and agreement from the people involved.', example: 'We need buy-in from the sales team before we change the pricing.' },
+            { term: 'Stakeholder', meaning: 'Anyone with an interest in a project’s outcome.', example: 'Every stakeholder signed off on the new timeline.' },
+            { term: 'Value proposition', meaning: 'The clear reason a customer should choose you.', example: 'Our value proposition is simple: half the cost, twice the speed.' },
+            { term: 'Due diligence', meaning: 'Careful checks before a big decision or deal.', example: 'The investors did months of due diligence before signing.' },
+            { term: 'Go-to-market', meaning: 'The plan for launching a product.', example: 'Our go-to-market plan starts with a free trial in Texas.' }
+          ],
+          dialogue: { title: 'Pitching the board in New York', scene: 'Karen pitches an expansion plan to the board.',
+            lines: [
+              { who: 'Karen', text: 'Our value proposition is simple: half the cost, twice the speed.' },
+              { who: 'Board member', text: 'And the go-to-market plan?' },
+              { who: 'Karen', text: 'We leverage our existing customers first, then expand state by state.' },
+              { who: 'Board member', text: 'What about buy-in from the sales team?' },
+              { who: 'Karen', text: 'Every stakeholder has signed off — the sales lead co-wrote the plan.' },
+              { who: 'Board member', text: 'Did anyone do due diligence on the new market?' },
+              { who: 'Karen', text: 'Three months of it. The numbers check out — I’ll send the full report tonight.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: pitch a new product to a board, using all six terms.', tips: ['Lead with the value proposition — one sentence.', 'Name the stakeholders who support you.', 'Close with the due diligence you’ve done.'] },
+          takeaway: 'C2 business English is precise — leverage, buy-in, due diligence — each word does real work.'
+        },
+        {
+          id: 'c2-us-formal-academic', title: 'US Academic & Formal Vocabulary',
+          intro: 'Formal American English for papers, lectures, and serious debate.',
+          items: [
+            { term: 'Underscore', meaning: 'Emphasize the importance of something.', example: 'These results underscore the need for more research.' },
+            { term: 'Nuance', meaning: 'A small but important difference in meaning.', example: 'The nuance here is that intent matters as much as outcome.' },
+            { term: 'Paradigm shift', meaning: 'A fundamental change in how people think.', example: 'Remote work was a paradigm shift, not a passing trend.' },
+            { term: 'Empirical evidence', meaning: 'Proof based on observation and data, not opinion.', example: 'We need empirical evidence, not just anecdotes.' },
+            { term: 'Caveat', meaning: 'A warning or condition that limits a claim.', example: 'One caveat: the study only covered adults.' },
+            { term: 'Substantiate', meaning: 'Support a claim with proof.', example: 'Can you substantiate that claim with data?' }
+          ],
+          dialogue: { title: 'A seminar debate at a US university', scene: 'Professor Lee discusses a study with graduate students.',
+            lines: [
+              { who: 'Prof. Lee', text: 'These results underscore the need for more research — but with one caveat.' },
+              { who: 'Student', text: 'The caveat is the sample size?' },
+              { who: 'Prof. Lee', text: 'Exactly. And the nuance matters: intent counts as much as outcome here.' },
+              { who: 'Student', text: 'Can we substantiate that with empirical evidence?' },
+              { who: 'Prof. Lee', text: 'We can. And if the data holds, this is a paradigm shift — not a passing trend.' },
+              { who: 'Student', text: 'Then the claim stands — as long as we state the caveat clearly.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: argue for a research idea, using all six formal words.', tips: ['State your claim, then substantiate it.', 'Name the caveat before someone else does.', 'Use “underscore” to stress what matters most.'] },
+          takeaway: 'Formal English is about precision — nuance, caveat, substantiate — words that pin meaning down.'
+        },
+        {
+          id: 'c2-us-informal-slang', title: 'Nuanced American Informal Expressions',
+          intro: 'The colorful informal phrases fluent Americans use — and the judgment to use them well.',
+          items: [
+            { term: 'Ballpark figure', meaning: 'A rough estimate, not an exact number.', example: 'Give me a ballpark figure — are we talking ten thousand or a hundred?' },
+            { term: 'The elephant in the room', meaning: 'The big obvious problem nobody mentions.', example: 'Let’s address the elephant in the room: we’re over budget.' },
+            { term: 'Throw someone under the bus', meaning: 'Blame someone else to save yourself.', example: 'Don’t throw the team under the bus — the delay was a group call.' },
+            { term: 'Back to the drawing board', meaning: 'Start again from scratch after a failure.', example: 'The design flopped, so it’s back to the drawing board.' },
+            { term: 'The whole nine yards', meaning: 'Everything, the full effort.', example: 'For the launch, we went the whole nine yards — ads, events, the works.' },
+            { term: 'Cut corners', meaning: 'Do something cheaply by skipping steps.', example: 'If we cut corners on testing, users will pay for it.' }
+          ],
+          dialogue: { title: 'A frank talk after a failed launch', scene: 'Chris and Dana debrief a product launch that flopped.',
+            lines: [
+              { who: 'Chris', text: 'Okay — the elephant in the room: we cut corners on testing.' },
+              { who: 'Dana', text: 'True. But let’s not throw the design team under the bus — we all signed off.' },
+              { who: 'Chris', text: 'Fair. Give me a ballpark figure for the fix — days or weeks?' },
+              { who: 'Dana', text: 'Two weeks, if we go the whole nine yards this time.' },
+              { who: 'Chris', text: 'Then it’s back to the drawing board on Monday — properly this time.' },
+              { who: 'Dana', text: 'Agreed. No shortcuts, no blame — just the fix.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: debrief a project that went wrong, using three of these expressions.', tips: ['Use “the elephant in the room” to name the real issue.', '“Back to the drawing board” softens bad news.', 'Never use “throw someone under the bus” about a real person in the room.'] },
+          takeaway: 'Informal C2 English is colorful — but the skill is knowing when it fits and when it doesn’t.'
+        },
+        {
+          id: 'c2-us-media-news', title: 'US Media & News Vocabulary',
+          intro: 'How Americans talk about the news — the vocabulary of headlines, interviews, and the media.',
+          items: [
+            { term: 'Breaking news', meaning: 'Important news happening right now.', example: 'We interrupt this program for breaking news from Washington.' },
+            { term: 'Sound bite', meaning: 'A short, memorable quote from a speech.', example: 'The whole campaign was built on one sound bite.' },
+            { term: 'Spin', meaning: 'Presenting facts in a way that favors one side.', example: 'The company tried to spin the layoffs as a “restructuring”.' },
+            { term: 'Off the record', meaning: 'Said privately, not to be quoted.', example: 'Off the record, the deal is almost done.' },
+            { term: 'Fact-check', meaning: 'Verify claims against the evidence.', example: 'Always fact-check a viral post before you share it.' },
+            { term: 'Going viral', meaning: 'Spreading fast online.', example: 'The video went viral overnight — ten million views.' }
+          ],
+          dialogue: { title: 'Inside a newsroom in Washington', scene: 'An editor and a reporter plan the evening broadcast.',
+            lines: [
+              { who: 'Editor', text: 'We lead with the breaking news from Washington — then the interview.' },
+              { who: 'Reporter', text: 'The senator gave us a great sound bite — “we will not back down”.' },
+              { who: 'Editor', text: 'Careful with the spin — fact-check every claim before it airs.' },
+              { who: 'Reporter', text: 'Off the record, her staff says the deal is almost done.' },
+              { who: 'Editor', text: 'Then keep it off the record until it’s confirmed.' },
+              { who: 'Reporter', text: 'And the clip from yesterday is going viral — ten million views already.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: present a news story like a TV anchor, using four of these terms.', tips: ['Open with “breaking news” only for real urgency.', 'Use “fact-check” to show you verify, not just repeat.', 'Keep “off the record” for things you truly won’t quote.'] },
+          takeaway: 'News vocabulary is power vocabulary — spin, sound bite, fact-check — learn to hear it, not just use it.'
+        },
+        {
+          id: 'c2-us-persuasive', title: 'Advanced Persuasive American Expressions',
+          intro: 'The high-impact phrases that move an American audience — in a pitch, a debate, or a negotiation.',
+          items: [
+            { term: 'Here’s the deal.', meaning: 'Introducing the plain truth of a situation.', example: 'Here’s the deal: we either ship this month or lose the contract.' },
+            { term: 'Make no mistake — …', meaning: 'Stress that you mean this seriously.', example: 'Make no mistake — this is the hardest decision we’ve faced.' },
+            { term: 'The fact of the matter is …', meaning: 'Stating the core truth plainly.', example: 'The fact of the matter is, users don’t care about features — they care about speed.' },
+            { term: 'Let’s be clear: …', meaning: 'Removing all doubt before your point.', example: 'Let’s be clear: nobody is losing their job over this.' },
+            { term: 'Here’s what it comes down to.', meaning: 'Reducing a complex issue to its core.', example: 'Here’s what it comes down to: trust. Do our users trust us?' },
+            { term: 'Don’t take my word for it — …', meaning: 'Inviting proof instead of trust.', example: 'Don’t take my word for it — ask the customers who switched.' }
+          ],
+          dialogue: { title: 'Closing a deal in New York', scene: 'Maya makes her final pitch to a client.',
+            lines: [
+              { who: 'Maya', text: 'Here’s the deal: you need this shipped by March, and we can do it.' },
+              { who: 'Client', text: 'Your competitors promise the same thing.' },
+              { who: 'Maya', text: 'The fact of the matter is, they’ve never shipped on time. We have — three years running.' },
+              { who: 'Client', text: 'And the price?' },
+              { who: 'Maya', text: 'Let’s be clear: the price covers support for a full year. Make no mistake — that’s worth more than a discount.' },
+              { who: 'Client', text: 'So what does it come down to?' },
+              { who: 'Maya', text: 'Here’s what it comes down to: trust. Don’t take my word for it — ask the customers who switched.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: close a deal with a skeptical client, using four of these expressions.', tips: ['Open with “here’s the deal” to frame the truth.', 'Use “make no mistake” once — it loses power if repeated.', 'End with proof: “don’t take my word for it”.'] },
+          takeaway: 'Persuasion at C2 is framing — here’s the deal, make no mistake, here’s what it comes down to.'
         }
       ]
     }

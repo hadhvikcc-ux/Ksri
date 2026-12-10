@@ -3704,16 +3704,17 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
    second, plain toast if neither can speak), meeting
    etiquette, and Telugu / Hindi letters in levels from
    elementary to advanced. Letters are text only — no per-letter
-   audio. On top of the categories sits the structured C1
-   Speaking course (www/learning-course.js, window.
-   KSRI_LEARNING_COURSE): four modules, ten lessons each —
-   six C1 speaking expressions, a model dialogue with a Listen
-   button (same native-first TTS as conversations), a speaking
-   practice task, and a takeaway — with mark-complete progress
-   saved in localStorage under ksri_learning_progress — a small
-   map of completed lesson ids, separate from the ksri_v1 app
-   state. Lesson ids carry the c1- prefix, so the course starts
-   clean at 0 of 40. */
+   audio. On top of the categories sits the structured C1 & C2
+   English course (www/learning-course.js, window.
+   KSRI_LEARNING_COURSE): six modules — the first four teach C1
+   speaking, ten lessons each; the last two teach C1 and C2 US
+   vocabulary, five lessons each — six expressions or vocabulary
+   items, a model dialogue with a Listen button (same native-first
+   TTS as conversations), a speaking practice task, and a takeaway
+   — with mark-complete progress saved in localStorage under
+   ksri_learning_progress — a small map of completed lesson ids,
+   separate from the ksri_v1 app state. Lesson ids carry the c1-
+   or c2- prefix, so the course starts clean at 0 of 50. */
 var learningView = { cat: null, convo: null, level: null, stage: null, lesson: null };
 var learningSpeaking = false;
 function learningContent() {
@@ -4024,7 +4025,7 @@ function renderLearningHub() {
     var pct = total ? Math.round(doneCount / total * 100) : 0;
     var progNow = learningProgress();
     var courseHtml = '<div class="micro-label">Your course</div>' +
-      '<div class="learn-entry"><div class="t">C1 Speaking — end to end</div>' +
+      '<div class="learn-entry"><div class="t">C1 & C2 English — end to end</div>' +
       '<div class="m">' + doneCount + ' of ' + total + ' lessons complete</div>' +
       '<div class="learn-progress"><div class="learn-progress-fill" style="width:' + pct + '%"></div></div>' +
       (next
@@ -4076,7 +4077,8 @@ function renderLearningHub() {
       '<div class="learn-body">' + (cat.entries || []).map(function (e) {
         return '<div class="learn-entry"><div class="t">' + esc(e.title) + '</div>' +
           '<div class="m">' + esc(e.meaning) + '</div>' +
-          '<div class="x">“' + esc(e.example) + '”</div></div>';
+          '<div class="x">“' + esc(e.example) + '”</div>' +
+          (e.source ? '<div class="s">Source: ' + esc(e.source) + '</div>' : '') + '</div>';
       }).join('') + '</div>';
     return;
   }

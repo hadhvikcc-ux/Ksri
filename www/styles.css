@@ -359,6 +359,7 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .learn-entry .t{font-weight:600; font-size:var(--fs-17)}
 .learn-entry .m{color:var(--muted); font-size:14px; margin-top:2px; line-height:1.45}
 .learn-entry .x{font-size:14px; margin-top:4px; font-style:italic; line-height:1.45}
+.learn-entry .s{color:var(--muted); font-size:12px; margin-top:4px}
 .learn-letter{font-size:34px; line-height:1.2}
 .learn-line{padding:10px 0; border-bottom:1px solid var(--border)}
 .learn-line:last-child{border-bottom:none}
