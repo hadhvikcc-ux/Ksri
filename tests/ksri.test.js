@@ -3712,7 +3712,7 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.ok(fs.existsSync(path.join(root, 'www', 'learning-course.js')), 'learning-course.js exists');
   assert.ok(indexHtml.indexOf('learning-course.js') !== -1 && indexHtml.indexOf('learning-course.js') < indexHtml.indexOf('app.js'), 'index.html loads the course module before app.js');
   assert.ok(css.includes('.learn-progress'), 'styles.css has the course progress bar styles');
-  for (const fn of ['showLearningStage', 'showLearningLesson', 'toggleLearningLessonDone', 'continueLearning', 'learningProgressCount', 'learningNextLesson', 'speakLearningLessonDialogue']) {
+  for (const fn of ['showLearningStage', 'showLearningLesson', 'toggleLearningLessonDone', 'continueLearning', 'learningProgressCount', 'learningNextLesson', 'speakLearningLessonDialogue', 'speakLearningStory']) {
     assert.ok(appJs.includes('function ' + fn), 'app.js defines ' + fn);
     assert.ok(appJs.includes(fn + ': ' + fn) || appJs.includes(fn + ','), 'KSRI_HANDLERS exports ' + fn);
   }
@@ -3720,30 +3720,37 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.ok(appJs.includes("localStorage.setItem('ksri_learning_progress'"), 'progress writes its own localStorage key');
   const course = ctx.KSRI_LEARNING_COURSE;
   assert.ok(course && Array.isArray(course.stages), 'course module exposes stages');
-  assert.equal(course.stages.map((s) => s.id).join(','), 'c1-foundations,c1-work,c1-advanced,c1-mastery,c1-us-vocab,c2-us-vocab');
-  assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking | Module 5 — C1 US English Vocabulary | Module 6 — C2 US English Vocabulary');
+  assert.equal(course.stages.map((s) => s.id).join(','), 'c1-foundations,c1-work,c1-advanced,c1-mastery,c1-us-vocab,c2-us-vocab,c1-articulation,c1-stories');
+  assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking | Module 5 — C1 US English Vocabulary | Module 6 — C2 US English Vocabulary | Module 7 — Articulation & Confident Speaking | Module 8 — Stories of Great Speakers');
   const lessonIds = [];
   for (const st of course.stages) {
-    assert.equal(st.lessons.length, (st.id === 'c1-us-vocab' || st.id === 'c2-us-vocab') ? 5 : 10, st.id + ' has its lessons');
+    assert.equal(st.lessons.length, (st.id === 'c1-us-vocab' || st.id === 'c2-us-vocab' || st.id === 'c1-stories') ? 5 : 10, st.id + ' has its lessons');
     for (const l of st.lessons) {
       assert.ok(l.id && l.title && l.intro && l.takeaway, st.id + ' lesson carries id + title + intro + takeaway: ' + l.id);
       assert.ok(l.id.indexOf('c1-') === 0 || l.id.indexOf('c2-') === 0, l.id + ' carries the c1- or c2- prefix so the new course starts clean');
       assert.equal(l.items.length, 6, l.id + ' has 6 items');
       for (const it of l.items) assert.ok(it.term && it.meaning && it.example, l.id + ' items carry term + meaning + example');
-      assert.ok(l.dialogue && l.dialogue.lines.length >= 6 && l.dialogue.lines.length <= 8, l.id + ' dialogue has 6-8 lines');
-      for (const ln of l.dialogue.lines) assert.ok(ln.who && ln.text, l.id + ' dialogue lines carry speaker + text');
+      if (l.story) {
+        assert.ok(l.story.text && l.story.reference, l.id + ' story carries text + reference');
+        const storyWords = l.story.text.trim().split(/\s+/).length;
+        assert.ok(storyWords >= 150 && storyWords <= 250, l.id + ' story is 150-250 words (' + storyWords + ')');
+        assert.ok(!l.dialogue, l.id + ' story lesson has no model dialogue');
+      } else {
+        assert.ok(l.dialogue && l.dialogue.lines.length >= 6 && l.dialogue.lines.length <= 8, l.id + ' dialogue has 6-8 lines');
+        for (const ln of l.dialogue.lines) assert.ok(ln.who && ln.text, l.id + ' dialogue lines carry speaker + text');
+      }
       assert.ok(l.practice && l.practice.task && Array.isArray(l.practice.tips) && l.practice.tips.length === 3, l.id + ' carries a speaking practice task + 3 tips');
       for (const tip of l.practice.tips) assert.ok(tip, l.id + ' practice tips are non-empty');
       lessonIds.push(l.id);
     }
   }
-  assert.equal(lessonIds.length, 50, '50 lessons in total');
-  assert.equal(new Set(lessonIds).size, 50, 'lesson ids are unique');
-  // The hub renders the C1 & C2 English course section with 0 of 50 complete.
+  assert.equal(lessonIds.length, 65, '65 lessons in total');
+  assert.equal(new Set(lessonIds).size, 65, 'lesson ids are unique');
+  // The hub renders the C1 & C2 English course section with 0 of 65 complete.
   ctx.openLearningHub();
   hub = ctx.document.getElementById('learning-screen').innerHTML;
-  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 50 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 50');
-  for (const t of ['Module 1 — C1 Speaking Foundations', 'Module 2 — Speaking at Work', 'Module 3 — Advanced Speaking', 'Module 4 — Mastery Speaking', 'Module 5 — C1 US English Vocabulary', 'Module 6 — C2 US English Vocabulary']) {
+  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 65 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 65');
+  for (const t of ['Module 1 — C1 Speaking Foundations', 'Module 2 — Speaking at Work', 'Module 3 — Advanced Speaking', 'Module 4 — Mastery Speaking', 'Module 5 — C1 US English Vocabulary', 'Module 6 — C2 US English Vocabulary', 'Module 7 — Articulation &amp; Confident Speaking', 'Module 8 — Stories of Great Speakers']) {
     assert.ok(hub.indexOf(t) !== -1, 'hub lists ' + t);
   }
   ctx.showLearningStage('c1-foundations');
@@ -3755,6 +3762,9 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   ctx.learningBack();
   hub = ctx.document.getElementById('learning-screen').innerHTML;
   assert.ok(hub.indexOf('Fluency') !== -1 && hub.indexOf('On top of that,') === -1, 'back from a lesson returns to the module');
+  ctx.showLearningLesson('c1-stories', 'c1-story-jobs');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('calligraphy class') !== -1 && hub.indexOf('Stay hungry. Stay foolish.') !== -1 && hub.indexOf('Reference: Steve Jobs') !== -1 && hub.indexOf('Structure a talk around stories') !== -1 && hub.indexOf('Mark complete') !== -1 && hub.indexOf('Speaking practice') !== -1 && hub.indexOf('Listen') !== -1 && hub.indexOf('Practice dialogue') === -1, 'story lesson renders story text + key phrases + reference + practice + takeaway + Listen, no model dialogue');
   ctx.closeLearningHub();
   assert.ok(ctx.document.getElementById('learning-screen').classList.contains('hidden'), 'hub closes');
 });

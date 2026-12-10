@@ -3706,15 +3706,20 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
    elementary to advanced. Letters are text only — no per-letter
    audio. On top of the categories sits the structured C1 & C2
    English course (www/learning-course.js, window.
-   KSRI_LEARNING_COURSE): six modules — the first four teach C1
-   speaking, ten lessons each; the last two teach C1 and C2 US
-   vocabulary, five lessons each — six expressions or vocabulary
-   items, a model dialogue with a Listen button (same native-first
+   KSRI_LEARNING_COURSE): eight modules — the first four teach C1
+   speaking, ten lessons each; the next two teach C1 and C2 US
+   vocabulary, five lessons each; Module 7 teaches articulation and
+   confident speaking in ten lessons, and Module 8 tells five
+   great-speaker stories — six expressions or vocabulary items, a
+   model dialogue with a Listen button (same native-first
    TTS as conversations), a speaking practice task, and a takeaway
    — with mark-complete progress saved in localStorage under
    ksri_learning_progress — a small map of completed lesson ids,
    separate from the ksri_v1 app state. Lesson ids carry the c1-
-   or c2- prefix, so the course starts clean at 0 of 50. */
+   or c2- prefix, so the course starts clean at 0 of 65. Story
+   lessons carry a story instead of a dialogue: the full story text
+   with its own Listen button (speakLearningStory), key phrases
+   drawn from the story, and a reference to the source. */
 var learningView = { cat: null, convo: null, level: null, stage: null, lesson: null };
 var learningSpeaking = false;
 function learningContent() {
@@ -3880,6 +3885,11 @@ function speakLearningLessonDialogue(stageId, lessonId) {
   if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
   speakLearningText((lesson.dialogue.lines || []).map(function (l) { return l.who + ': ' + l.text; }).join(' '));
 }
+function speakLearningStory(stageId, lessonId) {
+  var lesson = learningLesson(stageId, lessonId); if (!lesson || !lesson.story) return;
+  if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
+  speakLearningText(lesson.story.text || '');
+}
 /* The shared Listen core: native TTS plugin first, WebView engine
    second, plain toast last. Both conversation and lesson dialogues
    speak through it, so the fallback order is pinned in one place. */
@@ -3986,20 +3996,28 @@ function renderLearningHub() {
     var done = !!learningProgress()[lesson.id];
     var doneBtn = '<button class="btn-outline" style="margin:0" onclick="toggleLearningLessonDone(\'' + stage.id + '\',\'' + lesson.id + '\')">' + (done ? '✓ Completed — tap to undo' : 'Mark complete') + '</button>';
     var dlg = lesson.dialogue || { lines: [] };
-    el.innerHTML = head(lesson.title, stage.title + ' · ' + (lesson.intro || ''), doneBtn) +
-      '<div class="learn-body">' +
-      '<div class="micro-label">Key phrases</div>' +
-      (lesson.items || []).map(function (e) {
-        return '<div class="learn-entry"><div class="t">' + esc(e.term) + '</div>' +
-          '<div class="m">' + esc(e.meaning) + '</div>' +
-          '<div class="x">“' + esc(e.example) + '”</div></div>';
-      }).join('') +
-      '<div class="micro-label">Practice dialogue — ' + esc(dlg.title || 'Practice') + '</div>' +
+    var story = lesson.story || null;
+    var storyHtml = story ? '<div class="micro-label">Story — ' + esc(story.title || 'The story') + '</div>' +
+      '<div class="learn-entry"><div class="m" style="line-height:1.6">' + esc(story.text) + '</div>' +
+      '<div class="s">Reference: ' + esc(story.reference || '') + '</div></div>' +
+      '<div style="margin:2px 0 10px"><button class="btn-outline" style="margin:0" onclick="speakLearningStory(\'' + stage.id + '\',\'' + lesson.id + '\')">' + ic('volume') + ' ' + (learningSpeaking ? 'Stop' : 'Listen') + '</button></div>' : '';
+    var dlgHtml = story ? '' : '<div class="micro-label">Practice dialogue — ' + esc(dlg.title || 'Practice') + '</div>' +
       (dlg.scene ? '<div class="muted small" style="margin-bottom:6px">' + esc(dlg.scene) + '</div>' : '') +
       '<div style="margin:2px 0 10px"><button class="btn-outline" style="margin:0" onclick="speakLearningLessonDialogue(\'' + stage.id + '\',\'' + lesson.id + '\')">' + ic('volume') + ' ' + (learningSpeaking ? 'Stop' : 'Listen') + '</button></div>' +
       (dlg.lines || []).map(function (l) {
         return '<div class="learn-line"><b>' + esc(l.who) + '</b><div>' + esc(l.text) + '</div></div>';
+      }).join('');
+    el.innerHTML = head(lesson.title, stage.title + ' · ' + (lesson.intro || ''), doneBtn) +
+      '<div class="learn-body">' +
+      storyHtml +
+      '<div class="micro-label">Key phrases</div>' +
+      (lesson.items || []).map(function (e) {
+        return '<div class="learn-entry"><div class="t">' + esc(e.term) + '</div>' +
+          '<div class="m">' + esc(e.meaning) + '</div>' +
+          '<div class="x">“' + esc(e.example) + '”</div>' +
+          (e.source ? '<div class="s">Source: ' + esc(e.source) + '</div>' : '') + '</div>';
       }).join('') +
+      dlgHtml +
       (lesson.practice ? '<div class="micro-label">Speaking practice</div>' +
       '<div class="learn-entry"><div class="t">' + esc(lesson.practice.task) + '</div>' +
       (lesson.practice.tips || []).map(function (t) { return '<div class="m">• ' + esc(t) + '</div>'; }).join('') + '</div>' : '') +
@@ -9851,6 +9869,7 @@ try {
     learningBack: learningBack,
     speakLearningDialogue: speakLearningDialogue,
     speakLearningLessonDialogue: speakLearningLessonDialogue,
+    speakLearningStory: speakLearningStory,
     stopLearningSpeech: stopLearningSpeech,
     renderSettings: renderSettings,
   };

@@ -3430,11 +3430,11 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('learning: closing the hub hides it', els['learning-screen']._cls.has('hidden'));
 
   // ---- Structured course path + bigger lists ----
-  // (a) Hub shows the C1 & C2 English course with 6 modules in order, progress bar at 0 of 50.
+  // (a) Hub shows the C1 & C2 English course with 8 modules in order, progress bar at 0 of 65.
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: hub shows Your course as C1 & C2 English with 6 modules in order', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('C1 & C2 English') !== -1 && hubHtml.indexOf('Module 1') !== -1 && hubHtml.indexOf('Module 1') < hubHtml.indexOf('Module 2') && hubHtml.indexOf('Module 2') < hubHtml.indexOf('Module 3') && hubHtml.indexOf('Module 3') < hubHtml.indexOf('Module 4') && hubHtml.indexOf('Module 4') < hubHtml.indexOf('Module 5') && hubHtml.indexOf('Module 5') < hubHtml.indexOf('Module 6') && ['Speaking Foundations', 'Speaking at Work', 'Advanced Speaking', 'Mastery Speaking', 'C1 US English Vocabulary', 'C2 US English Vocabulary'].every((t) => hubHtml.indexOf(t) !== -1));
-  check('course: progress bar starts at 0 of 50 with a Continue entry', hubHtml.indexOf('0 of 50 lessons complete') !== -1 && hubHtml.indexOf('Continue:') !== -1 && hubHtml.indexOf('Fluency') !== -1);
+  check('course: hub shows Your course as C1 & C2 English with 8 modules in order', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('C1 & C2 English') !== -1 && hubHtml.indexOf('Module 1') !== -1 && hubHtml.indexOf('Module 1') < hubHtml.indexOf('Module 2') && hubHtml.indexOf('Module 2') < hubHtml.indexOf('Module 3') && hubHtml.indexOf('Module 3') < hubHtml.indexOf('Module 4') && hubHtml.indexOf('Module 4') < hubHtml.indexOf('Module 5') && hubHtml.indexOf('Module 5') < hubHtml.indexOf('Module 6') && hubHtml.indexOf('Module 6') < hubHtml.indexOf('Module 7') && hubHtml.indexOf('Module 7') < hubHtml.indexOf('Module 8') && ['Speaking Foundations', 'Speaking at Work', 'Advanced Speaking', 'Mastery Speaking', 'C1 US English Vocabulary', 'C2 US English Vocabulary', 'Articulation', 'Confident Speaking', 'Stories of Great Speakers'].every((t) => hubHtml.indexOf(t) !== -1));
+  check('course: progress bar starts at 0 of 65 with a Continue entry', hubHtml.indexOf('0 of 65 lessons complete') !== -1 && hubHtml.indexOf('Continue:') !== -1 && hubHtml.indexOf('Fluency') !== -1);
   // (b) Each module lists its 10 lessons in order — the 5 originals first, then the 5 new ones.
   ctx.showLearningStage('c1-foundations');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3498,7 +3498,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('course: marking a lesson complete shows it completed', hubHtml.indexOf('Completed') !== -1);
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress bar shows 1 of 50 and the module shows 1 of 10', hubHtml.indexOf('1 of 50 lessons complete') !== -1 && hubHtml.indexOf('1 of 10 complete') !== -1);
+  check('course: progress bar shows 1 of 65 and the module shows 1 of 10', hubHtml.indexOf('1 of 65 lessons complete') !== -1 && hubHtml.indexOf('1 of 10 complete') !== -1);
   check('course: progress persists in localStorage under ksri_learning_progress', (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1);
   // (e) Continue jumps to the next uncompleted lesson.
   ctx.continueLearning();
@@ -3526,7 +3526,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-foundations', 'c1-active-listening');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the original + the new lesson (2 of 50, module 2 of 10)', hubHtml.indexOf('2 of 50 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1);
+  check('course: progress counts the original + the new lesson (2 of 65, module 2 of 10)', hubHtml.indexOf('2 of 65 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1);
   // (e3) The two new US vocabulary modules list their 5 lessons in order.
   ctx.showLearningStage('c1-us-vocab');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3558,7 +3558,44 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-us-vocab', 'c1-us-everyday-expressions');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the originals + the US lesson (3 of 50, module 1 of 5)', hubHtml.indexOf('3 of 50 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1);
+  check('course: progress counts the originals + the US lesson (3 of 65, module 1 of 5)', hubHtml.indexOf('3 of 65 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1);
+  // (e4) The two new modules list their lessons in order.
+  ctx.showLearningStage('c1-articulation');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Articulation module lists its 10 lessons in order', ['Slow Down and Breathe Clearly', 'Project Your Voice', 'Speaking Up in Meetings', 'Handling Tough Moments', 'Opening a Public Talk', 'Structuring a Talk', 'Recovering on Stage', 'Calm on Stage', 'Opening a Customer Presentation', 'Handling Customer Questions'].every((t) => hubHtml.indexOf(t) !== -1) && hubHtml.indexOf('Slow Down') < hubHtml.indexOf('Project Your Voice') && hubHtml.indexOf('Project Your Voice') < hubHtml.indexOf('Speaking Up in Meetings') && hubHtml.indexOf('Speaking Up in Meetings') < hubHtml.indexOf('Handling Tough Moments') && hubHtml.indexOf('Handling Tough Moments') < hubHtml.indexOf('Opening a Public Talk') && hubHtml.indexOf('Opening a Public Talk') < hubHtml.indexOf('Structuring a Talk') && hubHtml.indexOf('Structuring a Talk') < hubHtml.indexOf('Recovering on Stage') && hubHtml.indexOf('Recovering on Stage') < hubHtml.indexOf('Calm on Stage') && hubHtml.indexOf('Calm on Stage') < hubHtml.indexOf('Opening a Customer Presentation') && hubHtml.indexOf('Opening a Customer Presentation') < hubHtml.indexOf('Handling Customer Questions'));
+  ctx.showLearningStage('c1-stories');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Stories module lists its 5 lessons in order', ['Steve Jobs', 'Martin Luther King', 'Barack Obama', 'Anika Larsen', 'Amy Cuddy'].every((t) => hubHtml.indexOf(t) !== -1) && hubHtml.indexOf('Steve Jobs') < hubHtml.indexOf('Martin Luther King') && hubHtml.indexOf('Martin Luther King') < hubHtml.indexOf('Barack Obama') && hubHtml.indexOf('Barack Obama') < hubHtml.indexOf('Anika Larsen') && hubHtml.indexOf('Anika Larsen') < hubHtml.indexOf('Amy Cuddy'));
+  // An articulation lesson renders its 6 techniques with source labels.
+  ctx.showLearningLesson('c1-articulation', 'c1-art-slow-clear');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: articulation lesson renders 6 techniques with source labels', hubHtml.indexOf('Slow down on purpose') !== -1 && hubHtml.indexOf('Belly breathing') !== -1 && hubHtml.indexOf('Strategic pausing') !== -1 && hubHtml.indexOf('Cut the filler words') !== -1 && hubHtml.indexOf('Source: Marco Polito') !== -1 && hubHtml.indexOf('Speaking practice') !== -1 && hubHtml.indexOf('Mark complete') !== -1 && hubHtml.indexOf('Listen') !== -1);
+  // A situation lesson renders its 6 phrases with source labels, and its dialogue uses further phrases.
+  ctx.showLearningLesson('c1-articulation', 'c1-art-meetings-1');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: meetings lesson renders 6 phrases with source labels', hubHtml.indexOf('I will need to look into that further') !== -1 && hubHtml.indexOf('Building on what Priya said') !== -1 && hubHtml.indexOf('Source: Harvard Business Review') !== -1 && hubHtml.indexOf('Speaking practice') !== -1 && hubHtml.indexOf('Mark complete') !== -1 && hubHtml.indexOf('Listen') !== -1);
+  check('course: meetings dialogue uses further phrases from the same situation', hubHtml.indexOf('Before we dive in') !== -1 && hubHtml.indexOf('key takeaway here') !== -1);
+  // A story lesson renders the full story with a Listen button, key phrases, practice, takeaway and reference.
+  ctx.showLearningLesson('c1-stories', 'c1-story-jobs');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: story lesson renders story text + key phrases + reference + practice + takeaway', hubHtml.indexOf('calligraphy class') !== -1 && hubHtml.indexOf('Stay hungry. Stay foolish.') !== -1 && hubHtml.indexOf('Connecting the dots') !== -1 && hubHtml.indexOf('Reference: Steve Jobs') !== -1 && hubHtml.indexOf('Structure a talk around stories') !== -1 && hubHtml.indexOf('Speaking practice') !== -1 && hubHtml.indexOf('Mark complete') !== -1 && hubHtml.indexOf('Listen') !== -1 && hubHtml.indexOf('Practice dialogue') === -1);
+  // Story Listen goes native-first.
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { TextToSpeech: fakeTts }, registerPlugin: (n) => (n === 'TextToSpeech' ? fakeTts : null) };
+  ttsCalls.length = 0;
+  els['toast'].textContent = '';
+  ctx.speakLearningStory('c1-stories', 'c1-story-jobs');
+  await sleep(10);
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: story Listen calls the native plugin first', ttsCalls.length === 1 && ttsCalls[0][0] === 'speak' && ttsCalls[0][1].indexOf('calligraphy') !== -1 && ttsCalls[0][1].indexOf('Stanford') !== -1 && ttsCalls[0][2] === 'en-US' && hubHtml.indexOf('Stop') !== -1 && (els['toast'].textContent || '') === '');
+  ctx.stopLearningSpeech();
+  ttsResolve();
+  await sleep(10);
+  ctx.Capacitor = savedCapTts;
+  // Marking a story lesson complete counts toward the 65 and the module's 5, and keeps the old progress.
+  ctx.toggleLearningLessonDone('c1-stories', 'c1-story-jobs');
+  ctx.openLearningHub();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: progress counts the originals + the US lesson + the story (4 of 65, module 1 of 5)', hubHtml.indexOf('4 of 65 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-jobs') !== -1);
   // (f) The four bigger lists render their grown counts with meaning + example, no duplicate titles.
   const bigger = ['phrases', 'idioms', 'words', 'expressions'].map((id) => ctx.KSRI_LEARNING_CONTENT.categories.find((c) => c.id === id));
   const biggerCounts = { phrases: 171, idioms: 136, words: 281, expressions: 40 };

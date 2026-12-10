@@ -1,13 +1,16 @@
 /* Ksri — C1 & C2 English course (local only, works offline).
    Rendered by the Learning hub in app.js (openLearningHub).
-   Six modules: the first four teach C1 speaking, ten lessons
-   each; the last two teach C1 and C2 US vocabulary, five
-   lessons each. Every lesson teaches six expressions or
-   vocabulary items, a model dialogue you can listen to and
-   shadow, a speaking practice task, and one takeaway.
+   Eight modules: the first four teach C1 speaking, ten lessons
+   each; the next two teach C1 and C2 US vocabulary, five
+   lessons each; Module 7 teaches articulation and confident
+   speaking in ten lessons, and Module 8 tells five great-speaker
+   stories in five lessons. Every lesson teaches six expressions
+   or vocabulary items, a model dialogue you can listen to and
+   shadow (or, for story lessons, the full story text you can
+   listen to), a speaking practice task, and one takeaway.
    Progress lives in localStorage under ksri_learning_progress
    — a map of completed lesson ids. Lesson ids carry the c1-
-   or c2- prefix, so this course starts clean at 0 of 50 even
+   or c2- prefix, so this course starts clean at 0 of 65 even
    if an older course was completed. */
 window.KSRI_LEARNING_COURSE = {
   stages: [
@@ -1196,6 +1199,341 @@ window.KSRI_LEARNING_COURSE = {
             ] },
           practice: { task: 'Speak for 60 seconds: close a deal with a skeptical client, using four of these expressions.', tips: ['Open with “here’s the deal” to frame the truth.', 'Use “make no mistake” once — it loses power if repeated.', 'End with proof: “don’t take my word for it”.'] },
           takeaway: 'Persuasion at C2 is framing — here’s the deal, make no mistake, here’s what it comes down to.'
+        }
+      ]
+    },
+{
+      id: 'c1-articulation', title: 'Module 7 — Articulation & Confident Speaking', subtitle: 'Clear voice, confident phrases',
+      lessons: [
+        {
+          id: 'c1-art-slow-clear', title: 'Slow Down and Breathe Clearly',
+          intro: 'Clear speech starts with pace and breath — slow down, breathe deep, finish every word.',
+          items: [
+            { term: 'Slow down on purpose', meaning: 'Fast talking is the top cause of unclear speech — words crash together and the audience falls behind.', example: 'Read this line aloud slowly: “We will launch in March, and we will support every customer.”', source: 'Marco Polito, voice coach' },
+            { term: 'Belly breathing', meaning: 'Breathe from the stomach, not the chest, so you have the air to power a full sentence.', example: 'Put a hand on your stomach: when you breathe in, your stomach should push out, not your shoulders up.', source: 'Marco Polito, voice coach' },
+            { term: 'Open your mouth more', meaning: 'Mumbling happens when the jaw barely moves — open it a little wider and speech sounds crisp.', example: 'Read a sentence aloud with a slightly wider mouth than usual: it feels strange, but it sounds clear.', source: 'Marco Polito, voice coach' },
+            { term: 'Finish your words', meaning: 'Land the end of every word — endings carry meaning, and finishing them sounds sharp.', example: 'Say “going”, not “goin’” — over-pronounce the final consonants in a short paragraph.', source: 'Marco Polito, voice coach' },
+            { term: 'Strategic pausing', meaning: 'Confident speakers pause; nervous speakers fill every gap with “um”.', example: 'Pause two to three seconds after a key point, and half a second instead of “um”.', source: 'Marco Polito, voice coach' },
+            { term: 'Cut the filler words', meaning: '“Um”, “like” and “you know” blur your message — replace them with a pause.', example: 'Record a two-minute talk and count: under four fillers a minute is a good target.', source: 'Marco Polito, voice coach' }
+          ],
+          dialogue: { title: 'A slow, clear update', scene: 'Sara practises a slow update with David before the team meeting.',
+            lines: [
+              { who: 'Sara', text: 'I am going to slow down on purpose today. We will launch in March, and we will support every customer.' },
+              { who: 'David', text: 'Good — take a belly breath first. You sound calmer already.' },
+              { who: 'Sara', text: 'The price stays the same. I will finish my words: the price stays the same.' },
+              { who: 'David', text: 'Nice. Now pause after the key point… there. That lands much better.' },
+              { who: 'Sara', text: 'And no fillers. If I feel an “um” coming, I will pause instead.' },
+              { who: 'David', text: 'Exactly. Clear and slow beats fast and muddled every time.' }
+            ] },
+          practice: { task: 'Read a paragraph aloud at a pace that feels almost too slow, then record it and listen back.', tips: ['Aim for about 130–140 words a minute — to your listener it sounds calm, not slow.', 'Breathe from the belly before your first sentence: three slow breaths, shoulders still.', 'Record yourself and count your fillers: under four a minute is a good target.'] },
+          takeaway: 'Clarity is pace plus breath — slow down, breathe from the belly, finish your words.'
+        },
+        {
+          id: 'c1-art-project-voice', title: 'Project Your Voice',
+          intro: 'Make your voice carry to the back wall — warm up, project, and vary pace, volume and pitch.',
+          items: [
+            { term: 'The 60-second vocal warm-up', meaning: 'Warm up your voice before an important talk, like an athlete stretches before a run.', example: 'Lip trills for 15 seconds, low humming for 20, then “Red leather, yellow leather” three times.', source: 'Marco Polito, voice coach' },
+            { term: 'Project your voice', meaning: 'Projection is breath, not shouting — push the sound out with belly air, throat relaxed.', example: 'Think “carry”, not “yell” — send the sound to the back wall of the room.', source: 'Marco Polito, voice coach' },
+            { term: 'Posture', meaning: 'A slouched body folds your lungs; an open body lets air move freely.', example: 'Stand or sit one inch taller than feels normal — posture changes confidence fast.', source: 'Marco Polito, voice coach' },
+            { term: 'Vary pace, volume and pitch', meaning: 'Change one of the three at each new idea, or the audience stops listening.', example: 'Slow down for key points and numbers; speed up for stories and background.', source: 'Marco Polito, voice coach' },
+            { term: 'Thought groups', meaning: 'Divide speech into short chunks of meaning, with pauses between them.', example: 'Pause after a main idea, before an important result, and between list items — never in the middle of a phrase.', source: 'LangLibra, speaking guide' },
+            { term: 'Pause and breathe before you speak up', meaning: 'A pause centres you: it strengthens your voice so you speak with full conviction.', example: 'Before you speak, pause and ask: “If one other person has the same question, am I willing to ask for them?”', source: 'Harvard Business Review' }
+          ],
+          dialogue: { title: 'Warming up before the keynote', scene: 'David coaches Sara before her keynote.',
+            lines: [
+              { who: 'David', text: 'Sixty seconds: lip trills, then hum, then “Red leather, yellow leather”.' },
+              { who: 'Sara', text: 'Done. Now I will stand one inch taller and project — carry, not yell.' },
+              { who: 'David', text: 'Good. Vary it now: slower for the key number, faster for the story.' },
+              { who: 'Sara', text: 'The key number is twelve percent. [pause] The story is how we got there.' },
+              { who: 'David', text: 'Perfect — thought groups. Pause between the ideas, never inside one.' },
+              { who: 'Sara', text: 'And before I speak up in the Q&A, I will pause and breathe first.' }
+            ] },
+          practice: { task: 'Deliver a 60-second opening twice: once flat, once varying pace, volume and pitch at each new idea.', tips: ['Falling pitch at the end makes a statement sound certain; save rising pitch for real questions.', 'Burn off adrenaline before you go on: three cycles of deep breathing, then a brisk walk.', 'If your throat hurts after speaking, you are pushing from the wrong place — breathe deeper, not louder.'] },
+          takeaway: 'A voice that carries is a voice that varies — warm up, project, and change one thing at each new idea.'
+        },
+        {
+          id: 'c1-art-meetings-1', title: 'Speaking Up in Meetings',
+          intro: 'Claim your turn in a meeting with confidence — buy time, disagree gracefully, lead with the answer.',
+          items: [
+            { term: 'I will need to look into that further, but here is what I know.', meaning: 'Buy time without sounding lost: admit the gap, then give what you do know.', example: 'I will need to look into that further, but here is what I know: the delay came from the supplier, not from our team.', source: 'Harvard Business Review' },
+            { term: 'That is an interesting perspective. I see it slightly differently based on my experience.', meaning: 'Disagree without starting a fight: acknowledge first, then offer your view.', example: 'That is an interesting perspective. I see it slightly differently based on my experience with the last rollout.', source: 'Harvard Business Review' },
+            { term: 'I have identified three options for addressing this, and I recommend option two because…', meaning: 'Show you did the thinking: options plus a clear recommendation.', example: 'I have identified three options for addressing this, and I recommend option two because it costs the least and ships fastest.', source: 'Harvard Business Review' },
+            { term: 'Building on what Priya said…', meaning: 'Enter the discussion by connecting to someone else’s point instead of starting cold.', example: 'Building on what Priya said, the risk is not the budget — it is the timeline.', source: 'Harvard Business Review' },
+            { term: 'What is one thing we could do differently to improve this outcome?', meaning: 'Move a stuck meeting forward with a single forward-looking question.', example: 'What is one thing we could do differently to improve this outcome next quarter?', source: 'Harvard Business Review' },
+            { term: 'Let me make sure I understand correctly…', meaning: 'Slow the room down and check you heard the point right before you answer it.', example: 'Let me make sure I understand correctly: you want the launch in March, not May?', source: 'Harvard Business Review' }
+          ],
+          dialogue: { title: 'Opening the weekly meeting', scene: 'Sara opens the team meeting with a clear goal.',
+            lines: [
+              { who: 'Sara', text: 'Before we dive in, I’d like to clarify the goal of this meeting: are we deciding, or just updating?' },
+              { who: 'David', text: 'Deciding. The launch date is the decision.' },
+              { who: 'Sara', text: 'Let’s start with the key takeaway here, and we’ll build from there: the client is happy, and the delay is ours.' },
+              { who: 'David', text: 'Fair enough. What are our options?' },
+              { who: 'Sara', text: 'I have identified three options for addressing this, and I recommend option two because it costs the least and ships fastest.' },
+              { who: 'David', text: 'Building on what Sara said, option two also keeps support free for the first month.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: open a meeting, state the goal, and give your recommendation first.', tips: ['Open with your recommendation — say the answer first, then the reasons.', 'Connect to someone else’s point instead of starting cold: “Building on what Priya said…”', 'End with a forward question: “What is one thing we could do differently?”'] },
+          takeaway: 'In meetings, lead with the answer and connect to what others said — the room listens to speakers with a point.'
+        },
+        {
+          id: 'c1-art-meetings-2', title: 'Handling Tough Moments in Meetings',
+          intro: 'Keep a difficult exchange open — name the feeling, ask what would move them, steer back on track.',
+          items: [
+            { term: 'I have a few points to make.', meaning: 'Announce that you are about to speak at length, so nobody cuts you off after the first sentence.', example: 'I have a few points to make on the hiring plan, starting with the budget.', source: 'Harvard Business Review' },
+            { term: 'I’d love your full attention, if possible.', meaning: 'Ask for the room’s focus directly instead of talking over distracted colleagues.', example: 'I’d love your full attention, if possible — this decision affects all three teams.', source: 'Amy Gallo, Harvard Business Review' },
+            { term: 'I hear you’re concerned about the timeline. What if we moved the launch by a week?', meaning: 'Answer a worry with a hypothetical instead of a defence.', example: 'I hear you’re concerned about the timeline. What if we moved the launch by a week?', source: 'Amy Gallo, Harvard Business Review' },
+            { term: 'You may be right, but I’d like to understand more.', meaning: 'Keep a difficult exchange open when you disagree but do not want to escalate.', example: 'You may be right, but I’d like to understand more about why the client rejected the proposal.', source: 'Amy Gallo, Harvard Business Review' },
+            { term: 'I have a completely different perspective, but clearly you think this is unfair, so how can we fix this?', meaning: 'Name the disagreement and the other person’s feeling, then turn to a fix.', example: 'I have a completely different perspective, but clearly you think this is unfair, so how can we fix this?', source: 'Amy Gallo, Harvard Business Review' },
+            { term: 'I’m not sure how this connects to what we’ve been talking about. Can you help me make the connection?', meaning: 'Gently pull a derailed discussion back on track without accusing anyone.', example: 'I’m not sure how this connects to what we’ve been talking about. Can you help me make the connection?', source: 'Amy Gallo, Harvard Business Review' }
+          ],
+          dialogue: { title: 'A disagreement about the deadline', scene: 'Sara and David disagree about a fixed deadline — and keep it open.',
+            lines: [
+              { who: 'Sara', text: 'I’d like to give my reaction to what you’ve said so far, and see what you think.' },
+              { who: 'David', text: 'Go ahead. I have a few points to make too.' },
+              { who: 'Sara', text: 'This may be more my perception than yours, but when you said the deadline was fixed, I felt cornered.' },
+              { who: 'David', text: 'I hear you. You may be right, but I’d like to understand more — what would work instead?' },
+              { who: 'Sara', text: 'Is there anything I can say or do that might convince you to consider other options here?' },
+              { who: 'David', text: 'Yes — show me the cost of a one-week move, and I will take it to the client.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: disagree with a colleague’s plan without escalating — name the feeling, then ask for the fix.', tips: ['Headline first, like a CEO: “Margins will be a third lower. We’re investing in tech and marketing.”', 'Use “and” instead of “but”: “You mentioned that we need a bigger team. And I’m concerned that will draw resources away from support. What are our options here?”', 'Answer a worry with a hypothetical instead of a defence: “What if we moved the launch by a week?”'] },
+          takeaway: 'Tough meetings stay open when you name the feeling and ask for the fix instead of pushing harder.'
+        },
+        {
+          id: 'c1-art-talks-1', title: 'Opening a Public Talk',
+          intro: 'Open with stories and short lines the audience can carry out of the room.',
+          items: [
+            { term: 'Today I want to tell you three stories from my life.', meaning: 'Open with stories, not an agenda slide: the audience leans in for a story.', example: 'Today I want to tell you three stories from my life. That’s it. No big deal. Just three stories.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'Stay hungry. Stay foolish.', meaning: 'Close with a short line the audience can carry out of the room.', example: 'Stay hungry. Stay foolish. Thank you all very much.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'Your time is limited, so don’t waste it living someone else’s life.', meaning: 'A direct second-person line lands harder than a general statement.', example: 'Your time is limited, so don’t waste it living someone else’s life.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'Don’t let the noise of other people’s opinions drown out your own inner voice.', meaning: 'Use a vivid verb (“drown out”) to make an abstract point physical.', example: 'Don’t let the noise of other people’s opinions drown out your own inner voice.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'You’ve got to find what you love.', meaning: 'Short, plain sentences sound certain; long ones sound unsure.', example: 'You’ve got to find what you love. And that is as true for your work as it is for your lovers.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'Don’t settle.', meaning: 'Two words, repeated, can carry a whole talk’s message.', example: 'If you haven’t found it yet, keep looking. Don’t settle.', source: 'Steve Jobs, Stanford, 12 June 2005' }
+          ],
+          dialogue: { title: 'Rehearsing an opening', scene: 'Sara rehearses her talk opening with David.',
+            lines: [
+              { who: 'Sara', text: 'I keep opening with the agenda. It feels flat.' },
+              { who: 'David', text: 'Go in with the mindset of a mentor. Ask yourself: what can I give them?' },
+              { who: 'Sara', text: 'A story, then. Today I want to tell you three stories from my life.' },
+              { who: 'David', text: 'Better. Your goal is to immediately grab their attention and draw them in — the first two minutes decide the talk.' },
+              { who: 'Sara', text: 'And stories wrap information in meaning — one customer, one midnight call, and the fix it caused.' },
+              { who: 'David', text: 'That’s the opening. Short lines, one story, and you are in.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: open a talk with one story, not an agenda slide.', tips: ['Tell the audience where you are taking them: “I’m going to talk you through our launch — first the plan, then the results.”', 'Keep sentences short and plain — short sentences sound certain.', 'End the opening on a line they can carry out: “Stay hungry. Stay foolish.”'] },
+          takeaway: 'A talk opens with a story, not an agenda — short plain lines land hardest.'
+        },
+        {
+          id: 'c1-art-talks-2', title: 'Structuring a Talk That Lands',
+          intro: 'Give the audience a journey, a mentor’s mindset, and a map they can follow.',
+          items: [
+            { term: 'The audacity of hope!', meaning: 'End a section on a phrase that names your whole idea in three words.', example: 'Hope in the face of difficulty. Hope in the face of uncertainty. The audacity of hope!', source: 'Barack Obama, DNC keynote, 27 July 2004' },
+            { term: 'Do we participate in a politics of cynicism or do we participate in a politics of hope?', meaning: 'A real question to the room forces the audience to choose, and to listen.', example: 'Do we participate in a politics of cynicism or do we participate in a politics of hope?', source: 'Barack Obama, DNC keynote, 27 July 2004' },
+            { term: 'Tonight is a particular honor for me because — let’s face it — my presence on this stage is pretty unlikely.', meaning: 'Admit the obvious about yourself before the audience thinks it; honesty builds trust fast.', example: 'Tonight is a particular honor for me because — let’s face it — my presence on this stage is pretty unlikely.', source: 'Barack Obama, DNC keynote, 27 July 2004' },
+            { term: 'I still have a dream. It is a dream deeply rooted in the American dream.', meaning: 'Repeat your key line with a small change each time; repetition makes a line memorable.', example: 'I still have a dream. It is a dream deeply rooted in the American dream.', source: 'Martin Luther King Jr., March on Washington, 28 August 1963' },
+            { term: 'I have a dream that my four little children will one day live in a nation where they will not be judged by the color of their skin but by the content of their character.', meaning: 'Make the abstract concrete: one image carries the whole idea.', example: 'I have a dream that my four little children will one day live in a nation where they will not be judged by the color of their skin but by the content of their character.', source: 'Martin Luther King Jr., March on Washington, 28 August 1963' },
+            { term: 'Take your audience on a journey.', meaning: 'Frame the talk as a journey with a destination, not a list of points.', example: 'Today I’ll take you from the problem we found in March to the fix we’re shipping next week.', source: 'Nick Morgan, Harvard Business Review' }
+          ],
+          dialogue: { title: 'Mapping the middle of a talk', scene: 'Sara maps her talk with David before the big day.',
+            lines: [
+              { who: 'Sara', text: 'My middle is just numbers. The audience will stop listening.' },
+              { who: 'David', text: 'Every slide should tell a story. This slide is the story of one customer, and what her refund taught us.' },
+              { who: 'Sara', text: 'And I can talk passionately about this company because I believe in this company — and here’s the proof.' },
+              { who: 'David', text: 'Good. Before the big talk, ask three questions: how will they receive it? What do they care about? And what am I trying to compel them to do?' },
+              { who: 'Sara', text: 'Then I take them on a journey — from the problem in March to the fix next week.' },
+              { who: 'David', text: 'One journey, one idea per section, and a map they can follow.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: map a talk out loud — three points, named up front, in order.', tips: ['Map the talk out loud: “I’ll be covering three different ways in which we plan to do this: first, the price; second, the timing; third, the team.”', 'Repeat your key line with a small change each time — repetition is what makes it memorable.', 'Power posing: two minutes alone in an expansive posture before you speak primes confidence.'] },
+          takeaway: 'Structure is a gift to the audience — a journey, a map, and one idea per section.'
+        },
+        {
+          id: 'c1-art-stage-1', title: 'Recovering on Stage',
+          intro: 'Mistakes on stage are recoverable — restart cleanly, joke lightly, and carry on.',
+          items: [
+            { term: 'Let’s start this whole thing again!', meaning: 'If you lose your place on stage, restart cleanly instead of apologising for a minute.', example: 'Let’s start this whole thing again!', source: 'Anika Larsen, Broadway, 2014' },
+            { term: 'I forgot the words — who knows the words?', meaning: 'Admit a slip lightly and invite the room in; the audience becomes your ally, not your judge.', example: 'I forgot the words — who knows the words?', source: 'Adele, on stage' },
+            { term: 'At least you know I’m singing live.', meaning: 'A small joke after a mistake turns a slip into a moment the audience enjoys.', example: 'At least you know I’m singing live.', source: 'Adele, on stage' },
+            { term: 'Oh, I see what I’m meant to say.', meaning: 'When you lose your place, laugh, find it, and carry on — do not turn it into a crisis.', example: 'Oh, I see what I’m meant to say.', source: 'Glenn Close, Academy Awards' },
+            { term: 'Should’ve done a rehearsal.', meaning: 'Self-deprecating humour after a stumble wins the room back in one line.', example: 'Should’ve done a rehearsal.', source: 'Timothée Chalamet, SAG Awards 2025' },
+            { term: 'Tell ’em about the dream, Martin!', meaning: 'Listen to the room: sometimes the audience tells you which of your lines matters most.', example: 'Tell ’em about the dream, Martin!', source: 'Mahalia Jackson, March on Washington, 1963' }
+          ],
+          dialogue: { title: 'A slip in the middle of a song', scene: 'Sara forgets her lines on stage and recovers.',
+            lines: [
+              { who: 'Sara', text: 'I forgot the words — who knows the words?' },
+              { who: 'Audience', text: 'We do! Keep going!' },
+              { who: 'Sara', text: 'At least you know I’m singing live.' },
+              { who: 'David', text: 'See? I’m going to be fine. I am passionate about this topic — say it to yourself before you go on.' },
+              { who: 'Sara', text: 'And you don’t look as bad as you feel. The room barely saw the slip.' },
+              { who: 'David', text: 'Most often the audience is rooting for you. They want you to succeed — so carry on.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: lose your place on purpose, then recover with one clean line.', tips: ['When a filler is coming, pause instead — a silent gap always sounds smarter than “um”.', 'Restart cleanly: “Let’s start this whole thing again!” beats a minute of apology.', 'Remember the room wants you to succeed — speak to allies, not judges.'] },
+          takeaway: 'The audience forgives a slip in seconds — recover cleanly and the room moves on with you.'
+        },
+        {
+          id: 'c1-art-stage-2', title: 'Calm on Stage',
+          intro: 'Calm is contagious — open with grace, slow down on purpose, and trust the room.',
+          items: [
+            { term: 'Comfort is contagious on stage.', meaning: 'If you stay calm after a mistake, the audience stays calm too.', example: 'Comfort is contagious on stage — the room takes its cue from you.', source: 'Tricia Brouk, speech strategist' },
+            { term: 'The goal is to deliver the message, not to be flawless.', meaning: 'Say this to yourself before you go on: perfection is not the job.', example: 'The goal is to deliver the message, not to be flawless.', source: 'Tricia Brouk, speech strategist' },
+            { term: 'I am honored to be with you today at your commencement from one of the finest universities in the world.', meaning: 'Open with grace and gratitude; it settles both you and the room.', example: 'I am honored to be with you today at your commencement from one of the finest universities in the world.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'That’s it. No big deal. Just three stories.', meaning: 'Lower the stakes out loud: a small promise is easier to keep than a grand one.', example: 'Today I want to tell you three stories from my life. That’s it. No big deal. Just three stories.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'Thank you so much.', meaning: 'Two words of thanks, said first, buy you a calm opening.', example: 'Thank you so much. Thank you so much.', source: 'Barack Obama, DNC keynote, 27 July 2004' },
+            { term: 'I have a dream today.', meaning: 'When a line lands, repeat it: the repeat is what the audience remembers.', example: 'I have a dream today.', source: 'Martin Luther King Jr., March on Washington, 28 August 1963' }
+          ],
+          dialogue: { title: 'A calm opening', scene: 'Sara opens her talk with grace and a slow, clear voice.',
+            lines: [
+              { who: 'Sara', text: 'Thank you so much. I am honored to be with you today.' },
+              { who: 'David', text: 'Slow down on purpose — to your listener it sounds calm and confident, not slow.' },
+              { who: 'Sara', text: 'The goal is to deliver the message, not to be flawless. So here it is, plainly.' },
+              { who: 'David', text: 'Good. Silence is not empty — a two-second pause lets the point land.' },
+              { who: 'Sara', text: 'Aim your voice at the back wall of the room, keep your head up, and the whole room will hear you.' },
+              { who: 'David', text: 'That’s it. No big deal. Just three stories — and you have already begun.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: open a talk with thanks, then one slow, clear sentence.', tips: ['Use positive self-talk before you go on: “I’m going to be fine. I am passionate about this topic.”', 'Project with breath, not force: think “carry”, not “yell”.', 'Pause after your key point — silence gives it weight.'] },
+          takeaway: 'Calm on stage is a skill — gratitude first, pauses instead of fillers, and the room roots for you.'
+        },
+        {
+          id: 'c1-art-present-1', title: 'Opening a Customer Presentation',
+          intro: 'Open a customer presentation with a greeting, a hook, and a promise of the fix.',
+          items: [
+            { term: 'Good morning, everyone. Thanks for coming.', meaning: 'Greet the room first; it buys you two calm seconds before the content starts.', example: 'Good morning, everyone. Thanks for coming.', source: 'TalkNative' },
+            { term: 'I’m Sara, and I lead the customer team.', meaning: 'Name plus role in one short line; no long introduction.', example: 'I’m Sara, and I lead the customer team.', source: 'TalkNative' },
+            { term: 'Last month, one in four calls went unanswered.', meaning: 'Hook with one surprising fact, then promise the fix.', example: 'Last month, one in four calls went unanswered. Today I’ll show you how we fix that.', source: 'TalkNative' },
+            { term: 'Today I’d like to show you how we can fix that.', meaning: 'State the purpose as a promise to the customer, not a topic.', example: 'Today I’d like to show you how we can fix that.', source: 'TalkNative' },
+            { term: 'I’ll cover three things: the problem, our plan and the cost.', meaning: 'Map the talk in one sentence so the customer knows where you are going.', example: 'I’ll cover three things: the problem, our plan and the cost.', source: 'TalkNative' },
+            { term: 'I want to start by sharing an anecdote from our last campaign.', meaning: 'Open with a short real story; it engages the customer before any data.', example: 'I want to start by sharing an anecdote from our last campaign — one customer, one phone call, one fix.', source: 'Promova' }
+          ],
+          dialogue: { title: 'The first two minutes', scene: 'Sara opens a customer presentation.',
+            lines: [
+              { who: 'Sara', text: 'Good morning, everyone. Thanks for coming. It’s a pleasure to be here today to talk about innovation in remote collaboration.' },
+              { who: 'Client', text: 'Good morning, Sara. What are we looking at today?' },
+              { who: 'Sara', text: 'Today, I’m here to discuss how our new marketing strategy can increase ROI.' },
+              { who: 'Client', text: 'That’s what we need to hear.' },
+              { who: 'Sara', text: 'Let’s begin with a look at the market trends over the past year — then the plan, then the cost.' },
+              { who: 'Client', text: 'Clear. Go ahead.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: open a customer presentation — greet, hook with one fact, promise the fix.', tips: ['Promise a guided tour: “Today, I’d like to walk you through our key ideas.”', 'Say the benefit in the opening line, not three slides later.', 'Keep the introduction to one line: name plus role.'] },
+          takeaway: 'A customer presentation opens with the benefit, not the background — greet, hook, promise.'
+        },
+        {
+          id: 'c1-art-present-2', title: 'Handling Customer Questions',
+          intro: 'Answer questions with confidence — clarify first, buy thinking time honestly, never invent a number.',
+          items: [
+            { term: 'Sorry, could you repeat the question?', meaning: 'Asking for a repeat is confident, not weak: it shows you want to answer the real question.', example: 'Sorry, could you repeat the question? I want to make sure I answer the right one.', source: 'TalkNative' },
+            { term: 'Just to check, are you asking about the cost or the timing?', meaning: 'Clarify a vague question before you answer it.', example: 'Just to check, are you asking about the cost or the timing?', source: 'TalkNative' },
+            { term: 'Good question. Let me think for a second.', meaning: 'Buy thinking time honestly instead of filling the gap with words.', example: 'Good question. Let me think for a second.', source: 'TalkNative' },
+            { term: 'That’s a fair question, here’s how I’d address it.', meaning: 'Validate the question, then answer it directly.', example: 'That’s a fair question, here’s how I’d address it: we start with a two-week pilot.', source: 'Nadine Hammoud, business English coach' },
+            { term: 'I don’t have that number with me. I’ll email it to you today.', meaning: 'Never invent a number on stage; promise the answer and keep the promise.', example: 'I don’t have that number with me. I’ll email it to you today.', source: 'TalkNative' },
+            { term: 'Let’s recap the key takeaways.', meaning: 'Close by repeating the two or three things the customer must remember.', example: 'Let’s recap the key takeaways: faster answers, lower cost, happier customers.', source: 'TalkRight English' }
+          ],
+          dialogue: { title: 'Questions after the pitch', scene: 'Sara fields customer questions after her presentation.',
+            lines: [
+              { who: 'Client', text: 'What does the pilot cost, and how fast can we start?' },
+              { who: 'Sara', text: 'Just to check, are you asking about the cost or the timing?' },
+              { who: 'Client', text: 'Both, really.' },
+              { who: 'Sara', text: 'Good question. Let me think for a second. Moving on to the pricing — this is where the savings show up.' },
+              { who: 'Client', text: 'And the churn chart — what does it mean?' },
+              { who: 'Sara', text: 'As you can see here, usage doubled after the March update. Let me give you a quick example: one store cut wait times in half in a week.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: answer three customer questions — clarify, think out loud, close with a recap.', tips: ['Say what the chart means, not just what it shows: “This chart highlights an important trend.”', 'Close by repeating the two or three things the customer must remember.', 'Never invent a number on stage; promise the answer and keep the promise.'] },
+          takeaway: 'Questions are the customer’s turn to speak — clarify, think out loud, and promise what you don’t know.'
+        }
+      ]
+    },
+{
+      id: 'c1-stories', title: 'Module 8 — Stories of Great Speakers', subtitle: 'Five speeches that teach speaking',
+      lessons: [
+        {
+          id: 'c1-story-jobs', title: 'Steve Jobs: Three Stories, No Slides',
+          intro: 'How three honest stories beat an hour of slides at Stanford in 2005.',
+          story: {
+            title: 'Three stories, no slides',
+            text: 'A year after a cancer diagnosis, and a year before the first iPhone, Steve Jobs stood before Stanford’s graduating class of 2005 in jeans and sandals under his robe. He opened with a line that lowered every expectation in the room: “Today I want to tell you three stories from my life. That’s it. No big deal. Just three stories.” The first story was about connecting the dots: dropping out of Reed College, then drifting into a calligraphy class that, years later, shaped the Macintosh’s typography. The second was about love and loss: being fired from Apple at 30, the company he had founded — “I was rejected, but I was still in love” — and how that rejection freed him to start over. The third was about death, and the line he had read at 17: “If you live each day as if it was your last, someday you’ll most certainly be right.” He closed with the farewell words from the final issue of the Whole Earth Catalog: “Stay Hungry. Stay Foolish.” The speech has been watched over a hundred million times.',
+            reference: 'Steve Jobs, Commencement Address, Stanford University, 12 June 2005 — transcript as published by Stanford Report and reproduced on American Rhetoric and Entrepreneur.'
+          },
+          items: [
+            { term: 'Connecting the dots', meaning: 'Seeing how past events led to where you are now.', example: 'Looking back, I can see how the calligraphy class connected the dots to the Macintosh.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'I was rejected, but I was still in love', meaning: 'Losing something does not end your passion for it.', example: 'Fired at 30, Jobs said: I was rejected, but I was still in love.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'If you live each day as if it was your last', meaning: 'Treat each day as precious, because one day it will be your last.', example: 'If you live each day as if it was your last, someday you’ll most certainly be right.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'Stay hungry. Stay foolish.', meaning: 'Keep wanting more, and stay willing to look foolish.', example: 'Stay hungry. Stay foolish. Thank you all very much.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'The Whole Earth Catalog', meaning: 'The counterculture catalogue whose final issue gave Jobs his closing words.', example: 'On the back cover of the final Whole Earth Catalog were the words: Stay Hungry. Stay Foolish.', source: 'Steve Jobs, Stanford, 12 June 2005' },
+            { term: 'Typography', meaning: 'The art of designing type — Jobs’s calligraphy class shaped the Mac’s.', example: 'The Mac was the first computer with beautiful typography.', source: 'Steve Jobs, Stanford, 12 June 2005' }
+          ],
+          practice: { task: 'Tell a 60-second story from your own life — one idea, one honest detail.', tips: ['Open with the story, not the point: “Today I want to tell you three stories from my life.”', 'Keep it to three stories, one idea each — an hour of slides loses to one honest story.', 'Close on a short line they can carry out: “Stay hungry. Stay foolish.”'] },
+          takeaway: 'Structure a talk around stories, not points — three honest stories, one idea each, beat an hour of slides.'
+        },
+        {
+          id: 'c1-story-king', title: 'Martin Luther King Jr.: The Line That Wasn’t in the Notes',
+          intro: 'How a shout from Mahalia Jackson changed the most famous speech in America.',
+          story: {
+            title: 'The line that wasn’t in the notes',
+            text: 'On 28 August 1963, Martin Luther King Jr. stood on the steps of the Lincoln Memorial before some 250,000 people at the March on Washington. He had a prepared text, drafted with his advisers Clarence Jones and Stanley Levison. His adviser had even talked him out of the “dream” language, which King had used in earlier sermons without much effect. The speech was going well but, by his own later admission, it lacked punch. Then gospel singer Mahalia Jackson, who had sung just before him and knew his repertoire as well as he knew hers, called out from behind the podium: “Tell ’em about the dream, Martin!” King looked up, nodded, put his script to one side, grabbed the lectern — and began to speak without notes. “I have a dream that one day this nation will rise up and live out the true meaning of its creed,” he said, and the crowd rose with him. Everything after that was spontaneous, and it became the most famous passage in American public speaking.',
+            reference: '“I Have a Dream”, March on Washington, 28 August 1963 — Wikipedia, History.com, PRSA, and the ABA Journal account of Clarence Jones’s recollection.'
+          },
+          items: [
+            { term: 'Live out the true meaning of its creed', meaning: 'Make a country’s promise real in practice.', example: 'I have a dream that one day this nation will rise up and live out the true meaning of its creed.', source: 'Martin Luther King Jr., March on Washington, 28 August 1963' },
+            { term: 'The content of their character', meaning: 'Who a person is inside, not the colour of their skin.', example: 'Not judged by the color of their skin but by the content of their character.', source: 'Martin Luther King Jr., March on Washington, 28 August 1963' },
+            { term: 'Put his script to one side', meaning: 'Abandon the prepared text and speak freely.', example: 'King put his script to one side and began to speak without notes.', source: 'Martin Luther King Jr., March on Washington, 28 August 1963' },
+            { term: 'Without notes', meaning: 'Speaking freely, not reading from a script.', example: 'Everything after that was spontaneous — he spoke without notes.', source: 'Martin Luther King Jr., March on Washington, 28 August 1963' },
+            { term: 'Read the room', meaning: 'Sense what the audience needs in the moment.', example: 'King read the room — and Mahalia Jackson read it too.', source: 'Martin Luther King Jr., March on Washington, 28 August 1963' },
+            { term: 'The line that makes the speech', meaning: 'The one line the audience carries out of the room.', example: 'The line that makes the speech may not be the one in your notes.', source: 'Martin Luther King Jr., March on Washington, 28 August 1963' }
+          ],
+          practice: { task: 'Speak for 60 seconds on a belief you hold — then repeat your key line once, with a small change.', tips: ['Listen to the room: the line that matters may not be the one in your notes.', 'Repeat your key line — the repeat is what the audience remembers.', 'Make the abstract concrete: one image, like four little children, carries the whole idea.'] },
+          takeaway: 'Read the room and trust your material — the line that makes the speech may not be the one in your notes.'
+        },
+        {
+          id: 'c1-story-obama', title: 'Barack Obama: The Unknown Senator',
+          intro: 'How one clear idea, carried by a personal story, made a senator a national figure overnight.',
+          story: {
+            title: 'The unknown senator',
+            text: 'On 27 July 2004, a 42-year-old Illinois state senator almost nobody outside his state had heard of walked onto the stage at the Democratic National Convention in Boston to give the keynote address. Barack Obama opened by admitting the obvious: “Tonight is a particular honor for me because — let’s face it — my presence on this stage is pretty unlikely.” His father, he said, had been a foreign student from a small village in Kenya who herded goats and went to school in a tin-roof shack. He told his own family’s story, then widened it into a single idea: that there was no liberal America and no conservative America, only the United States of America — and that the choice was between “a politics of cynicism or a politics of hope.” He closed with the phrase that would become the title of his book: “The audacity of hope!” The speech made him a national figure overnight; four years later he was elected president.',
+            reference: 'Barack Obama, Keynote Address, Democratic National Convention, Boston, 27 July 2004 — transcript on ThoughtCo, p2004.org and BlackPast.org.'
+          },
+          items: [
+            { term: 'The audacity of hope', meaning: 'Bold hope in the face of difficulty and uncertainty.', example: 'Hope in the face of difficulty. Hope in the face of uncertainty. The audacity of hope!', source: 'Barack Obama, DNC keynote, 27 July 2004' },
+            { term: 'There is no liberal America and no conservative America', meaning: 'One country, not two tribes.', example: 'There is no liberal America and no conservative America — there is the United States of America.', source: 'Barack Obama, DNC keynote, 27 July 2004' },
+            { term: 'A tin-roof shack', meaning: 'A poor, simple home — the image Obama used for his father’s school.', example: 'His father went to school in a tin-roof shack in a small village in Kenya.', source: 'Barack Obama, DNC keynote, 27 July 2004' },
+            { term: 'Say what only you can say', meaning: 'Speak from your own experience, not from a script.', example: 'Say what only you can say, then say it plainly.', source: 'Barack Obama, DNC keynote, 27 July 2004' },
+            { term: 'One clear idea', meaning: 'A talk built on a single idea, carried by your own story.', example: 'One clear idea, carried by your own story, can do more than an hour of arguments.', source: 'Barack Obama, DNC keynote, 27 July 2004' },
+            { term: 'A national figure overnight', meaning: 'Suddenly famous across the whole country.', example: 'The speech made him a national figure overnight.', source: 'Barack Obama, DNC keynote, 27 July 2004' }
+          ],
+          practice: { task: 'Speak for 60 seconds: tell your own family’s story, then widen it into one clear idea.', tips: ['Admit the obvious about yourself first — honesty builds trust fast.', 'Ask the room a real question: “Do we participate in a politics of cynicism or do we participate in a politics of hope?”', 'End on a phrase that names your whole idea in three words.'] },
+          takeaway: 'One clear idea, carried by your own story, can do more than an hour of arguments.'
+        },
+        {
+          id: 'c1-story-larsen', title: 'Anika Larsen: The Night the Words Vanished',
+          intro: 'How a Broadway actress forgot her lyrics mid-show — and recovered in front of a full house.',
+          story: {
+            title: 'The night the words vanished',
+            text: 'In 2014, Broadway actress Anika Larsen was performing in “Beautiful: The Carole King Musical”, playing songwriter Cynthia Weil. In one scene her character demonstrates a new song, “Happy Days Are Here Again”. A few weeks into the run, in the middle of the show, Larsen forgot the lyrics completely. The orchestra was playing, the audience was watching, and she had no idea what came next. So she stopped the orchestra. “Let’s start this whole thing again!” she said — and because her character was a songwriter trying out new material, the audience could believe she had simply decided to give the song another go. She still didn’t know if the words would come back. She started anyway — and they did. But what surprised her came next: she was sure the audience had noticed and was now nervously waiting for her next mistake. A minute later she delivered her next funny line and the audience burst out laughing. If they had been worried for her, she reasoned, they wouldn’t have been relaxed enough to laugh. Psychologists call this the spotlight effect: a 2000 Cornell study found we hugely overestimate how much others notice us.',
+            reference: 'Dane McFarlane, “What to Do When You Forget Your Words During a Presentation” (danemcfarlane.com) — the Anika Larsen story and the Cornell spotlight-effect study.'
+          },
+          items: [
+            { term: 'The words vanished', meaning: 'Forgetting your lines completely, mid-performance.', example: 'In the middle of the show, Larsen forgot the lyrics completely — the words vanished.', source: 'Dane McFarlane — Anika Larsen, Broadway 2014' },
+            { term: 'Let’s start this whole thing again!', meaning: 'Restart cleanly instead of apologising for a mistake.', example: '“Let’s start this whole thing again!” she said — and the audience believed her.', source: 'Dane McFarlane — Anika Larsen, Broadway 2014' },
+            { term: 'The spotlight effect', meaning: 'We hugely overestimate how much others notice us.', example: 'Psychologists call this the spotlight effect: we overestimate how much others notice us.', source: 'Dane McFarlane — Anika Larsen, Broadway 2014' },
+            { term: 'The audience notices far less than you fear', meaning: 'A slip is far less visible to the room than it feels to you.', example: 'The audience notices far less than you fear — recover, and the room moves on.', source: 'Dane McFarlane — Anika Larsen, Broadway 2014' },
+            { term: 'She started anyway', meaning: 'Begin even before you feel ready.', example: 'She still didn’t know if the words would come back. She started anyway — and they did.', source: 'Dane McFarlane — Anika Larsen, Broadway 2014' },
+            { term: 'The room moves on with you', meaning: 'Recover, and the audience follows you forward.', example: 'Recover, carry on, and the room moves on with you.', source: 'Dane McFarlane — Anika Larsen, Broadway 2014' }
+          ],
+          practice: { task: 'Speak for 60 seconds: lose your place on purpose, then recover with one clean line and carry on.', tips: ['Restart cleanly: “Let’s start this whole thing again!” beats a minute of apology.', 'Remember the spotlight effect: the audience notices far less than you fear.', 'If they laugh at your next line, they were never worried for you — they were with you.'] },
+          takeaway: 'The audience notices far less than you fear — recover, carry on, and the room moves on with you.'
+        },
+        {
+          id: 'c1-story-cuddy', title: 'Amy Cuddy: Becoming the Speaker',
+          intro: 'How a psychologist who felt like an impostor did the talk until she became the speaker.',
+          story: {
+            title: 'Becoming the speaker',
+            text: 'In 2012, social psychologist Amy Cuddy stood on the TEDGlobal stage in Edinburgh and told the audience something she had never told a room before. At 19 she had been in a serious car accident. Her IQ dropped two standard deviations, she was told she might not finish college, and for years she felt like an impostor — certain that at any moment someone would find her out. At Princeton, her adviser Susan Fiske gave her advice that sounded like a trick: fake it. “You’re going to fake it,” Fiske told her. “You’re going to do every talk that you ever get asked to do. You’re just going to do it and do it and do it, even if you’re terrified and just paralyzed and having an out-of-body experience, until you have this moment where you say: Oh my gosh, I’m doing it. Like, I have become this. I am actually doing this.” Cuddy did exactly that, talk after talk, until the feeling caught up with the performance. Her talk, “Your body language may shape who you are”, has been watched tens of millions of times.',
+            reference: 'Amy Cuddy, “Your body language may shape who you are”, TEDGlobal 2012 — transcript via Scribd (TED transcript) and HRZone summary; the impostor story and Fiske’s advice are from the talk itself.'
+          },
+          items: [
+            { term: 'Your body language may shape who you are', meaning: 'How you carry yourself changes how you feel and act.', example: 'Your body language may shape who you are — that was the title of her talk.', source: 'Amy Cuddy, TEDGlobal 2012' },
+            { term: 'Felt like an impostor', meaning: 'Feeling like a fraud who will be found out at any moment.', example: 'For years she felt like an impostor — certain someone would find her out.', source: 'Amy Cuddy, TEDGlobal 2012' },
+            { term: 'Take up space', meaning: 'Stand expansively, stretching out, instead of shrinking.', example: 'Stand tall, stretch out, take up space — two minutes before a talk.', source: 'Amy Cuddy, TEDGlobal 2012' },
+            { term: 'Do it and do it and do it', meaning: 'Repeat until the feeling catches up with the performance.', example: 'You’re just going to do it and do it and do it, even if you’re terrified.', source: 'Amy Cuddy, TEDGlobal 2012' },
+            { term: 'The feeling caught up with the performance', meaning: 'Confidence follows action, not the other way round.', example: 'She did the talks until the feeling caught up with the performance.', source: 'Amy Cuddy, TEDGlobal 2012' },
+            { term: 'I am actually doing this', meaning: 'The moment you realise you have become the speaker.', example: 'Oh my gosh, I’m doing it. I am actually doing this.', source: 'Amy Cuddy, TEDGlobal 2012' }
+          ],
+          practice: { task: 'Speak for 60 seconds on a topic you care about — do it again, and again, until the feeling catches up.', tips: ['Take up space for two minutes before you speak — stand tall, stretch out.', 'Do the talk even if you’re terrified: confidence follows action, not the other way round.', 'Replace the negative loop with a true sentence: “I’m going to be fine. I am passionate about this topic.”'] },
+          takeaway: 'Confidence is not a trait you wait for; it is a skill you rehearse — do the talk until you become the speaker.'
         }
       ]
     }
