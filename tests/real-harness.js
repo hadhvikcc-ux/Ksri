@@ -3228,19 +3228,20 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // ---- English Learning hub (local content, no network) ----
   // The content module is loaded by the harness before app.js, the
   // same order as index.html — nothing here touches Firebase.
-  check('learning: content loads from the local module', !!ctx.KSRI_LEARNING_CONTENT && ctx.KSRI_LEARNING_CONTENT.categories.length === 8);
-  check('learning: eight categories in order', ctx.KSRI_LEARNING_CONTENT.categories.map((c) => c.id).join(',') === 'phrases,idioms,words,expressions,conversations,etiquette,telugu,hindi');
+  check('learning: content loads from the local module', !!ctx.KSRI_LEARNING_CONTENT && ctx.KSRI_LEARNING_CONTENT.categories.length === 9);
+  check('learning: nine categories in order', ctx.KSRI_LEARNING_CONTENT.categories.map((c) => c.id).join(',') === 'phrases,idioms,words,expressions,vocabulary-upgrade,conversations,etiquette,telugu,hindi');
   // (a) Today home renders the Learning entry.
   ctx.renderToday(0);
   check('learning: Today home renders the Learning entry', (els['today-section'].innerHTML || '').indexOf('English learning') !== -1 && (els['today-section'].innerHTML || '').indexOf('openLearningHub()') !== -1);
   // Settings row opens the same hub.
   ctx.renderSettings();
   check('learning: Settings has a Learning row', (els['settings-list'].innerHTML || '').indexOf('English learning') !== -1 && (els['settings-list'].innerHTML || '').indexOf('openLearningHub()') !== -1);
-  // (b) Opening the hub lists all eight categories.
+  // (b) Opening the hub lists all nine categories.
   ctx.openLearningHub();
   let hubHtml = els['learning-screen'].innerHTML || '';
   check('learning: hub is shown', !els['learning-screen']._cls.has('hidden'));
-  check('learning: hub lists all eight categories', ['Advanced Phrases', 'Idioms', 'Advanced Words', 'Advanced Expressions', 'Conversations', 'Meeting Etiquette', 'Telugu Letters', 'Hindi Letters'].every((t) => hubHtml.indexOf(t) !== -1));
+  check('learning: hub lists all nine categories', ['Advanced Phrases', 'Idioms', 'Advanced Words', 'Advanced Expressions', 'Vocabulary Upgrade', 'Conversations', 'Meeting Etiquette', 'Telugu Letters', 'Hindi Letters'].every((t) => hubHtml.indexOf(t) !== -1));
+  check('learning: hub shows the Vocabulary Upgrade ladder count', hubHtml.indexOf('515 ladders') !== -1);
   // (c) Each entry category renders its entries with meaning + example.
   ctx.showLearningCategory('phrases');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3254,6 +3255,22 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.showLearningCategory('expressions');
   hubHtml = els['learning-screen'].innerHTML || '';
   check('learning: expressions render with meaning + example', hubHtml.indexOf('I couldn’t agree more.') !== -1 && hubHtml.indexOf('Strong agreement') !== -1);
+  // Vocabulary Upgrade: 515 ladders in 8 themes, 515 words in each
+  // of B1/B2/C1/C2, rendered with level labels under theme headers.
+  const vuCat = ctx.KSRI_LEARNING_CONTENT.categories.filter((c) => c.id === 'vocabulary-upgrade')[0];
+  const vuRows = [];
+  (vuCat.themes || []).forEach((th) => (th.rows || []).forEach((r) => vuRows.push(r)));
+  check('learning: vocabulary upgrade holds 515 ladders across 8 themes', !!vuCat && vuCat.kind === 'ladders' && vuCat.themes.length === 8 && vuRows.length === 515 && vuCat.themes.map((t) => t.rows.length).join(',') === '75,91,71,73,73,43,46,43');
+  check('learning: vocabulary upgrade has 515 words in each of B1, B2, C1 and C2', [1, 2, 3, 4].every((col) => vuRows.length === 515 && new Set(vuRows.map((r) => r[col].toLowerCase())).size === 515));
+  ctx.showLearningCategory('vocabulary-upgrade');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: vocabulary upgrade renders all 515 ladder rows', (hubHtml.match(/class="ladder-row"/g) || []).length === 515);
+  check('learning: vocabulary upgrade renders its 8 theme headers', ['Thinking, opinion, saying and writing', 'Feelings, people, character and personal qualities', 'Work, study, business, money and achievement', 'Change, cause and effect, action, movement and process', 'Size and amount, quality, time, place, nature and everyday life', 'Science, technology, environment, health, food and travel', 'Society, law and government, arts and media, sport, home and transport', 'General verbs, adverbs, abstract ideas and everyday concepts'].every((t) => hubHtml.indexOf(t) !== -1));
+  check('learning: a ladder reads A1 -> B1 -> B2 -> C1 -> C2 with level labels', hubHtml.indexOf('<i>A1</i>think') !== -1 && hubHtml.indexOf('<i>A1</i>think') < hubHtml.indexOf('<i>B1</i>believe') && hubHtml.indexOf('<i>B1</i>believe') < hubHtml.indexOf('<i>B2</i>consider') && hubHtml.indexOf('<i>B2</i>consider') < hubHtml.indexOf('<i>C1</i>contend') && hubHtml.indexOf('<i>C1</i>contend') < hubHtml.indexOf('<i>C2</i>postulate'));
+  check('learning: ladder rows carry the level colours + long words', ['ladder-a1', 'ladder-b1', 'ladder-b2', 'ladder-c1', 'ladder-c2'].every((cls) => hubHtml.indexOf(cls) !== -1) && hubHtml.indexOf('apprehensive') !== -1);
+  ctx.learningBack();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('learning: back from Vocabulary Upgrade returns to the hub list', hubHtml.indexOf('Vocabulary Upgrade') !== -1 && hubHtml.indexOf('class="ladder-row"') === -1);
   ctx.showLearningCategory('etiquette');
   hubHtml = els['learning-screen'].innerHTML || '';
   check('learning: etiquette renders do’s and don’ts', hubHtml.indexOf('Join on time') !== -1 && hubHtml.indexOf('Don’t interrupt') !== -1);
@@ -3665,10 +3682,10 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.showLearningCategory('etiquette');
   hubHtml = els['learning-screen'].innerHTML || '';
   check('course: etiquette renders 12 do’s and 10 don’ts', (hubHtml.match(/class="learn-entry"/g) || []).length === 22 && hubHtml.indexOf('Start and end the meeting on time') !== -1 && hubHtml.indexOf('Don’t multitask') !== -1);
-  // (i) The eight categories, Telugu/Hindi levels and Listen guard still behave as before.
+  // (i) The nine categories, Telugu/Hindi levels and Listen guard still behave as before.
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: the eight categories still list after the course additions', ['Advanced Phrases', 'Idioms', 'Advanced Words', 'Advanced Expressions', 'Conversations', 'Meeting Etiquette', 'Telugu Letters', 'Hindi Letters'].every((t) => hubHtml.indexOf(t) !== -1));
+  check('course: the nine categories still list after the course additions', ['Advanced Phrases', 'Idioms', 'Advanced Words', 'Advanced Expressions', 'Vocabulary Upgrade', 'Conversations', 'Meeting Etiquette', 'Telugu Letters', 'Hindi Letters'].every((t) => hubHtml.indexOf(t) !== -1));
   ctx.showLearningCategory('telugu');
   ctx.showLearningLevel('telugu', 'telugu-vowels');
   hubHtml = els['learning-screen'].innerHTML || '';

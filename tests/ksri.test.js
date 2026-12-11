@@ -3637,11 +3637,12 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.ok(appJs.includes('KSRI_TTS_VOICES_WAIT_MS'), 'voices wait is overridable for tests');
   // Swipe between tabs must not fire while the hub is open.
   assert.ok(appJs.includes("learning-screen').classList.contains('hidden')"), 'swipe guard ignores the hub');
-  // Content: eight categories, promised counts, no incomplete entries.
+  // Content: nine categories, promised counts, no incomplete entries.
   const ctx = loadAppVm();
   const content = ctx.KSRI_LEARNING_CONTENT;
   assert.ok(content && Array.isArray(content.categories), 'content module exposes categories');
-  assert.equal(content.categories.map((c) => c.id).join(','), 'phrases,idioms,words,expressions,conversations,etiquette,telugu,hindi');
+  assert.equal(content.categories.length, 9, 'nine categories');
+  assert.equal(content.categories.map((c) => c.id).join(','), 'phrases,idioms,words,expressions,vocabulary-upgrade,conversations,etiquette,telugu,hindi');
   const byId = {};
   for (const c of content.categories) byId[c.id] = c;
   const biggerCounts = { phrases: 171, idioms: 136, words: 281, expressions: 40 };
@@ -3664,6 +3665,28 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   }
   assert.equal(byId.etiquette.dos.length, 12, 'twelve do’s');
   assert.equal(byId.etiquette.donts.length, 10, 'ten don’ts');
+  // Vocabulary Upgrade: 515 ladders in 8 themes, 515 unique words
+  // in each of B1, B2, C1 and C2 (and 515 A1 base words).
+  const vu = byId['vocabulary-upgrade'];
+  assert.equal(vu.title, 'Vocabulary Upgrade');
+  assert.equal(vu.kind, 'ladders');
+  assert.equal(vu.themes.length, 8, 'eight ladder themes');
+  assert.equal(vu.themes.map((t) => t.rows.length).join(','), '75,91,71,73,73,43,46,43');
+  const ladderRows = [];
+  for (const th of vu.themes) {
+    assert.ok(th.title, 'ladder theme carries a title');
+    for (const r of th.rows) ladderRows.push(r);
+  }
+  assert.equal(ladderRows.length, 515, '515 ladders');
+  for (const r of ladderRows) {
+    assert.equal(r.length, 5, 'ladder row has A1 + B1 + B2 + C1 + C2: ' + r.join(' -> '));
+    for (const w of r) assert.ok(typeof w === 'string' && w.length > 0, 'ladder words are non-empty: ' + r.join(' -> '));
+  }
+  for (let col = 0; col < 5; col++) {
+    assert.equal(new Set(ladderRows.map((r) => r[col].toLowerCase())).size, 515, '515 unique words in ladder column ' + col);
+  }
+  assert.equal(ladderRows[0].join(' -> '), 'think -> believe -> consider -> contend -> postulate');
+  assert.ok(css.includes('.ladder-row') && css.includes('content-visibility'), 'styles.css keeps the 515-row ladder list scrolling smoothly');
   const tel = byId.telugu;
   assert.equal(tel.levels.map((l) => l.id).join(','), 'telugu-vowels,telugu-consonants,telugu-gunintalu,telugu-conjuncts,telugu-reading');
   assert.equal(tel.levels.map((l) => l.entries.length).join(','), '16,36,15,14,12');
@@ -3681,9 +3704,10 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.match(today, /openLearningHub\(\)/);
   ctx.openLearningHub();
   let hub = ctx.document.getElementById('learning-screen').innerHTML;
-  for (const t of ['Advanced Phrases', 'Idioms', 'Advanced Words', 'Advanced Expressions', 'Conversations', 'Meeting Etiquette', 'Telugu Letters', 'Hindi Letters']) {
+  for (const t of ['Advanced Phrases', 'Idioms', 'Advanced Words', 'Advanced Expressions', 'Vocabulary Upgrade', 'Conversations', 'Meeting Etiquette', 'Telugu Letters', 'Hindi Letters']) {
     assert.ok(hub.indexOf(t) !== -1, 'hub lists ' + t);
   }
+  assert.ok(hub.indexOf('515 ladders') !== -1, 'hub shows the Vocabulary Upgrade ladder count');
   ctx.showLearningCategory('phrases');
   hub = ctx.document.getElementById('learning-screen').innerHTML;
   assert.ok(hub.indexOf('To cut a long story short') !== -1 && hub.indexOf('To summarise briefly') !== -1);
@@ -3692,6 +3716,23 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   ctx.showLearningCategory('words');
   hub = ctx.document.getElementById('learning-screen').innerHTML;
   assert.ok(hub.indexOf('Deem') !== -1 && hub.indexOf('Contemptuous') !== -1 && hub.indexOf('Source: TED') !== -1);
+  // Vocabulary Upgrade renders all 515 ladders under their theme
+  // headers, each word carrying its level label + colour class.
+  ctx.showLearningCategory('vocabulary-upgrade');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.equal((hub.match(/class="ladder-row"/g) || []).length, 515, 'all 515 ladders render');
+  for (const t of ['Thinking, opinion, saying and writing', 'Feelings, people, character and personal qualities', 'Work, study, business, money and achievement', 'Change, cause and effect, action, movement and process', 'Size and amount, quality, time, place, nature and everyday life', 'Science, technology, environment, health, food and travel', 'Society, law and government, arts and media, sport, home and transport', 'General verbs, adverbs, abstract ideas and everyday concepts']) {
+    assert.ok(hub.indexOf(t) !== -1, 'ladder theme header renders: ' + t);
+  }
+  assert.ok(hub.indexOf('>think<') !== -1 && hub.indexOf('>think<') < hub.indexOf('>believe<') && hub.indexOf('>believe<') < hub.indexOf('>consider<') && hub.indexOf('>consider<') < hub.indexOf('>contend<') && hub.indexOf('>contend<') < hub.indexOf('>postulate<'), 'first ladder reads A1 -> B1 -> B2 -> C1 -> C2 in order');
+  assert.ok(hub.indexOf('<i>A1</i>think') !== -1 && hub.indexOf('<i>B1</i>believe') !== -1 && hub.indexOf('<i>B2</i>consider') !== -1 && hub.indexOf('<i>C1</i>contend') !== -1 && hub.indexOf('<i>C2</i>postulate') !== -1, 'ladder words carry their level labels');
+  for (const cls of ['ladder-a1', 'ladder-b1', 'ladder-b2', 'ladder-c1', 'ladder-c2']) {
+    assert.ok(hub.indexOf(cls) !== -1, 'ladder level colour renders: ' + cls);
+  }
+  assert.ok(hub.indexOf('apprehensive') !== -1, 'long ladder words render');
+  ctx.learningBack();
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Vocabulary Upgrade') !== -1 && hub.indexOf('class="ladder-row"') === -1, 'back from Vocabulary Upgrade returns to the hub list');
   ctx.showLearningCategory('conversations');
   ctx.showLearningConversation('business-meeting');
   hub = ctx.document.getElementById('learning-screen').innerHTML;

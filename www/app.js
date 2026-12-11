@@ -3702,8 +3702,12 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
    conversations (dialogue = full transcript, Listen reads it
    aloud through the native TTS plugin first, WebView speech
    second, plain toast if neither can speak), meeting
-   etiquette, and Telugu / Hindi letters in levels from
-   elementary to advanced. Letters are text only — no per-letter
+   etiquette, Telugu / Hindi letters in levels from
+   elementary to advanced, and Vocabulary Upgrade — 515 word
+   ladders in eight themes, each row upgrading a basic A1 word
+   through B1, B2, C1 and C2 (level-coloured chips, rendered
+   with content-visibility so the long list scrolls smoothly).
+   Letters are text only — no per-letter
    audio. On top of the categories sits the structured C1 & C2
    English course (www/learning-course.js, window.
    KSRI_LEARNING_COURSE): eight modules — the first four teach C1
@@ -4058,6 +4062,7 @@ function renderLearningHub() {
     el.innerHTML = head('English Learning', 'Phrases, idioms, words, conversations & meeting skills') +
       '<div class="learn-body">' + courseHtml + cats.map(function (c) {
         var count = c.kind === 'entries' ? (c.entries || []).length + ' items'
+          : c.kind === 'ladders' ? (c.themes || []).reduce(function (n, t) { return n + (t.rows || []).length; }, 0) + ' ladders'
           : c.kind === 'conversations' ? (c.conversations || []).length + ' dialogues'
           : c.kind === 'etiquette' ? 'Do’s & don’ts'
           : (c.levels || []).length + ' levels';
@@ -4116,6 +4121,32 @@ function renderLearningHub() {
       '<div class="micro-label">Don’t</div>' +
       (cat.donts || []).map(function (d) {
         return '<div class="learn-entry"><div class="t" style="color:var(--danger)">✗ ' + esc(d) + '</div></div>';
+      }).join('') + '</div>';
+    return;
+  }
+  if (cat.kind === 'ladders') {
+    /* 515 ladders on one scrolling screen, grouped under theme
+       headers. Each row is level-labelled chips (A1 Basic through
+       C2 Sophisticated, the screenshot's colours) joined by
+       arrows; the chips wrap, so long words never break the
+       layout. Rows carry content-visibility in styles.css, so
+       off-screen rows skip rendering and scrolling stays smooth
+       without pagination — every row is reachable by scrolling. */
+    var ladderLevels = ['A1', 'B1', 'B2', 'C1', 'C2'];
+    var ladderNames = ['Basic', 'Better', 'Strong', 'Advanced', 'Sophisticated'];
+    var legend = '<div class="ladder-legend">' + ladderLevels.map(function (lv, i) {
+      return (i ? '<span class="ladder-arrow">→</span>' : '') +
+        '<span class="ladder-word ladder-' + lv.toLowerCase() + '"><i>' + lv + '</i>' + ladderNames[i] + '</span>';
+    }).join('') + '</div>';
+    el.innerHTML = head(cat.title, cat.blurb) +
+      '<div class="learn-body">' + legend + (cat.themes || []).map(function (th) {
+        return '<div class="micro-label">' + esc(th.title) + ' · ' + (th.rows || []).length + ' ladders</div>' +
+          (th.rows || []).map(function (r) {
+            return '<div class="ladder-row">' + r.map(function (w, i) {
+              return (i ? '<span class="ladder-arrow">→</span>' : '') +
+                '<span class="ladder-word ladder-' + ladderLevels[i].toLowerCase() + '"><i>' + ladderLevels[i] + '</i>' + esc(w) + '</span>';
+            }).join('') + '</div>';
+          }).join('');
       }).join('') + '</div>';
     return;
   }

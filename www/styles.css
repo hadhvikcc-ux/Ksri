@@ -367,6 +367,21 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .learn-line div{line-height:1.5; margin-top:2px}
 .learn-progress{height:6px; background:var(--border); border-radius:3px; overflow:hidden; margin:8px 0 2px}
 .learn-progress-fill{height:100%; background:var(--green); border-radius:3px}
+/* Vocabulary Upgrade ladders: level-coloured chips (the IELTS
+   table's A1 cream, B1 mint, B2 teal, C1 navy, C2 coral) joined
+   by arrows and wrapping, so long words fit a phone screen.
+   content-visibility keeps the 515-row list scrolling smoothly:
+   off-screen rows skip layout and paint until scrolled near. */
+.ladder-legend{display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:12px 0 2px}
+.ladder-row{display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:10px 0; border-bottom:1px solid var(--border); content-visibility:auto; contain-intrinsic-size:auto 58px}
+.ladder-arrow{color:var(--muted); font-size:13px}
+.ladder-word{display:inline-flex; gap:6px; align-items:baseline; padding:5px 9px; border-radius:999px; font-size:15px; line-height:1.25; overflow-wrap:anywhere}
+.ladder-word i{font-style:normal; font-size:10px; font-weight:700; letter-spacing:.06em; opacity:.75}
+.ladder-a1{background:#f1e3cb; color:#5c4633}
+.ladder-b1{background:#c4e6da; color:#17453a}
+.ladder-b2{background:#3d828d; color:#fff}
+.ladder-c1{background:#1d3a5f; color:#fff}
+.ladder-c2{background:#bf5330; color:#fff}
 .today-tap .ic{width:15px; height:15px; margin-right:4px}
 /* File-upload progress bar (same 4px bar language as the status
    viewer) + the inline audio player inside a file card. */
