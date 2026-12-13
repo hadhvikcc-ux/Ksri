@@ -3810,6 +3810,84 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.ok(ctx.document.getElementById('learning-screen').classList.contains('hidden'), 'hub closes');
 });
 
+test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', () => {
+  // Wiring: one shared handler, exported, fetching the repo file
+  // with cache bypass, extras in their own localStorage key.
+  assert.ok(appJs.includes('function updateLearningContent'), 'app.js defines updateLearningContent');
+  assert.ok(appJs.includes('updateLearningContent: updateLearningContent'), 'KSRI_HANDLERS exports updateLearningContent');
+  assert.ok(appJs.includes('https://raw.githubusercontent.com/hadhvikcc-ux/Ksri/main/content/learning-updates.json'), 'updates fetch the repo file from GitHub raw');
+  assert.ok(appJs.includes("cache: 'no-store'"), 'updates fetch bypasses the cache');
+  assert.ok(appJs.includes("localStorage.getItem('ksri_learning_updates')"), 'extras read their own localStorage key');
+  assert.ok(appJs.includes("localStorage.setItem('ksri_learning_updates'"), 'extras write their own localStorage key');
+  assert.ok(appJs.includes('onclick="updateLearningContent()"'), 'Update buttons call the shared handler');
+  assert.ok(appJs.includes('Already up to date'), 'repeat taps toast already up to date');
+  assert.ok(appJs.includes('Could not fetch updates'), 'a failed fetch toasts honestly');
+  // Seed file: versioned, promised counts, entry shapes matching
+  // the bundled content, authored (no source labels).
+  const seedPath = path.join(root, 'content', 'learning-updates.json');
+  assert.ok(fs.existsSync(seedPath), 'content/learning-updates.json exists');
+  const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+  assert.ok(typeof seed.version === 'number' && seed.version >= 1, 'seed carries a version');
+  const seedCounts = { phrases: 10, idioms: 10, words: 10, expressions: 10 };
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    assert.ok(Array.isArray(seed.english[id]), 'seed has english.' + id);
+    assert.equal(seed.english[id].length, seedCounts[id], 'seed ' + id + ' has ' + seedCounts[id] + ' items');
+    for (const e of seed.english[id]) {
+      assert.ok(e.title && e.meaning && e.example, 'seed ' + id + ' entries carry title + meaning + example: ' + JSON.stringify(e));
+      assert.ok(!e.source, 'seed ' + id + ' entries are authored, no source label: ' + e.title);
+    }
+  }
+  for (const lang of ['telugu', 'hindi']) {
+    assert.ok(Array.isArray(seed[lang]), 'seed has ' + lang);
+    assert.equal(seed[lang].length, 15, 'seed ' + lang + ' has 15 practice words');
+    for (const e of seed[lang]) {
+      assert.ok(e.letter && e.name && e.roman && e.hint && e.example, 'seed ' + lang + ' entries carry letter + name + roman + hint + example: ' + JSON.stringify(e));
+    }
+  }
+  // No duplicates: against the bundled lists, the other English
+  // lists, the Vocabulary Upgrade ladder words, the bundled
+  // Telugu/Hindi letters, and within the seed itself.
+  const ctx = loadAppVm();
+  const byId = {};
+  for (const c of ctx.KSRI_LEARNING_CONTENT.categories) byId[c.id] = c;
+  const ladderWords = new Set();
+  for (const th of byId['vocabulary-upgrade'].themes) for (const r of th.rows) for (const w of r) ladderWords.add(w.toLowerCase());
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    const taken = new Set(ladderWords);
+    for (const other of ['phrases', 'idioms', 'words', 'expressions']) {
+      for (const e of byId[other].entries) taken.add(e.title.toLowerCase());
+    }
+    const seen = new Set();
+    for (const e of seed.english[id]) {
+      const key = e.title.toLowerCase();
+      assert.ok(!taken.has(key), 'seed ' + id + ' item is new, not a duplicate: ' + e.title);
+      assert.ok(!seen.has(key), 'seed ' + id + ' has no internal duplicates: ' + e.title);
+      seen.add(key);
+    }
+  }
+  for (const lang of ['telugu', 'hindi']) {
+    const taken = new Set();
+    for (const lv of byId[lang].levels) for (const e of lv.entries) taken.add(e.letter);
+    const seen = new Set();
+    for (const e of seed[lang]) {
+      assert.ok(!taken.has(e.letter), 'seed ' + lang + ' word is new, not a duplicate: ' + e.letter);
+      assert.ok(!seen.has(e.letter), 'seed ' + lang + ' has no internal duplicates: ' + e.letter);
+      seen.add(e.letter);
+    }
+  }
+  // The Update button renders on the hub home, the English list
+  // screens and the Telugu / Hindi screens.
+  ctx.openLearningHub();
+  let hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Get more content') !== -1 && hub.indexOf('updateLearningContent()') !== -1, 'hub home shows the Update card');
+  for (const id of ['phrases', 'idioms', 'words', 'expressions', 'telugu', 'hindi']) {
+    ctx.showLearningCategory(id);
+    hub = ctx.document.getElementById('learning-screen').innerHTML;
+    assert.ok(hub.indexOf('updateLearningContent()') !== -1 && hub.indexOf('Update') !== -1, id + ' screen shows the Update button');
+  }
+  ctx.closeLearningHub();
+});
+
 test('profile photo: edit-profile modal has the picker, save writes the photo + visibility live', () => {
   // Modal contains the photo row, the file input and the actions.
   assert.match(appJs, /<label>Profile photo<\/label>/);

@@ -1,0 +1,429 @@
+{
+  "english": {
+    "expressions": [
+      {
+        "example": "“I need one more day to finish.” — “Fair enough, take your time.”",
+        "meaning": "Accepting what someone says as reasonable.",
+        "title": "Fair enough."
+      },
+      {
+        "example": "That is a big decision — let me think about it and reply tomorrow.",
+        "meaning": "Asking for time before you decide or answer.",
+        "title": "Let me think about it."
+      },
+      {
+        "example": "“Is the train faster?” — “It depends on the traffic.”",
+        "meaning": "The answer changes with the situation.",
+        "title": "It depends."
+      },
+      {
+        "example": "As far as I know, the office is closed on Monday.",
+        "meaning": "To the best of my knowledge; I believe this is true.",
+        "title": "As far as I know…"
+      },
+      {
+        "example": "To be honest with you, I think we chose the wrong design.",
+        "meaning": "Speaking frankly, even if it is uncomfortable.",
+        "title": "To be honest with you…"
+      },
+      {
+        "example": "By the way, your presentation slides were excellent.",
+        "meaning": "Introducing a new point or a side remark.",
+        "title": "By the way…"
+      },
+      {
+        "example": "In other words, we spend less and deliver faster.",
+        "meaning": "Saying the same thing in a simpler or clearer way.",
+        "title": "In other words…"
+      },
+      {
+        "example": "The flat is small. On the other hand, it is close to the station.",
+        "meaning": "Introducing the opposite side of an argument.",
+        "title": "On the other hand…"
+      },
+      {
+        "example": "Some fruits, for instance mangoes, are cheaper in summer.",
+        "meaning": "For example; giving one case that shows your point.",
+        "title": "For instance…"
+      },
+      {
+        "example": "“Shall we meet at six?” — “That sounds good to me.”",
+        "meaning": "Agreeing happily with a suggestion.",
+        "title": "That sounds good to me."
+      }
+    ],
+    "idioms": [
+      {
+        "example": "I finally bit the bullet and told the client about the delay.",
+        "meaning": "To face something unpleasant with courage.",
+        "title": "To bite the bullet"
+      },
+      {
+        "example": "Someone let the cat out of the bag about the surprise party.",
+        "meaning": "To reveal a secret by accident.",
+        "title": "To let the cat out of the bag"
+      },
+      {
+        "example": "The new servers cost an arm and a leg, but we had no choice.",
+        "meaning": "To be very expensive.",
+        "title": "To cost an arm and a leg"
+      },
+      {
+        "example": "Exams are next month, so it is time to hit the books.",
+        "meaning": "To start studying seriously.",
+        "title": "To hit the books"
+      },
+      {
+        "example": "Relax, I am only pulling your leg — the meeting is still on Friday.",
+        "meaning": "To joke with someone by saying something untrue.",
+        "title": "To pull someone's leg"
+      },
+      {
+        "example": "You cannot sit on the fence forever; the team needs your decision.",
+        "meaning": "To avoid taking a side in an argument or decision.",
+        "title": "To sit on the fence"
+      },
+      {
+        "example": "She burned the midnight oil to finish the report on time.",
+        "meaning": "To work or study late into the night.",
+        "title": "To burn the midnight oil"
+      },
+      {
+        "example": "He announced his promotion at her farewell party and stole her thunder.",
+        "meaning": "To take attention or credit away from someone else's achievement.",
+        "title": "To steal someone's thunder"
+      },
+      {
+        "example": "After three failed launches, the company threw in the towel.",
+        "meaning": "To give up because success seems impossible.",
+        "title": "To throw in the towel"
+      },
+      {
+        "example": "Small shops weathered the storm by selling online.",
+        "meaning": "To survive a difficult period without serious harm.",
+        "title": "To weather the storm"
+      }
+    ],
+    "phrases": [
+      {
+        "example": "We weighed up the pros and cons and chose the cheaper supplier.",
+        "meaning": "To consider the advantages and disadvantages before deciding.",
+        "title": "To weigh up the pros and cons"
+      },
+      {
+        "example": "The deal is agreed in principle — now we just need to iron out the details.",
+        "meaning": "To settle the small remaining problems in a plan.",
+        "title": "To iron out the details"
+      },
+      {
+        "example": "I want to flag up a risk with the delivery date before it is too late.",
+        "meaning": "To draw attention to a problem or risk.",
+        "title": "To flag something up"
+      },
+      {
+        "example": "Let me run the proposal past my manager before we send it.",
+        "meaning": "To show an idea to someone to get their opinion or approval.",
+        "title": "To run something past someone"
+      },
+      {
+        "example": "We factored in two extra days for testing, just in case.",
+        "meaning": "To include something in your calculations or plans.",
+        "title": "To factor something in"
+      },
+      {
+        "example": "We narrowed the candidates down to three finalists.",
+        "meaning": "To reduce a list of options to a smaller number.",
+        "title": "To narrow something down"
+      },
+      {
+        "example": "I need to brush up on my presentation skills before the conference.",
+        "meaning": "To improve a skill you have not used for a while.",
+        "title": "To brush up on something"
+      },
+      {
+        "example": "The contract spells out exactly what happens if we miss a deadline.",
+        "meaning": "To explain something very clearly and in detail.",
+        "title": "To spell something out"
+      },
+      {
+        "example": "Two support tickets fell through the cracks during the holidays.",
+        "meaning": "To be overlooked or forgotten because nobody took responsibility.",
+        "title": "To fall through the cracks"
+      },
+      {
+        "example": "We got sidetracked in the meeting and never discussed the budget.",
+        "meaning": "To be distracted from the main task or topic.",
+        "title": "To get sidetracked"
+      }
+    ],
+    "words": [
+      {
+        "example": "His ambiguous reply left us unsure whether he agreed.",
+        "meaning": "Open to more than one meaning; unclear.",
+        "title": "Ambiguous"
+      },
+      {
+        "example": "She gave a coherent explanation of a very complex system.",
+        "meaning": "Clear, logical and well organised.",
+        "title": "Coherent"
+      },
+      {
+        "example": "The eloquent speech moved the whole audience.",
+        "meaning": "Fluent and persuasive in speaking or writing.",
+        "title": "Eloquent"
+      },
+      {
+        "title": "Prudent",
+        "meaning": "Wise and careful in making decisions.",
+        "example": "A prudent manager keeps some budget aside for surprises."
+      },
+      {
+        "title": "Subtle",
+        "meaning": "Not obvious; delicate and hard to notice.",
+        "example": "There is a subtle difference between the two designs."
+      },
+      {
+        "example": "His lucid summary made the research easy to follow.",
+        "meaning": "Clear and easy to understand.",
+        "title": "Lucid"
+      },
+      {
+        "example": "A good translator catches every nuance of the original.",
+        "meaning": "A subtle difference in meaning, feeling or tone.",
+        "title": "Nuance"
+      },
+      {
+        "example": "Auditors scrutinise every expense claim above a set limit.",
+        "meaning": "To examine something very carefully.",
+        "title": "Scrutinise"
+      },
+      {
+        "title": "Astute",
+        "meaning": "Quick to understand situations and use them well.",
+        "example": "An astute investor spotted the trend early."
+      },
+      {
+        "example": "A versatile player can defend, pass and score.",
+        "meaning": "Able to do many different things well.",
+        "title": "Versatile"
+      }
+    ]
+  },
+  "hindi": [
+    {
+      "example": "स्कू + ल = स्कूल",
+      "hint": "School.",
+      "letter": "स्कूल",
+      "name": "Practice word",
+      "roman": "skūl"
+    },
+    {
+      "example": "पे + ड़ = पेड़",
+      "hint": "Tree.",
+      "letter": "पेड़",
+      "name": "Practice word",
+      "roman": "peṛ"
+    },
+    {
+      "example": "फू + ल = फूल",
+      "hint": "Flower.",
+      "letter": "फूल",
+      "name": "Practice word",
+      "roman": "phūl"
+    },
+    {
+      "example": "मं + दि + र = मंदिर",
+      "hint": "Temple.",
+      "letter": "मंदिर",
+      "name": "Practice word",
+      "roman": "mandir"
+    },
+    {
+      "example": "बा + दल = बादल",
+      "hint": "Cloud.",
+      "letter": "बादल",
+      "name": "Practice word",
+      "roman": "bādal"
+    },
+    {
+      "example": "बा + रि + श = बारिश",
+      "hint": "Rain.",
+      "letter": "बारिश",
+      "name": "Practice word",
+      "roman": "bāriś"
+    },
+    {
+      "example": "स + मु + द्र = समुद्र",
+      "hint": "Sea.",
+      "letter": "समुद्र",
+      "name": "Practice word",
+      "roman": "samudra"
+    },
+    {
+      "example": "प + हा + ड़ = पहाड़",
+      "hint": "Mountain.",
+      "letter": "पहाड़",
+      "name": "Practice word",
+      "roman": "pahāṛ"
+    },
+    {
+      "example": "शि + क्ष + क = शिक्षक",
+      "hint": "Teacher.",
+      "letter": "शिक्षक",
+      "name": "Practice word",
+      "roman": "śikṣak"
+    },
+    {
+      "example": "वि + द्या + र्थी = विद्यार्थी",
+      "hint": "Student.",
+      "letter": "विद्यार्थी",
+      "name": "Practice word",
+      "roman": "vidyārthī"
+    },
+    {
+      "example": "स्वा + स्थ्य = स्वास्थ्य",
+      "hint": "Health.",
+      "letter": "स्वास्थ्य",
+      "name": "Practice word",
+      "roman": "svāsthya"
+    },
+    {
+      "example": "खु + शी = खुशी",
+      "hint": "Happiness.",
+      "letter": "खुशी",
+      "name": "Practice word",
+      "roman": "khuśī"
+    },
+    {
+      "example": "प्रे + म = प्रेम",
+      "hint": "Love.",
+      "letter": "प्रेम",
+      "name": "Practice word",
+      "roman": "prem"
+    },
+    {
+      "example": "क + ठि + न = कठिन",
+      "hint": "Difficult.",
+      "letter": "कठिन",
+      "name": "Practice word",
+      "roman": "kaṭhin"
+    },
+    {
+      "example": "आ + सा + न = आसान",
+      "hint": "Easy.",
+      "letter": "आसान",
+      "name": "Practice word",
+      "roman": "āsān"
+    }
+  ],
+  "note": "Extra Learning hub content for Ksri. The app fetches this file from GitHub when the user taps Update in the Learning hub and merges new items into the lists on the phone. To grow the lists further, add items here and raise the version number. English entries carry title + meaning + example. Telugu and Hindi entries are reading-practice words in the same shape as the Level 5 entries in www/learning-content.js (letter + name + roman + hint + example). Items already in the app are skipped automatically, so nothing is ever duplicated.",
+  "telugu": [
+    {
+      "example": "బ + డి = బడి",
+      "hint": "School.",
+      "letter": "బడి",
+      "name": "Practice word",
+      "roman": "baḍi"
+    },
+    {
+      "example": "చె + ట్టు = చెట్టు",
+      "hint": "Tree.",
+      "letter": "చెట్టు",
+      "name": "Practice word",
+      "roman": "ceṭṭu"
+    },
+    {
+      "example": "పు + వ్వు = పువ్వు",
+      "hint": "Flower.",
+      "letter": "పువ్వు",
+      "name": "Practice word",
+      "roman": "puvvu"
+    },
+    {
+      "example": "గు + డి = గుడి",
+      "hint": "Temple.",
+      "letter": "గుడి",
+      "name": "Practice word",
+      "roman": "guḍi"
+    },
+    {
+      "example": "మే + ఘం = మేఘం",
+      "hint": "Cloud.",
+      "letter": "మేఘం",
+      "name": "Practice word",
+      "roman": "mēghaṁ"
+    },
+    {
+      "example": "వ + ర్షం = వర్షం",
+      "hint": "Rain.",
+      "letter": "వర్షం",
+      "name": "Practice word",
+      "roman": "varṣaṁ"
+    },
+    {
+      "example": "స + ము + ద్రం = సముద్రం",
+      "hint": "Sea.",
+      "letter": "సముద్రం",
+      "name": "Practice word",
+      "roman": "samudraṁ"
+    },
+    {
+      "example": "ప + ర్వ + తం = పర్వతం",
+      "hint": "Mountain.",
+      "letter": "పర్వతం",
+      "name": "Practice word",
+      "roman": "parvataṁ"
+    },
+    {
+      "example": "స్నే + హి + తు + డు = స్నేహితుడు",
+      "hint": "Friend.",
+      "letter": "స్నేహితుడు",
+      "name": "Practice word",
+      "roman": "snēhituḍu"
+    },
+    {
+      "example": "ఉ + పా + ధ్యా + యు + డు = ఉపాధ్యాయుడు",
+      "hint": "Teacher.",
+      "letter": "ఉపాధ్యాయుడు",
+      "name": "Practice word",
+      "roman": "upādhyāyuḍu"
+    },
+    {
+      "example": "వి + ద్యా + ర్థి = విద్యార్థి",
+      "hint": "Student.",
+      "letter": "విద్యార్థి",
+      "name": "Practice word",
+      "roman": "vidyārthi"
+    },
+    {
+      "example": "ఆ + రో + గ్యం = ఆరోగ్యం",
+      "hint": "Health.",
+      "letter": "ఆరోగ్యం",
+      "name": "Practice word",
+      "roman": "ārōgyaṁ"
+    },
+    {
+      "example": "సం + తో + షం = సంతోషం",
+      "hint": "Happiness.",
+      "letter": "సంతోషం",
+      "name": "Practice word",
+      "roman": "santōṣaṁ"
+    },
+    {
+      "example": "ప్రే + మ = ప్రేమ",
+      "hint": "Love.",
+      "letter": "ప్రేమ",
+      "name": "Practice word",
+      "roman": "prēma"
+    },
+    {
+      "example": "సు + ల + భం = సులభం",
+      "hint": "Easy.",
+      "letter": "సులభం",
+      "name": "Practice word",
+      "roman": "sulabhaṁ"
+    }
+  ],
+  "updated": "2026-12-13",
+  "version": 1
+}

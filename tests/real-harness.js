@@ -3697,6 +3697,101 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.closeLearningHub();
   check('course: closing the hub hides it', els['learning-screen']._cls.has('hidden'));
 
+  // ---- Learning updates from GitHub (Update button) ----
+  // The button sits on the hub home, the English list screens and
+  // the Telugu / Hindi screens, all calling one shared handler.
+  ctx.openLearningHub();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: hub home shows the Update card', hubHtml.indexOf('Get more content') !== -1 && hubHtml.indexOf('updateLearningContent()') !== -1);
+  ctx.showLearningCategory('phrases');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: English list screen shows the Update button', hubHtml.indexOf('updateLearningContent()') !== -1 && hubHtml.indexOf('Update') !== -1 && hubHtml.indexOf('New from updates') === -1);
+  ctx.showLearningCategory('telugu');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: Telugu screen shows the Update button, no practice level yet', hubHtml.indexOf('updateLearningContent()') !== -1 && hubHtml.indexOf('More Practice') === -1);
+  ctx.showLearningCategory('hindi');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: Hindi screen shows the Update button', hubHtml.indexOf('updateLearningContent()') !== -1);
+  // A fetch merges new items, skips duplicates + malformed items,
+  // persists extras + version, and leaves progress untouched.
+  let updateFetchUrl = null, updateFetchOpts = null;
+  const updatePayload = {
+    version: 1,
+    english: {
+      phrases: [
+        { title: 'To keep the momentum going', meaning: 'To continue making progress after a good start.', example: 'Sales are rising — let us keep the momentum going.' },
+        { title: 'To test the waters', meaning: 'To try something cautiously to see how it is received.', example: 'We tested the waters with a small pilot group first.' },
+        { title: 'To cut a long story short', meaning: 'Duplicate of a bundled phrase — must be skipped.', example: 'Duplicate example.' },
+        { title: 'Broken entry', meaning: 'Missing its example — must be skipped.' }
+      ],
+      words: [
+        { title: 'Sustainable', meaning: 'Able to continue for a long time without harming the environment.', example: 'The factory switched to sustainable packaging.' }
+      ]
+    },
+    telugu: [
+      { letter: 'పాఠశాల', name: 'Practice word', roman: 'pāṭhaśāla', hint: 'School.', example: 'పా + ఠ + శా + ల = పాఠశాల' },
+      { letter: 'గ్రంథాలయం', name: 'Practice word', roman: 'granthalayaṁ', hint: 'Library.', example: 'గ్రం + థా + ల + యం = గ్రంథాలయం' },
+      { letter: 'అమ్మ', name: 'Practice word', roman: 'amma', hint: 'Duplicate of a bundled word — must be skipped.', example: 'అ + మ్మ = అమ్మ' }
+    ],
+    hindi: [
+      { letter: 'पुस्तकालय', name: 'Practice word', roman: 'pustakālay', hint: 'Library.', example: 'पुस्तक + आलय = पुस्तकालय' }
+    ]
+  };
+  ctx.fetch = (url, opts) => {
+    updateFetchUrl = url; updateFetchOpts = opts;
+    return Promise.resolve({ ok: true, json: () => Promise.resolve(updatePayload) });
+  };
+  els['toast'].textContent = '';
+  ctx.updateLearningContent();
+  await sleep(10);
+  check('updates: fetch hits the GitHub raw file with cache bypass', !!updateFetchUrl && updateFetchUrl.indexOf('https://raw.githubusercontent.com/hadhvikcc-ux/Ksri/main/content/learning-updates.json?t=') === 0 && !!updateFetchOpts && updateFetchOpts.cache === 'no-store');
+  check('updates: toast reports the added count (dupes + broken skipped)', (els['toast'].textContent || '').indexOf('Added 6 new items') !== -1);
+  check('updates: extras + version persist in ksri_learning_updates', (store['ksri_learning_updates'] || '').indexOf('"version":1') !== -1 && (store['ksri_learning_updates'] || '').indexOf('To keep the momentum going') !== -1 && (store['ksri_learning_updates'] || '').indexOf('పాఠశాల') !== -1);
+  check('updates: learner progress is untouched', (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1);
+  ctx.showLearningCategory('phrases');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: phrases list grows, bundled first, extras under their label', (hubHtml.match(/class="learn-entry"/g) || []).length === 173 && hubHtml.indexOf('To cut a long story short') < hubHtml.indexOf('New from updates') && hubHtml.indexOf('New from updates') < hubHtml.indexOf('To keep the momentum going') && hubHtml.indexOf('To test the waters') !== -1 && hubHtml.indexOf('Broken entry') === -1);
+  ctx.openLearningHub();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: hub counts include fetched extras', hubHtml.indexOf('173 items') !== -1 && hubHtml.indexOf('282 items') !== -1 && hubHtml.indexOf('136 items') !== -1 && hubHtml.indexOf('6 levels') !== -1);
+  ctx.showLearningCategory('telugu');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: Telugu gains a More Practice level with its count', hubHtml.indexOf('More Practice — New Words') !== -1 && hubHtml.indexOf('2 items') !== -1 && hubHtml.indexOf('Level 5') < hubHtml.indexOf('More Practice'));
+  ctx.showLearningLevel('telugu', 'telugu-more-practice');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: More Practice renders the fetched words', hubHtml.indexOf('పాఠశాల') !== -1 && hubHtml.indexOf('pāṭhaśāla') !== -1 && hubHtml.indexOf('గ్రంథాలయం') !== -1 && hubHtml.indexOf('Library.') !== -1);
+  ctx.learningBack();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: back from More Practice returns to the level list', hubHtml.indexOf('Level 1') !== -1 && hubHtml.indexOf('పాఠశాల') === -1);
+  ctx.showLearningCategory('hindi');
+  ctx.showLearningLevel('hindi', 'hindi-more-practice');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: Hindi More Practice renders the fetched word', hubHtml.indexOf('पुस्तकालय') !== -1 && hubHtml.indexOf('pustakālay') !== -1);
+  // A repeat tap with the same file adds nothing and says so.
+  els['toast'].textContent = '';
+  ctx.updateLearningContent();
+  await sleep(10);
+  check('updates: repeat tap toasts already up to date', (els['toast'].textContent || '').indexOf('Already up to date') !== -1);
+  ctx.showLearningCategory('phrases');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: repeat tap does not duplicate items', (hubHtml.match(/class="learn-entry"/g) || []).length === 173);
+  // Offline / failed fetch: honest toast, lists unchanged.
+  ctx.fetch = () => Promise.reject(new Error('offline'));
+  els['toast'].textContent = '';
+  ctx.updateLearningContent();
+  await sleep(10);
+  check('updates: offline fetch toasts honestly, never fakes success', (els['toast'].textContent || '').indexOf('Could not fetch updates') !== -1 && (els['toast'].textContent || '').indexOf('Added') === -1);
+  ctx.fetch = () => Promise.resolve({ ok: false, json: () => Promise.resolve({}) });
+  els['toast'].textContent = '';
+  ctx.updateLearningContent();
+  await sleep(10);
+  check('updates: a bad response toasts honestly too', (els['toast'].textContent || '').indexOf('Could not fetch updates') !== -1);
+  ctx.openLearningHub();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('updates: failed fetches leave the lists unchanged', hubHtml.indexOf('173 items') !== -1 && hubHtml.indexOf('282 items') !== -1);
+  delete ctx.fetch;
+  ctx.closeLearningHub();
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

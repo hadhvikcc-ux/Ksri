@@ -3693,9 +3693,14 @@ function viewStatus(id) {
 function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('status-viewer').innerHTML = ''; }
 
 /* ---------- ENGLISH LEARNING HUB ----------
-   Local-only content from www/learning-content.js (window.
-   KSRI_LEARNING_CONTENT) — no network, no Firebase, works
-   offline. A Learning button on the Today home and a row in
+   Bundled content from www/learning-content.js (window.
+   KSRI_LEARNING_CONTENT) — no Firebase, works offline. The
+   one network touch is the Update button: it fetches
+   content/learning-updates.json from the Ksri GitHub repo and
+   merges new English / Telugu / Hindi items into the lists,
+   saved on the phone under ksri_learning_updates (see
+   updateLearningContent below). A Learning button on the
+   Today home and a row in
    Settings open the same full-screen hub (the status-viewer
    overlay pattern: a hidden div filled and shown, cleared on
    close). Categories: phrases, idioms, words, expressions,
@@ -3836,9 +3841,134 @@ function showLearningLevel(catId, levelId) {
   var cat = learningCategory(catId); if (!cat) return;
   var found = null;
   (cat.levels || []).forEach(function (l) { if (l.id === levelId) found = l; });
+  /* The fetched practice words live in a synthetic level after the
+     five teaching levels (see the levels render below). */
+  if (!found && levelId === catId + '-more-practice' && learningExtras(catId).length) found = true;
   if (!found) return;
   learningView.level = levelId;
   renderLearningHub();
+}
+/* ---------- LEARNING UPDATES FROM GITHUB ----------
+   Hadhvik's choice (2026-12-13): an Update button on the English
+   list screens, the Telugu / Hindi screens and the hub home that
+   fetches content/learning-updates.json from the Ksri repo and
+   grows the lists. Fetched items are merged after the bundled
+   ones (existing order and content untouched), deduped by title
+   (English) or letter/word (Telugu / Hindi) against both the
+   bundled content and earlier fetches, and saved on the phone
+   under ksri_learning_updates with the applied version, so they
+   survive restarts and repeat taps add nothing. Telugu / Hindi
+   growth is reading-practice words, collected in a clearly
+   labelled "More Practice" level after the five teaching levels.
+   Every outcome toasts plainly — added, already up to date, or
+   an honest failure; success is never faked. The fetch needs
+   internet; everything already on the phone keeps working
+   offline. Learner progress (ksri_learning_progress) is separate
+   and untouched. */
+var LEARNING_UPDATES_URL = 'https://raw.githubusercontent.com/hadhvikcc-ux/Ksri/main/content/learning-updates.json';
+var learningUpdating = false;
+function learningUpdates() {
+  var empty = { version: 0, english: { phrases: [], idioms: [], words: [], expressions: [] }, telugu: [], hindi: [] };
+  try {
+    var raw = (typeof localStorage !== 'undefined') ? localStorage.getItem('ksri_learning_updates') : null;
+    var u = raw ? JSON.parse(raw) : null;
+    if (!u || typeof u !== 'object') return empty;
+    if (typeof u.version === 'number') empty.version = u.version;
+    ['phrases', 'idioms', 'words', 'expressions'].forEach(function (id) {
+      if (u.english && Array.isArray(u.english[id])) empty.english[id] = u.english[id];
+    });
+    if (Array.isArray(u.telugu)) empty.telugu = u.telugu;
+    if (Array.isArray(u.hindi)) empty.hindi = u.hindi;
+    return empty;
+  } catch (e) { return empty; }
+}
+function learningSaveUpdates(u) {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem('ksri_learning_updates', JSON.stringify(u)); } catch (e) { /* ignore */ }
+}
+/* Fetched extras for one category: the four English lists by id,
+   or the Telugu / Hindi practice words. Anything else: none. */
+function learningExtras(id) {
+  var u = learningUpdates();
+  if (id === 'telugu' || id === 'hindi') return u[id];
+  return u.english[id] || [];
+}
+function learningUpdateBtn() {
+  return '<button class="btn-outline" style="margin:0" onclick="updateLearningContent()">' + ic('download') + ' ' + (learningUpdating ? 'Updating…' : 'Update') + '</button>';
+}
+/* Merge one fetched updates file into the saved extras. Only
+   well-formed items are taken; anything already bundled or
+   already fetched is skipped, so the lists only ever grow.
+   Returns how many items were actually added. */
+function learningMergeUpdates(data) {
+  var u = learningUpdates();
+  var added = 0;
+  ['phrases', 'idioms', 'words', 'expressions'].forEach(function (id) {
+    var cat = learningCategory(id);
+    var seen = {};
+    (cat ? cat.entries || [] : []).forEach(function (e) { seen[String(e.title || '').toLowerCase()] = true; });
+    u.english[id].forEach(function (e) { seen[String(e.title || '').toLowerCase()] = true; });
+    var incoming = (data && data.english && Array.isArray(data.english[id])) ? data.english[id] : [];
+    incoming.forEach(function (e) {
+      if (!e || typeof e.title !== 'string' || typeof e.meaning !== 'string' || typeof e.example !== 'string') return;
+      var key = e.title.toLowerCase();
+      if (!e.title.trim() || seen[key]) return;
+      seen[key] = true;
+      var item = { title: e.title, meaning: e.meaning, example: e.example };
+      if (typeof e.source === 'string' && e.source) item.source = e.source;
+      u.english[id].push(item);
+      added++;
+    });
+  });
+  ['telugu', 'hindi'].forEach(function (id) {
+    var cat = learningCategory(id);
+    var seen = {};
+    (cat ? cat.levels || [] : []).forEach(function (lv) {
+      (lv.entries || []).forEach(function (e) { seen[e.letter] = true; });
+    });
+    u[id].forEach(function (e) { seen[e.letter] = true; });
+    var incoming = (data && Array.isArray(data[id])) ? data[id] : [];
+    incoming.forEach(function (e) {
+      if (!e || typeof e.letter !== 'string' || typeof e.roman !== 'string' || typeof e.hint !== 'string') return;
+      if (!e.letter.trim() || seen[e.letter]) return;
+      seen[e.letter] = true;
+      u[id].push({
+        letter: e.letter,
+        name: (typeof e.name === 'string' && e.name) ? e.name : 'Practice word',
+        roman: e.roman,
+        hint: e.hint,
+        example: (typeof e.example === 'string') ? e.example : ''
+      });
+      added++;
+    });
+  });
+  if (data && typeof data.version === 'number' && data.version > u.version) u.version = data.version;
+  learningSaveUpdates(u);
+  return added;
+}
+function updateLearningContent() {
+  if (learningUpdating) return;
+  if (typeof fetch !== 'function') {
+    toastError('Could not fetch updates — this device cannot reach the internet from the app.');
+    return;
+  }
+  learningUpdating = true;
+  renderLearningHub();
+  /* Cache bypass both ways (no-store + a fresh query) so a new
+     batch on GitHub actually arrives instead of a cached copy. */
+  fetch(LEARNING_UPDATES_URL + '?t=' + Date.now(), { cache: 'no-store' }).then(function (res) {
+    if (!res || !res.ok) throw new Error('bad response');
+    return res.json();
+  }).then(function (data) {
+    learningUpdating = false;
+    var added = learningMergeUpdates(data);
+    renderLearningHub();
+    if (added > 0) toast('Added ' + added + ' new item' + (added === 1 ? '' : 's') + ' to your lists.');
+    else toast('Already up to date — no new items.');
+  }).catch(function () {
+    learningUpdating = false;
+    renderLearningHub();
+    toastError('Could not fetch updates — check your internet connection and try again.');
+  });
 }
 /* ---------- LEARNING LISTEN: NATIVE TTS, THEN WEBVIEW ----------
    The user's phone has no usable window.speechSynthesis, so Listen
@@ -4058,14 +4188,18 @@ function renderLearningHub() {
         var sd = (st.lessons || []).filter(function (l) { return progNow[l.id]; }).length;
         return row('book', st.title, (st.subtitle || '') + ' · ' + sd + ' of ' + (st.lessons || []).length + ' complete', 'showLearningStage(\'' + st.id + '\')');
       }).join('') +
-      '<div class="micro-label">Browse by topic</div>';
+      '<div class="micro-label">Browse by topic</div>' +
+      '<div class="learn-entry"><div class="t">Get more content</div>' +
+      '<div class="m">Fetch new English, Telugu and Hindi items from GitHub and grow the lists. Needs internet; everything already here keeps working offline.</div>' +
+      '<button class="btn-outline" style="margin:10px 0 0" onclick="updateLearningContent()">' + ic('download') + ' ' + (learningUpdating ? 'Updating…' : 'Update') + '</button></div>';
     el.innerHTML = head('English Learning', 'Phrases, idioms, words, conversations & meeting skills') +
       '<div class="learn-body">' + courseHtml + cats.map(function (c) {
-        var count = c.kind === 'entries' ? (c.entries || []).length + ' items'
+        /* Counts include fetched extras, so the lists visibly grow. */
+        var count = c.kind === 'entries' ? ((c.entries || []).length + learningExtras(c.id).length) + ' items'
           : c.kind === 'ladders' ? (c.themes || []).reduce(function (n, t) { return n + (t.rows || []).length; }, 0) + ' ladders'
           : c.kind === 'conversations' ? (c.conversations || []).length + ' dialogues'
           : c.kind === 'etiquette' ? 'Do’s & don’ts'
-          : (c.levels || []).length + ' levels';
+          : ((c.levels || []).length + (learningExtras(c.id).length ? 1 : 0)) + ' levels';
         return row(c.icon || 'book', c.title, (c.blurb || '') + ' · ' + count, 'showLearningCategory(\'' + c.id + '\')');
       }).join('') + '</div>';
     return;
@@ -4085,6 +4219,11 @@ function renderLearningHub() {
   if (learningView.level) {
     var level = null;
     (cat.levels || []).forEach(function (l) { if (l.id === learningView.level) level = l; });
+    /* Fetched practice words: a synthetic level after the five
+       teaching levels, same entry shape and markup. */
+    if (!level && learningView.level === cat.id + '-more-practice' && learningExtras(cat.id).length) {
+      level = { title: 'More Practice — New Words', stage: 'Updates', subtitle: 'Fetched with the Update button.', entries: learningExtras(cat.id) };
+    }
     if (!level) { learningView.level = null; renderLearningHub(); return; }
     el.innerHTML = head(level.title, level.stage + ' · ' + (level.subtitle || '')) +
       '<div class="learn-body">' + (level.entries || []).map(function (e) {
@@ -4096,13 +4235,19 @@ function renderLearningHub() {
     return;
   }
   if (cat.kind === 'entries') {
-    el.innerHTML = head(cat.title, cat.blurb) +
-      '<div class="learn-body">' + (cat.entries || []).map(function (e) {
-        return '<div class="learn-entry"><div class="t">' + esc(e.title) + '</div>' +
-          '<div class="m">' + esc(e.meaning) + '</div>' +
-          '<div class="x">“' + esc(e.example) + '”</div>' +
-          (e.source ? '<div class="s">Source: ' + esc(e.source) + '</div>' : '') + '</div>';
-      }).join('') + '</div>';
+    var entryHtml = function (e) {
+      return '<div class="learn-entry"><div class="t">' + esc(e.title) + '</div>' +
+        '<div class="m">' + esc(e.meaning) + '</div>' +
+        '<div class="x">“' + esc(e.example) + '”</div>' +
+        (e.source ? '<div class="s">Source: ' + esc(e.source) + '</div>' : '') + '</div>';
+    };
+    /* Bundled entries first, untouched and in order; fetched
+       extras follow under their own label. */
+    var extras = learningExtras(cat.id);
+    el.innerHTML = head(cat.title, cat.blurb, learningUpdateBtn()) +
+      '<div class="learn-body">' + (cat.entries || []).map(entryHtml).join('') +
+      (extras.length ? '<div class="micro-label">New from updates</div>' + extras.map(entryHtml).join('') : '') +
+      '</div>';
     return;
   }
   if (cat.kind === 'conversations') {
@@ -4151,10 +4296,13 @@ function renderLearningHub() {
     return;
   }
   if (cat.kind === 'levels') {
-    el.innerHTML = head(cat.title, cat.blurb) +
+    var levelExtras = learningExtras(cat.id);
+    el.innerHTML = head(cat.title, cat.blurb, learningUpdateBtn()) +
       '<div class="learn-body">' + (cat.levels || []).map(function (l) {
         return row('book', l.title, l.stage + ' · ' + (l.subtitle || '') + ' · ' + (l.entries || []).length + ' items', 'showLearningLevel(\'' + cat.id + '\',\'' + l.id + '\')');
-      }).join('') + '</div>';
+      }).join('') +
+      (levelExtras.length ? row('download', 'More Practice — New Words', 'Updates · Fetched with the Update button · ' + levelExtras.length + ' items', 'showLearningLevel(\'' + cat.id + '\',\'' + cat.id + '-more-practice\')') : '') +
+      '</div>';
     return;
   }
   learningView.cat = null;
@@ -9902,6 +10050,7 @@ try {
     speakLearningLessonDialogue: speakLearningLessonDialogue,
     speakLearningStory: speakLearningStory,
     stopLearningSpeech: stopLearningSpeech,
+    updateLearningContent: updateLearningContent,
     renderSettings: renderSettings,
   };
   Object.keys(KSRI_HANDLERS).forEach(function (name) {
