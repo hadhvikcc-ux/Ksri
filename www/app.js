@@ -3945,6 +3945,7 @@ function learningMergeUpdates(data) {
   learningSaveUpdates(u);
   return added;
 }
+// Re-trigger Android build after #116 failed (2026-12-13); no behaviour change.
 function updateLearningContent() {
   if (learningUpdating) return;
   if (typeof fetch !== 'function') {
