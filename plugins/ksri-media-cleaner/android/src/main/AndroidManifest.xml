@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Photo access for the duplicate-image cleaner (scan the whole
+         gallery via MediaStore). READ_MEDIA_IMAGES is the Android 13+
+         permission (the CI workflow injects it into the app manifest
+         too; the merger dedupes identical entries, so declaring it
+         here keeps the plugin self-contained).
+         READ_MEDIA_VISUAL_USER_SELECTED (Android 14+) is what lets
+         the system dialog offer "Select photos" partial access
+         alongside full access — without it declared, the partial
+         option does not appear.
+         READ_EXTERNAL_STORAGE is the pre-Android-13 equivalent,
+         capped at API 32 so it is never requested (or shown in
+         Settings) on modern Android.
+         The manifest merger carries all three into the app manifest
+         — no workflow change is needed. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+</manifest>

@@ -4876,6 +4876,7 @@ function handleBackButton() {
      dismiss anything behind the overlay or exit into unlocked UI. */
   if (appLockIsShowing()) return;
   if (isModalOpen()) { closeModal(); return; }
+  if (dupClean) { closeDupCleaner(); return; }
   if (floatChatId) { closeFloatingChat(); return; }
   /* A floated call comes back to full screen first (the call keeps
      going — Back never ends it); only then is Back ignored during
@@ -8036,6 +8037,7 @@ function renderSettings() {
     row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
+    row(ic('image') + ' Clean duplicate images', 'Find similar photos, keep the best copy, move the rest to a Delete folder', 'openDupCleaner()') +
     row(ic('info') + ' About Ksri', 'Version 1.0.0', 'openAbout()');
 }
 /* The photo picked (or removed) in this edit-profile modal, not
@@ -8234,6 +8236,353 @@ function openAbout() {
     '<p class="muted small">Beyond WhatsApp: scheduled messages, AI smart replies &amp; assistant, message translation, chat folders, chat lock, polls, notes &amp; reminders, custom themes &amp; wallpapers, voice transcription, broadcast lists and channels.</p>' +
     '<p class="muted small">Built with Capacitor 8 · App ID com.hadhvik.ksri</p>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+}
+
+/* ---------- CLEAN DUPLICATE IMAGES ----------
+   Settings → Clean duplicate images. The native half is the local
+   KsriMediaCleaner plugin (plugins/ksri-media-cleaner): it scans
+   ALL photos on the phone via MediaStore, perceptual-hashes each
+   one (64-bit dHash, hex), streams batches back with progress,
+   serves thumbnails for the results screen, and moves duplicates
+   into Pictures/KsriDelete by updating RELATIVE_PATH (system
+   write-approval dialog on Android 11+ for photos other apps own).
+   Grouping, best-pick and UI live here.
+
+   Nothing is ever permanently deleted: the best copy of each photo
+   stays exactly where it is, the rest move to the KsriDelete
+   folder for the user to review and delete from their gallery app.
+   Images already in KsriDelete are excluded from the scan (native
+   query and again here), so re-running never re-groups copies that
+   were already moved. Images only — videos are never touched. */
+var DUP_DELETE_PATH = 'Pictures/KsriDelete';
+/* Two hashes within this many differing bits (of 64) count as the
+   same photo. Resized / recompressed / re-saved copies of one
+   photo typically differ by 0-3 bits; different photos differ by
+   far more. 6 catches the copies while rarely grouping different
+   photos that merely look alike. */
+var DUP_HASH_MAX_DISTANCE = 6;
+var dupClean = null; /* { phase, access, items, scanned, total,
+                        skipped, plan, thumbs, result, error } */
+var dupScanListener = null;
+
+function getMediaCleanerPlugin() { return getCapacitorPlugin('KsriMediaCleaner'); }
+
+/* Hamming distance between two 16-char hex dHashes. `limit` lets
+   the grouping loop bail out early once the distance is already
+   too big — most unlike pairs exceed it within a few nibbles,
+   which keeps grouping a big gallery fast. */
+var DUP_NIBBLE_BITS = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
+function dupHashDistance(a, b, limit) {
+  if (!a || !b || a.length !== b.length) return 999;
+  var dist = 0;
+  for (var i = 0; i < a.length; i++) {
+    var x = parseInt(a.charAt(i), 16) ^ parseInt(b.charAt(i), 16);
+    dist += DUP_NIBBLE_BITS[x];
+    if (limit !== undefined && dist > limit) return dist;
+  }
+  return dist;
+}
+function isDupDeleteFolderPath(path) {
+  var p = String(path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+  var target = DUP_DELETE_PATH.toLowerCase();
+  return p === target || p.slice(-(target.length + 1)) === '/' + target || p.indexOf('/' + target + '/') !== -1;
+}
+/* The keeper: highest resolution, then largest file, then oldest
+   (the original — dateTaken when known, else dateAdded), then
+   lowest id so the pick is deterministic. */
+function dupImageTime(img) { return img.dateTaken || img.dateAdded || 0; }
+function pickBestImage(group) {
+  var best = null;
+  (group || []).forEach(function (img) {
+    if (!best) { best = img; return; }
+    var px = (img.width || 0) * (img.height || 0);
+    var bestPx = (best.width || 0) * (best.height || 0);
+    if (px !== bestPx) { if (px > bestPx) best = img; return; }
+    if ((img.size || 0) !== (best.size || 0)) { if ((img.size || 0) > (best.size || 0)) best = img; return; }
+    if (dupImageTime(img) !== dupImageTime(best)) { if (dupImageTime(img) < dupImageTime(best)) best = img; return; }
+    if (img.id < best.id) best = img;
+  });
+  return best;
+}
+/* Group similar images with union-find: two images join one group
+   when their hashes are within DUP_HASH_MAX_DISTANCE. Identical
+   hashes are bucketed first so the pairwise pass only compares
+   distinct hashes. Images with no hash (Android could not decode
+   them) and images already in the delete folder never group. */
+function groupDuplicateImages(items) {
+  var usable = (items || []).filter(function (img) {
+    return img && img.hash && !isDupDeleteFolderPath(img.path);
+  });
+  var parent = usable.map(function (_, i) { return i; });
+  function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+  function union(a, b) { a = find(a); b = find(b); if (a !== b) parent[b] = a; }
+  var firstByHash = {};
+  var reps = [];
+  usable.forEach(function (img, i) {
+    if (firstByHash[img.hash] !== undefined) union(firstByHash[img.hash], i);
+    else { firstByHash[img.hash] = i; reps.push(i); }
+  });
+  for (var a = 0; a < reps.length; a++) {
+    for (var b = a + 1; b < reps.length; b++) {
+      if (dupHashDistance(usable[reps[a]].hash, usable[reps[b]].hash, DUP_HASH_MAX_DISTANCE) <= DUP_HASH_MAX_DISTANCE) {
+        union(reps[a], reps[b]);
+      }
+    }
+  }
+  var byRoot = {};
+  usable.forEach(function (img, i) {
+    var r = find(i);
+    if (!byRoot[r]) byRoot[r] = [];
+    byRoot[r].push(img);
+  });
+  return Object.keys(byRoot).map(function (r) { return byRoot[r]; })
+    .filter(function (g) { return g.length > 1; });
+}
+/* The full plan the results screen renders and the move button
+   acts on: per group the keeper plus the duplicates to move,
+   biggest space saving first. The keeper is never in duplicates. */
+function dupCleanPlan(items) {
+  var groups = groupDuplicateImages(items).map(function (group) {
+    var keeper = pickBestImage(group);
+    var duplicates = group.filter(function (img) { return img !== keeper; });
+    var bytes = duplicates.reduce(function (s, img) { return s + (img.size || 0); }, 0);
+    return { keeper: keeper, duplicates: duplicates, bytes: bytes };
+  }).sort(function (a, b) { return b.bytes - a.bytes; });
+  return {
+    groups: groups,
+    duplicateCount: groups.reduce(function (s, g) { return s + g.duplicates.length; }, 0),
+    duplicateBytes: groups.reduce(function (s, g) { return s + g.bytes; }, 0)
+  };
+}
+
+function openDupCleaner() {
+  dupClean = { phase: 'intro', access: null, items: [], scanned: 0, total: 0, skipped: 0, plan: null, thumbs: {}, result: null, error: '' };
+  var el = $('dupclean-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  renderDupCleaner();
+  var plugin = getMediaCleanerPlugin();
+  if (plugin && plugin.checkPhotoAccess) {
+    plugin.checkPhotoAccess().then(function (res) {
+      if (!dupClean) return;
+      dupClean.access = res && res.state;
+      renderDupCleaner();
+    }).catch(function () { /* intro still renders; Scan will ask */ });
+  }
+}
+function closeDupCleaner() {
+  var plugin = getMediaCleanerPlugin();
+  if (dupClean && dupClean.phase === 'scanning' && plugin && plugin.cancelScan) {
+    try { plugin.cancelScan(); } catch (e) { /* ignore */ }
+  }
+  removeDupScanListener();
+  dupClean = null;
+  var el = $('dupclean-screen'); if (!el) return;
+  el.classList.add('hidden'); el.innerHTML = '';
+}
+function removeDupScanListener() {
+  if (dupScanListener) {
+    var handle = dupScanListener; dupScanListener = null;
+    try {
+      if (handle.remove) handle.remove();
+      else if (handle.then) handle.then(function (h) { if (h && h.remove) h.remove(); });
+    } catch (e) { /* ignore */ }
+  }
+}
+function startDupScan() {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin || !plugin.scanImages) { renderDupCleaner(); return; }
+  var begin = function () {
+    dupClean.phase = 'scanning';
+    dupClean.items = []; dupClean.scanned = 0; dupClean.total = 0; dupClean.skipped = 0;
+    dupClean.plan = null; dupClean.thumbs = {}; dupClean.result = null; dupClean.error = '';
+    renderDupCleaner();
+    removeDupScanListener();
+    if (plugin.addListener) {
+      dupScanListener = plugin.addListener('scanBatch', function (ev) {
+        if (!dupClean || dupClean.phase !== 'scanning') return;
+        (ev.items || []).forEach(function (img) { dupClean.items.push(img); });
+        dupClean.scanned = ev.scanned || dupClean.items.length;
+        dupClean.total = ev.total || dupClean.total;
+        renderDupCleaner();
+      });
+    }
+    plugin.scanImages().then(function (res) {
+      removeDupScanListener();
+      if (!dupClean) return;
+      dupClean.total = (res && res.total) || dupClean.total;
+      dupClean.scanned = (res && res.scanned) || dupClean.items.length;
+      dupClean.skipped = (res && res.skipped) || 0;
+      if (res && res.cancelled) { dupClean.phase = 'intro'; renderDupCleaner(); return; }
+      dupClean.plan = dupCleanPlan(dupClean.items);
+      dupClean.phase = 'results';
+      renderDupCleaner();
+      fetchDupThumbnails();
+    }).catch(function (err) {
+      removeDupScanListener();
+      if (!dupClean) return;
+      dupClean.phase = 'error';
+      dupClean.error = (err && err.message) || 'The scan failed.';
+      renderDupCleaner();
+    });
+  };
+  if (dupClean.access === 'granted' || dupClean.access === 'partial') { begin(); return; }
+  if (!plugin.requestPhotoAccess) { begin(); return; }
+  plugin.requestPhotoAccess().then(function (res) {
+    if (!dupClean) return;
+    dupClean.access = res && res.state;
+    if (dupClean.access === 'granted' || dupClean.access === 'partial') begin();
+    else { dupClean.phase = 'denied'; renderDupCleaner(); }
+  }).catch(function () {
+    if (!dupClean) return;
+    dupClean.phase = 'denied'; renderDupCleaner();
+  });
+}
+function cancelDupScan() {
+  var plugin = getMediaCleanerPlugin();
+  if (plugin && plugin.cancelScan) { try { plugin.cancelScan(); } catch (e) { /* ignore */ } }
+}
+/* Thumbnails only for images in duplicate groups, fetched in
+   chunks so the bridge never carries the whole gallery. */
+function fetchDupThumbnails() {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin || !plugin.getThumbnails || !dupClean || !dupClean.plan) return;
+  var ids = [];
+  dupClean.plan.groups.forEach(function (g) {
+    ids.push(g.keeper.id);
+    g.duplicates.forEach(function (img) { ids.push(img.id); });
+  });
+  var next = function (i) {
+    if (!dupClean || dupClean.phase !== 'results' || i >= ids.length) return;
+    plugin.getThumbnails({ ids: ids.slice(i, i + 48) }).then(function (res) {
+      if (!dupClean) return;
+      var thumbs = (res && res.thumbnails) || {};
+      Object.keys(thumbs).forEach(function (id) {
+        if (typeof thumbs[id] === 'string' && thumbs[id].indexOf('data:image/jpeg;base64,') === 0) {
+          dupClean.thumbs[id] = thumbs[id];
+        }
+      });
+      renderDupCleaner();
+      next(i + 48);
+    }).catch(function () { next(i + 48); });
+  };
+  next(0);
+}
+function moveDupCleanDuplicates() {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin || !plugin.moveToDeleteFolder || !dupClean || !dupClean.plan) return;
+  var ids = [];
+  dupClean.plan.groups.forEach(function (g) {
+    g.duplicates.forEach(function (img) { ids.push(img.id); });
+  });
+  if (!ids.length) return;
+  dupClean.phase = 'moving';
+  renderDupCleaner();
+  plugin.moveToDeleteFolder({ ids: ids }).then(function (res) {
+    if (!dupClean) return;
+    dupClean.result = res || { moved: [], failed: [], cancelled: false };
+    dupClean.phase = 'done';
+    renderDupCleaner();
+    var moved = (dupClean.result.moved || []).length;
+    if (moved) toast(moved + ' duplicate' + (moved === 1 ? '' : 's') + ' moved to ' + DUP_DELETE_PATH);
+  }).catch(function (err) {
+    if (!dupClean) return;
+    dupClean.phase = 'error';
+    dupClean.error = (err && err.message) || 'The move failed.';
+    renderDupCleaner();
+  });
+}
+function dupThumbHtml(img, keep) {
+  var thumb = dupClean.thumbs[img.id];
+  var dims = (img.width && img.height) ? img.width + '×' + img.height + ' · ' : '';
+  return '<div class="dup-thumb">' +
+    (thumb ? '<img src="' + thumb + '" alt="">' : '<div class="dup-thumb-empty">' + ic('image') + '</div>') +
+    '<span class="dup-chip ' + (keep ? 'keep' : 'move') + '">' + (keep ? 'Keep' : 'Move') + '</span>' +
+    '<div class="dup-thumb-meta">' + esc(dims + formatFileSize(img.size || 0)) + '</div>' +
+    '<div class="dup-thumb-meta muted">' + esc(img.path || '') + '</div>' +
+    '</div>';
+}
+function renderDupCleaner() {
+  var el = $('dupclean-screen'); if (!el || !dupClean) return;
+  var plugin = getMediaCleanerPlugin();
+  var head = '<header class="learn-head"><button class="icon-btn" onclick="closeDupCleaner()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>Clean duplicate images</b><span class="muted small">Keep the best copy, move the rest to a Delete folder</span></div></header>';
+  var body = '';
+  if (!plugin || !plugin.scanImages) {
+    body = '<div class="learn-entry"><div class="t">Only in the installed Android app</div>' +
+      '<div class="m">Cleaning duplicate images scans the photos on your phone, so it needs the Ksri Android app — it cannot run in a browser.</div></div>' +
+      '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()">Close</button>';
+  } else if (dupClean.phase === 'intro') {
+    body = '<div class="learn-entry"><div class="t">How it works</div>' +
+      '<div class="m">Ksri compares every photo on your phone and groups the ones that are the same or very similar. For each group the best copy (highest resolution, then largest file) stays exactly where it is, and the other copies move to a <b>' + esc(DUP_DELETE_PATH) + '</b> folder.</div>' +
+      '<div class="m">Nothing is permanently deleted — review the Delete folder in your gallery app and delete from there when you are happy. Android will ask your approval before anything moves.</div>' +
+      (dupClean.access === 'partial' ? '<div class="m">You allowed access to selected photos only, so only those will be scanned.</div>' : '') +
+      '</div>' +
+      '<button class="btn-primary" onclick="startDupScan()">' + ic('search') + ' Scan my photos</button>';
+  } else if (dupClean.phase === 'denied') {
+    body = '<div class="learn-entry"><div class="t">Photo access needed</div>' +
+      '<div class="m">Ksri needs permission to see your photos before it can compare them. Nothing is uploaded — the scan happens on this phone.</div>' +
+      '<div class="m">If Android no longer shows the permission dialog, allow it in Android Settings → Apps → Ksri → Permissions → Photos, then come back.</div></div>' +
+      '<button class="btn-primary" onclick="startDupScan()">Allow photo access &amp; scan</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()">Close</button>';
+  } else if (dupClean.phase === 'scanning') {
+    var pct = dupClean.total ? Math.round(dupClean.scanned / dupClean.total * 100) : 0;
+    body = '<div class="learn-entry"><div class="t">Scanning your photos…</div>' +
+      '<div class="m">' + dupClean.scanned + (dupClean.total ? ' of ' + dupClean.total : '') + ' photos compared</div>' +
+      '<div class="learn-progress"><div class="learn-progress-fill" style="width:' + pct + '%"></div></div></div>' +
+      '<button class="btn-outline" style="width:100%" onclick="cancelDupScan()">Cancel scan</button>';
+  } else if (dupClean.phase === 'results') {
+    var plan = dupClean.plan;
+    if (!plan || !plan.groups.length) {
+      body = '<div class="learn-entry"><div class="t">No duplicate images found.</div>' +
+        '<div class="m">Compared ' + dupClean.scanned + ' photos' +
+        (dupClean.skipped ? ' (' + dupClean.skipped + ' could not be read and were skipped)' : '') +
+        (dupClean.access === 'partial' ? ' — only the photos you selected were scanned' : '') + '.</div></div>' +
+        '<button class="btn-primary" onclick="startDupScan()">Scan again</button>' +
+        '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()">Close</button>';
+    } else {
+      body = '<div class="learn-entry"><div class="t">' + plan.groups.length + ' duplicate group' + (plan.groups.length === 1 ? '' : 's') +
+        ' · ' + plan.duplicateCount + ' duplicate image' + (plan.duplicateCount === 1 ? '' : 's') +
+        ' · about ' + formatFileSize(plan.duplicateBytes) + '</div>' +
+        '<div class="m">Compared ' + dupClean.scanned + ' photos' +
+        (dupClean.skipped ? ' (' + dupClean.skipped + ' could not be read and were skipped)' : '') +
+        (dupClean.access === 'partial' ? ' — only the photos you selected were scanned' : '') +
+        '. The best copy of each photo is marked <b>Keep</b> and stays where it is. Copies marked <b>Move</b> go to <b>' + esc(DUP_DELETE_PATH) + '</b> for your review — nothing is permanently deleted, and Android will ask your approval in a system dialog before anything moves.</div></div>' +
+        plan.groups.map(function (g, gi) {
+          return '<div class="dup-group"><div class="dup-group-head">Group ' + (gi + 1) + ' — ' +
+            (g.duplicates.length + 1) + ' copies · ' + formatFileSize(g.bytes) + ' of duplicates</div>' +
+            '<div class="dup-thumbs">' + dupThumbHtml(g.keeper, true) +
+            g.duplicates.map(function (img) { return dupThumbHtml(img, false); }).join('') +
+            '</div></div>';
+        }).join('') +
+        '<div class="dup-footer"><button class="btn-primary" onclick="moveDupCleanDuplicates()">' + ic('trash') +
+        ' Move ' + plan.duplicateCount + ' duplicate' + (plan.duplicateCount === 1 ? '' : 's') + ' to Delete folder</button></div>';
+    }
+  } else if (dupClean.phase === 'moving') {
+    body = '<div class="learn-entry"><div class="t">Moving duplicates…</div>' +
+      '<div class="m">Android may ask your approval in a system dialog — approve it to move the duplicates into ' + esc(DUP_DELETE_PATH) + '. Nothing is permanently deleted.</div></div>';
+  } else if (dupClean.phase === 'done') {
+    var res = dupClean.result || { moved: [], failed: [], cancelled: false };
+    var movedCount = (res.moved || []).length;
+    var failed = res.failed || [];
+    var reasons = [];
+    failed.forEach(function (f) { if (f.reason && reasons.indexOf(f.reason) === -1) reasons.push(f.reason); });
+    body = '<div class="learn-entry"><div class="t">' +
+      (res.cancelled && !movedCount ? 'Nothing was moved.' : movedCount + ' duplicate' + (movedCount === 1 ? '' : 's') + ' moved to ' + esc(DUP_DELETE_PATH) + '.') +
+      '</div>' +
+      (res.cancelled ? '<div class="m">You declined the Android approval dialog, so the remaining duplicates stayed where they were.</div>' : '') +
+      (failed.length ? '<div class="m">' + failed.length + ' could not be moved' +
+        (reasons.length ? ' — ' + esc(reasons.join(' ')) : '') + '</div>' : '') +
+      (movedCount ? '<div class="m">Review them in your gallery app under ' + esc(DUP_DELETE_PATH) + ' and delete from there to free the space. The best copy of each photo is untouched.</div>' : '') +
+      '</div>' +
+      '<button class="btn-primary" onclick="startDupScan()">Scan again</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()">Close</button>';
+  } else { /* error */
+    body = '<div class="learn-entry"><div class="t">Something went wrong</div>' +
+      '<div class="m">' + esc(dupClean.error || 'Please try again.') + '</div></div>' +
+      '<button class="btn-primary" onclick="startDupScan()">Try again</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()">Close</button>';
+  }
+  el.innerHTML = head + '<div class="learn-body">' + body + '</div>';
 }
 
 /* ---------- CALENDAR + TODO LINKED TO CHATS ---------- */

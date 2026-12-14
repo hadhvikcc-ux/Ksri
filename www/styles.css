@@ -349,7 +349,7 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 /* Learning hub: full-screen overlay in the status-viewer pattern,
    but on paper (not black) — flat rows, terracotta accent, same
    type scale as the rest of the app. */
-.learning-screen{position:absolute; inset:0; background:var(--bg); color:var(--text); z-index:60; display:flex; flex-direction:column; overflow-y:auto; padding:calc(12px + env(safe-area-inset-top)) 0 24px}
+.learning-screen,.dupclean-screen{position:absolute; inset:0; background:var(--bg); color:var(--text); z-index:60; display:flex; flex-direction:column; overflow-y:auto; padding:calc(12px + env(safe-area-inset-top)) 0 24px}
 .learn-head{display:flex; gap:10px; align-items:center; padding:4px 12px 12px; position:sticky; top:0; background:var(--bg); z-index:2}
 .learn-head-info{flex:1; min-width:0}
 .learn-head-info b{font-size:var(--fs-17); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
@@ -382,6 +382,24 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .ladder-b2{background:#3d828d; color:#fff}
 .ladder-c1{background:#1d3a5f; color:#fff}
 .ladder-c2{background:#bf5330; color:#fff}
+/* Duplicate-image cleaner: one card per duplicate group, thumbnails
+   in a wrapping row, keeper/duplicates marked with chips.
+   content-visibility keeps a long group list scrolling smoothly,
+   same as the ladder rows. The move button sticks to the bottom
+   of the screen so it is reachable after scrolling the groups. */
+.dup-group{padding:14px 0; border-bottom:1px solid var(--border); content-visibility:auto; contain-intrinsic-size:auto 190px}
+.dup-group-head{font-weight:600; font-size:15px; margin-bottom:10px}
+.dup-thumbs{display:flex; flex-wrap:wrap; gap:10px}
+.dup-thumb{position:relative; width:104px}
+.dup-thumb img{width:104px; height:104px; object-fit:cover; border-radius:12px; display:block; background:var(--border)}
+.dup-thumb-empty{width:104px; height:104px; border-radius:12px; background:var(--border); color:var(--muted); display:flex; align-items:center; justify-content:center}
+.dup-thumb-empty .ic{width:28px; height:28px}
+.dup-chip{position:absolute; top:6px; left:6px; font-size:11px; font-weight:700; letter-spacing:.04em; padding:3px 8px; border-radius:999px; color:#fff}
+.dup-chip.keep{background:#2e7d32}
+.dup-chip.move{background:#bf5330}
+.dup-thumb-meta{font-size:12px; margin-top:4px; overflow-wrap:anywhere}
+.dup-footer{position:sticky; bottom:0; background:var(--bg); padding:10px 0 calc(6px + env(safe-area-inset-bottom))}
+.dup-footer .btn-primary{margin-top:0}
 .today-tap .ic{width:15px; height:15px; margin-right:4px}
 /* File-upload progress bar (same 4px bar language as the status
    viewer) + the inline audio player inside a file card. */

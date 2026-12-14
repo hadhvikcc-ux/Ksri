@@ -4641,3 +4641,77 @@ test('video editor export: pre-validation, MIME types, single export-failed pref
   // A successful export with skipped shots says so plainly.
   assert.ok(appJs.includes('could not be read and'), 'export success should report skipped shots');
 });
+
+test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never deletes', () => {
+  // The plugin package exists and is a Capacitor Android plugin
+  // that CI picks up the same way as the other local plugins
+  // (npm ci + cap sync discover it from package.json).
+  const pluginRoot = path.join(root, 'plugins', 'ksri-media-cleaner');
+  const pluginPkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
+  assert.equal(pluginPkg.capacitor.android.src, 'android');
+  assert.equal(pkg.dependencies['ksri-media-cleaner'], 'file:plugins/ksri-media-cleaner');
+  const cleanerKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'mediacleaner', 'KsriMediaCleanerPlugin.kt'), 'utf8');
+  // The CLI discovers plugin classes with this exact regex — the
+  // package line and annotation/class shape must stay.
+  assert.match(cleanerKt, /^package com\.hadhvik\.ksri\.mediacleaner/m);
+  assert.match(cleanerKt, /@CapacitorPlugin\([\s\S]+?name = "KsriMediaCleaner"[\s\S]+?class KsriMediaCleanerPlugin/);
+  // Photo access: modern media permission, partial-access
+  // permission, legacy storage permission as separate aliases.
+  assert.match(cleanerKt, /READ_MEDIA_IMAGES[\s\S]+?alias = "photos"/);
+  assert.match(cleanerKt, /READ_MEDIA_VISUAL_USER_SELECTED[\s\S]+?alias = "photosPartial"/);
+  assert.match(cleanerKt, /READ_EXTERNAL_STORAGE[\s\S]+?alias = "storage"/);
+  assert.match(cleanerKt, /fun checkPhotoAccess/);
+  assert.match(cleanerKt, /fun requestPhotoAccess/);
+  // Scan: MediaStore images only, delete folder excluded in the
+  // query, dHash perceptual hash, batched progress events.
+  assert.match(cleanerKt, /fun scanImages/);
+  assert.match(cleanerKt, /MediaStore\.Images\.Media\.EXTERNAL_CONTENT_URI/);
+  assert.doesNotMatch(cleanerKt, /MediaStore\.Video/);
+  assert.match(cleanerKt, /Pictures\/KsriDelete/);
+  assert.match(cleanerKt, /NOT LIKE/);
+  assert.match(cleanerKt, /perceptualHash/);
+  assert.match(cleanerKt, /notifyListeners\("scanBatch"/);
+  assert.match(cleanerKt, /fun cancelScan/);
+  assert.match(cleanerKt, /fun getThumbnails/);
+  // Move: RELATIVE_PATH update into the delete folder, batch
+  // write-approval dialog on Android 11+, per-item consent on
+  // Android 10, result routed by declared request code.
+  assert.match(cleanerKt, /fun moveToDeleteFolder/);
+  assert.match(cleanerKt, /RELATIVE_PATH, DELETE_RELATIVE_PATH/);
+  assert.match(cleanerKt, /MediaStore\.createWriteRequest/);
+  assert.match(cleanerKt, /RecoverableSecurityException/);
+  assert.match(cleanerKt, /requestCodes = \[WRITE_REQUEST_CODE\]/);
+  assert.match(cleanerKt, /override fun handleOnActivityResult/);
+  // NEVER permanently deletes: no delete/trash API anywhere in
+  // the plugin, whatever future edits do.
+  assert.doesNotMatch(cleanerKt, /createDeleteRequest|createTrashRequest|contentResolver\.delete/);
+  // Manifest: the three photo permissions, legacy one capped so
+  // modern Android never sees it.
+  const cleanerManifest = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(cleanerManifest, /android\.permission\.READ_MEDIA_IMAGES/);
+  assert.match(cleanerManifest, /android\.permission\.READ_MEDIA_VISUAL_USER_SELECTED/);
+  assert.match(cleanerManifest, /READ_EXTERNAL_STORAGE"[\s\S]+?android:maxSdkVersion="32"/);
+  // Gradle: own namespace, Capacitor dep, and NO androidx deps —
+  // the Kotlin imports framework types only (like ksri-pip).
+  const cleanerGradle = fs.readFileSync(path.join(pluginRoot, 'android', 'build.gradle'), 'utf8');
+  assert.match(cleanerGradle, /namespace = "com\.hadhvik\.ksri\.mediacleaner"/);
+  assert.match(cleanerGradle, /implementation project\(':capacitor-android'\)/);
+  assert.doesNotMatch(cleanerGradle, /implementation "androidx\./);
+  // JS seam: Settings entry with a rendered handler, grouping /
+  // best-pick logic, results UI wording, overlay + styles.
+  assert.match(appJs, /Clean duplicate images/);
+  assert.match(appJs, /'openDupCleaner\(\)'/);
+  assert.match(appJs, /function openDupCleaner\(\)/);
+  assert.match(appJs, /getCapacitorPlugin\('KsriMediaCleaner'\)/);
+  assert.match(appJs, /DUP_HASH_MAX_DISTANCE = 6/);
+  assert.match(appJs, /function groupDuplicateImages\(/);
+  assert.match(appJs, /function pickBestImage\(/);
+  assert.match(appJs, /function moveDupCleanDuplicates\(\)/);
+  assert.match(appJs, /No duplicate images found\./);
+  assert.match(appJs, /Nothing is permanently deleted/);
+  assert.match(indexHtml, /id="dupclean-screen"/);
+  assert.match(css, /\.dupclean-screen/);
+  assert.match(css, /\.dup-chip\.keep/);
+  assert.match(css, /\.dup-chip\.move/);
+  assert.match(css, /\.dup-footer/);
+});

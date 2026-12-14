@@ -3792,6 +3792,133 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   delete ctx.fetch;
   ctx.closeLearningHub();
 
+  // ---- Clean duplicate images (KsriMediaCleaner fake) ----
+  // Pure logic first: hash distance, threshold, best-pick rules,
+  // delete-folder exclusion, grouping and the move plan.
+  check('dupclean: identical hashes have distance 0', ctx.dupHashDistance('0123456789abcdef', '0123456789abcdef') === 0);
+  check('dupclean: threshold boundary — 6 bits is similar, 7 is not',
+    ctx.dupHashDistance('0000000000000000', '000000000000003f') === 6 &&
+    ctx.dupHashDistance('0000000000000000', '000000000000007f') === 7 &&
+    ctx.DUP_HASH_MAX_DISTANCE === 6);
+  const dupImg = (id, hash, w, h, size, path, taken) => ({ id, hash, width: w, height: h, size, path, dateTaken: taken, dateAdded: taken });
+  check('dupclean: best pick prefers highest resolution',
+    ctx.pickBestImage([dupImg(1, 'a', 1000, 750, 9000000, 'DCIM/', 100), dupImg(2, 'a', 4000, 3000, 100, 'DCIM/', 200)]).id === 2);
+  check('dupclean: best pick then prefers largest file over oldest',
+    ctx.pickBestImage([dupImg(1, 'a', 4000, 3000, 4000000, 'DCIM/', 100), dupImg(2, 'a', 4000, 3000, 5000000, 'DCIM/', 200)]).id === 2);
+  check('dupclean: best pick then prefers the oldest (the original)',
+    ctx.pickBestImage([dupImg(1, 'a', 4000, 3000, 5000000, 'DCIM/', 200), dupImg(2, 'a', 4000, 3000, 5000000, 'DCIM/', 100)]).id === 2);
+  check('dupclean: delete-folder paths are recognised, lookalikes are not',
+    ctx.isDupDeleteFolderPath('Pictures/KsriDelete/') === true &&
+    ctx.isDupDeleteFolderPath('Pictures/KsriDelete') === true &&
+    ctx.isDupDeleteFolderPath('/storage/emulated/0/Pictures/KsriDelete/') === true &&
+    ctx.isDupDeleteFolderPath('Pictures/WhatsApp/') === false &&
+    ctx.isDupDeleteFolderPath('Pictures/KsriDeleteOld/') === false);
+  // A keeper + 3 duplicates (identical, 1-bit and 6-bit hashes),
+  // one distant photo, one already in the delete folder, one
+  // undecodable (no hash), one 7-bits-away photo that must not join.
+  const dupItems = [
+    dupImg(1, '0000000000000000', 4000, 3000, 5000000, 'DCIM/Camera/', 1000),
+    dupImg(2, '0000000000000001', 2000, 1500, 1000000, 'Pictures/WhatsApp/', 2000),
+    dupImg(3, '0000000000000000', 4000, 3000, 4000000, 'DCIM/Camera/', 500),
+    dupImg(7, '000000000000003f', 1000, 750, 500000, 'Download/', 3000),
+    dupImg(4, 'ffffffffffffffff', 4000, 3000, 6000000, 'DCIM/Camera/', 1000),
+    dupImg(5, '0000000000000000', 4000, 3000, 5000000, 'Pictures/KsriDelete/', 1000),
+    dupImg(6, null, 4000, 3000, 5000000, 'DCIM/Camera/', 1000),
+    dupImg(8, '0000000000007f00', 4000, 3000, 5000000, 'DCIM/Camera/', 1000)
+  ];
+  const dupPlan = ctx.dupCleanPlan(dupItems);
+  check('dupclean: grouping finds one group, distant/delete-folder/undecodable excluded',
+    dupPlan.groups.length === 1 && dupPlan.duplicateCount === 3);
+  check('dupclean: keeper is the best copy and never in the duplicates',
+    dupPlan.groups[0].keeper.id === 1 &&
+    dupPlan.groups[0].duplicates.map((d) => d.id).sort().join(',') === '2,3,7');
+  check('dupclean: duplicate bytes are summed for the summary', dupPlan.duplicateBytes === 5500000);
+
+  // Full flow against a fake native plugin.
+  const dupCalls = [];
+  let dupAccess = 'granted';
+  let dupScanItems = dupItems;
+  const fakeCleaner = {
+    checkPhotoAccess: () => Promise.resolve({ state: dupAccess, sdk: 35 }),
+    requestPhotoAccess: () => { dupCalls.push(['requestPhotoAccess']); return Promise.resolve({ state: dupAccess, sdk: 35 }); },
+    addListener: (name, fn) => { dupCalls.push(['addListener', name]); fakeCleaner._batch = fn; return Promise.resolve({ remove: () => {} }); },
+    scanImages: () => {
+      if (fakeCleaner._batch) fakeCleaner._batch({ items: dupScanItems, scanned: dupScanItems.length, total: dupScanItems.length });
+      return Promise.resolve({ total: dupScanItems.length, scanned: dupScanItems.length, skipped: 1, cancelled: false });
+    },
+    cancelScan: () => Promise.resolve(),
+    getThumbnails: (opts) => {
+      dupCalls.push(['getThumbnails', opts.ids.slice()]);
+      const t = {}; opts.ids.forEach((id) => { t[id] = 'data:image/jpeg;base64,AAAA'; });
+      return Promise.resolve({ thumbnails: t });
+    },
+    moveToDeleteFolder: (opts) => {
+      dupCalls.push(['moveToDeleteFolder', opts.ids.slice()]);
+      return Promise.resolve({ moved: opts.ids.slice(), failed: [], cancelled: false });
+    }
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriMediaCleaner: fakeCleaner }, registerPlugin: (n) => (n === 'KsriMediaCleaner' ? fakeCleaner : null) };
+  ctx.renderSettings();
+  const dupSettingsHtml = els['settings-list'].innerHTML || '';
+  check('dupclean: Settings row renders with its handler',
+    dupSettingsHtml.indexOf('Clean duplicate images') !== -1 &&
+    dupSettingsHtml.indexOf('onclick="openDupCleaner()"') !== -1);
+  ctx.openDupCleaner();
+  await sleep(10);
+  let dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: intro explains keep-best, Delete folder, no permanent delete',
+    dupHtml.indexOf('Scan my photos') !== -1 &&
+    dupHtml.indexOf('Pictures/KsriDelete') !== -1 &&
+    dupHtml.indexOf('Nothing is permanently deleted') !== -1);
+  ctx.startDupScan();
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: granted access scans without re-asking',
+    !dupCalls.some((c) => c[0] === 'requestPhotoAccess'));
+  check('dupclean: results summarise groups, duplicates and space',
+    dupHtml.indexOf('1 duplicate group') !== -1 &&
+    dupHtml.indexOf('3 duplicate images') !== -1 &&
+    dupHtml.indexOf('Move 3 duplicates to Delete folder') !== -1);
+  check('dupclean: keeper marked Keep once, duplicates marked Move',
+    (dupHtml.match(/dup-chip keep/g) || []).length === 1 &&
+    (dupHtml.match(/dup-chip move/g) || []).length === 3);
+  check('dupclean: thumbnails fetched for grouped images and rendered',
+    dupCalls.some((c) => c[0] === 'getThumbnails') &&
+    dupHtml.indexOf('data:image/jpeg;base64,AAAA') !== -1);
+  ctx.moveDupCleanDuplicates();
+  await sleep(20);
+  const dupMoveCall = dupCalls.find((c) => c[0] === 'moveToDeleteFolder');
+  check('dupclean: move calls the plugin with exactly the duplicate ids, never the keeper',
+    !!dupMoveCall && dupMoveCall[1].slice().sort((a, b) => a - b).join(',') === '2,3,7');
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: done screen reports the move and where to review',
+    dupHtml.indexOf('3 duplicates moved to Pictures/KsriDelete') !== -1 &&
+    dupHtml.indexOf('Review them in your gallery app') !== -1);
+  ctx.closeDupCleaner();
+  // Denied permission: plain explanation, no scan.
+  dupAccess = 'denied';
+  ctx.openDupCleaner();
+  await sleep(10);
+  ctx.startDupScan();
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: denied permission explains itself plainly',
+    dupHtml.indexOf('Photo access needed') !== -1 &&
+    dupHtml.indexOf('Apps → Ksri → Permissions → Photos') !== -1);
+  ctx.closeDupCleaner();
+  // Nothing duplicated: honest empty state.
+  dupAccess = 'granted';
+  dupScanItems = [dupItems[0], dupItems[4]]; // keeper + the distant photo
+  ctx.openDupCleaner();
+  await sleep(10);
+  ctx.startDupScan();
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: empty state when no duplicates exist',
+    dupHtml.indexOf('No duplicate images found.') !== -1);
+  ctx.closeDupCleaner();
+  delete ctx.Capacitor;
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
