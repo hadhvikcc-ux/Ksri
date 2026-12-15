@@ -16,6 +16,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentChange
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 
@@ -35,6 +36,19 @@ import com.google.firebase.firestore.ListenerRegistration
  *       incoming-call notification that opens the app, and the
  *       page's listener takes the call over from there. The
  *       service never does WebRTC itself.
+ *       FRESHNESS GATE: only a doc created in the last 90s can
+ *       notify. A caller whose app died mid-ring leaves the doc
+ *       'ringing' forever, and without the gate every service
+ *       restart re-rang for that dead call — the phantom
+ *       "Incoming video call" notifications reported 2026-12-16.
+ *       The caller stops ringing at 45s, so 90s is generous.
+ *       Notified call ids are also remembered in SharedPreferences
+ *       for 10 minutes, so a restart inside the freshness window
+ *       does not ring twice for the same call. The tray
+ *       notification is withdrawn the moment the call leaves
+ *       'ringing' (answered / declined / ended) and self-expires
+ *       after 60s regardless — it is never left sitting in the
+ *       tray looking like a live call.
  *    b. `chats` (participants array-contains myUid) — a new
  *       lastMessageId from someone else raises a message
  *       notification (sender name + snippet), same dedupe rule
@@ -55,6 +69,15 @@ import com.google.firebase.firestore.ListenerRegistration
  *       this, a group call with the app closed never rang at
  *       all: the page's invite listener only runs while the
  *       WebView is alive, and this service only watched `calls`.
+ *       Same phantom guard as (a), plus the page's own filters
+ *       the native side used to skip: never notify the host
+ *       about their own call, and never notify a member whose
+ *       state is no longer 'ringing' (already declined / left /
+ *       joined) — a dead host leaves the doc 'ringing' forever,
+ *       so those used to re-ring on every restart too. Group
+ *       freshness window is 10 minutes: joining a live group
+ *       call a few minutes late is a feature, ringing for
+ *       yesterday's dead one is not.
  *    e. `groupCalls` outcomes (participants array-contains
  *       myUid, status == 'ended') — a group call that was seen
  *       ringing while backgrounded and then ends while my member
@@ -91,11 +114,15 @@ import com.google.firebase.firestore.ListenerRegistration
  *   if "Keep Ksri running" was left on — and only after the app
  *   has been opened once since install, so the plugin could record
  *   the setting.
- * - Every native listener treats its first snapshot as the
- *   baseline: a message or call that arrived while the service was
- *   down (force-stopped, battery-killed, not yet restarted) is
- *   never retro-notified, and a missed call is only reported if
- *   the service saw it ringing while backgrounded.
+ * - The message and outcome listeners treat their first snapshot
+ *   as the baseline: a message or call outcome from while the
+ *   service was down (force-stopped, battery-killed, not yet
+ *   restarted) is never retro-notified, and a missed call is only
+ *   reported if the service saw it ringing while backgrounded.
+ *   The RINGING listeners deliberately use the freshness gate
+ *   instead of a baseline: a service that restarts while a real
+ *   call is ringing must still ring for it, and a stale 'ringing'
+ *   doc must never ring again. Freshness does both.
  */
 class KeepAliveService : Service() {
 
@@ -114,6 +141,22 @@ class KeepAliveService : Service() {
         private const val PREF_NOTIF_MESSAGES = "notif_messages"
         private const val PREF_NOTIF_CALLS = "notif_calls"
         private const val PREF_CALL_CHANNEL_DND_BYPASS = "call_channel_dnd_bypass"
+        private const val PREF_NOTIFIED_CALLS = "notified_call_ids"
+        /** A 1:1 caller rings for 45s then writes 'ended'; a doc
+            older than this still saying 'ringing' is a dead call
+            (caller app killed mid-ring) and must never notify. */
+        private const val RING_FRESH_MS = 90_000L
+        /** Group calls stay joinable for minutes, so their window
+            is wider — but a dead host's doc also says 'ringing'
+            forever, so it is not unbounded. */
+        private const val GROUP_RING_FRESH_MS = 600_000L
+        /** How long a notified call id is remembered across service
+            restarts, so the same call never rings twice. */
+        private const val NOTIFIED_REMEMBER_MS = 600_000L
+        /** The incoming-call tray row self-expires after this long
+            even if every withdrawal path misses (e.g. the process
+            died while it was showing). */
+        private const val CALL_NOTIF_TIMEOUT_MS = 60_000L
 
         /** True while the service is up. */
         @Volatile
@@ -224,6 +267,12 @@ class KeepAliveService : Service() {
     private var groupCallsListener: ListenerRegistration? = null
     private var groupCallOutcomeListener: ListenerRegistration? = null
     private val notifiedGroupCallIds = mutableSetOf<String>()
+    /** Which call/group-call id the CALL_NOTIF_ID tray row currently
+        shows, so it can be withdrawn the moment that call stops
+        ringing instead of sitting in the tray like a live call. */
+    @Volatile
+    private var shownCallNotifForId: String? = null
+    private val notifiedPrefsLock = Any()
     /** Group call ids that rang while the app was backgrounded —
         only these can later become a missed-group-call
         notification. */
@@ -323,6 +372,83 @@ class KeepAliveService : Service() {
     }
 
     /**
+     * True while a 'ringing' doc is young enough to be a live call.
+     * createdAt is a server timestamp written by createCall /
+     * createGroupCall, so a doc the callee can see always carries
+     * it; a missing one cannot be proven stale, so it counts as
+     * fresh (waking for a real call matters more than the
+     * hypothetical). A negative age (phone clock behind the
+     * server) also counts as fresh.
+     */
+    private fun isFreshRingingDoc(doc: DocumentSnapshot, maxAgeMs: Long): Boolean {
+        val createdMs = try {
+            doc.getTimestamp("createdAt")?.toDate()?.time
+        } catch (e: Exception) {
+            null
+        } ?: return true
+        return System.currentTimeMillis() - createdMs <= maxAgeMs
+    }
+
+    /** Call/group ids already rung for, remembered across service
+        restarts (in-memory dedupe alone re-rang after every
+        restart inside the freshness window). Entries older than
+        NOTIFIED_REMEMBER_MS are pruned on every access. */
+    private fun wasNotifiedPersisted(callId: String): Boolean {
+        synchronized(notifiedPrefsLock) {
+            val now = System.currentTimeMillis()
+            val entries = readNotifiedEntries(now)
+            return entries.any { it.first == callId }
+        }
+    }
+
+    private fun recordNotifiedPersisted(callId: String) {
+        synchronized(notifiedPrefsLock) {
+            val now = System.currentTimeMillis()
+            val entries = readNotifiedEntries(now).filter { it.first != callId } + (callId to now)
+            try {
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putStringSet(PREF_NOTIFIED_CALLS, entries.map { it.first + ":" + it.second }.toSet())
+                    .apply()
+            } catch (e: Exception) {
+                // A lost record only risks one repeat ring.
+            }
+        }
+    }
+
+    /** Caller holds notifiedPrefsLock. */
+    private fun readNotifiedEntries(now: Long): List<Pair<String, Long>> {
+        return try {
+            val raw = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getStringSet(PREF_NOTIFIED_CALLS, emptySet()) ?: emptySet()
+            raw.mapNotNull { entry ->
+                val sep = entry.lastIndexOf(':')
+                if (sep <= 0) null
+                else {
+                    val at = entry.substring(sep + 1).toLongOrNull()
+                    if (at == null || now - at > NOTIFIED_REMEMBER_MS) null
+                    else entry.substring(0, sep) to at
+                }
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Withdraw the incoming-call tray row if it is showing this
+        call — it must never outlive the ringing it announced. */
+    private fun cancelCallNotificationIfShowing(callId: String) {
+        if (shownCallNotifForId != callId) return
+        shownCallNotifForId = null
+        try {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(CALL_NOTIF_ID)
+        } catch (e: Exception) {
+            // Already gone — the 60s timeout is the backstop.
+        }
+    }
+
+    /**
      * The same query the page uses (www/firebase.js
      * listenForIncomingCalls): calls addressed to me that are still
      * ringing. The Firestore rules already allow this read for
@@ -348,9 +474,24 @@ class KeepAliveService : Service() {
                     // ended) drop out of the set, so a later re-ring
                     // of the same call id can notify again.
                     val liveIds = docs.map { it.id }.toSet()
+                    val shownWasLive = shownCallNotifForId != null && notifiedCallIds.contains(shownCallNotifForId)
                     notifiedCallIds.retainAll(liveIds)
+                    // The call the tray row announces stopped ringing:
+                    // withdraw the row now, don't leave a phantom
+                    // "Incoming call" sitting in the tray.
+                    val shownId = shownCallNotifForId
+                    if (shownWasLive && shownId != null && !liveIds.contains(shownId)) {
+                        cancelCallNotificationIfShowing(shownId)
+                    }
                     for (doc in docs) {
                         if (notifiedCallIds.add(doc.id)) {
+                            // Freshness gate: a doc still 'ringing'
+                            // long after the caller gave up (their
+                            // app died mid-ring, so 'ended' was never
+                            // written) is a dead call. Notifying for
+                            // it on every service restart was the
+                            // phantom video-call notification.
+                            if (!isFreshRingingDoc(doc, RING_FRESH_MS)) continue
                             onRingingCall(doc.id, doc.getString("from"), doc.getString("type"))
                         }
                     }
@@ -398,9 +539,27 @@ class KeepAliveService : Service() {
                     // the set, so a later re-ring of the same call
                     // id can notify again.
                     val liveIds = docs.map { it.id }.toSet()
+                    val shownWasLive = shownCallNotifForId != null && notifiedGroupCallIds.contains(shownCallNotifForId)
                     notifiedGroupCallIds.retainAll(liveIds)
+                    // The group call the tray row announces stopped
+                    // ringing: withdraw the row (same rule as 1:1).
+                    val shownId = shownCallNotifForId
+                    if (shownWasLive && shownId != null && !liveIds.contains(shownId)) {
+                        cancelCallNotificationIfShowing(shownId)
+                    }
                     for (doc in docs) {
                         if (notifiedGroupCallIds.add(doc.id)) {
+                            // The page's own filters, which the native
+                            // side used to skip: never ring the host
+                            // for their own call, and never ring a
+                            // member who already declined / left /
+                            // joined. A dead host leaves the doc
+                            // 'ringing' forever, so without these the
+                            // same dead call re-rang on every restart.
+                            if (doc.getString("hostUid") == uid) continue
+                            val members = doc.get("members") as? Map<*, *>
+                            if (members?.get(uid) != "ringing") continue
+                            if (!isFreshRingingDoc(doc, GROUP_RING_FRESH_MS)) continue
                             onRingingGroupCall(doc.id, doc.getString("groupName"), doc.getString("type"))
                         }
                     }
@@ -439,6 +598,10 @@ class KeepAliveService : Service() {
         // later become a missed call the service reports: while
         // the app is in the foreground the page owns the call.
         if (!isAppInForeground()) ringingGroupWhileBackgrounded.add(groupCallId)
+        // Already rung for this call in a previous service life
+        // (restart inside the freshness window): the missed-call
+        // bookkeeping above still counts, but do not ring twice.
+        if (wasNotifiedPersisted(groupCallId)) return
         showCallNotification(groupCallId, type, if (!groupName.isNullOrBlank()) groupName else "Group call")
     }
 
@@ -503,6 +666,9 @@ class KeepAliveService : Service() {
                         if (change.type != DocumentChange.Type.ADDED && change.type != DocumentChange.Type.MODIFIED) continue
                         val doc = change.document
                         if (doc.getString("status") != "ended") continue
+                        // The group call ended: withdraw its
+                        // incoming-call tray row if still showing.
+                        cancelCallNotificationIfShowing(doc.id)
                         val members = doc.get("members") as? Map<*, *>
                         val myState = members?.get(uid) as? String
                         if (myState != "ringing") continue
@@ -555,6 +721,10 @@ class KeepAliveService : Service() {
         // app is in the foreground the page owns the call and logs
         // its own Missed entry in the Calls list.
         if (!isAppInForeground()) ringingWhileBackgrounded.add(callId)
+        // Already rung for this call in a previous service life
+        // (restart inside the freshness window): the missed-call
+        // bookkeeping above still counts, but do not ring twice.
+        if (wasNotifiedPersisted(callId)) return
         if (fromUid.isNullOrEmpty()) {
             showCallNotification(callId, type, "Incoming Ksri call")
             return
@@ -586,6 +756,11 @@ class KeepAliveService : Service() {
         // into SharedPreferences (see setNotifCallsEnabled) — the
         // native side must honour a user who turned calls off.
         if (!isNotifCallsEnabled(this)) return
+        // The caller-name lookup is async: the call may have ended
+        // (or been answered) while it ran. Only post while the doc
+        // is still in a ringing listener's live set — posting after
+        // the call ended is exactly the phantom tray row.
+        if (!notifiedCallIds.contains(callId) && !notifiedGroupCallIds.contains(callId)) return
         try {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -638,8 +813,17 @@ class KeepAliveService : Service() {
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setFullScreenIntent(pi, true)
                 .setAutoCancel(true)
+                // Self-expire: even if every withdrawal path misses
+                // (process died while showing), the row cannot sit
+                // in the tray looking like a live call.
+                .setTimeoutAfter(CALL_NOTIF_TIMEOUT_MS)
                 .build()
             nm.notify(CALL_NOTIF_ID, notification)
+            shownCallNotifForId = callId
+            // Remember across restarts only once actually posted:
+            // recording earlier would suppress a legit ring after
+            // a restart for a call that was never shown.
+            recordNotifiedPersisted(callId)
         } catch (e: Exception) {
             Log.w(TAG, "Could not show the incoming-call notification for $callId: " + (e.message ?: "unknown error"))
         }
@@ -823,6 +1007,10 @@ class KeepAliveService : Service() {
                         if (change.type != DocumentChange.Type.ADDED && change.type != DocumentChange.Type.MODIFIED) continue
                         val doc = change.document
                         val callId = doc.id
+                        // Any outcome withdraws the incoming-call
+                        // tray row for this call (answered, declined
+                        // or ended — it is no longer ringing).
+                        cancelCallNotificationIfShowing(callId)
                         when (doc.getString("status")) {
                             "connected" -> ringingWhileBackgrounded.remove(callId)
                             "declined" -> ringingWhileBackgrounded.remove(callId)
@@ -929,6 +1117,11 @@ class KeepAliveService : Service() {
 
     override fun onDestroy() {
         stopNativeListeners()
+        // Never leave an incoming-call row behind when the service
+        // stops (toggle off / logout): nobody is watching the call
+        // any more, so the row would be a phantom.
+        val shownId = shownCallNotifForId
+        if (shownId != null) cancelCallNotificationIfShowing(shownId)
         try {
             val listener = authListener
             if (listener != null) FirebaseAuth.getInstance().removeAuthStateListener(listener)

@@ -968,6 +968,28 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.declineRealCall('call_13');
   ctx.toggleRingtone();
   check('ringtone toggle turns back on', ctx.state.settings.ringtone === true);
+  // Phantom-call guard (2026-12-16): a doc stuck 'ringing' long
+  // after the caller gave up (their app died mid-ring) must not
+  // prompt, ring or notify on app open — and a prompt that timed
+  // out unanswered must not be re-shown by a later snapshot while
+  // the doc still says 'ringing' in Firestore.
+  ctx._incomingCb([{ _id: 'call_stale', from: 'u2', to: 'u1', type: 'video', status: 'ringing', createdAt: { toMillis: () => Date.now() - 10 * 60 * 1000 } }]);
+  await sleep(10);
+  check('stale ringing doc does not prompt', els['call-screen']._cls.has('hidden'));
+  check('stale ringing doc does not ring', ctx.ringtoneKind === null);
+  ctx.KSRI_INCOMING_RING_TIMEOUT_MS = 60;
+  const freshDoc = { _id: 'call_fresh', from: 'u2', to: 'u1', type: 'video', status: 'ringing', createdAt: { toMillis: () => Date.now() } };
+  ctx._incomingCb([freshDoc]);
+  await sleep(10);
+  check('fresh ringing doc still prompts', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming video call') !== -1);
+  await sleep(150);
+  check('fresh doc prompt times out unanswered', els['call-screen']._cls.has('hidden'));
+  ctx._incomingCb([freshDoc]);
+  await sleep(10);
+  check('timed-out doc is not re-shown by a later snapshot', els['call-screen']._cls.has('hidden') && ctx.ringtoneKind === null);
+  delete ctx.KSRI_INCOMING_RING_TIMEOUT_MS;
+  ctx._incomingCb([]);
+  await sleep(10);
 
   // ---- Simulated calls (no real chat by that name) ----
   // Ported from the old demo harness: with no seeded chats, calling a
@@ -1303,6 +1325,8 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   const canvasDraws = [];
   const canvasTrack = {
     kind: 'video', stopped: false,
+    requestFrameCalls: 0,
+    requestFrame() { this.requestFrameCalls++; },
     stop() { this.stopped = true; }
   };
   const fakeCanvasStream = {
@@ -1311,10 +1335,11 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     requestFrameCalls: 0,
     requestFrame() { this.requestFrameCalls++; }
   };
+  let captureStreamFps = null;
   const fakeCanvas = {
     width: 0, height: 0,
     getContext: () => ({ drawImage: (img, x, y, w, h) => { canvasDraws.push([img, w, h]); } }),
-    captureStream: () => fakeCanvasStream
+    captureStream: (fps) => { captureStreamFps = fps; return fakeCanvasStream; }
   };
   const origCreateElement = ctx.document.createElement;
   ctx.document.createElement = (tag) => (tag === 'canvas' ? fakeCanvas : origCreateElement(tag));
@@ -1365,12 +1390,15 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('native share replaced the camera track with the canvas track', videoSender.replaced[replacedBefore] === canvasTrack);
   check('native call marked as sharing', ctx.realCall && ctx.realCall.sharingScreen === true);
   check('local preview shows the canvas stream', els['local-video'].srcObject === fakeCanvasStream);
-  // A frame from the plugin paints onto the canvas and becomes a
-  // video frame (requestFrame, one per JPEG).
+  // A frame from the plugin paints onto the canvas. The canvas is
+  // captured at a timed 12fps (captureStream(0) froze the share:
+  // it needs requestFrame, which lives on the track, not the
+  // stream — 2026-12-16), and the paint nudges track.requestFrame.
+  check('canvas captured at timed 12fps, not requestFrame-only 0', captureStreamFps === 12);
   nativePlugin.listeners.screenFrame[0]({ data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' });
   await sleep(10);
   check('plugin frame painted onto the canvas', canvasDraws.length === 1 && canvasDraws[0][1] === 640 && canvasDraws[0][2] === 360);
-  check('painted frame requested as a video frame', fakeCanvasStream.requestFrameCalls === 1);
+  check('painted frame nudged track.requestFrame (spec location)', canvasTrack.requestFrameCalls === 1);
   // Stop: camera comes back AND the native capture is released.
   ctx.toggleRealCallScreenShare();
   await sleep(10);
@@ -1937,6 +1965,19 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   await sleep(10);
   check('late-joined call ends cleanly on host end', ctx.realGroupCall === null);
   delete ctx.KSRI_INCOMING_RING_TIMEOUT_MS;
+  // Phantom group-call guard (2026-12-16): a dead host leaves the
+  // doc 'ringing' with me still 'ringing' forever — an old doc
+  // must not prompt or ring; a fresh one still does.
+  ctx._incomingGroupCb([Object.assign(incGroupDoc('gcall_stale', { u1: 'joined', u2: 'ringing', u3: 'ringing' }), { createdAt: { toMillis: () => Date.now() - 2 * 60 * 60 * 1000 } })]);
+  await sleep(10);
+  check('stale group ringing doc does not prompt', els['call-screen']._cls.has('hidden'));
+  check('stale group ringing doc does not ring', ctx.ringtoneKind === null);
+  ctx._incomingGroupCb([Object.assign(incGroupDoc('gcall_fresh', { u1: 'joined', u2: 'ringing', u3: 'ringing' }), { createdAt: { toMillis: () => Date.now() } })]);
+  await sleep(10);
+  check('fresh group ringing doc still prompts', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('Incoming group voice call') !== -1);
+  ctx.declineGroupCall();
+  await sleep(10);
+  check('fresh group prompt declines cleanly', els['call-screen']._cls.has('hidden'));
 
   // A local group (no real members) keeps the simulated call.
   const demoGroup = { id: 'gd', name: 'Local Group', isGroup: true, real: false, color: '#AB47BC', messages: [] };

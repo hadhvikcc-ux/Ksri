@@ -4663,7 +4663,7 @@ function getShareSupport() {
    (plugins/ksri-screen-share): MediaProjection consent dialog +
    mediaProjection foreground service + VirtualDisplay -> ImageReader
    JPEG frames. The JS side paints the frames onto an offscreen
-   canvas and returns canvas.captureStream(0)'s track, which goes
+   canvas and returns canvas.captureStream(12)'s track, which goes
    through the SAME replaceTrack path as the web flow. */
 function getNativeScreenSharePlugin() {
   /* getCapacitorPlugin registers the native plugin with the bridge
@@ -4704,7 +4704,17 @@ function startNativeScreenCapture() {
       try { plugin.stopCapture(); } catch (e) { /* ignore */ }
       return Promise.reject(new Error('This WebView cannot make a video track from the shared screen.'));
     }
-    var stream = canvas.captureStream(0);
+    /* Timed capture (12fps, matching the native frame rate), NOT
+       captureStream(0): with 0 the track only produces a frame when
+       requestFrame() is called, and requestFrame lives on the TRACK
+       (CanvasCaptureMediaStreamTrack) in the spec — the old code
+       called stream.requestFrame(), which current WebViews do not
+       provide, so no frame was ever requested and the shared screen
+       froze on its first frame (reported on the phone 2026-12-16).
+       Sampling the canvas at 12fps needs no requestFrame at all;
+       the requestFrame calls below are just a nudge where the
+       WebView supports them. */
+    var stream = canvas.captureStream(12);
     var track = stream.getVideoTracks && stream.getVideoTracks()[0];
     if (!track) {
       try { plugin.stopCapture(); } catch (e) { /* ignore */ }
@@ -4713,16 +4723,22 @@ function startNativeScreenCapture() {
     var alive = true;
     var frameHandle = null;
     var stoppedHandle = null;
+    var frameSeq = 0;
+    var paintedSeq = 0;
     try {
       frameHandle = plugin.addListener('screenFrame', function (ev) {
         if (!alive || !ev || !ev.data) return;
+        var seq = ++frameSeq;
         var img = new Image();
         img.onload = function () {
           if (!alive) return;
+          /* JPEG decodes can finish out of order; never paint an
+             older frame over a newer one (visible judder backwards). */
+          if (seq <= paintedSeq) return;
+          paintedSeq = seq;
           try { ctx2d.drawImage(img, 0, 0, w, h); } catch (e) { /* ignore */ }
-          /* captureStream(0) only produces a frame on requestFrame,
-             so each painted JPEG becomes exactly one video frame. */
-          if (stream.requestFrame) { try { stream.requestFrame(); } catch (e) { /* ignore */ } }
+          if (track.requestFrame) { try { track.requestFrame(); } catch (e) { /* ignore */ } }
+          else if (stream.requestFrame) { try { stream.requestFrame(); } catch (e) { /* ignore */ } }
         };
         img.src = 'data:image/jpeg;base64,' + ev.data;
       });
@@ -6152,6 +6168,33 @@ function stopRealScreenShare() {
 function incomingRetryMs() {
   return (typeof window !== 'undefined' && window.KSRI_INCOMING_RETRY_MS) || 5000;
 }
+/* A 'ringing' doc older than this is a dead call, not a live one:
+   the caller rings 45s then writes 'ended' — unless their app died
+   mid-ring, which leaves the doc 'ringing' forever. Prompting (and
+   ringing, and notifying) for such a doc on every app open was the
+   phantom "Incoming video call" reported 2026-12-16; the native
+   KeepAliveService has the same gate for the closed-app case.
+   Group calls get a wider window: joining a live one minutes late
+   is a feature, but a dead host's doc also rings forever.
+   Missing/unparseable createdAt counts as fresh — it cannot be
+   proven stale, and waking for a real call matters more. */
+var RINGING_CALL_FRESH_MS = 90000;
+var RINGING_GROUP_CALL_FRESH_MS = 30 * 60 * 1000;
+function ringingDocFresh(doc, maxAgeMs) {
+  if (!doc) return false;
+  var v = doc.createdAt;
+  var ms = 0;
+  if (v && typeof v.toMillis === 'function') ms = v.toMillis();
+  else if (v && typeof v.seconds === 'number') ms = v.seconds * 1000;
+  else if (typeof v === 'number') ms = v;
+  if (!ms) return true;
+  return Date.now() - ms <= maxAgeMs;
+}
+/* Call ids whose prompt already timed out unanswered this session.
+   The doc stays 'ringing' in Firestore (the callee timeout writes
+   nothing back), so without this the next snapshot change would
+   re-show the same dead prompt. */
+var incomingCallDismissed = {};
 function startIncomingCallListener() {
   if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user) return;
   stopIncomingCallListener();
@@ -6185,6 +6228,8 @@ function startIncomingCallListener() {
       }
       docs.forEach(function (doc) {
         if (!doc || doc._id === incomingCallShown) return;
+        if (incomingCallDismissed[doc._id]) return; /* already timed out unanswered */
+        if (!ringingDocFresh(doc, RINGING_CALL_FRESH_MS)) return; /* dead call, doc stuck ringing */
         if (realCall || realGroupCall) return; /* already in a call — the caller keeps ringing */
         incomingCallShown = doc._id;
         showIncomingRealCall(doc);
@@ -6205,6 +6250,7 @@ function stopIncomingCallListener() {
 function dismissIncomingRealCall(logMissed) {
   stopRingtone();
   var doc = incomingCallDoc;
+  if (doc) withdrawIncomingCallNotification(doc._id);
   incomingCallShown = null;
   incomingCallDoc = null;
   var cs = $('call-screen');
@@ -6234,7 +6280,12 @@ function showIncomingRealCall(doc) {
      as Missed instead of ringing forever. */
   if (incomingRingTimeout) clearTimeout(incomingRingTimeout);
   incomingRingTimeout = setTimeout(function () {
-    if (incomingCallShown === doc._id) dismissIncomingRealCall(true);
+    if (incomingCallShown === doc._id) {
+      /* Remember it: the doc stays 'ringing' in Firestore, and a
+         later snapshot must not re-show this dead prompt. */
+      incomingCallDismissed[doc._id] = true;
+      dismissIncomingRealCall(true);
+    }
   }, incomingRingTimeoutMs());
   /* Resolve the caller's name (async) — the prompt updates when it loads. */
   if (!realUserCache[doc.from] && window.KsriFirebase) {
@@ -6252,6 +6303,7 @@ function declineRealCall(callId) {
 }
 function acceptRealCall(callId, type) {
   stopRingtone();
+  withdrawIncomingCallNotification(callId);
   if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
   if (realCall) { toast('You are already in a call'); return; }
   incomingCallShown = null;
@@ -7824,6 +7876,7 @@ function startIncomingGroupCallListener() {
         if (!doc || doc._id === incomingGroupCallShown) return;
         if (doc.hostUid === me) return; /* my own call, echoed back */
         if (!doc.members || doc.members[me] !== 'ringing') return;
+        if (!ringingDocFresh(doc, RINGING_GROUP_CALL_FRESH_MS)) return; /* dead host, doc stuck ringing */
         if (realGroupCall || realCall) {
           /* Already in a call: decline quietly so the host sees it. */
           window.KsriFirebase.updateGroupCallMember(doc._id, me, 'declined').catch(function () { /* best effort */ });
@@ -7841,6 +7894,7 @@ function stopIncomingGroupCallListener() {
 }
 function dismissIncomingGroupCall() {
   stopRingtone();
+  if (incomingGroupCallDoc) withdrawIncomingCallNotification(incomingGroupCallDoc._id);
   incomingGroupCallShown = null;
   incomingGroupCallDoc = null;
   if (incomingGroupRingTimeout) { clearTimeout(incomingGroupRingTimeout); incomingGroupRingTimeout = null; }
@@ -11316,7 +11370,7 @@ function ensureNotifPermission(cb) {
    neither is available or permission was denied. extra.chatId opens
    that chat on tap; a call notification just brings the app forward
    (the incoming prompt is already on screen if still ringing). */
-function deliverNotification(title, body, tag, extra) {
+function deliverNotification(title, body, tag, extra, onDelivered) {
   ensureNotifPermission(function (ok) {
     if (!ok) { toast('💬 ' + title + ': ' + String(body).slice(0, 80)); return; }
     var plugin = notifPlugin();
@@ -11326,6 +11380,7 @@ function deliverNotification(title, body, tag, extra) {
       try {
         var r = plugin.schedule({ notifications: [{ id: id, title: title, body: body, extra: extra || {} }] });
         if (r && r.catch) r.catch(function () { /* tray unavailable */ });
+        if (onDelivered) onDelivered(id, null);
       } catch (e) { /* ignore */ }
       return;
     }
@@ -11336,6 +11391,7 @@ function deliverNotification(title, body, tag, extra) {
         try { n.close(); } catch (e2) { /* ignore */ }
         if (extra && extra.chatId && state.user) openChat(extra.chatId);
       };
+      if (onDelivered) onDelivered(null, n);
     } catch (e) { toast('💬 ' + title + ': ' + String(body).slice(0, 80)); }
   });
 }
@@ -11371,7 +11427,32 @@ function notifyIncomingCall(callId, title, body) {
     if (notifiedCallIds[callId]) return;
     notifiedCallIds[callId] = true;
   }
-  deliverNotification(title, body, 'call-' + (callId || Date.now()), { kind: 'call' });
+  deliverNotification(title, body, 'call-' + (callId || Date.now()), { kind: 'call' }, function (id, webNotif) {
+    if (callId) incomingCallNotifIds[callId] = { id: id, webNotif: webNotif };
+  });
+}
+/* callId -> { id, webNotif } for the tray row notifyIncomingCall
+   posted, so it can be withdrawn when the call stops ringing. */
+var incomingCallNotifIds = {};
+/* The call stopped ringing (caller hung up, timed out, declined,
+   answered): withdraw its tray notification instead of leaving an
+   "Incoming call" row sitting there like a live call — part of
+   the phantom-notification report of 2026-12-16. */
+function withdrawIncomingCallNotification(callId) {
+  if (!callId) return;
+  var rec = incomingCallNotifIds[callId];
+  delete incomingCallNotifIds[callId];
+  if (!rec) return;
+  if (rec.webNotif) { try { rec.webNotif.close(); } catch (e) { /* ignore */ } }
+  if (rec.id != null) {
+    var plugin = notifPlugin();
+    if (plugin && plugin.cancel) {
+      try {
+        var r = plugin.cancel({ notifications: [{ id: rec.id }] });
+        if (r && r.catch) r.catch(function () { /* already gone */ });
+      } catch (e) { /* ignore */ }
+    }
+  }
 }
 /* Called for every chat doc in the chat-list snapshot. A message
    from someone else, in a chat the user is not looking at, that

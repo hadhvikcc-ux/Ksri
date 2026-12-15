@@ -178,9 +178,22 @@ test('native screen sharing: MediaProjection plugin wired, JS seam prefers it', 
   // path stops tracks: Stop button, call end, hang-up).
   assert.match(appJs, /plugin\.stopCapture\(\)/);
   assert.match(appJs, /track\.stop = function \(\) \{/);
-  // Frames paint onto the canvas and each one becomes a video frame.
-  assert.match(appJs, /canvas\.captureStream\(0\)/);
-  assert.match(appJs, /stream\.requestFrame\(\)/);
+  // Frames paint onto the canvas; timed capture (12fps) produces
+  // the video frames. captureStream(0) froze the share on its
+  // first frame: it needs requestFrame(), which lives on the
+  // TRACK in the spec — the old stream.requestFrame() call never
+  // existed in the WebView, so no frame was ever requested
+  // (reported on the phone 2026-12-16).
+  assert.match(appJs, /canvas\.captureStream\(12\)/);
+  assert.doesNotMatch(appJs, /canvas\.captureStream\(0\)/);
+  assert.match(appJs, /track\.requestFrame\(\)/);
+  // Native side must ALWAYS acquire from the ImageReader, even
+  // when throttling: returning early without acquiring filled the
+  // 2-image queue, stalled the VirtualDisplay producer, and the
+  // listener never fired again — the other half of the freeze.
+  assert.match(serviceKt, /ALWAYS acquire/);
+  assert.doesNotMatch(serviceKt, /var encoding/);
+  assert.match(serviceKt, /acquireLatestImage\(\)[\s\S]{0,900}?now - lastFrameAt < minFrameIntervalMs/);
   assert.doesNotMatch(appJs, /navigator\.userAgent/);
 });
 
@@ -486,6 +499,57 @@ test('keep-alive: closed-app group-call notification (native groupCalls watch, m
   assert.match(serviceKt, /\.collection\("calls"\)/);
   assert.match(serviceKt, /whereEqualTo\("to", uid\)/);
   assert.match(serviceKt, /notifiedCallIds/);
+});
+
+test('phantom call notifications: freshness gate, host/member filter, tray withdrawal (native + JS)', () => {
+  // Reported on the phone 2026-12-16: "video call notification
+  // even though there is no video call". Root causes, all pinned
+  // here so they cannot come back:
+  // 1. A caller whose app died mid-ring leaves the call doc
+  //    'ringing' forever; the native ringing listeners had no
+  //    baseline and no age check, so every service restart
+  //    re-rang for the dead call. Fix: freshness gate on
+  //    createdAt (90s 1:1 — the caller stops at 45s; 10min group).
+  // 2. The native group listener skipped the page's filters: it
+  //    rang the host for their own call and members who had
+  //    already declined/left, for as long as the doc said
+  //    'ringing'. Fix: hostUid + members[me] == 'ringing' checks.
+  // 3. The incoming-call tray row was never withdrawn: a call
+  //    that ended left "Incoming video call" sitting in the tray.
+  //    Fix: cancel when the call leaves 'ringing' / any outcome
+  //    lands / the service stops, plus a 60s self-expire.
+  // 4. Dedupe was in-memory only, so a restart inside the
+  //    freshness window rang twice. Fix: notified ids remembered
+  //    in SharedPreferences for 10 minutes.
+  // The JS side mirrors 1 (90s / 30min prompt gates) and 3
+  // (withdraw the local notification on dismiss/accept), and
+  // remembers timed-out prompts so a later snapshot cannot
+  // re-show a doc that is still 'ringing' in Firestore.
+  const pluginRoot = path.join(root, 'plugins', 'ksri-keep-alive');
+  const serviceKt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'keepalive', 'KeepAliveService.kt'), 'utf8');
+  assert.match(serviceKt, /RING_FRESH_MS = 90_000L/);
+  assert.match(serviceKt, /GROUP_RING_FRESH_MS = 600_000L/);
+  assert.match(serviceKt, /fun isFreshRingingDoc/);
+  assert.match(serviceKt, /getTimestamp\("createdAt"\)/);
+  assert.match(serviceKt, /isFreshRingingDoc\(doc, RING_FRESH_MS\)/);
+  assert.match(serviceKt, /isFreshRingingDoc\(doc, GROUP_RING_FRESH_MS\)/);
+  assert.match(serviceKt, /getString\("hostUid"\) == uid/);
+  assert.match(serviceKt, /members\?\.get\(uid\) != "ringing"/);
+  assert.match(serviceKt, /setTimeoutAfter\(CALL_NOTIF_TIMEOUT_MS\)/);
+  assert.match(serviceKt, /fun cancelCallNotificationIfShowing/);
+  assert.match(serviceKt, /nm\.cancel\(CALL_NOTIF_ID\)/);
+  assert.match(serviceKt, /shownCallNotifForId = callId/);
+  assert.match(serviceKt, /PREF_NOTIFIED_CALLS/);
+  assert.match(serviceKt, /fun wasNotifiedPersisted/);
+  assert.match(serviceKt, /fun recordNotifiedPersisted/);
+  // JS mirror.
+  assert.match(appJs, /function ringingDocFresh\(doc, maxAgeMs\)/);
+  assert.match(appJs, /RINGING_CALL_FRESH_MS = 90000/);
+  assert.match(appJs, /ringingDocFresh\(doc, RINGING_CALL_FRESH_MS\)/);
+  assert.match(appJs, /ringingDocFresh\(doc, RINGING_GROUP_CALL_FRESH_MS\)/);
+  assert.match(appJs, /incomingCallDismissed\[doc\._id\] = true/);
+  assert.match(appJs, /function withdrawIncomingCallNotification\(callId\)/);
+  assert.match(appJs, /withdrawIncomingCallNotification\(doc\._id\)/);
 });
 
 test('keep-alive: first-launch prompts for battery exemption + Do Not Disturb access (auto-prompt, once per cold start)', () => {

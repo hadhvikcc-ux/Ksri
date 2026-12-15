@@ -85,7 +85,6 @@ class ScreenShareService : Service() {
     private var quality = 60
     private var minFrameIntervalMs = 80L
     private var lastFrameAt = 0L
-    private var encoding = false
     private var stopped = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -131,8 +130,13 @@ class ScreenShareService : Service() {
         mediaProjection = projection
         projection.registerCallback(projectionCallback, mainHandler)
         stopped = false
-        isRunning = true
+        // isRunning goes true only AFTER startCapture has set
+        // currentWidth/currentHeight and created the VirtualDisplay:
+        // the plugin polls isRunning and then reads the size, and
+        // resolving with 0x0 made the page fall back to a wrong-size
+        // canvas for the first share.
         startCapture(projection)
+        isRunning = true
         return START_STICKY
     }
 
@@ -195,24 +199,39 @@ class ScreenShareService : Service() {
         val reader = ImageReader.newInstance(targetW, targetH, PixelFormat.RGBA_8888, 2)
         imageReader = reader
         reader.setOnImageAvailableListener({ r ->
+            // ALWAYS acquire, even when throttling. Returning early
+            // without acquiring leaves the image in the reader's
+            // queue; with maxImages=2 the queue fills after two
+            // throttled frames, the VirtualDisplay producer stalls,
+            // no new image ever becomes available, and this listener
+            // never fires again — the share froze on its first frame
+            // (reported on the phone 2026-12-16). acquireLatestImage
+            // also discards any older queued frames, so the queue
+            // can never back up.
+            val image = try {
+                r.acquireLatestImage()
+            } catch (e: Exception) {
+                null
+            } ?: return@setOnImageAvailableListener
             val now = System.currentTimeMillis()
             // Throttle to the requested fps and never queue frames:
             // a slow encode just drops a frame instead of lagging.
-            if (now - lastFrameAt < minFrameIntervalMs || encoding) return@setOnImageAvailableListener
-            encoding = true
+            // (Encode runs synchronously on this reader thread, so
+            // callbacks are serialised and no "encoding" flag is
+            // needed — a callback queued during a slow encode just
+            // acquires the latest frame when it runs.)
+            if (now - lastFrameAt < minFrameIntervalMs) {
+                try { image.close() } catch (e: Exception) { /* ignore */ }
+                return@setOnImageAvailableListener
+            }
             lastFrameAt = now
             try {
-                val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
-                try {
-                    val jpeg = imageToJpeg(image, targetW, targetH)
-                    if (jpeg != null) onFrame?.invoke(jpeg)
-                } finally {
-                    image.close()
-                }
+                val jpeg = imageToJpeg(image, targetW, targetH)
+                if (jpeg != null) onFrame?.invoke(jpeg)
             } catch (e: Exception) {
                 // A bad frame must never kill the capture loop.
             } finally {
-                encoding = false
+                try { image.close() } catch (e: Exception) { /* ignore */ }
             }
         }, Handler(thread.looper))
         virtualDisplay = projection.createVirtualDisplay(
