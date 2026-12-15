@@ -4662,6 +4662,18 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   assert.match(cleanerKt, /READ_EXTERNAL_STORAGE[\s\S]+?alias = "storage"/);
   assert.match(cleanerKt, /fun checkPhotoAccess/);
   assert.match(cleanerKt, /fun requestPhotoAccess/);
+  // Partial-access upgrade paths: re-request (above) plus a deep
+  // link to the app's system settings. Optional All-files access
+  // (user-chosen dialog-free moves) is checked via Environment and
+  // granted only from Android's system settings page, with the
+  // general list as fallback.
+  assert.match(cleanerKt, /fun openAppSettings/);
+  assert.match(cleanerKt, /ACTION_APPLICATION_DETAILS_SETTINGS/);
+  assert.match(cleanerKt, /fun checkAllFilesAccess/);
+  assert.match(cleanerKt, /fun openAllFilesAccessSettings/);
+  assert.match(cleanerKt, /Environment\.isExternalStorageManager\(\)/);
+  assert.match(cleanerKt, /ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION/);
+  assert.match(cleanerKt, /ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION/);
   // Scan: MediaStore images only, delete folder excluded in the
   // query, dHash perceptual hash, batched progress events.
   assert.match(cleanerKt, /fun scanImages/);
@@ -4673,24 +4685,70 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   assert.match(cleanerKt, /notifyListeners\("scanBatch"/);
   assert.match(cleanerKt, /fun cancelScan/);
   assert.match(cleanerKt, /fun getThumbnails/);
+  // EXIF orientation applied on the sampled-decode fallback too,
+  // so a rotated copy hashes like the original; decode retries
+  // (thumbnail -> sampled stream -> file descriptor) before an
+  // image counts as skipped.
+  assert.match(cleanerKt, /ExifInterface/);
+  assert.match(cleanerKt, /applyExifOrientation/);
+  assert.match(cleanerKt, /sampledDecodeFd/);
+  // Persistent hash cache: versioned file in app-private storage,
+  // keyed by id + modified time + size, capped with eviction so
+  // repeat scans are fast and the file cannot grow unboundedly.
+  assert.match(cleanerKt, /ksri-dup-hash-cache\.tsv/);
+  assert.match(cleanerKt, /#ksri-dup-hash-cache v2/);
+  assert.match(cleanerKt, /DATE_MODIFIED/);
+  assert.match(cleanerKt, /MAX_CACHE_ENTRIES/);
+  assert.match(cleanerKt, /loadHashCache/);
+  assert.match(cleanerKt, /saveHashCache/);
   // Move: RELATIVE_PATH update into the delete folder, batch
   // write-approval dialog on Android 11+, per-item consent on
   // Android 10, result routed by declared request code.
   assert.match(cleanerKt, /fun moveToDeleteFolder/);
   assert.match(cleanerKt, /RELATIVE_PATH, DELETE_RELATIVE_PATH/);
   assert.match(cleanerKt, /MediaStore\.createWriteRequest/);
+  // Exactly ONE batch-dialog call site: the whole move needs a
+  // single system approval on Android 11+, never per-item prompts.
+  assert.equal((cleanerKt.match(/MediaStore\.createWriteRequest\(/g) || []).length, 1,
+    'one createWriteRequest call site — one approval dialog per move');
   assert.match(cleanerKt, /RecoverableSecurityException/);
   assert.match(cleanerKt, /requestCodes = \[WRITE_REQUEST_CODE\]/);
   assert.match(cleanerKt, /override fun handleOnActivityResult/);
-  // NEVER permanently deletes: no delete/trash API anywhere in
-  // the plugin, whatever future edits do.
+  // Automatic move (All-files access on): direct file operations,
+  // same-volume destination, collision auto-rename instead of
+  // overwrite, verified copy-then-remove fallback, MediaStore
+  // reconciliation (row update + scanner fallback + verification).
+  assert.match(cleanerKt, /fun startAutomaticMove/);
+  assert.match(cleanerKt, /hasAllFilesAccess\(\)/);
+  assert.match(cleanerKt, /volumeRootFor/);
+  assert.match(cleanerKt, /StorageManager/);
+  assert.match(cleanerKt, /VOLUME_NAME/);
+  assert.match(cleanerKt, /fun uniqueDestination/);
+  assert.match(cleanerKt, /\$base \(\$counter\)\$extension/);
+  assert.match(cleanerKt, /source\.renameTo\(dest\)/);
+  assert.match(cleanerKt, /FileInputStream\(source\)/);
+  assert.match(cleanerKt, /FileOutputStream\(temp\)/);
+  assert.match(cleanerKt, /temp\.length\(\) != sourceLength/);
+  assert.match(cleanerKt, /source\.delete\(\)/);
+  assert.match(cleanerKt, /fun syncMovedFiles/);
+  assert.match(cleanerKt, /fun updateMovedRow/);
+  assert.match(cleanerKt, /MediaScannerConnection\.scanFile/);
+  assert.match(cleanerKt, /fun verifyMovedRow/);
+  assert.match(cleanerKt, /"automatic"/);
+  assert.match(cleanerKt, /"approval"/);
+  // NEVER permanently deletes via MediaStore: no delete/trash API
+  // anywhere in the plugin, whatever future edits do. (The only
+  // file removal is the source half of a verified copy move and
+  // cleanup of the plugin's own temporary copy.)
   assert.doesNotMatch(cleanerKt, /createDeleteRequest|createTrashRequest|contentResolver\.delete/);
   // Manifest: the three photo permissions, legacy one capped so
-  // modern Android never sees it.
+  // modern Android never sees it, plus optional All-files access
+  // (declared only — Android grants it solely from Settings).
   const cleanerManifest = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
   assert.match(cleanerManifest, /android\.permission\.READ_MEDIA_IMAGES/);
   assert.match(cleanerManifest, /android\.permission\.READ_MEDIA_VISUAL_USER_SELECTED/);
   assert.match(cleanerManifest, /READ_EXTERNAL_STORAGE"[\s\S]+?android:maxSdkVersion="32"/);
+  assert.match(cleanerManifest, /android\.permission\.MANAGE_EXTERNAL_STORAGE/);
   // Gradle: own namespace, Capacitor dep, and NO androidx deps —
   // the Kotlin imports framework types only (like ksri-pip).
   const cleanerGradle = fs.readFileSync(path.join(pluginRoot, 'android', 'build.gradle'), 'utf8');
@@ -4703,7 +4761,37 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   assert.match(appJs, /'openDupCleaner\(\)'/);
   assert.match(appJs, /function openDupCleaner\(\)/);
   assert.match(appJs, /getCapacitorPlugin\('KsriMediaCleaner'\)/);
-  assert.match(appJs, /DUP_HASH_MAX_DISTANCE = 6/);
+  // Similarity sensitivity selector: Strict/Balanced/Loose
+  // thresholds, regrouping instantly from scanned hashes.
+  assert.match(appJs, /DUP_SENSITIVITY_LEVELS = \{ strict: 4, balanced: 8, loose: 12 \}/);
+  assert.match(appJs, /function setDupSensitivity\(/);
+  assert.match(appJs, /function dupSensitivityHtml\(/);
+  assert.match(appJs, /setDupSensitivity\(\\'/);
+  // Partial access is a first-class state: prominent banner,
+  // Allow-all-photos re-request, Settings deep link, foreground
+  // re-check.
+  assert.match(appJs, /function dupPartialBannerHtml\(/);
+  assert.match(appJs, /Ksri can only see some of your photos/);
+  assert.match(appJs, /function allowAllDupPhotos\(/);
+  assert.match(appJs, /onclick="allowAllDupPhotos\(\)">Allow all photos/);
+  assert.match(appJs, /function openDupAppSettings\(/);
+  assert.match(appJs, /onclick="openDupAppSettings\(\)">Open Android Settings/);
+  assert.match(appJs, /function refreshDupAccess\(/);
+  assert.match(appJs, /addEventListener\('visibilitychange', dupVisibilityHandler\)/);
+  // Move mode is stated plainly in both states, with the optional
+  // one-time All-files-access grant offered only while it is off.
+  assert.match(appJs, /function dupMoveModeHtml\(/);
+  assert.match(appJs, /Moves: automatic — All files access is on/);
+  assert.match(appJs, /Moves: Android will ask your approval once/);
+  assert.match(appJs, /function enableAutomaticDupMoves\(/);
+  assert.match(appJs, /onclick="enableAutomaticDupMoves\(\)">Enable automatic moves/);
+  assert.match(appJs, /openAllFilesAccessSettings/);
+  assert.match(appJs, /checkAllFilesAccess/);
+  assert.match(appJs, /Automatic moves are on/);
+  assert.match(appJs, /function dupMoveApprovalText\(/);
+  // Honest scan summary: skipped + cache-recognised counts.
+  assert.match(appJs, /could not be read and/);
+  assert.match(appJs, /recognised from the last scan/);
   assert.match(appJs, /function groupDuplicateImages\(/);
   assert.match(appJs, /function pickBestImage\(/);
   assert.match(appJs, /function moveDupCleanDuplicates\(\)/);
@@ -4714,4 +4802,8 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   assert.match(css, /\.dup-chip\.keep/);
   assert.match(css, /\.dup-chip\.move/);
   assert.match(css, /\.dup-footer/);
+  assert.match(css, /\.dup-banner/);
+  assert.match(css, /\.dup-move-mode/);
+  assert.match(css, /\.dup-move-mode\.automatic/);
+  assert.match(css, /\.dup-sensitivity/);
 });

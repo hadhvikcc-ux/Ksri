@@ -8242,45 +8242,108 @@ function openAbout() {
    Settings → Clean duplicate images. The native half is the local
    KsriMediaCleaner plugin (plugins/ksri-media-cleaner): it scans
    ALL photos on the phone via MediaStore, perceptual-hashes each
-   one (64-bit dHash, hex), streams batches back with progress,
-   serves thumbnails for the results screen, and moves duplicates
-   into Pictures/KsriDelete by updating RELATIVE_PATH (system
-   write-approval dialog on Android 11+ for photos other apps own).
-   Grouping, best-pick and UI live here.
+   one (64-bit dHash, hex; hashes cached natively so repeat scans
+   are fast), streams batches back with progress, serves
+   thumbnails for the results screen, and moves duplicates into
+   Pictures/KsriDelete. Move mode depends on optional All-files
+   access: when the user has deliberately enabled it in Android
+   Settings, native direct file moves need no dialog; when it is
+   off, RELATIVE_PATH updates use one system write-approval dialog
+   for the whole batch on Android 11+. Grouping, best-pick and UI
+   live here.
 
    Nothing is ever permanently deleted: the best copy of each photo
    stays exactly where it is, the rest move to the KsriDelete
    folder for the user to review and delete from their gallery app.
    Images already in KsriDelete are excluded from the scan (native
    query and again here), so re-running never re-groups copies that
-   were already moved. Images only — videos are never touched. */
+   were already moved. Images only — videos are never touched.
+
+   Partial photo access (Android 14+ "Select photos") is a
+   first-class state: only the selected photos are visible, so
+   duplicates among the rest cannot be found. The intro and
+   results screens say so prominently and offer "Allow all
+   photos" (re-request) and a deep link to Android Settings;
+   access is re-checked whenever the app returns to the
+   foreground, so upgrading in Settings is picked up on return.
+   All-files access is re-checked the same way, so enabling
+   automatic moves in Settings is picked up on return too. */
 var DUP_DELETE_PATH = 'Pictures/KsriDelete';
-/* Two hashes within this many differing bits (of 64) count as the
-   same photo. Resized / recompressed / re-saved copies of one
-   photo typically differ by 0-3 bits; different photos differ by
-   far more. 6 catches the copies while rarely grouping different
-   photos that merely look alike. */
-var DUP_HASH_MAX_DISTANCE = 6;
-var dupClean = null; /* { phase, access, items, scanned, total,
-                        skipped, plan, thumbs, result, error } */
+/* Similarity sensitivity: two hashes within this many differing
+   bits (of 64) count as the same photo. Identical / resized /
+   recompressed copies differ by 0-3 bits; edited, watermarked or
+   slightly cropped copies by roughly 4-8; burst shots and similar
+   scenes by roughly 9-14; unrelated photos sit near 32 and almost
+   never below 15. Strict (4) groups only near-identical copies.
+   Balanced (8, the default) also catches edited/re-saved copies
+   while false groups stay rare. Loose (12) also groups similar
+   shots — the results are always review-first (keeper marked
+   Keep, the rest Move, nothing moves without a tap; Android then
+   either moves automatically with All-files access on or asks
+   approval once with it off), so a loose group can be inspected
+   before anything happens. Switching sensitivity regroups instantly
+   from the hashes already scanned — no rescan. */
+var DUP_SENSITIVITY_LEVELS = { strict: 4, balanced: 8, loose: 12 };
+var DUP_SENSITIVITY_ORDER = ['strict', 'balanced', 'loose'];
+var DUP_SENSITIVITY_LABELS = { strict: 'Strict', balanced: 'Balanced', loose: 'Loose' };
+var DUP_SENSITIVITY_HINTS = {
+  strict: 'Only near-identical copies.',
+  balanced: 'Copies including edited and re-saved ones.',
+  loose: 'Also similar shots — check each group carefully.'
+};
+var dupClean = null; /* { phase, access, allFilesAccess,
+                        allFilesSupported, sensitivity, items,
+                        scanned, total, skipped, cached, plan,
+                        thumbs, result, error } */
 var dupScanListener = null;
+var dupVisibilityHandler = null;
 
 function getMediaCleanerPlugin() { return getCapacitorPlugin('KsriMediaCleaner'); }
+function dupStoredSensitivity() {
+  try {
+    var v = localStorage.getItem('ksri_dup_sensitivity');
+    if (v && DUP_SENSITIVITY_LEVELS[v] !== undefined) return v;
+  } catch (e) { /* storage unavailable; default below */ }
+  return 'balanced';
+}
+function dupMaxDistance() {
+  var level = (dupClean && dupClean.sensitivity) || 'balanced';
+  return DUP_SENSITIVITY_LEVELS[level];
+}
 
-/* Hamming distance between two 16-char hex dHashes. `limit` lets
-   the grouping loop bail out early once the distance is already
-   too big — most unlike pairs exceed it within a few nibbles,
-   which keeps grouping a big gallery fast. */
-var DUP_NIBBLE_BITS = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
-function dupHashDistance(a, b, limit) {
-  if (!a || !b || a.length !== b.length) return 999;
+/* Hamming distance between two 16-char hex dHashes, via byte
+   popcounts (the grouping pass compares many pairs, so this is
+   kept allocation-light). `limit` lets the loop bail out early
+   once the distance is already too big — most unlike pairs
+   exceed it within a few bytes, which keeps grouping a big
+   gallery, and regrouping on a sensitivity change, fast. */
+var DUP_BYTE_BITS = (function () {
+  var table = [];
+  for (var i = 0; i < 256; i++) {
+    var n = i, c = 0;
+    while (n) { c += n & 1; n >>= 1; }
+    table.push(c);
+  }
+  return table;
+})();
+function dupHashBytes(hash) {
+  if (!hash || hash.length !== 16) return null;
+  var bytes = [];
+  for (var i = 0; i < 16; i += 2) bytes.push(parseInt(hash.substr(i, 2), 16));
+  return bytes;
+}
+function dupByteDistance(a, b, limit) {
+  if (!a || !b) return 999;
   var dist = 0;
-  for (var i = 0; i < a.length; i++) {
-    var x = parseInt(a.charAt(i), 16) ^ parseInt(b.charAt(i), 16);
-    dist += DUP_NIBBLE_BITS[x];
+  for (var i = 0; i < 8; i++) {
+    dist += DUP_BYTE_BITS[a[i] ^ b[i]];
     if (limit !== undefined && dist > limit) return dist;
   }
   return dist;
+}
+function dupHashDistance(a, b, limit) {
+  if (!a || !b || a.length !== b.length) return 999;
+  return dupByteDistance(dupHashBytes(a), dupHashBytes(b), limit);
 }
 function isDupDeleteFolderPath(path) {
   var p = String(path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
@@ -8305,11 +8368,43 @@ function pickBestImage(group) {
   return best;
 }
 /* Group similar images with union-find: two images join one group
-   when their hashes are within DUP_HASH_MAX_DISTANCE. Identical
-   hashes are bucketed first so the pairwise pass only compares
-   distinct hashes. Images with no hash (Android could not decode
-   them) and images already in the delete folder never group. */
-function groupDuplicateImages(items) {
+   when their hashes are within maxDistance bits. Identical
+   hashes are bucketed first; the pairwise pass then only compares
+   distinct hashes that could possibly be within the threshold.
+   That candidate filter is what keeps regrouping instant on a
+   big gallery: a naive all-pairs pass over 8,000 photos is 32M
+   comparisons (many seconds), while the filter below cuts it to
+   a few hundred thousand.
+   How the filter works: split the 64-bit hash into 5 segments.
+   If two hashes differ by at most maxDistance bits in total, at
+   least one segment differs by at most floor(maxDistance/5) bits
+   (otherwise every segment would differ by more and the total
+   would exceed the threshold). So indexing each segment's value
+   and, per photo, looking up segment values within that many bit
+   flips finds every possible match — no true pair is missed
+   (verified equivalent to brute force in testing), and unlike
+   photos almost never share a near-identical segment.
+   Images with no hash (Android could not decode them) and images
+   already in the delete folder never group. */
+var DUP_HASH_SEGMENTS = [[0, 13], [13, 13], [26, 13], [39, 13], [52, 12]]; /* [startBit, width] */
+function dupSegmentValue(hi, lo, seg) {
+  var start = seg[0], width = seg[1], v;
+  if (start + width <= 32) v = lo >>> start;
+  else if (start >= 32) v = hi >>> (start - 32);
+  else v = (lo >>> start) | (hi << (32 - start));
+  return v & ((1 << width) - 1);
+}
+/* All bit-flip masks with up to `flips` bits set within `width`
+   bits — the segment values a match could hide under. */
+function dupFlipMasks(width, flips) {
+  var out = [0], i, j, k;
+  if (flips >= 1) for (i = 0; i < width; i++) out.push(1 << i);
+  if (flips >= 2) for (i = 0; i < width; i++) for (j = i + 1; j < width; j++) out.push((1 << i) | (1 << j));
+  if (flips >= 3) for (i = 0; i < width; i++) for (j = i + 1; j < width; j++) for (k = j + 1; k < width; k++) out.push((1 << i) | (1 << j) | (1 << k));
+  return out;
+}
+function groupDuplicateImages(items, maxDistance) {
+  var limit = (maxDistance === undefined) ? DUP_SENSITIVITY_LEVELS.balanced : maxDistance;
   var usable = (items || []).filter(function (img) {
     return img && img.hash && !isDupDeleteFolderPath(img.path);
   });
@@ -8317,15 +8412,43 @@ function groupDuplicateImages(items) {
   function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
   function union(a, b) { a = find(a); b = find(b); if (a !== b) parent[b] = a; }
   var firstByHash = {};
-  var reps = [];
+  var reps = [];      /* usable-index of each distinct hash */
+  var repBytes = [];  /* its 8 hash bytes, for distance checks */
+  var repSegs = [];   /* its 5 segment values, for the index */
   usable.forEach(function (img, i) {
-    if (firstByHash[img.hash] !== undefined) union(firstByHash[img.hash], i);
-    else { firstByHash[img.hash] = i; reps.push(i); }
+    if (firstByHash[img.hash] !== undefined) { union(firstByHash[img.hash], i); return; }
+    firstByHash[img.hash] = i;
+    reps.push(i);
+    repBytes.push(dupHashBytes(img.hash));
+    var hi = parseInt(img.hash.slice(0, 8), 16) >>> 0;
+    var lo = parseInt(img.hash.slice(8), 16) >>> 0;
+    repSegs.push(DUP_HASH_SEGMENTS.map(function (seg) { return dupSegmentValue(hi, lo, seg); }));
+  });
+  var flips = Math.floor(limit / DUP_HASH_SEGMENTS.length);
+  var masks = DUP_HASH_SEGMENTS.map(function (seg) { return dupFlipMasks(seg[1], flips); });
+  var indexes = DUP_HASH_SEGMENTS.map(function () { return {}; });
+  reps.forEach(function (_, r) {
+    for (var s = 0; s < DUP_HASH_SEGMENTS.length; s++) {
+      var bucket = indexes[s][repSegs[r][s]];
+      if (!bucket) bucket = indexes[s][repSegs[r][s]] = [];
+      bucket.push(r);
+    }
   });
   for (var a = 0; a < reps.length; a++) {
-    for (var b = a + 1; b < reps.length; b++) {
-      if (dupHashDistance(usable[reps[a]].hash, usable[reps[b]].hash, DUP_HASH_MAX_DISTANCE) <= DUP_HASH_MAX_DISTANCE) {
-        union(reps[a], reps[b]);
+    for (var s2 = 0; s2 < DUP_HASH_SEGMENTS.length; s2++) {
+      var value = repSegs[a][s2];
+      var segMasks = masks[s2];
+      for (var m = 0; m < segMasks.length; m++) {
+        var candidates = indexes[s2][value ^ segMasks[m]];
+        if (!candidates) continue;
+        for (var c = 0; c < candidates.length; c++) {
+          var b = candidates[c];
+          if (b <= a) continue;
+          if (find(reps[a]) === find(reps[b])) continue;
+          if (dupByteDistance(repBytes[a], repBytes[b], limit) <= limit) {
+            union(reps[a], reps[b]);
+          }
+        }
       }
     }
   }
@@ -8341,8 +8464,8 @@ function groupDuplicateImages(items) {
 /* The full plan the results screen renders and the move button
    acts on: per group the keeper plus the duplicates to move,
    biggest space saving first. The keeper is never in duplicates. */
-function dupCleanPlan(items) {
-  var groups = groupDuplicateImages(items).map(function (group) {
+function dupCleanPlan(items, maxDistance) {
+  var groups = groupDuplicateImages(items, maxDistance).map(function (group) {
     var keeper = pickBestImage(group);
     var duplicates = group.filter(function (img) { return img !== keeper; });
     var bytes = duplicates.reduce(function (s, img) { return s + (img.size || 0); }, 0);
@@ -8356,18 +8479,25 @@ function dupCleanPlan(items) {
 }
 
 function openDupCleaner() {
-  dupClean = { phase: 'intro', access: null, items: [], scanned: 0, total: 0, skipped: 0, plan: null, thumbs: {}, result: null, error: '' };
+  dupClean = {
+    phase: 'intro', access: null, allFilesAccess: null,
+    allFilesSupported: null, sensitivity: dupStoredSensitivity(),
+    items: [], scanned: 0, total: 0, skipped: 0, cached: 0,
+    plan: null, thumbs: {}, result: null, error: ''
+  };
   var el = $('dupclean-screen'); if (!el) return;
   el.classList.remove('hidden');
   renderDupCleaner();
-  var plugin = getMediaCleanerPlugin();
-  if (plugin && plugin.checkPhotoAccess) {
-    plugin.checkPhotoAccess().then(function (res) {
-      if (!dupClean) return;
-      dupClean.access = res && res.state;
-      renderDupCleaner();
-    }).catch(function () { /* intro still renders; Scan will ask */ });
+  /* Returning from Android Settings (or the permission dialog)
+     must refresh the access state, so an upgrade to "Allow all"
+     is picked up without closing and reopening the screen. */
+  if (document.addEventListener && !dupVisibilityHandler) {
+    dupVisibilityHandler = function () {
+      if (!document.hidden) refreshDupAccess();
+    };
+    document.addEventListener('visibilitychange', dupVisibilityHandler);
   }
+  refreshDupAccess();
 }
 function closeDupCleaner() {
   var plugin = getMediaCleanerPlugin();
@@ -8375,6 +8505,10 @@ function closeDupCleaner() {
     try { plugin.cancelScan(); } catch (e) { /* ignore */ }
   }
   removeDupScanListener();
+  if (dupVisibilityHandler && document.removeEventListener) {
+    document.removeEventListener('visibilitychange', dupVisibilityHandler);
+  }
+  dupVisibilityHandler = null;
   dupClean = null;
   var el = $('dupclean-screen'); if (!el) return;
   el.classList.add('hidden'); el.innerHTML = '';
@@ -8388,12 +8522,123 @@ function removeDupScanListener() {
     } catch (e) { /* ignore */ }
   }
 }
+/* Re-read photo-access and All-files-access state; re-render only
+   if either changed (called on open and whenever the app returns
+   to the foreground with the cleaner open). Returning from the
+   All-files-access Settings page therefore turns the move mode
+   automatic without closing and reopening the screen. */
+function refreshDupAccess() {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin || !dupClean) return;
+  var session = dupClean;
+  if (plugin.checkPhotoAccess) {
+    plugin.checkPhotoAccess().then(function (res) {
+      if (!dupClean || dupClean !== session) return;
+      var state = res && res.state;
+      if (!state || state === dupClean.access) return;
+      var before = dupClean.access;
+      dupClean.access = state;
+      if (state === 'granted' && before === 'partial') {
+        toast('All photos allowed — scan again to check your whole gallery');
+      }
+      if (dupClean.phase !== 'scanning' && dupClean.phase !== 'moving') renderDupCleaner();
+    }).catch(function () { /* keep the last known state */ });
+  }
+  if (plugin.checkAllFilesAccess) {
+    plugin.checkAllFilesAccess().then(function (res) {
+      if (!dupClean || dupClean !== session || !res) return;
+      var granted = !!res.granted;
+      var supported = res.supported !== false;
+      if (granted === dupClean.allFilesAccess &&
+          supported === dupClean.allFilesSupported) return;
+      var before = dupClean.allFilesAccess;
+      dupClean.allFilesAccess = granted;
+      dupClean.allFilesSupported = supported;
+      if (granted && before === false) {
+        toast('Automatic moves are on — duplicates will move with no approval dialog');
+      }
+      if (dupClean.phase !== 'scanning' && dupClean.phase !== 'moving') renderDupCleaner();
+    }).catch(function () {
+      if (!dupClean || dupClean !== session || dupClean.allFilesAccess !== null) return;
+      dupClean.allFilesAccess = false;
+      dupClean.allFilesSupported = false;
+      if (dupClean.phase !== 'scanning' && dupClean.phase !== 'moving') renderDupCleaner();
+    });
+  } else if (dupClean.allFilesAccess === null) {
+    dupClean.allFilesAccess = false;
+    dupClean.allFilesSupported = false;
+    if (dupClean.phase !== 'scanning' && dupClean.phase !== 'moving') renderDupCleaner();
+  }
+}
+/* "Allow all photos": re-requesting while access is partial is
+   the Android 14+ upgrade path — the system dialog offers
+   "Allow all" / "Select more". If it stays partial, point at
+   Android Settings, which always works. */
+function allowAllDupPhotos() {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin || !plugin.requestPhotoAccess) { openDupAppSettings(); return; }
+  plugin.requestPhotoAccess().then(function (res) {
+    if (!dupClean) return;
+    var before = dupClean.access;
+    dupClean.access = res && res.state;
+    if (dupClean.access === 'granted' && before === 'partial') {
+      toast('All photos allowed — scan again to check your whole gallery');
+    } else if (dupClean.access === 'partial') {
+      toast('Still selected photos only — try Open Android Settings below');
+    }
+    renderDupCleaner();
+  }).catch(function () {
+    if (dupClean) renderDupCleaner();
+  });
+}
+function openDupAppSettings() {
+  var plugin = getMediaCleanerPlugin();
+  if (plugin && plugin.openAppSettings) {
+    plugin.openAppSettings().then(function (res) {
+      if (!res || !res.opened) {
+        toast('Open Android Settings → Apps → Ksri → Permissions → Photos');
+      }
+    }).catch(function () {
+      toast('Open Android Settings → Apps → Ksri → Permissions → Photos');
+    });
+  } else {
+    toast('Open Android Settings → Apps → Ksri → Permissions → Photos');
+  }
+}
+/* Optional automatic moves: deep-link to Android's All-files-access
+   page for Ksri. Declaring the permission does not grant it; the
+   user turns on "Allow access to manage all files" there once.
+   The foreground re-check picks the grant up on return. */
+function enableAutomaticDupMoves() {
+  var plugin = getMediaCleanerPlugin();
+  var fallback = 'Open Android Settings → Apps → Special app access → All files access → Ksri';
+  if (!plugin || !plugin.openAllFilesAccessSettings) { toast(fallback); return; }
+  plugin.openAllFilesAccessSettings().then(function (res) {
+    if (!res || !res.opened) toast(fallback);
+  }).catch(function () { toast(fallback); });
+}
+/* Sensitivity switch: regroup instantly from the hashes already
+   scanned (no rescan), remember the choice, and fetch thumbnails
+   only for images newly brought into groups. */
+function setDupSensitivity(level) {
+  if (!dupClean || DUP_SENSITIVITY_LEVELS[level] === undefined) return;
+  dupClean.sensitivity = level;
+  try { localStorage.setItem('ksri_dup_sensitivity', level); } catch (e) { /* ignore */ }
+  if (dupClean.phase === 'results') {
+    dupClean.plan = dupCleanPlan(dupClean.items, dupMaxDistance());
+    renderDupCleaner();
+    fetchDupThumbnails();
+  } else {
+    renderDupCleaner();
+  }
+}
 function startDupScan() {
   var plugin = getMediaCleanerPlugin();
   if (!plugin || !plugin.scanImages) { renderDupCleaner(); return; }
   var begin = function () {
     dupClean.phase = 'scanning';
-    dupClean.items = []; dupClean.scanned = 0; dupClean.total = 0; dupClean.skipped = 0;
+    dupClean.items = []; dupClean.scanned = 0; dupClean.total = 0;
+    dupClean.skipped = 0; dupClean.cached = 0;
     dupClean.plan = null; dupClean.thumbs = {}; dupClean.result = null; dupClean.error = '';
     renderDupCleaner();
     removeDupScanListener();
@@ -8403,7 +8648,7 @@ function startDupScan() {
         (ev.items || []).forEach(function (img) { dupClean.items.push(img); });
         dupClean.scanned = ev.scanned || dupClean.items.length;
         dupClean.total = ev.total || dupClean.total;
-        renderDupCleaner();
+        updateDupScanProgress();
       });
     }
     plugin.scanImages().then(function (res) {
@@ -8412,8 +8657,9 @@ function startDupScan() {
       dupClean.total = (res && res.total) || dupClean.total;
       dupClean.scanned = (res && res.scanned) || dupClean.items.length;
       dupClean.skipped = (res && res.skipped) || 0;
+      dupClean.cached = (res && res.cached) || 0;
       if (res && res.cancelled) { dupClean.phase = 'intro'; renderDupCleaner(); return; }
-      dupClean.plan = dupCleanPlan(dupClean.items);
+      dupClean.plan = dupCleanPlan(dupClean.items, dupMaxDistance());
       dupClean.phase = 'results';
       renderDupCleaner();
       fetchDupThumbnails();
@@ -8441,15 +8687,29 @@ function cancelDupScan() {
   var plugin = getMediaCleanerPlugin();
   if (plugin && plugin.cancelScan) { try { plugin.cancelScan(); } catch (e) { /* ignore */ } }
 }
-/* Thumbnails only for images in duplicate groups, fetched in
-   chunks so the bridge never carries the whole gallery. */
+/* Progress updates touch only the count + bar, not the whole
+   screen: a big gallery streams many batches, and rebuilding the
+   DOM for each one is what made scanning feel sluggish. */
+function updateDupScanProgress() {
+  var count = $('dup-scan-count');
+  var fill = $('dup-scan-fill');
+  if (!count || !fill) { renderDupCleaner(); return; }
+  count.textContent = dupClean.scanned + (dupClean.total ? ' of ' + dupClean.total : '') + ' photos compared';
+  fill.style.width = (dupClean.total ? Math.round(dupClean.scanned / dupClean.total * 100) : 0) + '%';
+}
+/* Thumbnails only for images in duplicate groups that do not
+   have one yet, fetched in chunks so the bridge never carries
+   the whole gallery — regrouping at a looser sensitivity only
+   fetches the newly grouped images. */
 function fetchDupThumbnails() {
   var plugin = getMediaCleanerPlugin();
   if (!plugin || !plugin.getThumbnails || !dupClean || !dupClean.plan) return;
   var ids = [];
+  var seen = {};
   dupClean.plan.groups.forEach(function (g) {
-    ids.push(g.keeper.id);
-    g.duplicates.forEach(function (img) { ids.push(img.id); });
+    [g.keeper].concat(g.duplicates).forEach(function (img) {
+      if (!dupClean.thumbs[img.id] && !seen[img.id]) { seen[img.id] = true; ids.push(img.id); }
+    });
   });
   var next = function (i) {
     if (!dupClean || dupClean.phase !== 'results' || i >= ids.length) return;
@@ -8477,9 +8737,21 @@ function moveDupCleanDuplicates() {
   if (!ids.length) return;
   dupClean.phase = 'moving';
   renderDupCleaner();
+  /* One plugin call with every duplicate id. Natively, All-files
+     access on means direct file moves with no dialog; off means
+     silent moves for Ksri-owned photos plus exactly one Android
+     approval dialog for the rest of the batch. */
   plugin.moveToDeleteFolder({ ids: ids }).then(function (res) {
     if (!dupClean) return;
     dupClean.result = res || { moved: [], failed: [], cancelled: false };
+    if (dupClean.result.mode === 'automatic') {
+      dupClean.allFilesAccess = true;
+      dupClean.allFilesSupported = true;
+    } else if (dupClean.result.mode === 'approval' && dupClean.allFilesAccess === true) {
+      // Access was turned off between the last check and the move,
+      // so the approval flow ran; say so on the done screen.
+      dupClean.allFilesAccess = false;
+    }
     dupClean.phase = 'done';
     renderDupCleaner();
     var moved = (dupClean.result.moved || []).length;
@@ -8501,6 +8773,64 @@ function dupThumbHtml(img, keep) {
     '<div class="dup-thumb-meta muted">' + esc(img.path || '') + '</div>' +
     '</div>';
 }
+/* Partial-access warning + upgrade actions. Shown wherever the
+   user might otherwise wonder why duplicates are missing: intro,
+   results (empty or not) and done. */
+function dupPartialBannerHtml() {
+  if (!dupClean || dupClean.access !== 'partial') return '';
+  return '<div class="dup-banner"><div class="t">Ksri can only see some of your photos</div>' +
+    '<div class="m">You allowed access to selected photos only, so duplicates among the rest of your gallery cannot be found. Allow all photos so Ksri can compare everything.</div>' +
+    '<button class="btn-primary" onclick="allowAllDupPhotos()">Allow all photos</button>' +
+    '<button class="btn-outline" style="width:100%" onclick="openDupAppSettings()">Open Android Settings</button></div>';
+}
+/* Current move mode, stated plainly wherever the user is about to
+   rely on it. Automatic only when All-files access is actually on;
+   otherwise the one-dialog approval flow, with the optional
+   one-time Settings grant offered — never promised before it is
+   granted, and never mentioned as needed once it is on. */
+function dupMoveModeHtml() {
+  if (!dupClean || dupClean.allFilesAccess === null) {
+    return '<div class="dup-move-mode"><div class="t">Moves: checking…</div>' +
+      '<div class="m">Checking whether automatic moves are on.</div></div>';
+  }
+  if (dupClean.allFilesAccess) {
+    return '<div class="dup-move-mode automatic"><div class="t">Moves: automatic — All files access is on</div>' +
+      '<div class="m">Duplicates move straight into <b>' + esc(DUP_DELETE_PATH) + '</b> with no approval dialog. ' +
+      'You can turn All files access off anytime in Android Settings; moves then ask your approval once instead.</div></div>';
+  }
+  if (dupClean.allFilesSupported === false) {
+    return '<div class="dup-move-mode"><div class="t">Moves: Android will ask your approval once</div>' +
+      '<div class="m">Automatic moves need Android 11 or later. On this phone, Android asks your approval in one dialog before duplicates move.</div></div>';
+  }
+  return '<div class="dup-move-mode"><div class="t">Moves: Android will ask your approval once</div>' +
+    '<div class="m">Enable automatic moves to skip the dialog. Android Settings will ask you to allow Ksri full file access once; ' +
+    'you can turn it off anytime. The cleaner works without it — moves then ask your approval in one dialog.</div>' +
+    '<button class="btn-primary" onclick="enableAutomaticDupMoves()">Enable automatic moves</button></div>';
+}
+function dupMoveApprovalText() {
+  if (dupClean && dupClean.allFilesAccess) {
+    return 'Duplicates move automatically — no approval dialog.';
+  }
+  if (dupClean && dupClean.allFilesAccess === false) {
+    return 'Android will ask your approval in one dialog before anything moves.';
+  }
+  return 'Android may ask your approval before anything moves.';
+}
+function dupSensitivityHtml() {
+  var cur = dupClean.sensitivity;
+  return '<div class="dup-sensitivity"><span class="muted small">Similarity</span>' +
+    DUP_SENSITIVITY_ORDER.map(function (level) {
+      return '<button class="chip' + (level === cur ? ' active' : '') +
+        '" onclick="setDupSensitivity(\'' + level + '\')">' + DUP_SENSITIVITY_LABELS[level] + '</button>';
+    }).join('') + '</div>' +
+    '<div class="m">' + esc(DUP_SENSITIVITY_HINTS[cur]) + ' Changing this regroups instantly — no rescan needed.</div>';
+}
+function dupScanSummaryHtml() {
+  return 'Compared ' + dupClean.scanned + ' photos' +
+    (dupClean.cached ? ' (' + dupClean.cached + ' recognised from the last scan)' : '') +
+    (dupClean.skipped ? '. ' + dupClean.skipped + ' photo' + (dupClean.skipped === 1 ? '' : 's') +
+      ' could not be read and ' + (dupClean.skipped === 1 ? 'was' : 'were') + ' skipped — not compared' : '') + '.';
+}
 function renderDupCleaner() {
   var el = $('dupclean-screen'); if (!el || !dupClean) return;
   var plugin = getMediaCleanerPlugin();
@@ -8512,41 +8842,43 @@ function renderDupCleaner() {
       '<div class="m">Cleaning duplicate images scans the photos on your phone, so it needs the Ksri Android app — it cannot run in a browser.</div></div>' +
       '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()">Close</button>';
   } else if (dupClean.phase === 'intro') {
-    body = '<div class="learn-entry"><div class="t">How it works</div>' +
+    body = dupPartialBannerHtml() + dupMoveModeHtml() +
+      '<div class="learn-entry"><div class="t">How it works</div>' +
       '<div class="m">Ksri compares every photo on your phone and groups the ones that are the same or very similar. For each group the best copy (highest resolution, then largest file) stays exactly where it is, and the other copies move to a <b>' + esc(DUP_DELETE_PATH) + '</b> folder.</div>' +
-      '<div class="m">Nothing is permanently deleted — review the Delete folder in your gallery app and delete from there when you are happy. Android will ask your approval before anything moves.</div>' +
-      (dupClean.access === 'partial' ? '<div class="m">You allowed access to selected photos only, so only those will be scanned.</div>' : '') +
+      '<div class="m">Nothing is permanently deleted — review the Delete folder in your gallery app and delete from there when you are happy. ' + dupMoveApprovalText() + '</div>' +
       '</div>' +
       '<button class="btn-primary" onclick="startDupScan()">' + ic('search') + ' Scan my photos</button>';
   } else if (dupClean.phase === 'denied') {
-    body = '<div class="learn-entry"><div class="t">Photo access needed</div>' +
+    body = dupMoveModeHtml() +
+      '<div class="learn-entry"><div class="t">Photo access needed</div>' +
       '<div class="m">Ksri needs permission to see your photos before it can compare them. Nothing is uploaded — the scan happens on this phone.</div>' +
       '<div class="m">If Android no longer shows the permission dialog, allow it in Android Settings → Apps → Ksri → Permissions → Photos, then come back.</div></div>' +
       '<button class="btn-primary" onclick="startDupScan()">Allow photo access &amp; scan</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="openDupAppSettings()">Open Android Settings</button>' +
       '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()">Close</button>';
   } else if (dupClean.phase === 'scanning') {
     var pct = dupClean.total ? Math.round(dupClean.scanned / dupClean.total * 100) : 0;
     body = '<div class="learn-entry"><div class="t">Scanning your photos…</div>' +
-      '<div class="m">' + dupClean.scanned + (dupClean.total ? ' of ' + dupClean.total : '') + ' photos compared</div>' +
-      '<div class="learn-progress"><div class="learn-progress-fill" style="width:' + pct + '%"></div></div></div>' +
+      '<div class="m" id="dup-scan-count">' + dupClean.scanned + (dupClean.total ? ' of ' + dupClean.total : '') + ' photos compared</div>' +
+      '<div class="learn-progress"><div class="learn-progress-fill" id="dup-scan-fill" style="width:' + pct + '%"></div></div></div>' +
       '<button class="btn-outline" style="width:100%" onclick="cancelDupScan()">Cancel scan</button>';
   } else if (dupClean.phase === 'results') {
     var plan = dupClean.plan;
     if (!plan || !plan.groups.length) {
-      body = '<div class="learn-entry"><div class="t">No duplicate images found.</div>' +
-        '<div class="m">Compared ' + dupClean.scanned + ' photos' +
-        (dupClean.skipped ? ' (' + dupClean.skipped + ' could not be read and were skipped)' : '') +
-        (dupClean.access === 'partial' ? ' — only the photos you selected were scanned' : '') + '.</div></div>' +
+      body = dupPartialBannerHtml() + dupMoveModeHtml() +
+        '<div class="learn-entry"><div class="t">No duplicate images found.</div>' +
+        '<div class="m">' + dupScanSummaryHtml() + '</div>' +
+        dupSensitivityHtml() + '</div>' +
         '<button class="btn-primary" onclick="startDupScan()">Scan again</button>' +
         '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()">Close</button>';
     } else {
-      body = '<div class="learn-entry"><div class="t">' + plan.groups.length + ' duplicate group' + (plan.groups.length === 1 ? '' : 's') +
+      body = dupPartialBannerHtml() + dupMoveModeHtml() +
+        '<div class="learn-entry"><div class="t">' + plan.groups.length + ' duplicate group' + (plan.groups.length === 1 ? '' : 's') +
         ' · ' + plan.duplicateCount + ' duplicate image' + (plan.duplicateCount === 1 ? '' : 's') +
         ' · about ' + formatFileSize(plan.duplicateBytes) + '</div>' +
-        '<div class="m">Compared ' + dupClean.scanned + ' photos' +
-        (dupClean.skipped ? ' (' + dupClean.skipped + ' could not be read and were skipped)' : '') +
-        (dupClean.access === 'partial' ? ' — only the photos you selected were scanned' : '') +
-        '. The best copy of each photo is marked <b>Keep</b> and stays where it is. Copies marked <b>Move</b> go to <b>' + esc(DUP_DELETE_PATH) + '</b> for your review — nothing is permanently deleted, and Android will ask your approval in a system dialog before anything moves.</div></div>' +
+        '<div class="m">' + dupScanSummaryHtml() +
+        ' The best copy of each photo is marked <b>Keep</b> and stays where it is. Copies marked <b>Move</b> go to <b>' + esc(DUP_DELETE_PATH) + '</b> for your review — nothing is permanently deleted. ' + dupMoveApprovalText() + '</div>' +
+        dupSensitivityHtml() + '</div>' +
         plan.groups.map(function (g, gi) {
           return '<div class="dup-group"><div class="dup-group-head">Group ' + (gi + 1) + ' — ' +
             (g.duplicates.length + 1) + ' copies · ' + formatFileSize(g.bytes) + ' of duplicates</div>' +
@@ -8559,16 +8891,21 @@ function renderDupCleaner() {
     }
   } else if (dupClean.phase === 'moving') {
     body = '<div class="learn-entry"><div class="t">Moving duplicates…</div>' +
-      '<div class="m">Android may ask your approval in a system dialog — approve it to move the duplicates into ' + esc(DUP_DELETE_PATH) + '. Nothing is permanently deleted.</div></div>';
+      '<div class="m">' + (dupClean.allFilesAccess
+        ? 'Moving duplicates automatically into ' + esc(DUP_DELETE_PATH) + ' — no approval dialog. Nothing is permanently deleted.'
+        : 'Android may ask your approval in a system dialog — approve it to move the duplicates into ' + esc(DUP_DELETE_PATH) + '. Nothing is permanently deleted.') +
+      '</div></div>';
   } else if (dupClean.phase === 'done') {
     var res = dupClean.result || { moved: [], failed: [], cancelled: false };
     var movedCount = (res.moved || []).length;
     var failed = res.failed || [];
     var reasons = [];
     failed.forEach(function (f) { if (f.reason && reasons.indexOf(f.reason) === -1) reasons.push(f.reason); });
-    body = '<div class="learn-entry"><div class="t">' +
+    body = dupPartialBannerHtml() + dupMoveModeHtml() +
+      '<div class="learn-entry"><div class="t">' +
       (res.cancelled && !movedCount ? 'Nothing was moved.' : movedCount + ' duplicate' + (movedCount === 1 ? '' : 's') + ' moved to ' + esc(DUP_DELETE_PATH) + '.') +
       '</div>' +
+      (movedCount && res.mode === 'automatic' ? '<div class="m">Moved automatically — no approval dialog was needed.</div>' : '') +
       (res.cancelled ? '<div class="m">You declined the Android approval dialog, so the remaining duplicates stayed where they were.</div>' : '') +
       (failed.length ? '<div class="m">' + failed.length + ' could not be moved' +
         (reasons.length ? ' — ' + esc(reasons.join(' ')) : '') + '</div>' : '') +

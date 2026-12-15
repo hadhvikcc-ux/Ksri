@@ -3793,14 +3793,27 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.closeLearningHub();
 
   // ---- Clean duplicate images (KsriMediaCleaner fake) ----
-  // Pure logic first: hash distance, threshold, best-pick rules,
-  // delete-folder exclusion, grouping and the move plan.
+  // Pure logic first: hash distance, sensitivity thresholds,
+  // best-pick rules, delete-folder exclusion, grouping, plan.
   check('dupclean: identical hashes have distance 0', ctx.dupHashDistance('0123456789abcdef', '0123456789abcdef') === 0);
-  check('dupclean: threshold boundary — 6 bits is similar, 7 is not',
-    ctx.dupHashDistance('0000000000000000', '000000000000003f') === 6 &&
-    ctx.dupHashDistance('0000000000000000', '000000000000007f') === 7 &&
-    ctx.DUP_HASH_MAX_DISTANCE === 6);
+  check('dupclean: sensitivity levels are strict 4 / balanced 8 / loose 12',
+    ctx.DUP_SENSITIVITY_LEVELS.strict === 4 &&
+    ctx.DUP_SENSITIVITY_LEVELS.balanced === 8 &&
+    ctx.DUP_SENSITIVITY_LEVELS.loose === 12);
   const dupImg = (id, hash, w, h, size, path, taken) => ({ id, hash, width: w, height: h, size, path, dateTaken: taken, dateAdded: taken });
+  // Threshold boundaries, one pair per plan so union-find
+  // chaining cannot blur the boundary being tested.
+  const dupBase = dupImg(100, '0000000000000000', 4000, 3000, 5000000, 'DCIM/Camera/', 1000);
+  const dupAt = (bits) => dupImg(100 + bits, (Math.pow(2, bits) - 1).toString(16).padStart(16, '0'), 2000, 1500, 1000000, 'Pictures/WhatsApp/', 2000);
+  const dupGroupsAt = (bits, limit) => ctx.dupCleanPlan([dupBase, dupAt(bits)], limit).groups.length;
+  check('dupclean: strict groups 4 bits, not 5', dupGroupsAt(4, 4) === 1 && dupGroupsAt(5, 4) === 0);
+  check('dupclean: balanced groups 5 and 8 bits, not 9',
+    dupGroupsAt(5, 8) === 1 && dupGroupsAt(8, 8) === 1 && dupGroupsAt(9, 8) === 0);
+  check('dupclean: loose groups 9 and 12 bits, not 13',
+    dupGroupsAt(9, 12) === 1 && dupGroupsAt(12, 12) === 1 && dupGroupsAt(13, 12) === 0);
+  check('dupclean: default plan threshold is balanced (8)',
+    ctx.dupCleanPlan([dupBase, dupAt(8)]).groups.length === 1 &&
+    ctx.dupCleanPlan([dupBase, dupAt(9)]).groups.length === 0);
   check('dupclean: best pick prefers highest resolution',
     ctx.pickBestImage([dupImg(1, 'a', 1000, 750, 9000000, 'DCIM/', 100), dupImg(2, 'a', 4000, 3000, 100, 'DCIM/', 200)]).id === 2);
   check('dupclean: best pick then prefers largest file over oldest',
@@ -3815,7 +3828,8 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     ctx.isDupDeleteFolderPath('Pictures/KsriDeleteOld/') === false);
   // A keeper + 3 duplicates (identical, 1-bit and 6-bit hashes),
   // one distant photo, one already in the delete folder, one
-  // undecodable (no hash), one 7-bits-away photo that must not join.
+  // undecodable (no hash), one 13-bits-away photo (disjoint bits,
+  // so no chaining) that must not join at any sensitivity.
   const dupItems = [
     dupImg(1, '0000000000000000', 4000, 3000, 5000000, 'DCIM/Camera/', 1000),
     dupImg(2, '0000000000000001', 2000, 1500, 1000000, 'Pictures/WhatsApp/', 2000),
@@ -3824,7 +3838,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     dupImg(4, 'ffffffffffffffff', 4000, 3000, 6000000, 'DCIM/Camera/', 1000),
     dupImg(5, '0000000000000000', 4000, 3000, 5000000, 'Pictures/KsriDelete/', 1000),
     dupImg(6, null, 4000, 3000, 5000000, 'DCIM/Camera/', 1000),
-    dupImg(8, '0000000000007f00', 4000, 3000, 5000000, 'DCIM/Camera/', 1000)
+    dupImg(8, '00000001fff00000', 4000, 3000, 5000000, 'DCIM/Camera/', 1000)
   ];
   const dupPlan = ctx.dupCleanPlan(dupItems);
   check('dupclean: grouping finds one group, distant/delete-folder/undecodable excluded',
@@ -3833,18 +3847,62 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     dupPlan.groups[0].keeper.id === 1 &&
     dupPlan.groups[0].duplicates.map((d) => d.id).sort().join(',') === '2,3,7');
   check('dupclean: duplicate bytes are summed for the summary', dupPlan.duplicateBytes === 5500000);
+  check('dupclean: strict drops the 6-bit copy, loose keeps the group, 13-bit never joins',
+    ctx.dupCleanPlan(dupItems, 4).groups[0].duplicates.map((d) => d.id).sort().join(',') === '2,3' &&
+    ctx.dupCleanPlan(dupItems, 12).duplicateCount === 3);
+  // Chaining: A~B and B~C within Balanced, A~C outside it — all
+  // three still form one group (union-find transitivity), which
+  // the segment-bucket candidate filter must not break.
+  const dupChain = [
+    dupImg(201, '0000000000000000', 4000, 3000, 5000000, 'DCIM/Camera/', 1000),
+    dupImg(202, '00000000000000ff', 2000, 1500, 1000000, 'DCIM/Camera/', 2000),
+    dupImg(203, '000000000000ffff', 1000, 750, 500000, 'DCIM/Camera/', 3000)
+  ];
+  check('dupclean: chained similarities form one group at Balanced',
+    ctx.dupHashDistance(dupChain[0].hash, dupChain[2].hash) === 16 &&
+    ctx.dupCleanPlan(dupChain, 8).groups.length === 1 &&
+    ctx.dupCleanPlan(dupChain, 8).duplicateCount === 2);
+  // Scale: 3,000 deterministic pseudo-random photos + 50 planted
+  // duplicate pairs — every planted pair must be found (the
+  // candidate filter misses nothing) and regrouping stays fast.
+  let dupSeed = 1234567;
+  const dupRnd = () => { dupSeed = (dupSeed * 1103515245 + 12345) % 2147483648; return dupSeed / 2147483648; };
+  const dupMany = [];
+  for (let i = 0; i < 3000; i++) {
+    let h = '';
+    for (let j = 0; j < 16; j++) h += '0123456789abcdef'[Math.floor(dupRnd() * 16)];
+    dupMany.push(dupImg(1000 + i, h, 4000, 3000, 1000000, 'DCIM/Camera/', i));
+  }
+  for (let i = 0; i < 50; i++) {
+    const b = dupMany[i].hash;
+    const v = (parseInt(b.slice(-4), 16) ^ 3).toString(16).padStart(4, '0');
+    dupMany.push(dupImg(5000 + i, b.slice(0, 12) + v, 2000, 1500, 500000, 'Pictures/WhatsApp/', 9000 + i));
+  }
+  const dupManyPlan = ctx.dupCleanPlan(dupMany, 8);
+  check('dupclean: all 50 planted pairs found among 3,050 photos',
+    dupManyPlan.duplicateCount >= 50 &&
+    dupManyPlan.groups.filter((g) => g.duplicates.some((d) => d.id >= 5000)).length === 50);
 
   // Full flow against a fake native plugin.
   const dupCalls = [];
   let dupAccess = 'granted';
+  let dupAllFiles = false;
+  let dupAllFilesSupported = true;
   let dupScanItems = dupItems;
   const fakeCleaner = {
     checkPhotoAccess: () => Promise.resolve({ state: dupAccess, sdk: 35 }),
     requestPhotoAccess: () => { dupCalls.push(['requestPhotoAccess']); return Promise.resolve({ state: dupAccess, sdk: 35 }); },
+    openAppSettings: () => { dupCalls.push(['openAppSettings']); return Promise.resolve({ opened: true }); },
+    checkAllFilesAccess: () => Promise.resolve({ granted: dupAllFiles, supported: dupAllFilesSupported, sdk: 35 }),
+    openAllFilesAccessSettings: () => {
+      dupCalls.push(['openAllFilesAccessSettings']);
+      return Promise.resolve({ opened: true, granted: dupAllFiles, supported: dupAllFilesSupported, sdk: 35 });
+    },
     addListener: (name, fn) => { dupCalls.push(['addListener', name]); fakeCleaner._batch = fn; return Promise.resolve({ remove: () => {} }); },
     scanImages: () => {
+      dupCalls.push(['scanImages']);
       if (fakeCleaner._batch) fakeCleaner._batch({ items: dupScanItems, scanned: dupScanItems.length, total: dupScanItems.length });
-      return Promise.resolve({ total: dupScanItems.length, scanned: dupScanItems.length, skipped: 1, cancelled: false });
+      return Promise.resolve({ total: dupScanItems.length, scanned: dupScanItems.length, skipped: 1, cached: 5, cancelled: false });
     },
     cancelScan: () => Promise.resolve(),
     getThumbnails: (opts) => {
@@ -3854,7 +3912,10 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     },
     moveToDeleteFolder: (opts) => {
       dupCalls.push(['moveToDeleteFolder', opts.ids.slice()]);
-      return Promise.resolve({ moved: opts.ids.slice(), failed: [], cancelled: false });
+      return Promise.resolve({
+        moved: opts.ids.slice(), failed: [], cancelled: false,
+        mode: dupAllFiles ? 'automatic' : 'approval'
+      });
     }
   };
   ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriMediaCleaner: fakeCleaner }, registerPlugin: (n) => (n === 'KsriMediaCleaner' ? fakeCleaner : null) };
@@ -3863,6 +3924,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('dupclean: Settings row renders with its handler',
     dupSettingsHtml.indexOf('Clean duplicate images') !== -1 &&
     dupSettingsHtml.indexOf('onclick="openDupCleaner()"') !== -1);
+  const dupVisStart = (listeners['visibilitychange'] || []).length;
   ctx.openDupCleaner();
   await sleep(10);
   let dupHtml = els['dupclean-screen'].innerHTML || '';
@@ -3870,6 +3932,30 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     dupHtml.indexOf('Scan my photos') !== -1 &&
     dupHtml.indexOf('Pictures/KsriDelete') !== -1 &&
     dupHtml.indexOf('Nothing is permanently deleted') !== -1);
+  check('dupclean: intro states approval mode and offers automatic moves while All-files is off',
+    dupHtml.indexOf('Moves: Android will ask your approval once') !== -1 &&
+    dupHtml.indexOf('onclick="enableAutomaticDupMoves()">Enable automatic moves') !== -1 &&
+    dupHtml.indexOf('full file access once') !== -1 &&
+    dupHtml.indexOf('Moves: automatic') === -1);
+  ctx.enableAutomaticDupMoves();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: Enable automatic moves deep-links to All-files settings, mode unchanged until granted',
+    dupCalls.some((c) => c[0] === 'openAllFilesAccessSettings') &&
+    dupHtml.indexOf('Moves: Android will ask your approval once') !== -1);
+  // Granting in Android Settings is picked up on return to the
+  // foreground, with a clear confirmation and automatic wording.
+  dupAllFiles = true;
+  els['toast'].textContent = '';
+  listeners['visibilitychange'][dupVisStart]();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: foreground re-check turns automatic moves on with confirmation',
+    dupHtml.indexOf('Moves: automatic — All files access is on') !== -1 &&
+    dupHtml.indexOf('onclick="enableAutomaticDupMoves()"') === -1 &&
+    (els['toast'].textContent || '').indexOf('Automatic moves are on') !== -1);
+  check('dupclean: no partial-access banner with full access',
+    dupHtml.indexOf('Ksri can only see some of your photos') === -1);
   ctx.startDupScan();
   await sleep(20);
   dupHtml = els['dupclean-screen'].innerHTML || '';
@@ -3879,23 +3965,129 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     dupHtml.indexOf('1 duplicate group') !== -1 &&
     dupHtml.indexOf('3 duplicate images') !== -1 &&
     dupHtml.indexOf('Move 3 duplicates to Delete folder') !== -1);
+  check('dupclean: results use automatic wording, no approval-dialog promise',
+    dupHtml.indexOf('Moves: automatic — All files access is on') !== -1 &&
+    dupHtml.indexOf('Duplicates move automatically — no approval dialog.') !== -1 &&
+    dupHtml.indexOf('Moves: Android will ask your approval once') === -1);
+  check('dupclean: summary reports skipped and cache-recognised photos honestly',
+    dupHtml.indexOf('1 photo could not be read and was skipped') !== -1 &&
+    dupHtml.indexOf('5 recognised from the last scan') !== -1);
+  check('dupclean: sensitivity selector renders with Balanced active',
+    dupHtml.indexOf('Similarity') !== -1 &&
+    dupHtml.indexOf("setDupSensitivity('strict')") !== -1 &&
+    dupHtml.indexOf("setDupSensitivity('balanced')") !== -1 &&
+    dupHtml.indexOf("setDupSensitivity('loose')") !== -1 &&
+    (dupHtml.match(/chip active/g) || []).length === 1);
   check('dupclean: keeper marked Keep once, duplicates marked Move',
     (dupHtml.match(/dup-chip keep/g) || []).length === 1 &&
     (dupHtml.match(/dup-chip move/g) || []).length === 3);
   check('dupclean: thumbnails fetched for grouped images and rendered',
     dupCalls.some((c) => c[0] === 'getThumbnails') &&
     dupHtml.indexOf('data:image/jpeg;base64,AAAA') !== -1);
+  // Sensitivity regroups instantly from scanned hashes: no
+  // rescan, no thumbnail refetch for images already shown.
+  const dupScansBefore = dupCalls.filter((c) => c[0] === 'scanImages').length;
+  const dupThumbsBefore = dupCalls.filter((c) => c[0] === 'getThumbnails').length;
+  ctx.setDupSensitivity('strict');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: Strict regroups instantly (6-bit copy drops out)',
+    dupHtml.indexOf('Move 2 duplicates to Delete folder') !== -1 &&
+    (dupHtml.match(/dup-chip move/g) || []).length === 2);
+  ctx.setDupSensitivity('loose');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: Loose regroups back, still without rescanning or refetching thumbnails',
+    dupHtml.indexOf('Move 3 duplicates to Delete folder') !== -1 &&
+    dupCalls.filter((c) => c[0] === 'scanImages').length === dupScansBefore &&
+    dupCalls.filter((c) => c[0] === 'getThumbnails').length === dupThumbsBefore);
+  ctx.setDupSensitivity('balanced');
+  await sleep(10);
   ctx.moveDupCleanDuplicates();
   await sleep(20);
-  const dupMoveCall = dupCalls.find((c) => c[0] === 'moveToDeleteFolder');
-  check('dupclean: move calls the plugin with exactly the duplicate ids, never the keeper',
-    !!dupMoveCall && dupMoveCall[1].slice().sort((a, b) => a - b).join(',') === '2,3,7');
+  const dupMoveCalls = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder');
+  check('dupclean: automatic move is one call with exactly the duplicate ids, never the keeper',
+    dupMoveCalls.length === 1 &&
+    dupMoveCalls[0][1].slice().sort((a, b) => a - b).join(',') === '2,3,7');
   dupHtml = els['dupclean-screen'].innerHTML || '';
-  check('dupclean: done screen reports the move and where to review',
+  check('dupclean: done screen reports the automatic move and where to review',
     dupHtml.indexOf('3 duplicates moved to Pictures/KsriDelete') !== -1 &&
+    dupHtml.indexOf('Moved automatically — no approval dialog was needed.') !== -1 &&
     dupHtml.indexOf('Review them in your gallery app') !== -1);
+  // Turning All-files access off returns to approval mode; the
+  // move still sends exactly the duplicate ids, never the keeper.
+  dupAllFiles = false;
+  ctx.refreshDupAccess();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: turning All-files access off restores approval wording and enable action',
+    dupHtml.indexOf('Moves: Android will ask your approval once') !== -1 &&
+    dupHtml.indexOf('onclick="enableAutomaticDupMoves()">Enable automatic moves') !== -1);
+  ctx.startDupScan();
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: approval-mode results promise one approval dialog, not automatic moves',
+    dupHtml.indexOf('Android will ask your approval in one dialog before anything moves.') !== -1 &&
+    dupHtml.indexOf('Moves: automatic') === -1);
+  ctx.moveDupCleanDuplicates();
+  await sleep(20);
+  const dupApprovalMoveCalls = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder');
+  check('dupclean: approval move is one call with exactly the duplicate ids, never the keeper',
+    dupApprovalMoveCalls.length === 2 &&
+    dupApprovalMoveCalls[1][1].slice().sort((a, b) => a - b).join(',') === '2,3,7');
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: approval done screen has no automatic-move claim',
+    dupHtml.indexOf('3 duplicates moved to Pictures/KsriDelete') !== -1 &&
+    dupHtml.indexOf('Moved automatically') === -1);
   ctx.closeDupCleaner();
-  // Denied permission: plain explanation, no scan.
+  // Partial access: banner + upgrade actions on intro and
+  // results; Allow all photos re-requests and clears the banner.
+  dupAccess = 'partial';
+  ctx.openDupCleaner();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: partial access banner with Allow all photos on intro',
+    dupHtml.indexOf('Ksri can only see some of your photos') !== -1 &&
+    dupHtml.indexOf('onclick="allowAllDupPhotos()">Allow all photos') !== -1 &&
+    dupHtml.indexOf('onclick="openDupAppSettings()">Open Android Settings') !== -1);
+  const dupReqBefore = dupCalls.filter((c) => c[0] === 'requestPhotoAccess').length;
+  ctx.startDupScan();
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: partial access scans the selected photos, banner stays on results',
+    dupCalls.filter((c) => c[0] === 'requestPhotoAccess').length === dupReqBefore &&
+    dupHtml.indexOf('Ksri can only see some of your photos') !== -1 &&
+    dupHtml.indexOf('1 duplicate group') !== -1);
+  ctx.openDupAppSettings();
+  await sleep(10);
+  check('dupclean: Open Android Settings deep-links via the plugin',
+    dupCalls.some((c) => c[0] === 'openAppSettings'));
+  dupAccess = 'granted';
+  ctx.allowAllDupPhotos();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: Allow all photos re-requests and clears the banner once granted',
+    dupCalls.filter((c) => c[0] === 'requestPhotoAccess').length === dupReqBefore + 1 &&
+    dupHtml.indexOf('Ksri can only see some of your photos') === -1);
+  ctx.closeDupCleaner();
+  // Foreground re-check: upgrading access in Android Settings is
+  // picked up on return, without reopening the screen.
+  dupAccess = 'partial';
+  const dupVisBefore = (listeners['visibilitychange'] || []).length;
+  ctx.openDupCleaner();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: opening registers a foreground access re-check',
+    (listeners['visibilitychange'] || []).length === dupVisBefore + 1 &&
+    dupHtml.indexOf('Ksri can only see some of your photos') !== -1);
+  dupAccess = 'granted';
+  listeners['visibilitychange'][dupVisBefore]();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: returning to the foreground refreshes access and clears the banner',
+    dupHtml.indexOf('Ksri can only see some of your photos') === -1);
+  ctx.closeDupCleaner();
+  // Denied permission: plain explanation, no scan, Settings path.
   dupAccess = 'denied';
   ctx.openDupCleaner();
   await sleep(10);
@@ -3904,9 +4096,11 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   dupHtml = els['dupclean-screen'].innerHTML || '';
   check('dupclean: denied permission explains itself plainly',
     dupHtml.indexOf('Photo access needed') !== -1 &&
-    dupHtml.indexOf('Apps → Ksri → Permissions → Photos') !== -1);
+    dupHtml.indexOf('Apps → Ksri → Permissions → Photos') !== -1 &&
+    dupHtml.indexOf('onclick="openDupAppSettings()">Open Android Settings') !== -1);
   ctx.closeDupCleaner();
-  // Nothing duplicated: honest empty state.
+  // Nothing duplicated at Balanced: honest empty state, with the
+  // sensitivity selector so Loose can be tried without rescanning.
   dupAccess = 'granted';
   dupScanItems = [dupItems[0], dupItems[4]]; // keeper + the distant photo
   ctx.openDupCleaner();
@@ -3914,9 +4108,35 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.startDupScan();
   await sleep(20);
   dupHtml = els['dupclean-screen'].innerHTML || '';
-  check('dupclean: empty state when no duplicates exist',
+  check('dupclean: empty state when no duplicates exist, selector still offered',
+    dupHtml.indexOf('No duplicate images found.') !== -1 &&
+    dupHtml.indexOf("setDupSensitivity('loose')") !== -1);
+  // A 10-bit pair: invisible at Balanced, grouped at Loose.
+  dupScanItems = [dupItems[0], dupImg(9, '00000000000003ff', 2000, 1500, 1000000, 'Pictures/WhatsApp/', 2000)];
+  ctx.startDupScan();
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: 10-bit pair stays ungrouped at Balanced',
     dupHtml.indexOf('No duplicate images found.') !== -1);
+  ctx.setDupSensitivity('loose');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: switching to Loose groups the 10-bit pair without rescanning',
+    dupHtml.indexOf('1 duplicate group') !== -1 &&
+    dupHtml.indexOf('Move 1 duplicate to Delete folder') !== -1);
+  // Older Android: automatic moves are unsupported, so no enable
+  // action is offered and approval wording stays honest.
+  dupAllFilesSupported = false;
+  ctx.refreshDupAccess();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('dupclean: unsupported All-files access offers no enable action',
+    dupHtml.indexOf('Automatic moves need Android 11 or later') !== -1 &&
+    dupHtml.indexOf('onclick="enableAutomaticDupMoves()"') === -1);
+  dupAllFilesSupported = true;
+  ctx.setDupSensitivity('balanced');
   ctx.closeDupCleaner();
+  delete store.ksri_dup_sensitivity;
   delete ctx.Capacitor;
 
   console.log(`\n${passed} passed, ${failed} failed`);

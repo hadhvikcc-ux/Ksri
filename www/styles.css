@@ -400,6 +400,24 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .dup-thumb-meta{font-size:12px; margin-top:4px; overflow-wrap:anywhere}
 .dup-footer{position:sticky; bottom:0; background:var(--bg); padding:10px 0 calc(6px + env(safe-area-inset-bottom))}
 .dup-footer .btn-primary{margin-top:0}
+/* Partial-access warning: duplicates can be missed while Ksri can
+   only see selected photos, so this block is deliberately loud,
+   with the upgrade actions inside it. */
+.dup-banner{border:1px solid #bf5330; border-radius:14px; padding:14px; margin:14px 0}
+.dup-banner .t{font-weight:600; font-size:var(--fs-17)}
+.dup-banner .m{color:var(--muted); font-size:14px; margin-top:2px; line-height:1.45}
+.dup-banner .btn-primary{margin-top:12px}
+/* Move mode: approval dialog vs automatic All-files-access moves,
+   stated plainly with the optional enable action when off. */
+.dup-move-mode{border:1px solid var(--border); border-radius:14px; padding:14px; margin:14px 0}
+.dup-move-mode.automatic{border-color:#2e7d32}
+.dup-move-mode .t{font-weight:600; font-size:var(--fs-17)}
+.dup-move-mode .m{color:var(--muted); font-size:14px; margin-top:2px; line-height:1.45}
+.dup-move-mode .btn-primary{margin-top:12px}
+/* Similarity sensitivity selector (Strict / Balanced / Loose),
+   reusing the folder .chip look; regroups instantly. */
+.dup-sensitivity{display:flex; align-items:center; gap:4px; margin-top:10px; flex-wrap:wrap}
+.dup-sensitivity .chip{padding:8px 10px}
 .today-tap .ic{width:15px; height:15px; margin-right:4px}
 /* File-upload progress bar (same 4px bar language as the status
    viewer) + the inline audio player inside a file card. */
