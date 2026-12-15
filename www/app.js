@@ -12452,3 +12452,5 @@ if (!('activeReminderId' in window)) {
     });
   } catch (e) { /* ignore */ }
 }
+
+// Re-trigger Android build after #121 failed at Build debug APK (app unchanged).
