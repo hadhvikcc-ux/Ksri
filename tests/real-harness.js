@@ -3892,6 +3892,10 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   let biggestItemsFake = [];
   let blurItemsFake = [];
   let videoItemsFake = [];
+  let chatItemsFake = [];
+  let burstItemsFake = [];
+  let darkItemsFake = [];
+  let dashboardFake = null;
   let dupAllFiles = false;
   let dupAllFilesSupported = true;
   let dupScanItems = dupItems;
@@ -3904,7 +3908,9 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
       deleteBytes: deleteFolderItemsFake.reduce((sum, i) => sum + i.size, 0),
       screenshotCount: screenshotItemsFake.length,
       screenshotBytes: screenshotItemsFake.reduce((sum, i) => sum + i.size, 0),
-      biggestBytes: biggestItemsFake.reduce((m, i) => Math.max(m, i.size), 0)
+      biggestBytes: biggestItemsFake.reduce((m, i) => Math.max(m, i.size), 0),
+      chatCount: chatItemsFake.length,
+      chatBytes: chatItemsFake.reduce((sum, i) => sum + i.size, 0)
     }),
     listDeleteFolder: () => {
       dupCalls.push(['listDeleteFolder']);
@@ -3949,6 +3955,24 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
       if (fakeCleaner._batch) fakeCleaner._batch({ tool: 'videos', items: videoItemsFake, scanned: videoItemsFake.length, total: videoItemsFake.length });
       return Promise.resolve({ total: videoItemsFake.length, scanned: videoItemsFake.length, skipped: 0, cached: 0, cancelled: false });
     },
+    listChatMedia: () => {
+      dupCalls.push(['listChatMedia']);
+      return Promise.resolve({ items: chatItemsFake.slice() });
+    },
+    storageDashboard: () => {
+      dupCalls.push(['storageDashboard']);
+      return Promise.resolve(dashboardFake);
+    },
+    scanBurst: () => {
+      dupCalls.push(['scanBurst']);
+      if (fakeCleaner._batch) fakeCleaner._batch({ tool: 'burst', items: burstItemsFake, scanned: burstItemsFake.length, total: burstItemsFake.length });
+      return Promise.resolve({ total: burstItemsFake.length, scanned: burstItemsFake.length, skipped: 0, cached: 3, cancelled: false });
+    },
+    scanExposure: () => {
+      dupCalls.push(['scanExposure']);
+      if (fakeCleaner._batch) fakeCleaner._batch({ tool: 'dark', items: darkItemsFake, scanned: darkItemsFake.length, total: darkItemsFake.length });
+      return Promise.resolve({ total: darkItemsFake.length, scanned: darkItemsFake.length, skipped: 0, cached: 0, cancelled: false });
+    },
     requestPhotoAccess: () => { dupCalls.push(['requestPhotoAccess']); return Promise.resolve({ state: dupAccess, sdk: 35 }); },
     openAppSettings: () => { dupCalls.push(['openAppSettings']); return Promise.resolve({ opened: true }); },
     checkAllFilesAccess: () => Promise.resolve({ granted: dupAllFiles, supported: dupAllFilesSupported, sdk: 35 }),
@@ -3980,7 +4004,19 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
       });
     }
   };
-  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriMediaCleaner: fakeCleaner }, registerPlugin: (n) => (n === 'KsriMediaCleaner' ? fakeCleaner : null) };
+  const notifCalls = [];
+  let notifPerm = 'granted';
+  const fakeNotifications = {
+    checkPermissions: () => Promise.resolve({ display: notifPerm }),
+    requestPermissions: () => { notifCalls.push(['requestPermissions']); return Promise.resolve({ display: notifPerm }); },
+    schedule: (opts) => { notifCalls.push(['schedule', opts.notifications]); return Promise.resolve({ notifications: opts.notifications }); },
+    cancel: (opts) => { notifCalls.push(['cancel', opts.notifications]); return Promise.resolve(); },
+    addListener: (name, fn) => { notifCalls.push(['addListener', name]); fakeNotifications._tap = fn; return Promise.resolve({ remove: () => {} }); }
+  };
+  ctx.Capacitor = { isNativePlatform: () => true,
+    Plugins: { KsriMediaCleaner: fakeCleaner, LocalNotifications: fakeNotifications },
+    registerPlugin: (n) => (n === 'KsriMediaCleaner' ? fakeCleaner
+      : n === 'LocalNotifications' ? fakeNotifications : null) };
   ctx.renderSettings();
   const dupSettingsHtml = els['settings-list'].innerHTML || '';
   check('cleanup: Settings row renders with its handler',
@@ -3990,15 +4026,23 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.openDupCleaner();
   await sleep(10);
   let dupHtml = els['dupclean-screen'].innerHTML || '';
-  check('cleanup: hub lists all six tools with handlers',
-    ['Duplicate images', 'KsriDelete review', 'Blurry photos', 'Screenshots',
-     'Biggest files', 'Video duplicates'].every((t) => dupHtml.indexOf(t) !== -1) &&
+  check('cleanup: hub lists all ten tools with handlers, grouped, plus reminder toggle',
+    ['Storage dashboard', 'Duplicate images', 'KsriDelete review', 'Blurry photos',
+     'Screenshots', 'Biggest files', 'Video duplicates', 'Chat-app media',
+     'Best of burst', 'Dark &amp; overexposed'].every((t) => dupHtml.indexOf(t) !== -1) &&
+    ['Overview', 'Find duplicates', 'Clear clutter'].every((t) => dupHtml.indexOf(t) !== -1) &&
     dupHtml.indexOf("openCleanupTool('duplicates')") !== -1 &&
     dupHtml.indexOf("openCleanupTool('delete')") !== -1 &&
     dupHtml.indexOf("openCleanupTool('blur')") !== -1 &&
     dupHtml.indexOf("openCleanupTool('screenshots')") !== -1 &&
     dupHtml.indexOf("openCleanupTool('biggest')") !== -1 &&
-    dupHtml.indexOf("openCleanupTool('videos')") !== -1);
+    dupHtml.indexOf("openCleanupTool('videos')") !== -1 &&
+    dupHtml.indexOf("openCleanupTool('chat')") !== -1 &&
+    dupHtml.indexOf("openCleanupTool('dashboard')") !== -1 &&
+    dupHtml.indexOf("openCleanupTool('burst')") !== -1 &&
+    dupHtml.indexOf("openCleanupTool('dark')") !== -1 &&
+    dupHtml.indexOf('Monthly cleanup reminder: off') !== -1 &&
+    dupHtml.indexOf('onclick="toggleCleanupReminder()">Turn on monthly reminder') !== -1);
   ctx.openCleanupTool('duplicates');
   await sleep(10);
   dupHtml = els['dupclean-screen'].innerHTML || '';
@@ -4469,6 +4513,223 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('cleanup: denied video access explains itself in the videos tool',
     dupHtml.indexOf('Video access needed') !== -1);
   dupVideoAccess = 'granted';
+  ctx.closeDupCleaner();
+
+  // ---- Clean up photos: second wave (chat/dashboard/burst/dark/reminder) ----
+  const chatItem = (id, kind, path, ageDays, size) => ({
+    id, kind, name: 'media_' + id + (kind === 'video' ? '.mp4' : '.jpg'), path,
+    size: size || 1000000, width: 1600, height: 1200,
+    dateTaken: nowTs - ageDays * DAY, dateAdded: nowTs - ageDays * DAY,
+    duration: kind === 'video' ? 30000 : 0
+  });
+  const chatPure = [
+    chatItem(81, 'image', 'Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/', 120, 2000000),
+    chatItem(82, 'video', 'Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video/', 10, 9000000),
+    chatItem(83, 'image', 'Pictures/Telegram/', 100, 3000000),
+    chatItem(84, 'image', 'Pictures/WhatsApp Images Old/', 200, 5000000),
+    chatItem(85, 'image', 'DCIM/Camera/', 200, 5000000),
+    chatItem(86, 'image', 'Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Images/', 95, 1000000),
+    chatItem(87, 'image', 'Pictures/KsriDelete/', 200, 5000000)
+  ];
+  check('cleanup: chat-app folders detected by app, lookalikes and delete folder excluded',
+    ctx.chatAppForItem(chatPure[0]) === 'WhatsApp' &&
+    ctx.chatAppForItem(chatPure[2]) === 'Telegram' &&
+    ctx.chatAppForItem(chatPure[5]) === 'WhatsApp Business' &&
+    ctx.chatAppForItem(chatPure[3]) === null &&
+    ctx.chatAppForItem(chatPure[4]) === null &&
+    ctx.chatAppForItem(chatPure[6]) === null);
+  check('cleanup: chat age filters and per-app/type totals',
+    ctx.filterChatMedia(chatPure, 90, nowTs).map((i) => i.id).join(',') === '81,83,86' &&
+    ctx.filterChatMedia(chatPure, 0, nowTs).length === 4 &&
+    ctx.chatMediaGroups(ctx.filterChatMedia(chatPure, 0, nowTs))
+      .map((g) => g.app + '/' + g.kind + ':' + g.count + ':' + g.bytes).join('|') ===
+      'WhatsApp/video:1:9000000|Telegram/image:1:3000000|WhatsApp/image:1:2000000|WhatsApp Business/image:1:1000000');
+  const dashPure = {
+    imageCount: 80, imageBytes: 400, videoCount: 20, videoBytes: 600,
+    totalCount: 105, totalBytes: 1100, deleteCount: 5, deleteBytes: 100,
+    screenshotCount: 10, screenshotBytes: 55, chatCount: 30, chatBytes: 220,
+    biggestBytes: 300,
+    folders: [
+      { name: 'DCIM/Camera', count: 50, bytes: 500 },
+      { name: 'Pictures/Telegram', count: 30, bytes: 220 }
+    ],
+    years: [
+      { name: '2024', count: 40, bytes: 300 },
+      { name: '2026', count: 60, bytes: 700 }
+    ]
+  };
+  check('cleanup: dashboard rows carry shares and tool links',
+    ctx.dashboardRows(dashPure).map((r) => r.id + ':' + r.percent + ':' + r.tool).join('|') ===
+      'photos:36:duplicates|videos:55:videos|chat:20:chat|screenshots:5:screenshots|delete:9:delete' &&
+    ctx.dashboardAggregateRows(dashPure.years, dashPure.totalBytes)
+      .map((r) => r.name + ':' + r.percent).join('|') === '2026:64|2024:27');
+  const burstShot = (id, hash, blur, taken, size) => ({
+    id, kind: 'image', burst: hash + ':' + blur, width: 4000, height: 3000,
+    size: size || 5000000, path: 'DCIM/Camera/', dateTaken: taken, dateAdded: taken
+  });
+  const burstPure = [
+    burstShot(91, '0000000000000000', 100, 100000),
+    burstShot(92, '0000000000000003', 900, 101000),
+    burstShot(93, '0000000000000007', 300, 102500),
+    // Similar hash but a minute later: time alone breaks the chain.
+    burstShot(94, '0000000000000001', 800, 170000),
+    // Seconds later but a different scene: hash breaks the chain.
+    burstShot(95, 'ffffffffffffffff', 800, 103000),
+    // In the delete folder: never grouped.
+    Object.assign(burstShot(96, '0000000000000000', 999, 100500),
+      { path: 'Pictures/KsriDelete/' })
+  ];
+  const burstPlanPure = ctx.burstCleanPlan(burstPure);
+  check('cleanup: burst needs time-close AND hash-similar, sharpest kept',
+    burstPlanPure.groups.length === 1 &&
+    burstPlanPure.groups[0].keeper.id === 92 &&
+    burstPlanPure.groups[0].duplicates.map((i) => i.id).sort().join(',') === '91,93' &&
+    ctx.pickBestBurstShot([burstPure[0], burstPure[2]]).id === 93);
+  const darkPure = [
+    { id: 101, kind: 'image', exposure: '12.00,0.9000,0.0000', size: 100, path: 'DCIM/Camera/' },
+    { id: 102, kind: 'image', exposure: '240.00,0.0000,0.8000', size: 100, path: 'DCIM/Camera/' },
+    { id: 103, kind: 'image', exposure: '128.00,0.1000,0.1000', size: 100, path: 'DCIM/Camera/' },
+    { id: 104, kind: 'image', exposure: '90.00,0.7000,0.6000', size: 100, path: 'DCIM/Camera/' },
+    { id: 105, kind: 'image', exposure: '5.00,0.9900,0.0000', size: 100, path: 'Pictures/KsriDelete/' },
+    { id: 106, kind: 'image', exposure: null, size: 100, path: 'DCIM/Camera/' }
+  ];
+  check('cleanup: dark/overexposed thresholds, both-section, ordering, exclusions',
+    ctx.exposureKind(darkPure[0]) === 'dark' &&
+    ctx.exposureKind(darkPure[1]) === 'over' &&
+    ctx.exposureKind(darkPure[2]) === null &&
+    ctx.exposureKind(darkPure[3]) === 'both' &&
+    ctx.exposurePhotos(darkPure, 'dark').map((i) => i.id).join(',') === '101,104' &&
+    ctx.exposurePhotos(darkPure, 'over').map((i) => i.id).join(',') === '102,104' &&
+    ctx.exposurePhotos(darkPure, 'all').length === 3);
+
+  // Full flows. Chat: default older-than-90, groups header,
+  // exact selected move.
+  dupAccess = 'granted';
+  dupVideoAccess = 'granted';
+  chatItemsFake = [chatPure[0], chatPure[1], chatPure[2], chatPure[5]]; // native returns detected items only
+  ctx.openPhotoCleanup();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: hub shows chat-app media count and size',
+    dupHtml.indexOf('4 items') !== -1);
+  ctx.openCleanupTool('chat');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: chat tool defaults to older than 90 days with app totals',
+    dupHtml.indexOf('3 items') !== -1 &&
+    dupHtml.indexOf('WhatsApp photos: 1') !== -1 &&
+    dupHtml.indexOf('Telegram photos: 1') !== -1 &&
+    dupHtml.indexOf('Covered folders: WhatsApp') !== -1 &&
+    dupHtml.indexOf('media_82.mp4') === -1);
+  ctx.toggleCleanupSelect('chat', 'image', 81);
+  ctx.toggleCleanupSelect('chat', 'image', 83);
+  const movesBeforeChat = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder').length;
+  ctx.moveCleanupSelected('chat');
+  await sleep(10);
+  const chatMove = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder')[movesBeforeChat];
+  check('cleanup: chat move sends exactly the selected items',
+    chatMove && chatMove[2].slice().sort().join(',') === 'image:81,image:83');
+  ctx.backToCleanupHub();
+  await sleep(10);
+  // Dashboard: totals, rows link into tools, folders/years.
+  dashboardFake = dashPure;
+  ctx.openCleanupTool('dashboard');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: dashboard renders totals, piles, folders and years',
+    dupHtml.indexOf('105 photos &amp; videos') !== -1 &&
+    dupHtml.indexOf('Chat-app media') !== -1 &&
+    dupHtml.indexOf("openCleanupTool('chat')") !== -1 &&
+    dupHtml.indexOf('DCIM/Camera') !== -1 &&
+    dupHtml.indexOf('Top folders') !== -1 &&
+    dupHtml.indexOf('By year') !== -1 &&
+    dupHtml.indexOf('still occupies space until emptied') !== -1);
+  ctx.backToCleanupHub();
+  await sleep(10);
+  // Burst: scan, sharpest Keep, exact extra-shot move.
+  burstItemsFake = burstPure.slice(0, 5).map((i) =>
+    Object.assign({ name: 'IMG_' + i.id + '.jpg' }, i));
+  ctx.openCleanupTool('burst');
+  await sleep(10);
+  ctx.startCleanupScan('burst');
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: burst series grouped with sharpest marked Keep',
+    dupHtml.indexOf('1 burst series') !== -1 &&
+    dupHtml.indexOf('2 extra shots') !== -1 &&
+    (dupHtml.match(/dup-chip keep/g) || []).length === 1 &&
+    (dupHtml.match(/dup-chip move/g) || []).length === 2 &&
+    dupHtml.indexOf('Move 2 extra shots to Delete folder') !== -1);
+  const movesBeforeBurst = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder').length;
+  ctx.moveBurstDuplicates();
+  await sleep(10);
+  const burstMove = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder')[movesBeforeBurst];
+  check('cleanup: burst move sends exactly the extra shots, never the sharpest',
+    burstMove && burstMove[2].slice().sort().join(',') === 'image:91,image:93');
+  ctx.backToCleanupHub();
+  await sleep(10);
+  // Dark: scan, sections, exact selected move.
+  darkItemsFake = darkPure.slice(0, 4).map((i) =>
+    Object.assign({ name: 'IMG_' + i.id + '.jpg', width: 4000, height: 3000,
+      dateTaken: 1000, dateAdded: 1000 }, i));
+  ctx.openCleanupTool('dark');
+  await sleep(10);
+  ctx.startCleanupScan('dark');
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: dark scan lists dark and overexposed with honest wording',
+    dupHtml.indexOf('3 photos') !== -1 &&
+    dupHtml.indexOf('too dark · brightness 12') !== -1 &&
+    dupHtml.indexOf('overexposed · brightness 240') !== -1 &&
+    dupHtml.indexOf('Genuine night photos may appear') !== -1);
+  ctx.setExposureSection('dark');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: Too dark section filters without rescanning',
+    dupHtml.indexOf('2 photos') !== -1 &&
+    dupCalls.filter((c) => c[0] === 'scanExposure').length === 1);
+  ctx.selectAllCleanup('dark');
+  const movesBeforeDark = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder').length;
+  ctx.moveCleanupSelected('dark');
+  await sleep(10);
+  const darkMove = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder')[movesBeforeDark];
+  check('cleanup: dark move sends exactly the selected photos',
+    darkMove && darkMove[2].slice().sort().join(',') === 'image:101,image:104');
+  ctx.backToCleanupHub();
+  await sleep(10);
+  // Monthly reminder: permission, monthly schedule with hub
+  // deep-link extra, persisted toggle, cancel on off, and a
+  // denied permission sets nothing and says so.
+  delete store.ksri_cleanup_reminder;
+  notifPerm = 'granted';
+  ctx.toggleCleanupReminder();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  const sched = notifCalls.filter((c) => c[0] === 'schedule');
+  check('cleanup: reminder schedules monthly with cleanup deep-link and persists',
+    sched.length === 1 &&
+    sched[0][1][0].id === 730001 &&
+    sched[0][1][0].schedule.every === 'month' &&
+    sched[0][1][0].extra.kind === 'cleanup' &&
+    store.ksri_cleanup_reminder === '1' &&
+    dupHtml.indexOf('Monthly cleanup reminder: on') !== -1);
+  ctx.toggleCleanupReminder();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: turning reminder off cancels it and clears the toggle',
+    notifCalls.filter((c) => c[0] === 'cancel').length === 1 &&
+    notifCalls.filter((c) => c[0] === 'cancel')[0][1][0].id === 730001 &&
+    !store.ksri_cleanup_reminder &&
+    dupHtml.indexOf('Monthly cleanup reminder: off') !== -1);
+  notifPerm = 'denied';
+  ctx.toggleCleanupReminder();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: denied notification permission sets no reminder and says so',
+    notifCalls.filter((c) => c[0] === 'schedule').length === 1 &&
+    dupHtml.indexOf('Notification permission was not granted') !== -1 &&
+    dupHtml.indexOf('Monthly cleanup reminder: off') !== -1);
+  notifPerm = 'granted';
   ctx.closeDupCleaner();
   delete store.ksri_dup_sensitivity;
   delete ctx.Capacitor;

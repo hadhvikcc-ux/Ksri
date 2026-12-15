@@ -4642,7 +4642,7 @@ test('video editor export: pre-validation, MIME types, single export-failed pref
   assert.ok(appJs.includes('could not be read and'), 'export success should report skipped shots');
 });
 
-test('photo cleanup hub: media-cleaner plugin, duplicate/blur/screenshot/biggest/video tools, delete fenced to KsriDelete', () => {
+test('photo cleanup hub: media-cleaner plugin, ten cleanup tools, delete fenced to KsriDelete', () => {
   // The plugin package exists and is a Capacitor Android plugin
   // that CI picks up the same way as the other local plugins
   // (npm ci + cap sync discover it from package.json).
@@ -4769,6 +4769,18 @@ test('photo cleanup hub: media-cleaner plugin, duplicate/blur/screenshot/biggest
   assert.match(cleanerKt, /MediaMetadataRetriever/);
   assert.match(cleanerKt, /notifyListeners\("cleanupBatch"/);
   assert.match(cleanerKt, /fun isScreenshot/);
+  // Second wave: chat-app media, storage dashboard, burst and
+  // exposure scans, each with its own cache where it decodes.
+  assert.match(cleanerKt, /fun chatAppFor/);
+  assert.match(cleanerKt, /com\.whatsapp\.w4b/);
+  assert.match(cleanerKt, /org\.telegram\.messenger/);
+  assert.match(cleanerKt, /fun listChatMedia/);
+  assert.match(cleanerKt, /fun storageDashboard/);
+  assert.match(cleanerKt, /fun scanBurst/);
+  assert.match(cleanerKt, /fun scanExposure/);
+  assert.match(cleanerKt, /fun brightnessScore/);
+  assert.match(cleanerKt, /ksri-exposure-cache\.tsv/);
+  assert.match(cleanerKt, /ksri-burst-cache\.tsv/);
   // Manifest: the three photo permissions, legacy one capped so
   // modern Android never sees it, plus optional All-files access
   // (declared only — Android grants it solely from Settings).
@@ -4790,9 +4802,10 @@ test('photo cleanup hub: media-cleaner plugin, duplicate/blur/screenshot/biggest
   assert.match(appJs, /'openPhotoCleanup\(\)'/);
   assert.match(appJs, /function openPhotoCleanup\(\)/);
   assert.match(appJs, /function openDupCleaner\(\)/);
-  // Hub lists all six tools (duplicates + the five new ones).
-  for (const title of ['Duplicate images', 'KsriDelete review', 'Blurry photos',
-    'Screenshots', 'Biggest files', 'Video duplicates']) {
+  // Hub lists all ten tools under their group headings.
+  for (const title of ['Storage dashboard', 'Duplicate images', 'KsriDelete review',
+    'Blurry photos', 'Screenshots', 'Biggest files', 'Video duplicates',
+    'Chat-app media', 'Best of burst', 'Dark & overexposed']) {
     assert.ok(appJs.includes("title: '" + title + "'"), 'hub tool card: ' + title);
   }
   assert.match(appJs, /function openCleanupTool\(/);
@@ -4807,6 +4820,25 @@ test('photo cleanup hub: media-cleaner plugin, duplicate/blur/screenshot/biggest
   assert.match(appJs, /function groupDuplicateVideos\(/);
   assert.match(appJs, /function videoCleanPlan\(/);
   assert.match(appJs, /function deleteFolderItems\(/);
+  assert.match(appJs, /CLEANUP_TOOL_GROUPS/);
+  assert.match(appJs, /function chatAppForItem\(/);
+  assert.match(appJs, /function filterChatMedia\(/);
+  assert.match(appJs, /function chatMediaGroups\(/);
+  assert.match(appJs, /function dashboardRows\(/);
+  assert.match(appJs, /function dashboardAggregateRows\(/);
+  assert.match(appJs, /function burstCleanPlan\(/);
+  assert.match(appJs, /function pickBestBurstShot\(/);
+  assert.match(appJs, /BURST_MAX_GAP_MS = 5000/);
+  assert.match(appJs, /function exposurePhotos\(/);
+  assert.match(appJs, /function parseExposure\(/);
+  // Monthly reminder: local notification only, fixed id,
+  // monthly repeat, cancel on toggle-off, hub deep-link extra.
+  assert.match(appJs, /function toggleCleanupReminder\(/);
+  assert.match(appJs, /CLEANUP_REMINDER_ID = 730001/);
+  assert.match(appJs, /every: 'month'/);
+  assert.match(appJs, /kind: 'cleanup'/);
+  assert.match(appJs, /ksri_cleanup_reminder/);
+  assert.match(appJs, /Monthly cleanup reminder/);
   // Permanent delete requires the explicit confirmation wording.
   assert.match(appJs, /function askDeleteKsriDelete\(/);
   assert.match(appJs, /Permanently delete/);
@@ -4864,4 +4896,5 @@ test('photo cleanup hub: media-cleaner plugin, duplicate/blur/screenshot/biggest
   assert.match(css, /\.cleanup-row/);
   assert.match(css, /\.cleanup-check/);
   assert.match(css, /\.cleanup-thumb/);
+  assert.match(css, /\.cleanup-group-head/);
 });

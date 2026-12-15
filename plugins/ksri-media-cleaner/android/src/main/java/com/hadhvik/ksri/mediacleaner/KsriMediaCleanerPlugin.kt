@@ -182,6 +182,12 @@ private const val DELETE_REQUEST_CODE = 4712
  *   scanBlur() / scanVideos() -> like scanImages, streaming
  *       "cleanupBatch" events; blur items add `blur`, video
  *       items add frame `hash` + `duration`
+ *   listChatMedia() -> chat-app photos/videos with `chatApp`
+ *   storageDashboard() -> metadata-only totals, top folders
+ *       and years, reclaimable piles (no decoding)
+ *   scanBurst() -> items add `burst` = "dHash:blurScore"
+ *   scanExposure() -> items add `exposure` =
+ *       "meanLuminance,darkFraction,brightFraction"
  *   restoreFromDeleteFolder({ items }) -> like moveToDeleteFolder
  *   deleteFromDeleteFolder({ items })
  *       -> Promise<{ deleted, deletedItems, failed,
@@ -242,6 +248,14 @@ class KsriMediaCleanerPlugin : Plugin() {
         private const val BLUR_CACHE_HEADER = "#ksri-blur-cache v1"
         private const val VIDEO_CACHE_FILE = "ksri-video-hash-cache.tsv"
         private const val VIDEO_CACHE_HEADER = "#ksri-video-hash-cache v1"
+        // Brightness cache: value is "mean,darkFraction,brightFraction"
+        // over a 128px decode. Burst cache: "dHash:blurScore" so a
+        // burst scan reuses one combined lookup, while its value
+        // builder still consults the image-hash and blur caches.
+        private const val EXPOSURE_CACHE_FILE = "ksri-exposure-cache.tsv"
+        private const val EXPOSURE_CACHE_HEADER = "#ksri-exposure-cache v1"
+        private const val BURST_CACHE_FILE = "ksri-burst-cache.tsv"
+        private const val BURST_CACHE_HEADER = "#ksri-burst-cache v1"
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -949,6 +963,40 @@ class KsriMediaCleanerPlugin : Plugin() {
         }
     }
 
+    /* Brightness analysis for the dark/overexposed finder: mean
+       luminance plus the fraction of near-black (<=16) and
+       near-white (>=240) pixels over a 128px decode. Mean alone
+       misses a mostly-black frame with one bright window (and the
+       reverse), so JS classifies on mean OR extreme-pixel
+       fraction. Genuine night photos will appear as dark — the UI
+       is review-first and says so. */
+    private fun brightnessScore(id: Long): String? {
+        val bmp = decodeSmall(id, 128) ?: return null
+        try {
+            val w = bmp.width
+            val h = bmp.height
+            if (w < 1 || h < 1) return null
+            val pixels = IntArray(w * h)
+            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+            var sum = 0L
+            var dark = 0L
+            var bright = 0L
+            for (pixel in pixels) {
+                val lum = luminance(pixel)
+                sum += lum
+                if (lum <= 16) dark++
+                if (lum >= 240) bright++
+            }
+            val count = pixels.size.toDouble()
+            return String.format(
+                Locale.US, "%.2f,%.4f,%.4f",
+                sum / count, dark / count, bright / count
+            )
+        } finally {
+            bmp.recycle()
+        }
+    }
+
     private fun sampleSize(width: Int, height: Int, maxDim: Int): Int {
         var sample = 1
         while (width / (sample * 2) >= maxDim && height / (sample * 2) >= maxDim) {
@@ -1197,6 +1245,144 @@ class KsriMediaCleanerPlugin : Plugin() {
             n.startsWith("screencapture") || n.startsWith("screen_capture")
     }
 
+
+    /* Chat-app media detection, mirrored in JS (chatAppForItem in
+       www/app.js — keep in sync; JS re-checks every item). Exact
+       folder-segment sequences only, so lookalikes such as
+       "WhatsApp Images Old" or "MyWhatsApp" never match. Covered:
+       WhatsApp + WhatsApp Business (current Android/media layout
+       and the legacy WhatsApp/Media + Pictures/WhatsApp layouts),
+       Telegram, Signal, Messenger, Instagram, Snapchat, Discord
+       (Pictures/Movies app folders plus their Android/media
+       layouts where those are standard). Other apps' private
+       folders are not guessed at. */
+    private fun chatAppFor(name: String, path: String): String? {
+        val seg = path.replace('\\', '/').lowercase().split('/')
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        fun hasSeq(vararg seq: String): Boolean {
+            if (seq.size > seg.size) return false
+            for (start in 0..seg.size - seq.size) {
+                var ok = true
+                for (i in seq.indices) if (seg[start + i] != seq[i]) { ok = false; break }
+                if (ok) return true
+            }
+            return false
+        }
+        return when {
+            hasSeq("android", "media", "com.whatsapp.w4b") ||
+                hasSeq("whatsapp business", "media") -> "WhatsApp Business"
+            hasSeq("android", "media", "com.whatsapp", "whatsapp", "media") ||
+                hasSeq("whatsapp", "media", "whatsapp images") ||
+                hasSeq("whatsapp", "media", "whatsapp video") ||
+                hasSeq("whatsapp", "media", "whatsapp animated gifs") ||
+                hasSeq("pictures", "whatsapp") ||
+                hasSeq("movies", "whatsapp") -> "WhatsApp"
+            hasSeq("android", "media", "org.telegram.messenger") ||
+                hasSeq("android", "media", "org.thunderdog.challegram") ||
+                hasSeq("pictures", "telegram") ||
+                hasSeq("movies", "telegram") ||
+                hasSeq("telegram", "telegram images") ||
+                hasSeq("telegram", "telegram video") -> "Telegram"
+            hasSeq("android", "media", "org.thoughtcrime.securesms") ||
+                hasSeq("pictures", "signal") ||
+                hasSeq("movies", "signal") -> "Signal"
+            hasSeq("android", "media", "com.facebook.orca") ||
+                hasSeq("pictures", "messenger") ||
+                hasSeq("movies", "messenger") -> "Messenger"
+            hasSeq("android", "media", "com.instagram.android") ||
+                hasSeq("pictures", "instagram") ||
+                hasSeq("movies", "instagram") ||
+                hasSeq("dcim", "instagram") -> "Instagram"
+            hasSeq("pictures", "snapchat") ||
+                hasSeq("movies", "snapchat") -> "Snapchat"
+            hasSeq("pictures", "discord") ||
+                hasSeq("movies", "discord") -> "Discord"
+            else -> null
+        }
+    }
+
+    @PluginMethod
+    fun listChatMedia(call: PluginCall) {
+        Thread {
+            try {
+                val items = (queryMedia(false, false) + queryMedia(true, false))
+                    .mapNotNull { row ->
+                        val app = chatAppFor(row.name, row.path) ?: return@mapNotNull null
+                        row.toJS().put("chatApp", app)
+                    }
+                val arr = JSArray()
+                for (item in items) arr.put(item)
+                call.resolve(JSObject().put("items", arr))
+            } catch (e: Exception) {
+                call.reject("Could not list chat-app media: " + (e.message ?: "unknown error"))
+            }
+        }.start()
+    }
+
+    /* Storage dashboard: metadata aggregation only — no image is
+       decoded, and only totals/top lists cross the bridge, so it
+       opens fast even on a huge gallery. Totals include
+       KsriDelete (it still occupies space); folder/year lists
+       exclude it so reclaimable piles are not double-counted. */
+    @PluginMethod
+    fun storageDashboard(call: PluginCall) {
+        Thread {
+            try {
+                val images = queryMedia(false, false)
+                val videos = queryMedia(true, false)
+                val deleteItems = queryMedia(false, true) + queryMedia(true, true)
+                val library = images + videos
+                val screenshots = images.filter { isScreenshot(it.name, it.path) }
+                val chat = library.filter { chatAppFor(it.name, it.path) != null }
+                fun aggregate(rows: List<MediaRowFull>, key: (MediaRowFull) -> String): JSArray {
+                    val byKey = mutableMapOf<String, LongArray>() // count, bytes
+                    for (row in rows) {
+                        val entry = byKey.getOrPut(key(row)) { longArrayOf(0L, 0L) }
+                        entry[0]++
+                        entry[1] += row.size
+                    }
+                    val arr = JSArray()
+                    byKey.entries.sortedByDescending { it.value[1] }.take(8).forEach { (name, v) ->
+                        arr.put(
+                            JSObject().put("name", name)
+                                .put("count", v[0]).put("bytes", v[1])
+                        )
+                    }
+                    return arr
+                }
+                val calendar = java.util.Calendar.getInstance()
+                fun yearOf(row: MediaRowFull): String {
+                    val time = maxOf(row.dateTaken, row.dateAdded)
+                    if (time <= 0) return "Unknown year"
+                    calendar.timeInMillis = time
+                    return calendar.get(java.util.Calendar.YEAR).toString()
+                }
+                call.resolve(
+                    JSObject()
+                        .put("imageCount", images.size)
+                        .put("imageBytes", images.sumOf { it.size })
+                        .put("videoCount", videos.size)
+                        .put("videoBytes", videos.sumOf { it.size })
+                        .put("totalCount", library.size + deleteItems.size)
+                        .put("totalBytes", library.sumOf { it.size } + deleteItems.sumOf { it.size })
+                        .put("deleteCount", deleteItems.size)
+                        .put("deleteBytes", deleteItems.sumOf { it.size })
+                        .put("screenshotCount", screenshots.size)
+                        .put("screenshotBytes", screenshots.sumOf { it.size })
+                        .put("chatCount", chat.size)
+                        .put("chatBytes", chat.sumOf { it.size })
+                        .put("biggestBytes", library.maxOfOrNull { it.size } ?: 0L)
+                        .put("folders", aggregate(library) {
+                            it.path.trim('/').ifEmpty { "(root)" }
+                        })
+                        .put("years", aggregate(library) { yearOf(it) })
+                )
+            } catch (e: Exception) {
+                call.reject("Could not summarise storage: " + (e.message ?: "unknown error"))
+            }
+        }.start()
+    }
+
     /* Cheap hub counts: metadata queries only, no decoding.
        Videos are included only when video access lets us see
        them; the UI wording reflects the visible library. */
@@ -1209,6 +1395,8 @@ class KsriMediaCleanerPlugin : Plugin() {
                     .filter { isScreenshot(it.name, it.path) }
                 val biggest = (queryMedia(false, false, 1, true) +
                     queryMedia(true, false, 1, true)).maxOfOrNull { it.size } ?: 0L
+                val chat = (queryMedia(false, false) + queryMedia(true, false))
+                    .filter { chatAppFor(it.name, it.path) != null }
                 call.resolve(
                     JSObject()
                         .put("deleteCount", deleteItems.size)
@@ -1216,6 +1404,8 @@ class KsriMediaCleanerPlugin : Plugin() {
                         .put("screenshotCount", screenshots.size)
                         .put("screenshotBytes", screenshots.sumOf { it.size })
                         .put("biggestBytes", biggest)
+                        .put("chatCount", chat.size)
+                        .put("chatBytes", chat.sumOf { it.size })
                 )
             } catch (e: Exception) {
                 call.reject("Could not summarise your photos: " + (e.message ?: "unknown error"))
@@ -1408,6 +1598,68 @@ class KsriMediaCleanerPlugin : Plugin() {
                 VIDEO_CACHE_FILE, VIDEO_CACHE_HEADER,
                 { it.length == 16 }, "hash", false
             ) { row -> videoFrameHash(row.id, row.duration) }
+        }
+    }
+
+    @PluginMethod
+    fun scanExposure(call: PluginCall) {
+        startCleanupScan(call, "dark") {
+            runCleanupScan(
+                call, "dark", queryMedia(false, false),
+                EXPOSURE_CACHE_FILE, EXPOSURE_CACHE_HEADER,
+                { it.matches(Regex("""\d+(\.\d+)?,\d+(\.\d+)?,\d+(\.\d+)?""")) },
+                "exposure", false
+            ) { row -> brightnessScore(row.id) }
+        }
+    }
+
+    /* Burst scan: every photo needs BOTH its dHash (similarity)
+       and blur score (sharpness ranking). The combined value is
+       cached as "hash:blur"; on a miss the existing image-hash
+       and blur caches are consulted first, so running Duplicate
+       images or Blurry photos beforehand makes this scan mostly
+       cache hits. JS groups only time-close AND hash-similar
+       shots and keeps the sharpest. */
+    @PluginMethod
+    fun scanBurst(call: PluginCall) {
+        startCleanupScan(call, "burst") {
+            val hashCache = loadHashCache()
+            val blurCache = loadValueCache(BLUR_CACHE_FILE, BLUR_CACHE_HEADER) {
+                it.toDoubleOrNull() != null
+            }
+            val now = System.currentTimeMillis()
+            runCleanupScan(
+                call, "burst", queryMedia(false, false),
+                BURST_CACHE_FILE, BURST_CACHE_HEADER,
+                { it.matches(Regex("""[0-9a-f]{16}:\d+(\.\d+)?""")) },
+                "burst", false
+            ) { row ->
+                val hashHit = hashCache[row.id]
+                val hash = if (hashHit != null &&
+                    hashHit.dateModified == row.dateModified && hashHit.size == row.size
+                ) {
+                    hashHit.lastSeen = now
+                    hashHit.hash
+                } else {
+                    perceptualHash(row.id)?.also {
+                        hashCache[row.id] = CacheEntry(row.dateModified, row.size, now, it)
+                    }
+                } ?: return@runCleanupScan null
+                val blurHit = blurCache[row.id]
+                val blur = if (blurHit != null &&
+                    blurHit.dateModified == row.dateModified && blurHit.size == row.size
+                ) {
+                    blurHit.lastSeen = now
+                    blurHit.hash
+                } else {
+                    blurScore(row.id)?.let { String.format(Locale.US, "%.3f", it) }?.also {
+                        blurCache[row.id] = CacheEntry(row.dateModified, row.size, now, it)
+                    }
+                } ?: return@runCleanupScan null
+                "$hash:$blur"
+            }
+            saveHashCache(hashCache)
+            saveValueCache(blurCache, BLUR_CACHE_FILE, BLUR_CACHE_HEADER)
         }
     }
 

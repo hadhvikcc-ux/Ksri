@@ -681,3 +681,7 @@ body.pip .call-video-remote{position:absolute; inset:0}
 .cleanup-row-text .m{color:var(--muted); font-size:12px; margin-top:2px; overflow-wrap:anywhere}
 .dup-footer .btn-danger-outline{margin-top:10px}
 .dup-footer button[disabled]{opacity:.45}
+/* Hub section headings + dashboard bars (share of library). */
+.cleanup-group-head{font-weight:700; font-size:13px; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin:18px 2px 2px}
+.cleanup-card .learn-progress{margin-top:8px}
+.learn-entry .learn-progress{margin-top:8px}
