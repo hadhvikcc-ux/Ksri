@@ -658,3 +658,26 @@ body.pip .call-video-remote{position:absolute; inset:0}
 .viewonce-viewer{display:flex; flex-direction:column; gap:10px}
 .viewonce-media{width:100%; max-height:70vh; object-fit:contain; border-radius:12px; background:#000}
 .viewonce-close{width:100%}
+/* Clean up photos hub: one tappable card per cleanup tool. */
+.cleanup-card{display:flex; align-items:flex-start; gap:12px; width:100%; text-align:left; background:transparent; border:1px solid var(--border); border-radius:14px; padding:14px; margin:10px 0; color:var(--text); cursor:pointer}
+.cleanup-card-icon{color:var(--green); flex:0 0 auto; margin-top:2px}
+.cleanup-card-icon .ic{width:24px; height:24px}
+.cleanup-card-text{display:flex; flex-direction:column; gap:2px; min-width:0}
+.cleanup-card-text .t{font-weight:600; font-size:var(--fs-17)}
+.cleanup-card-text .m{color:var(--muted); font-size:14px; line-height:1.45}
+.cleanup-card-count{color:var(--green); font-size:13px; font-weight:600; margin-top:2px}
+/* Selectable media rows (KsriDelete review, blurry, screenshots,
+   biggest): checkbox, thumbnail, name + meta. */
+.cleanup-row{display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); content-visibility:auto; contain-intrinsic-size:auto 76px}
+.cleanup-row.selected{background:rgba(46,125,50,.07)}
+.cleanup-check{flex:0 0 auto; width:26px; height:26px; border-radius:50%; border:2px solid var(--muted); background:transparent; color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0}
+.cleanup-row.selected .cleanup-check{background:#2e7d32; border-color:#2e7d32}
+.cleanup-check .ic{width:16px; height:16px}
+.cleanup-thumb{flex:0 0 auto; width:56px; height:56px; object-fit:cover; border-radius:10px; background:var(--border); display:block}
+.cleanup-thumb.empty{display:flex; align-items:center; justify-content:center; color:var(--muted)}
+.cleanup-thumb.empty .ic{width:22px; height:22px}
+.cleanup-row-text{min-width:0}
+.cleanup-row-text .t{font-weight:600; font-size:14px; overflow-wrap:anywhere}
+.cleanup-row-text .m{color:var(--muted); font-size:12px; margin-top:2px; overflow-wrap:anywhere}
+.dup-footer .btn-danger-outline{margin-top:10px}
+.dup-footer button[disabled]{opacity:.45}

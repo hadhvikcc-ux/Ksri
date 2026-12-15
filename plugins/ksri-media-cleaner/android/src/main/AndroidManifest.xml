@@ -22,6 +22,11 @@
          The manifest merger carries these into the app manifest —
          no workflow change is needed. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Video access for the video-duplicates / biggest-files /
+         KsriDelete-review tools (Android 13+; partial access via
+         READ_MEDIA_VISUAL_USER_SELECTED covers selected videos
+         too). Without it those tools degrade to images-only. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"

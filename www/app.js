@@ -4876,7 +4876,7 @@ function handleBackButton() {
      dismiss anything behind the overlay or exit into unlocked UI. */
   if (appLockIsShowing()) return;
   if (isModalOpen()) { closeModal(); return; }
-  if (dupClean) { closeDupCleaner(); return; }
+  if (dupClean) { if (dupClean.tool && dupClean.tool !== 'hub') backToCleanupHub(); else closeDupCleaner(); return; }
   if (floatChatId) { closeFloatingChat(); return; }
   /* A floated call comes back to full screen first (the call keeps
      going — Back never ends it); only then is Back ignored during
@@ -8037,7 +8037,7 @@ function renderSettings() {
     row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
-    row(ic('image') + ' Clean duplicate images', 'Find similar photos, keep the best copy, move the rest to a Delete folder', 'openDupCleaner()') +
+    row(ic('image') + ' Clean up photos', 'Duplicates, blurry photos, screenshots, biggest files, video duplicates & Delete-folder review', 'openPhotoCleanup()') +
     row(ic('info') + ' About Ksri', 'Version 1.0.0', 'openAbout()');
 }
 /* The photo picked (or removed) in this edit-profile modal, not
@@ -8238,7 +8238,7 @@ function openAbout() {
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
 }
 
-/* ---------- CLEAN DUPLICATE IMAGES ----------
+/* ---------- CLEAN UP PHOTOS: DUPLICATE IMAGES ----------
    Settings → Clean duplicate images. The native half is the local
    KsriMediaCleaner plugin (plugins/ksri-media-cleaner): it scans
    ALL photos on the phone via MediaStore, perceptual-hashes each
@@ -8478,30 +8478,11 @@ function dupCleanPlan(items, maxDistance) {
   };
 }
 
-function openDupCleaner() {
-  dupClean = {
-    phase: 'intro', access: null, allFilesAccess: null,
-    allFilesSupported: null, sensitivity: dupStoredSensitivity(),
-    items: [], scanned: 0, total: 0, skipped: 0, cached: 0,
-    plan: null, thumbs: {}, result: null, error: ''
-  };
-  var el = $('dupclean-screen'); if (!el) return;
-  el.classList.remove('hidden');
-  renderDupCleaner();
-  /* Returning from Android Settings (or the permission dialog)
-     must refresh the access state, so an upgrade to "Allow all"
-     is picked up without closing and reopening the screen. */
-  if (document.addEventListener && !dupVisibilityHandler) {
-    dupVisibilityHandler = function () {
-      if (!document.hidden) refreshDupAccess();
-    };
-    document.addEventListener('visibilitychange', dupVisibilityHandler);
-  }
-  refreshDupAccess();
-}
 function closeDupCleaner() {
   var plugin = getMediaCleanerPlugin();
-  if (dupClean && dupClean.phase === 'scanning' && plugin && plugin.cancelScan) {
+  var toolState = dupClean && dupClean.tools && dupClean.tools[dupClean.tool];
+  if (dupClean && (dupClean.phase === 'scanning' ||
+      (toolState && toolState.phase === 'scanning')) && plugin && plugin.cancelScan) {
     try { plugin.cancelScan(); } catch (e) { /* ignore */ }
   }
   removeDupScanListener();
@@ -8542,6 +8523,19 @@ function refreshDupAccess() {
         toast('All photos allowed — scan again to check your whole gallery');
       }
       if (dupClean.phase !== 'scanning' && dupClean.phase !== 'moving') renderDupCleaner();
+    }).catch(function () { /* keep the last known state */ });
+  }
+  if (plugin.checkVideoAccess) {
+    plugin.checkVideoAccess().then(function (res) {
+      if (!dupClean || dupClean !== session || !res) return;
+      var vstate = res.state;
+      if (!vstate || vstate === dupClean.videoAccess) return;
+      dupClean.videoAccess = vstate;
+      var ts = dupClean.tools && dupClean.tools[dupClean.tool];
+      if (dupClean.phase !== 'scanning' && dupClean.phase !== 'moving' &&
+          !(ts && (ts.phase === 'scanning' || ts.phase === 'working'))) {
+        renderDupCleaner();
+      }
     }).catch(function () { /* keep the last known state */ });
   }
   if (plugin.checkAllFilesAccess) {
@@ -8708,12 +8702,14 @@ function fetchDupThumbnails() {
   var seen = {};
   dupClean.plan.groups.forEach(function (g) {
     [g.keeper].concat(g.duplicates).forEach(function (img) {
-      if (!dupClean.thumbs[img.id] && !seen[img.id]) { seen[img.id] = true; ids.push(img.id); }
+      if (!dupClean.thumbs['image:' + img.id] && !seen[img.id]) { seen[img.id] = true; ids.push(img.id); }
     });
   });
   var next = function (i) {
     if (!dupClean || dupClean.phase !== 'results' || i >= ids.length) return;
-    plugin.getThumbnails({ ids: ids.slice(i, i + 48) }).then(function (res) {
+    plugin.getThumbnails({ items: ids.slice(i, i + 48).map(function (id) {
+      return { id: id, kind: 'image' };
+    }) }).then(function (res) {
       if (!dupClean) return;
       var thumbs = (res && res.thumbnails) || {};
       Object.keys(thumbs).forEach(function (id) {
@@ -8764,7 +8760,7 @@ function moveDupCleanDuplicates() {
   });
 }
 function dupThumbHtml(img, keep) {
-  var thumb = dupClean.thumbs[img.id];
+  var thumb = dupClean.thumbs['image:' + img.id];
   var dims = (img.width && img.height) ? img.width + '×' + img.height + ' · ' : '';
   return '<div class="dup-thumb">' +
     (thumb ? '<img src="' + thumb + '" alt="">' : '<div class="dup-thumb-empty">' + ic('image') + '</div>') +
@@ -8831,11 +8827,1048 @@ function dupScanSummaryHtml() {
     (dupClean.skipped ? '. ' + dupClean.skipped + ' photo' + (dupClean.skipped === 1 ? '' : 's') +
       ' could not be read and ' + (dupClean.skipped === 1 ? 'was' : 'were') + ' skipped — not compared' : '') + '.';
 }
-function renderDupCleaner() {
-  var el = $('dupclean-screen'); if (!el || !dupClean) return;
+
+/* ---------- CLEAN UP PHOTOS HUB + TOOLS ----------
+   Settings → Clean up photos opens a hub of cleanup tools:
+   Duplicate images (the original flow above), KsriDelete
+   review (the ONLY permanent-delete path), Blurry photos,
+   Screenshots, Biggest files and Video duplicates. Every tool
+   is review-first: items are shown with thumbnails and nothing
+   moves or deletes without a tap. Except KsriDelete-empty,
+   tools only MOVE items into Pictures/KsriDelete through the
+   same two modes as duplicates (automatic with All-files
+   access on, one approval dialog with it off). */
+var CLEANUP_TOOLS = [
+  { id: 'duplicates', icon: 'image', title: 'Duplicate images',
+    desc: 'Find similar photos, keep the best copy, move the rest to the Delete folder' },
+  { id: 'delete', icon: 'trash', title: 'KsriDelete review',
+    desc: 'Review the Delete folder, restore items, or permanently delete them' },
+  { id: 'blur', icon: 'eye', title: 'Blurry photos',
+    desc: 'Find out-of-focus shots and move them to the Delete folder' },
+  { id: 'screenshots', icon: 'screen', title: 'Screenshots',
+    desc: 'Clear out old screenshots in bulk' },
+  { id: 'biggest', icon: 'database', title: 'Biggest files',
+    desc: 'Your largest photos and videos first — fastest way to free space' },
+  { id: 'videos', icon: 'video', title: 'Video duplicates',
+    desc: 'Find duplicate videos, keep the best copy, move the rest to the Delete folder' }
+];
+/* Blur thresholds on the native Laplacian-variance score (256px
+   grayscale decode): sharp detailed photos score in the
+   hundreds or more, so even the loosest level stays well below
+   a normal photo. Default is the middle, conservative level. */
+var BLUR_LEVELS = { very: 25, blurry: 60, soft: 120 };
+var BLUR_ORDER = ['very', 'blurry', 'soft'];
+var BLUR_LABELS = { very: 'Very blurry', blurry: 'Blurry', soft: 'Slightly soft' };
+var SCREENSHOT_AGES = [
+  { id: '30', days: 30, label: 'Older than 30 days' },
+  { id: '90', days: 90, label: 'Older than 90 days' },
+  { id: 'all', days: 0, label: 'All screenshots' }
+];
+function cleanupKey(item) { return (item.kind || 'image') + ':' + item.id; }
+function cleanupItemTime(item) { return item.dateTaken || item.dateAdded || 0; }
+/* Screenshot detection, mirrored natively (isScreenshot in the
+   plugin — keep in sync; native pre-filters, this re-checks).
+   Folder names cover common OEM layouts; file names cover
+   Screenshot_2024…, Screen_Shot… and friends. */
+function isScreenshotItem(item) {
+  if (!item || (item.kind && item.kind !== 'image')) return false;
+  var segments = String(item.path || '').replace(/\\/g, '/').toLowerCase().split('/')
+    .map(function (seg) { return seg.replace(/[\s_-]/g, ''); });
+  var name = String(item.name || '').toLowerCase();
+  for (var i = 0; i < segments.length; i++) {
+    var seg = segments[i];
+    if (seg === 'screenshots' || seg === 'screenshot' ||
+        seg === 'screencapture' || seg === 'screencaptures') return true;
+    if (seg === 'screenrecordings' && /\.png$/.test(name)) return true;
+  }
+  return name.indexOf('screenshot') === 0 || name.indexOf('screen_shot') === 0 ||
+    name.indexOf('screen-shot') === 0 || name.indexOf('screen shot') === 0 ||
+    name.indexOf('screencapture') === 0 || name.indexOf('screen_capture') === 0;
+}
+function filterScreenshots(items, ageDays, now) {
+  var cutoff = ageDays > 0 ? (now || Date.now()) - ageDays * 86400000 : Infinity;
+  return (items || []).filter(function (item) {
+    return isScreenshotItem(item) && !isDupDeleteFolderPath(item.path) &&
+      cleanupItemTime(item) <= cutoff;
+  }).sort(function (a, b) { return cleanupItemTime(b) - cleanupItemTime(a); });
+}
+/* Blurry first: lowest score first, only below the threshold.
+   Unscored items (could not be read) never appear. */
+function blurryPhotos(items, threshold) {
+  var limit = threshold === undefined ? BLUR_LEVELS.blurry : threshold;
+  return (items || []).filter(function (item) {
+    return item && typeof item.blur === 'number' && item.blur < limit &&
+      !isDupDeleteFolderPath(item.path);
+  }).sort(function (a, b) { return a.blur - b.blur; });
+}
+function biggestFiles(items, limit) {
+  return (items || []).filter(function (item) {
+    return item && !isDupDeleteFolderPath(item.path);
+  }).slice().sort(function (a, b) { return (b.size || 0) - (a.size || 0); })
+    .slice(0, limit || 100);
+}
+/* Video duplicates: duration within ~1s AND aspect ratio
+   matching AND frame hashes within the Balanced threshold must
+   ALL agree — duration alone never groups different videos.
+   Aspect ratio (not exact dimensions) so a lower-resolution
+   copy still groups and the best copy can be kept. */
+function videosMatch(a, b) {
+  if (!a || !b || !a.hash || !b.hash) return false;
+  if (Math.abs((a.duration || 0) - (b.duration || 0)) > 1000) return false;
+  if (a.width && a.height && b.width && b.height) {
+    var ra = a.width / a.height, rb = b.width / b.height;
+    if (Math.abs(ra - rb) / Math.max(ra, rb) > 0.02) return false;
+  }
+  return dupHashDistance(a.hash, b.hash, DUP_SENSITIVITY_LEVELS.balanced) <=
+    DUP_SENSITIVITY_LEVELS.balanced;
+}
+function groupDuplicateVideos(items) {
+  var usable = (items || []).filter(function (v) {
+    return v && v.hash && !isDupDeleteFolderPath(v.path);
+  }).slice().sort(function (a, b) { return (a.duration || 0) - (b.duration || 0); });
+  var parent = usable.map(function (_, i) { return i; });
+  function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+  function union(a, b) { a = find(a); b = find(b); if (a !== b) parent[b] = a; }
+  for (var i = 0; i < usable.length; i++) {
+    for (var j = i + 1; j < usable.length; j++) {
+      if ((usable[j].duration || 0) - (usable[i].duration || 0) > 1000) break;
+      if (videosMatch(usable[i], usable[j])) union(i, j);
+    }
+  }
+  var byRoot = {};
+  usable.forEach(function (v, i) {
+    var r = find(i);
+    if (!byRoot[r]) byRoot[r] = [];
+    byRoot[r].push(v);
+  });
+  return Object.keys(byRoot).map(function (r) { return byRoot[r]; })
+    .filter(function (g) { return g.length > 1; });
+}
+function videoCleanPlan(items) {
+  var groups = groupDuplicateVideos(items).map(function (group) {
+    var keeper = pickBestImage(group);
+    var duplicates = group.filter(function (v) { return v !== keeper; });
+    var bytes = duplicates.reduce(function (s, v) { return s + (v.size || 0); }, 0);
+    return { keeper: keeper, duplicates: duplicates, bytes: bytes };
+  }).sort(function (a, b) { return b.bytes - a.bytes; });
+  return {
+    groups: groups,
+    duplicateCount: groups.reduce(function (s, g) { return s + g.duplicates.length; }, 0),
+    duplicateBytes: groups.reduce(function (s, g) { return s + g.bytes; }, 0)
+  };
+}
+/* Only items actually inside KsriDelete may be listed, restored
+   or permanently deleted — re-checked here whatever native
+   returned, and re-verified natively before any delete. */
+function deleteFolderItems(items) {
+  return (items || []).filter(function (item) {
+    return item && isDupDeleteFolderPath(item.path);
+  });
+}
+function cleanupSelectedItems(toolState, shownItems) {
+  var selected = (toolState && toolState.selected) || {};
+  return (shownItems || []).filter(function (item) { return selected[cleanupKey(item)]; });
+}
+function cleanupSelectedBytes(toolState, shownItems) {
+  return cleanupSelectedItems(toolState, shownItems)
+    .reduce(function (s, item) { return s + (item.size || 0); }, 0);
+}
+function formatDuration(ms) {
+  var sec = Math.round((ms || 0) / 1000);
+  var m = Math.floor(sec / 60), s = sec % 60;
+  return m + ':' + ('0' + s).slice(-2);
+}
+function freshCleanupToolState() {
+  return {
+    phase: 'idle', items: [], shown: [], selected: {}, result: null,
+    error: '', scanned: 0, total: 0, skipped: 0, cached: 0,
+    plan: null, filter: null, showLimit: 300
+  };
+}
+function openPhotoCleanup() {
+  dupClean = {
+    tool: 'hub', phase: 'intro', access: null, videoAccess: null,
+    allFilesAccess: null, allFilesSupported: null,
+    sensitivity: dupStoredSensitivity(),
+    items: [], scanned: 0, total: 0, skipped: 0, cached: 0,
+    plan: null, thumbs: {}, cthumbs: {}, result: null, error: '',
+    summary: null,
+    tools: {
+      'delete': freshCleanupToolState(),
+      blur: freshCleanupToolState(),
+      screenshots: freshCleanupToolState(),
+      biggest: freshCleanupToolState(),
+      videos: freshCleanupToolState()
+    }
+  };
+  dupClean.tools.blur.filter = 'blurry';
+  dupClean.tools.screenshots.filter = '90';
+  var el = $('dupclean-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  renderDupCleaner();
+  if (document.addEventListener && !dupVisibilityHandler) {
+    dupVisibilityHandler = function () {
+      if (!document.hidden) refreshDupAccess();
+    };
+    document.addEventListener('visibilitychange', dupVisibilityHandler);
+  }
+  refreshDupAccess();
+  loadCleanupSummary();
+}
+/* Kept name: the duplicate tool's original entry point. */
+function openDupCleaner() { openPhotoCleanup(); }
+function backToCleanupHub() {
+  if (!dupClean) return;
+  var plugin = getMediaCleanerPlugin();
+  var toolState = dupClean.tools[dupClean.tool];
+  if ((dupClean.phase === 'scanning' ||
+       (toolState && toolState.phase === 'scanning')) &&
+      plugin && plugin.cancelScan) {
+    try { plugin.cancelScan(); } catch (e) { /* ignore */ }
+  }
+  removeDupScanListener();
+  dupClean.tool = 'hub';
+  renderDupCleaner();
+  loadCleanupSummary();
+}
+function openCleanupTool(tool) {
+  if (!dupClean) return;
+  dupClean.tool = tool;
+  renderDupCleaner();
+  if (tool === 'delete') loadDeleteFolder();
+  else if (tool === 'screenshots') loadScreenshots();
+  else if (tool === 'biggest') loadBiggest();
+}
+function loadCleanupSummary() {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin || !plugin.cleanupSummary || !dupClean) return;
+  var session = dupClean;
+  plugin.cleanupSummary().then(function (res) {
+    if (!dupClean || dupClean !== session || !res) return;
+    dupClean.summary = res;
+    if (dupClean.tool === 'hub') renderDupCleaner();
+  }).catch(function () { /* counts are a nicety, never a blocker */ });
+}
+function cleanupHubCountHtml(toolId) {
+  var sum = dupClean && dupClean.summary;
+  if (!sum) return '';
+  if (toolId === 'delete') {
+    return sum.deleteCount
+      ? sum.deleteCount + ' item' + (sum.deleteCount === 1 ? '' : 's') +
+        ' · ' + formatFileSize(sum.deleteBytes || 0) + ' waiting'
+      : 'Delete folder is empty';
+  }
+  if (toolId === 'screenshots') {
+    return sum.screenshotCount
+      ? sum.screenshotCount + ' screenshot' + (sum.screenshotCount === 1 ? '' : 's') +
+        ' · ' + formatFileSize(sum.screenshotBytes || 0)
+      : 'No screenshots found';
+  }
+  if (toolId === 'biggest' && sum.biggestBytes) {
+    return 'Largest file: ' + formatFileSize(sum.biggestBytes);
+  }
+  return '';
+}
+function renderCleanupHub() {
   var plugin = getMediaCleanerPlugin();
   var head = '<header class="learn-head"><button class="icon-btn" onclick="closeDupCleaner()">' + ic('back') + '</button>' +
-    '<div class="learn-head-info"><b>Clean duplicate images</b><span class="muted small">Keep the best copy, move the rest to a Delete folder</span></div></header>';
+    '<div class="learn-head-info"><b>Clean up photos</b><span class="muted small">Review first — nothing moves or deletes without your tap</span></div></header>';
+  var body;
+  if (!plugin || !plugin.scanImages) {
+    body = '<div class="learn-entry"><div class="t">Only in the installed Android app</div>' +
+      '<div class="m">Cleaning up photos scans the media on your phone, so it needs the Ksri Android app — it cannot run in a browser.</div></div>' +
+      '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()\">Close</button>';
+  } else {
+    body = dupPartialBannerHtml() + dupMoveModeHtml() +
+      CLEANUP_TOOLS.map(function (tool) {
+        var count = cleanupHubCountHtml(tool.id);
+        return '<button class="cleanup-card" onclick="openCleanupTool(\'' + tool.id + '\')">' +
+          '<span class="cleanup-card-icon">' + ic(tool.icon) + '</span>' +
+          '<span class="cleanup-card-text"><span class="t">' + esc(tool.title) + '</span>' +
+          '<span class="m">' + esc(tool.desc) + '</span>' +
+          (count ? '<span class="cleanup-card-count">' + esc(count) + '</span>' : '') +
+          '</span></button>';
+      }).join('') +
+      '<div class="learn-entry"><div class="m">Every tool except KsriDelete review only <b>moves</b> items into the <b>' +
+      esc(DUP_DELETE_PATH) + '</b> folder for your review. Permanent delete happens only inside KsriDelete review, ' +
+      'after you confirm.</div></div>';
+  }
+  return head + '<div class="learn-body">' + body + '</div>';
+}
+function cleanupToolHead(title, subtitle) {
+  return '<header class="learn-head"><button class="icon-btn" onclick="backToCleanupHub()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>' + esc(title) + '</b><span class="muted small">' + esc(subtitle) + '</span></div></header>';
+}
+function cleanupVideoAccessNoteHtml() {
+  if (!dupClean || dupClean.videoAccess === 'granted' || dupClean.videoAccess === 'partial') return '';
+  return '<div class="dup-banner"><div class="t">Videos may be missing</div>' +
+    '<div class="m">Ksri does not have video access, so videos cannot be shown here yet.</div>' +
+    '<button class="btn-primary" onclick="allowCleanupVideos()">Allow video access</button></div>';
+}
+function allowCleanupVideos() {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin || !plugin.requestVideoAccess) { openDupAppSettings(); return; }
+  plugin.requestVideoAccess().then(function (res) {
+    if (!dupClean) return;
+    dupClean.videoAccess = res && res.state;
+    renderDupCleaner();
+    if (dupClean.tool === 'delete') loadDeleteFolder();
+    else if (dupClean.tool === 'biggest') loadBiggest();
+  }).catch(function () { if (dupClean) renderDupCleaner(); });
+}
+/* Ensure photo access before a scan/list that needs it, mirroring
+   startDupScan: granted/partial proceed, otherwise ask once. */
+function ensureCleanupPhotoAccess(proceed, denied) {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin) { denied(); return; }
+  if (dupClean.access === 'granted' || dupClean.access === 'partial') { proceed(); return; }
+  if (!plugin.requestPhotoAccess) { proceed(); return; }
+  plugin.requestPhotoAccess().then(function (res) {
+    if (!dupClean) return;
+    dupClean.access = res && res.state;
+    if (dupClean.access === 'granted' || dupClean.access === 'partial') proceed();
+    else denied();
+  }).catch(function () { if (dupClean) denied(); });
+}
+function ensureCleanupVideoAccess(proceed, denied) {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin) { denied(); return; }
+  if (dupClean.videoAccess === 'granted' || dupClean.videoAccess === 'partial') { proceed(); return; }
+  if (!plugin.requestVideoAccess) { denied(); return; }
+  plugin.requestVideoAccess().then(function (res) {
+    if (!dupClean) return;
+    dupClean.videoAccess = res && res.state;
+    if (dupClean.videoAccess === 'granted' || dupClean.videoAccess === 'partial') proceed();
+    else denied();
+  }).catch(function () { if (dupClean) denied(); });
+}
+function fetchCleanupThumbnails(items) {
+  var plugin = getMediaCleanerPlugin();
+  if (!plugin || !plugin.getThumbnails || !dupClean) return;
+  var refs = [];
+  var seen = {};
+  (items || []).forEach(function (item) {
+    var key = cleanupKey(item);
+    if (!dupClean.cthumbs[key] && !seen[key]) {
+      seen[key] = true;
+      refs.push({ id: item.id, kind: item.kind || 'image' });
+    }
+  });
+  var session = dupClean;
+  var next = function (i) {
+    if (!dupClean || dupClean !== session || i >= refs.length) return;
+    plugin.getThumbnails({ items: refs.slice(i, i + 48) }).then(function (res) {
+      if (!dupClean || dupClean !== session) return;
+      var thumbs = (res && res.thumbnails) || {};
+      Object.keys(thumbs).forEach(function (key) {
+        if (typeof thumbs[key] === 'string' &&
+            thumbs[key].indexOf('data:image/jpeg;base64,') === 0) {
+          dupClean.cthumbs[key] = thumbs[key];
+        }
+      });
+      renderDupCleaner();
+      next(i + 48);
+    }).catch(function () { next(i + 48); });
+  };
+  next(0);
+}
+function cleanupItemRowHtml(tool, item, extraMeta) {
+  var key = cleanupKey(item);
+  var state = dupClean.tools[tool];
+  var selected = !!(state && state.selected[key]);
+  var thumb = dupClean.cthumbs[key];
+  var dims = (item.width && item.height) ? item.width + '×' + item.height + ' · ' : '';
+  var dur = item.kind === 'video' && item.duration ? formatDuration(item.duration) + ' · ' : '';
+  return '<div class="cleanup-row' + (selected ? ' selected' : '') + '">' +
+    '<button class="cleanup-check" aria-label="Select" onclick="toggleCleanupSelect(\'' + tool +
+    '\',\'' + (item.kind || 'image') + '\',' + item.id + ')">' +
+    (selected ? ic('check') : '') + '</button>' +
+    (thumb ? '<img class="cleanup-thumb" src="' + thumb + '" alt="">'
+           : '<div class="cleanup-thumb empty">' + ic(item.kind === 'video' ? 'video' : 'image') + '</div>') +
+    '<div class="cleanup-row-text"><div class="t">' + esc(item.name || (item.kind === 'video' ? 'Video' : 'Photo')) + '</div>' +
+    '<div class="m">' + esc(dur + dims + formatFileSize(item.size || 0) +
+      (extraMeta ? ' · ' + extraMeta : '')) + '</div>' +
+    '<div class="m muted">' + esc(item.path || '') + '</div></div></div>';
+}
+function cleanupSelectBarHtml(tool, shown) {
+  var state = dupClean.tools[tool];
+  var selected = cleanupSelectedItems(state, shown);
+  return '<div class="dup-sensitivity"><span class="muted small">' +
+    selected.length + ' selected · ' + formatFileSize(cleanupSelectedBytes(state, shown)) + '</span>' +
+    '<button class="chip" onclick="selectAllCleanup(\'' + tool + '\')">Select all shown</button>' +
+    '<button class="chip" onclick="clearCleanupSelection(\'' + tool + '\')">Clear</button></div>';
+}
+function cleanupShownItems(tool) {
+  var state = dupClean.tools[tool];
+  if (!state) return [];
+  if (tool === 'blur') return blurryPhotos(state.items, BLUR_LEVELS[state.filter] || BLUR_LEVELS.blurry);
+  if (tool === 'screenshots') {
+    var age = SCREENSHOT_AGES.filter(function (a) { return a.id === state.filter; })[0];
+    return filterScreenshots(state.items, age ? age.days : 90);
+  }
+  if (tool === 'delete') return deleteFolderItems(state.items);
+  if (tool === 'biggest') return biggestFiles(state.items, 100);
+  return state.items || [];
+}
+function toggleCleanupSelect(tool, kind, id) {
+  var state = dupClean && dupClean.tools[tool];
+  if (!state) return;
+  var key = kind + ':' + id;
+  if (state.selected[key]) delete state.selected[key];
+  else state.selected[key] = true;
+  renderDupCleaner();
+}
+function selectAllCleanup(tool) {
+  var state = dupClean && dupClean.tools[tool];
+  if (!state) return;
+  cleanupShownItems(tool).slice(0, state.showLimit).forEach(function (item) {
+    state.selected[cleanupKey(item)] = true;
+  });
+  renderDupCleaner();
+}
+function clearCleanupSelection(tool) {
+  var state = dupClean && dupClean.tools[tool];
+  if (!state) return;
+  state.selected = {};
+  renderDupCleaner();
+}
+function showMoreCleanup(tool) {
+  var state = dupClean && dupClean.tools[tool];
+  if (!state) return;
+  state.showLimit += 300;
+  renderDupCleaner();
+  fetchCleanupThumbnails(cleanupShownItems(tool).slice(0, state.showLimit));
+}
+/* Move the selected items of a tool into KsriDelete — the same
+   native call (and modes) as duplicate moves, with exactly the
+   selected items and nothing else. */
+function moveCleanupSelected(tool) {
+  var plugin = getMediaCleanerPlugin();
+  var state = dupClean && dupClean.tools[tool];
+  if (!plugin || !plugin.moveToDeleteFolder || !state) return;
+  var selected = cleanupSelectedItems(state, cleanupShownItems(tool));
+  if (!selected.length) return;
+  var refs = selected.map(function (item) {
+    return { id: item.id, kind: item.kind || 'image' };
+  });
+  state.phase = 'working';
+  renderDupCleaner();
+  plugin.moveToDeleteFolder({ items: refs }).then(function (res) {
+    if (!dupClean) return;
+    state.result = res || { moved: [], failed: [], cancelled: false };
+    if (state.result.mode === 'automatic') {
+      dupClean.allFilesAccess = true;
+      dupClean.allFilesSupported = true;
+    } else if (state.result.mode === 'approval' && dupClean.allFilesAccess === true) {
+      dupClean.allFilesAccess = false;
+    }
+    var movedKeys = {};
+    (state.result.movedItems || []).forEach(function (m) { movedKeys[m.kind + ':' + m.id] = true; });
+    if (!Object.keys(movedKeys).length) {
+      (state.result.moved || []).forEach(function (id) { movedKeys['image:' + id] = true; });
+    }
+    state.items = state.items.filter(function (item) { return !movedKeys[cleanupKey(item)]; });
+    Object.keys(movedKeys).forEach(function (key) { delete state.selected[key]; });
+    state.phase = 'done';
+    renderDupCleaner();
+    loadCleanupSummary();
+    var moved = (state.result.moved || []).length;
+    if (moved) toast(moved + ' item' + (moved === 1 ? '' : 's') + ' moved to ' + DUP_DELETE_PATH);
+  }).catch(function (err) {
+    if (!dupClean) return;
+    state.phase = 'error';
+    state.error = (err && err.message) || 'The move failed.';
+    renderDupCleaner();
+  });
+}
+function cleanupDoneHtml(tool, noun) {
+  var state = dupClean.tools[tool];
+  var res = state.result || { moved: [], failed: [], cancelled: false };
+  var movedCount = (res.moved || []).length;
+  var failed = res.failed || [];
+  var reasons = [];
+  failed.forEach(function (f) { if (f.reason && reasons.indexOf(f.reason) === -1) reasons.push(f.reason); });
+  return '<div class="learn-entry"><div class="t">' +
+    (res.cancelled && !movedCount ? 'Nothing was moved.'
+      : movedCount + ' ' + noun + (movedCount === 1 ? '' : 's') + ' moved to ' + esc(DUP_DELETE_PATH) + '.') +
+    '</div>' +
+    (movedCount && res.mode === 'automatic' ? '<div class="m">Moved automatically — no approval dialog was needed.</div>' : '') +
+    (res.cancelled ? '<div class="m">You declined the Android approval dialog, so the remaining items stayed where they were.</div>' : '') +
+    (failed.length ? '<div class="m">' + failed.length + ' could not be moved' +
+      (reasons.length ? ' — ' + esc(reasons.join(' ')) : '') + '</div>' : '') +
+    (movedCount ? '<div class="m">Review them anytime in <b>KsriDelete review</b> — restore or permanently delete from there.</div>' : '') +
+    '</div>';
+}
+function cleanupListHtml(tool, shown, extraMetaFor) {
+  var state = dupClean.tools[tool];
+  var visible = shown.slice(0, state.showLimit);
+  return visible.map(function (item) {
+    return cleanupItemRowHtml(tool, item, extraMetaFor ? extraMetaFor(item) : '');
+  }).join('') +
+    (shown.length > visible.length
+      ? '<button class="btn-outline" style="width:100%" onclick="showMoreCleanup(\'' + tool +
+        '\')">Show more (' + (shown.length - visible.length) + ' more)</button>'
+      : '');
+}
+function cleanupMoveFooterHtml(tool, shown, noun) {
+  var state = dupClean.tools[tool];
+  var selected = cleanupSelectedItems(state, shown);
+  if (!selected.length) return '';
+  return '<div class="dup-footer"><button class="btn-primary" onclick="moveCleanupSelected(\'' + tool + '\')">' +
+    ic('trash') + ' Move ' + selected.length + ' ' + noun + (selected.length === 1 ? '' : 's') +
+    ' (' + formatFileSize(cleanupSelectedBytes(state, shown)) + ') to Delete folder</button></div>';
+}
+
+/* ----- KsriDelete review ----- */
+function loadDeleteFolder() {
+  var plugin = getMediaCleanerPlugin();
+  var state = dupClean.tools['delete'];
+  if (!plugin || !plugin.listDeleteFolder) { state.phase = 'error'; state.error = 'Not available in this build.'; renderDupCleaner(); return; }
+  state.phase = 'loading';
+  renderDupCleaner();
+  plugin.listDeleteFolder().then(function (res) {
+    if (!dupClean) return;
+    state.items = deleteFolderItems((res && res.items) || []);
+    state.selected = {};
+    state.phase = 'ready';
+    renderDupCleaner();
+    fetchCleanupThumbnails(cleanupShownItems('delete').slice(0, state.showLimit));
+  }).catch(function (err) {
+    if (!dupClean) return;
+    state.phase = 'error';
+    state.error = (err && err.message) || 'Could not list the Delete folder.';
+    renderDupCleaner();
+  });
+}
+function restoreCleanupSelected() {
+  var plugin = getMediaCleanerPlugin();
+  var state = dupClean.tools['delete'];
+  if (!plugin || !plugin.restoreFromDeleteFolder || !state) return;
+  var selected = cleanupSelectedItems(state, cleanupShownItems('delete'));
+  if (!selected.length) return;
+  var refs = selected.map(function (item) { return { id: item.id, kind: item.kind || 'image' }; });
+  state.phase = 'working';
+  renderDupCleaner();
+  plugin.restoreFromDeleteFolder({ items: refs }).then(function (res) {
+    if (!dupClean) return;
+    state.result = res || { moved: [], failed: [], cancelled: false };
+    var movedKeys = {};
+    (state.result.movedItems || []).forEach(function (m) { movedKeys[m.kind + ':' + m.id] = true; });
+    state.items = state.items.filter(function (item) { return !movedKeys[cleanupKey(item)]; });
+    Object.keys(movedKeys).forEach(function (key) { delete state.selected[key]; });
+    state.phase = 'restored';
+    renderDupCleaner();
+    loadCleanupSummary();
+    var moved = (state.result.moved || []).length;
+    if (moved) toast(moved + ' item' + (moved === 1 ? '' : 's') + ' restored to Pictures/Movies');
+  }).catch(function (err) {
+    if (!dupClean) return;
+    state.phase = 'error';
+    state.error = (err && err.message) || 'The restore failed.';
+    renderDupCleaner();
+  });
+}
+/* Permanent delete is fenced twice: this explicit confirmation
+   (with count + size), then native re-verification that every
+   item really is inside KsriDelete before deleting. */
+function askDeleteKsriDelete() {
+  var state = dupClean.tools['delete'];
+  var selected = cleanupSelectedItems(state, cleanupShownItems('delete'));
+  if (!selected.length) return;
+  var bytes = cleanupSelectedBytes(state, cleanupShownItems('delete'));
+  openModal('<h3>' + ic('trash') + ' Permanently delete?</h3>' +
+    '<p class="muted small">Permanently delete ' + selected.length + ' item' +
+    (selected.length === 1 ? '' : 's') + ' (' + formatFileSize(bytes) +
+    ') from ' + esc(DUP_DELETE_PATH) + '? This cannot be undone.' +
+    (dupClean.allFilesAccess
+      ? ' All-files access is on, so no further dialog will appear.'
+      : ' Android will then ask your approval in one dialog.') + '</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="confirmDeleteKsriDelete()">Permanently delete</button></div>');
+}
+function confirmDeleteKsriDelete() {
+  closeModal();
+  var plugin = getMediaCleanerPlugin();
+  var state = dupClean.tools['delete'];
+  if (!plugin || !plugin.deleteFromDeleteFolder || !state) return;
+  var selected = cleanupSelectedItems(state, cleanupShownItems('delete'));
+  if (!selected.length) return;
+  var refs = selected.map(function (item) { return { id: item.id, kind: item.kind || 'image' }; });
+  state.phase = 'working';
+  renderDupCleaner();
+  plugin.deleteFromDeleteFolder({ items: refs }).then(function (res) {
+    if (!dupClean) return;
+    state.result = res || { deleted: [], failed: [], cancelled: false };
+    var goneKeys = {};
+    (state.result.deletedItems || []).forEach(function (m) { goneKeys[m.kind + ':' + m.id] = true; });
+    if (!Object.keys(goneKeys).length) {
+      (state.result.deleted || []).forEach(function (id) { goneKeys['image:' + id] = true; });
+    }
+    state.items = state.items.filter(function (item) { return !goneKeys[cleanupKey(item)]; });
+    Object.keys(goneKeys).forEach(function (key) { delete state.selected[key]; });
+    state.phase = 'deleted';
+    renderDupCleaner();
+    loadCleanupSummary();
+    var gone = (state.result.deleted || []).length;
+    if (gone) toast(gone + ' item' + (gone === 1 ? '' : 's') + ' permanently deleted');
+  }).catch(function (err) {
+    if (!dupClean) return;
+    state.phase = 'error';
+    state.error = (err && err.message) || 'The delete failed.';
+    renderDupCleaner();
+  });
+}
+function renderDeleteTool() {
+  var state = dupClean.tools['delete'];
+  var head = cleanupToolHead('KsriDelete review', 'Restore or permanently delete what cleanup moved here');
+  var body = dupPartialBannerHtml() + cleanupVideoAccessNoteHtml();
+  if (state.phase === 'loading' || state.phase === 'idle') {
+    body += '<div class="learn-entry"><div class="t">Loading the Delete folder…</div></div>';
+  } else if (state.phase === 'working') {
+    body += '<div class="learn-entry"><div class="t">Working…</div>' +
+      '<div class="m">' + (dupClean.allFilesAccess
+        ? 'All-files access is on, so no approval dialog will appear.'
+        : 'Android may ask your approval in a system dialog.') + '</div></div>';
+  } else if (state.phase === 'error') {
+    body += '<div class="learn-entry"><div class="t">Something went wrong</div>' +
+      '<div class="m">' + esc(state.error || 'Please try again.') + '</div></div>' +
+      '<button class="btn-primary" onclick="loadDeleteFolder()">Try again</button>';
+  } else {
+    var shown = cleanupShownItems('delete');
+    var totalBytes = shown.reduce(function (s, item) { return s + (item.size || 0); }, 0);
+    if (state.phase === 'deleted' || state.phase === 'restored') {
+      var res = state.result || {};
+      var doneCount = state.phase === 'deleted'
+        ? (res.deleted || []).length : (res.moved || []).length;
+      var failed = res.failed || [];
+      var reasons = [];
+      failed.forEach(function (f) { if (f.reason && reasons.indexOf(f.reason) === -1) reasons.push(f.reason); });
+      body += '<div class="learn-entry"><div class="t">' +
+        (res.cancelled && !doneCount
+          ? (state.phase === 'deleted' ? 'Nothing was deleted.' : 'Nothing was restored.')
+          : doneCount + ' item' + (doneCount === 1 ? '' : 's') +
+            (state.phase === 'deleted' ? ' permanently deleted.' : ' restored to Pictures/Movies.')) +
+        '</div>' +
+        (failed.length ? '<div class="m">' + failed.length + ' could not be ' +
+          (state.phase === 'deleted' ? 'deleted' : 'restored') +
+          (reasons.length ? ' — ' + esc(reasons.join(' ')) : '') + '</div>' : '') +
+        '</div>';
+    }
+    if (!shown.length) {
+      body += '<div class="learn-entry"><div class="t">The Delete folder is empty.</div>' +
+        '<div class="m">Items other cleanup tools move into ' + esc(DUP_DELETE_PATH) +
+        ' will wait here for your review.</div></div>' +
+        '<button class="btn-outline" style="width:100%" onclick="backToCleanupHub()">Back to Clean up photos</button>';
+    } else {
+      var selected = cleanupSelectedItems(state, shown);
+      body += '<div class="learn-entry"><div class="t">' + shown.length + ' item' +
+        (shown.length === 1 ? '' : 's') + ' · ' + formatFileSize(totalBytes) + ' in ' + esc(DUP_DELETE_PATH) + '</div>' +
+        '<div class="m">Select items to restore them to Pictures (photos) or Movies (videos) — ' +
+        'the original folder is not tracked, so restore cannot put them back exactly where they came from — ' +
+        'or permanently delete them. Permanent delete only ever applies to items in this folder.</div>' +
+        cleanupSelectBarHtml('delete', shown) + '</div>' +
+        cleanupListHtml('delete', shown) +
+        '<div class="dup-footer">' +
+        '<button class="btn-outline" style="width:100%" onclick="restoreCleanupSelected()"' +
+        (selected.length ? '' : ' disabled') + '>Restore ' + selected.length + ' selected</button>' +
+        '<button class="btn-danger-outline" onclick="askDeleteKsriDelete()"' +
+        (selected.length ? '' : ' disabled') + '>' + ic('trash') +
+        ' Permanently delete ' + selected.length + ' selected (' +
+        formatFileSize(cleanupSelectedBytes(state, shown)) + ')</button></div>';
+    }
+  }
+  return head + '<div class="learn-body">' + body + '</div>';
+}
+
+/* ----- Blurry photos + Video duplicates (streaming scans) ----- */
+function startCleanupScan(tool) {
+  var plugin = getMediaCleanerPlugin();
+  var state = dupClean.tools[tool];
+  var method = tool === 'blur' ? 'scanBlur' : 'scanVideos';
+  if (!plugin || !plugin[method] || !state) return;
+  var begin = function () {
+    state.phase = 'scanning';
+    state.items = []; state.selected = {}; state.scanned = 0; state.total = 0;
+    state.skipped = 0; state.cached = 0; state.plan = null; state.result = null; state.error = '';
+    renderDupCleaner();
+    removeDupScanListener();
+    if (plugin.addListener) {
+      dupScanListener = plugin.addListener('cleanupBatch', function (ev) {
+        if (!dupClean || dupClean.tool !== tool || state.phase !== 'scanning') return;
+        if (ev.tool && ev.tool !== tool) return;
+        (ev.items || []).forEach(function (item) { state.items.push(item); });
+        state.scanned = ev.scanned || state.items.length;
+        state.total = ev.total || state.total;
+        updateCleanupScanProgress(tool);
+      });
+    }
+    plugin[method]().then(function (res) {
+      removeDupScanListener();
+      if (!dupClean) return;
+      state.total = (res && res.total) || state.total;
+      state.scanned = (res && res.scanned) || state.items.length;
+      state.skipped = (res && res.skipped) || 0;
+      state.cached = (res && res.cached) || 0;
+      if (res && res.cancelled) { state.phase = 'idle'; renderDupCleaner(); return; }
+      if (tool === 'videos') state.plan = videoCleanPlan(state.items);
+      state.phase = 'ready';
+      renderDupCleaner();
+      if (tool === 'videos') {
+        var groupItems = [];
+        state.plan.groups.forEach(function (g) {
+          groupItems.push(g.keeper);
+          g.duplicates.forEach(function (v) { groupItems.push(v); });
+        });
+        fetchCleanupThumbnails(groupItems);
+      } else {
+        fetchCleanupThumbnails(cleanupShownItems('blur').slice(0, state.showLimit));
+      }
+    }).catch(function (err) {
+      removeDupScanListener();
+      if (!dupClean) return;
+      state.phase = 'error';
+      state.error = (err && err.message) || 'The scan failed.';
+      renderDupCleaner();
+    });
+  };
+  if (tool === 'videos') {
+    ensureCleanupVideoAccess(begin, function () {
+      state.phase = 'denied';
+      renderDupCleaner();
+    });
+  } else {
+    ensureCleanupPhotoAccess(begin, function () {
+      state.phase = 'denied';
+      renderDupCleaner();
+    });
+  }
+}
+function updateCleanupScanProgress(tool) {
+  var state = dupClean.tools[tool];
+  var count = $('cleanup-scan-count');
+  var fill = $('cleanup-scan-fill');
+  if (!count || !fill || !state) { renderDupCleaner(); return; }
+  var noun = tool === 'videos' ? 'videos' : 'photos';
+  count.textContent = state.scanned + (state.total ? ' of ' + state.total : '') + ' ' + noun + ' checked';
+  fill.style.width = (state.total ? Math.round(state.scanned / state.total * 100) : 0) + '%';
+}
+function cleanupScanHtml(tool, title) {
+  var state = dupClean.tools[tool];
+  var pct = state.total ? Math.round(state.scanned / state.total * 100) : 0;
+  var noun = tool === 'videos' ? 'videos' : 'photos';
+  return '<div class="learn-entry"><div class="t">' + esc(title) + '</div>' +
+    '<div class="m" id="cleanup-scan-count">' + state.scanned +
+    (state.total ? ' of ' + state.total : '') + ' ' + noun + ' checked</div>' +
+    '<div class="learn-progress"><div class="learn-progress-fill" id="cleanup-scan-fill" style="width:' + pct + '%"></div></div></div>' +
+    '<button class="btn-outline" style="width:100%" onclick="cancelDupScan()">Cancel scan</button>';
+}
+function setBlurLevel(level) {
+  var state = dupClean.tools.blur;
+  if (!state || BLUR_LEVELS[level] === undefined) return;
+  state.filter = level;
+  renderDupCleaner();
+  fetchCleanupThumbnails(cleanupShownItems('blur').slice(0, state.showLimit));
+}
+function renderBlurTool() {
+  var state = dupClean.tools.blur;
+  var head = cleanupToolHead('Blurry photos', 'Out-of-focus shots, blurriest first');
+  var body = dupPartialBannerHtml();
+  if (state.phase === 'idle') {
+    body += dupMoveModeHtml() +
+      '<div class="learn-entry"><div class="t">How it works</div>' +
+      '<div class="m">Ksri measures how sharp each photo is and lists the blurriest ones first. ' +
+      'Dark, foggy or intentionally soft photos can appear too — review each one before moving it. ' +
+      'Selected photos move to <b>' + esc(DUP_DELETE_PATH) + '</b>; nothing is permanently deleted. ' +
+      dupMoveApprovalText() + '</div></div>' +
+      '<button class="btn-primary" onclick="startCleanupScan(\'blur\')">' + ic('search') + ' Scan for blurry photos</button>';
+  } else if (state.phase === 'denied') {
+    body += '<div class="learn-entry"><div class="t">Photo access needed</div>' +
+      '<div class="m">Ksri needs permission to see your photos before it can check them. Nothing is uploaded — the scan happens on this phone.</div></div>' +
+      '<button class="btn-primary" onclick="startCleanupScan(\'blur\')">Allow photo access &amp; scan</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="openDupAppSettings()">Open Android Settings</button>';
+  } else if (state.phase === 'scanning') {
+    body += cleanupScanHtml('blur', 'Checking sharpness…');
+  } else if (state.phase === 'working') {
+    body += '<div class="learn-entry"><div class="t">Moving photos…</div></div>';
+  } else if (state.phase === 'error') {
+    body += '<div class="learn-entry"><div class="t">Something went wrong</div>' +
+      '<div class="m">' + esc(state.error || 'Please try again.') + '</div></div>' +
+      '<button class="btn-primary" onclick="startCleanupScan(\'blur\')">Try again</button>';
+  } else {
+    var shown = cleanupShownItems('blur');
+    if (state.phase === 'done') body += cleanupDoneHtml('blur', 'photo');
+    body += dupMoveModeHtml() +
+      '<div class="learn-entry"><div class="t">' + shown.length + ' blurry photo' +
+      (shown.length === 1 ? '' : 's') + ' · ' +
+      formatFileSize(shown.reduce(function (s, i) { return s + (i.size || 0); }, 0)) + '</div>' +
+      '<div class="m">Checked ' + state.scanned + ' photos' +
+      (state.cached ? ' (' + state.cached + ' recognised from the last scan)' : '') +
+      (state.skipped ? '. ' + state.skipped + ' could not be read and were skipped' : '') +
+      '. Lower score = blurrier. Dark or intentionally soft photos may appear — review before moving.</div>' +
+      '<div class="dup-sensitivity"><span class="muted small">Show</span>' +
+      BLUR_ORDER.map(function (level) {
+        return '<button class="chip' + (level === state.filter ? ' active' : '') +
+          '" onclick="setBlurLevel(\'' + level + '\')">' + BLUR_LABELS[level] + '</button>';
+      }).join('') + '</div>' +
+      (shown.length ? cleanupSelectBarHtml('blur', shown) : '') + '</div>' +
+      (shown.length
+        ? cleanupListHtml('blur', shown, function (item) {
+            return 'sharpness ' + Math.round(item.blur);
+          }) + cleanupMoveFooterHtml('blur', shown, 'photo')
+        : '<div class="learn-entry"><div class="t">No blurry photos at this level.</div>' +
+          '<div class="m">Try “Slightly soft” to include more, or your photos are sharp.</div></div>') +
+      '<button class="btn-outline" style="width:100%" onclick="startCleanupScan(\'blur\')">Scan again</button>';
+  }
+  return head + '<div class="learn-body">' + body + '</div>';
+}
+function moveVideoDuplicates() {
+  var plugin = getMediaCleanerPlugin();
+  var state = dupClean.tools.videos;
+  if (!plugin || !plugin.moveToDeleteFolder || !state || !state.plan) return;
+  var refs = [];
+  state.plan.groups.forEach(function (g) {
+    g.duplicates.forEach(function (v) { refs.push({ id: v.id, kind: 'video' }); });
+  });
+  if (!refs.length) return;
+  state.phase = 'working';
+  renderDupCleaner();
+  plugin.moveToDeleteFolder({ items: refs }).then(function (res) {
+    if (!dupClean) return;
+    state.result = res || { moved: [], failed: [], cancelled: false };
+    var movedKeys = {};
+    (state.result.movedItems || []).forEach(function (m) { movedKeys[m.kind + ':' + m.id] = true; });
+    state.items = state.items.filter(function (v) { return !movedKeys[cleanupKey(v)]; });
+    state.plan = videoCleanPlan(state.items);
+    state.phase = 'done';
+    renderDupCleaner();
+    loadCleanupSummary();
+    var moved = (state.result.moved || []).length;
+    if (moved) toast(moved + ' duplicate video' + (moved === 1 ? '' : 's') + ' moved to ' + DUP_DELETE_PATH);
+  }).catch(function (err) {
+    if (!dupClean) return;
+    state.phase = 'error';
+    state.error = (err && err.message) || 'The move failed.';
+    renderDupCleaner();
+  });
+}
+function cleanupGroupThumbHtml(item, keep) {
+  var thumb = dupClean.cthumbs[cleanupKey(item)];
+  var dims = (item.width && item.height) ? item.width + '×' + item.height + ' · ' : '';
+  var dur = item.duration ? formatDuration(item.duration) + ' · ' : '';
+  return '<div class="dup-thumb">' +
+    (thumb ? '<img src="' + thumb + '" alt="">' : '<div class="dup-thumb-empty">' + ic('video') + '</div>') +
+    '<span class="dup-chip ' + (keep ? 'keep' : 'move') + '">' + (keep ? 'Keep' : 'Move') + '</span>' +
+    '<div class="dup-thumb-meta">' + esc(dur + dims + formatFileSize(item.size || 0)) + '</div>' +
+    '<div class="dup-thumb-meta muted">' + esc(item.path || '') + '</div></div>';
+}
+function renderVideosTool() {
+  var state = dupClean.tools.videos;
+  var head = cleanupToolHead('Video duplicates', 'Keep the best copy, move the rest to the Delete folder');
+  var body = dupPartialBannerHtml();
+  if (state.phase === 'idle') {
+    body += dupMoveModeHtml() +
+      '<div class="learn-entry"><div class="t">How it works</div>' +
+      '<div class="m">Ksri compares your videos by length, shape and a frame from each video. ' +
+      'Only videos that agree on all three are grouped as duplicates — same length alone never groups different videos. ' +
+      'The best copy (highest resolution, then largest file) stays where it is; the rest move to <b>' +
+      esc(DUP_DELETE_PATH) + '</b>. Nothing is permanently deleted. ' + dupMoveApprovalText() + '</div></div>' +
+      '<button class="btn-primary" onclick="startCleanupScan(\'videos\')">' + ic('search') + ' Scan my videos</button>';
+  } else if (state.phase === 'denied') {
+    body += '<div class="learn-entry"><div class="t">Video access needed</div>' +
+      '<div class="m">Ksri needs permission to see your videos before it can compare them. Nothing is uploaded — the scan happens on this phone.</div></div>' +
+      '<button class="btn-primary" onclick="startCleanupScan(\'videos\')">Allow video access &amp; scan</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="openDupAppSettings()">Open Android Settings</button>';
+  } else if (state.phase === 'scanning') {
+    body += cleanupScanHtml('videos', 'Scanning your videos…');
+  } else if (state.phase === 'working') {
+    body += '<div class="learn-entry"><div class="t">Moving duplicate videos…</div></div>';
+  } else if (state.phase === 'error') {
+    body += '<div class="learn-entry"><div class="t">Something went wrong</div>' +
+      '<div class="m">' + esc(state.error || 'Please try again.') + '</div></div>' +
+      '<button class="btn-primary" onclick="startCleanupScan(\'videos\')">Try again</button>';
+  } else {
+    var plan = state.plan || { groups: [], duplicateCount: 0, duplicateBytes: 0 };
+    if (state.phase === 'done') body += cleanupDoneHtml('videos', 'video');
+    body += dupMoveModeHtml();
+    if (!plan.groups.length) {
+      body += '<div class="learn-entry"><div class="t">No duplicate videos found.</div>' +
+        '<div class="m">Checked ' + state.scanned + ' videos' +
+        (state.skipped ? '. ' + state.skipped + ' could not be read and were skipped' : '') + '.</div></div>';
+    } else {
+      body += '<div class="learn-entry"><div class="t">' + plan.groups.length + ' duplicate group' +
+        (plan.groups.length === 1 ? '' : 's') + ' · ' + plan.duplicateCount + ' duplicate video' +
+        (plan.duplicateCount === 1 ? '' : 's') + ' · about ' + formatFileSize(plan.duplicateBytes) + '</div>' +
+        '<div class="m">Checked ' + state.scanned + ' videos. The best copy is marked <b>Keep</b>; ' +
+        'copies marked <b>Move</b> go to <b>' + esc(DUP_DELETE_PATH) + '</b> for your review. ' +
+        dupMoveApprovalText() + '</div></div>' +
+        plan.groups.map(function (g, gi) {
+          return '<div class="dup-group"><div class="dup-group-head">Group ' + (gi + 1) + ' — ' +
+            (g.duplicates.length + 1) + ' copies · ' + formatFileSize(g.bytes) + ' of duplicates</div>' +
+            '<div class="dup-thumbs">' + cleanupGroupThumbHtml(g.keeper, true) +
+            g.duplicates.map(function (v) { return cleanupGroupThumbHtml(v, false); }).join('') +
+            '</div></div>';
+        }).join('') +
+        '<div class="dup-footer"><button class="btn-primary" onclick="moveVideoDuplicates()">' + ic('trash') +
+        ' Move ' + plan.duplicateCount + ' duplicate video' + (plan.duplicateCount === 1 ? '' : 's') +
+        ' to Delete folder</button></div>';
+    }
+    body += '<button class="btn-outline" style="width:100%" onclick="startCleanupScan(\'videos\')">Scan again</button>';
+  }
+  return head + '<div class="learn-body">' + body + '</div>';
+}
+
+/* ----- Screenshots ----- */
+function loadScreenshots() {
+  var plugin = getMediaCleanerPlugin();
+  var state = dupClean.tools.screenshots;
+  if (!plugin || !plugin.listScreenshots) { state.phase = 'error'; state.error = 'Not available in this build.'; renderDupCleaner(); return; }
+  var begin = function () {
+    state.phase = 'loading';
+    renderDupCleaner();
+    plugin.listScreenshots().then(function (res) {
+      if (!dupClean) return;
+      state.items = ((res && res.items) || []).filter(isScreenshotItem);
+      state.selected = {};
+      state.phase = 'ready';
+      renderDupCleaner();
+      fetchCleanupThumbnails(cleanupShownItems('screenshots').slice(0, state.showLimit));
+    }).catch(function (err) {
+      if (!dupClean) return;
+      state.phase = 'error';
+      state.error = (err && err.message) || 'Could not list screenshots.';
+      renderDupCleaner();
+    });
+  };
+  ensureCleanupPhotoAccess(begin, function () {
+    state.phase = 'denied';
+    renderDupCleaner();
+  });
+}
+function setScreenshotAge(ageId) {
+  var state = dupClean.tools.screenshots;
+  if (!state) return;
+  state.filter = ageId;
+  renderDupCleaner();
+  fetchCleanupThumbnails(cleanupShownItems('screenshots').slice(0, state.showLimit));
+}
+function renderScreenshotsTool() {
+  var state = dupClean.tools.screenshots;
+  var head = cleanupToolHead('Screenshots', 'Clear out old screenshots in bulk');
+  var body = dupPartialBannerHtml();
+  if (state.phase === 'loading' || state.phase === 'idle') {
+    body += '<div class="learn-entry"><div class="t">Finding screenshots…</div></div>';
+  } else if (state.phase === 'denied') {
+    body += '<div class="learn-entry"><div class="t">Photo access needed</div>' +
+      '<div class="m">Ksri needs permission to see your photos before it can find screenshots.</div></div>' +
+      '<button class="btn-primary" onclick="loadScreenshots()">Allow photo access</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="openDupAppSettings()">Open Android Settings</button>';
+  } else if (state.phase === 'working') {
+    body += '<div class="learn-entry"><div class="t">Moving screenshots…</div></div>';
+  } else if (state.phase === 'error') {
+    body += '<div class="learn-entry"><div class="t">Something went wrong</div>' +
+      '<div class="m">' + esc(state.error || 'Please try again.') + '</div></div>' +
+      '<button class="btn-primary" onclick="loadScreenshots()">Try again</button>';
+  } else {
+    var shown = cleanupShownItems('screenshots');
+    if (state.phase === 'done') body += cleanupDoneHtml('screenshots', 'screenshot');
+    body += dupMoveModeHtml() +
+      '<div class="learn-entry"><div class="t">' + shown.length + ' screenshot' +
+      (shown.length === 1 ? '' : 's') + ' · ' +
+      formatFileSize(shown.reduce(function (s, i) { return s + (i.size || 0); }, 0)) + '</div>' +
+      '<div class="m">Selected screenshots move to <b>' + esc(DUP_DELETE_PATH) +
+      '</b> for your review — nothing is permanently deleted. ' + dupMoveApprovalText() + '</div>' +
+      '<div class="dup-sensitivity"><span class="muted small">Age</span>' +
+      SCREENSHOT_AGES.map(function (age) {
+        return '<button class="chip' + (age.id === state.filter ? ' active' : '') +
+          '" onclick="setScreenshotAge(\'' + age.id + '\')">' + age.label + '</button>';
+      }).join('') + '</div>' +
+      (shown.length ? cleanupSelectBarHtml('screenshots', shown) : '') + '</div>' +
+      (shown.length
+        ? cleanupListHtml('screenshots', shown, function (item) {
+            var t = cleanupItemTime(item);
+            return t ? new Date(t).toLocaleDateString() : '';
+          }) + cleanupMoveFooterHtml('screenshots', shown, 'screenshot')
+        : '<div class="learn-entry"><div class="t">No screenshots in this age range.</div></div>');
+  }
+  return head + '<div class="learn-body">' + body + '</div>';
+}
+
+/* ----- Biggest files ----- */
+function loadBiggest() {
+  var plugin = getMediaCleanerPlugin();
+  var state = dupClean.tools.biggest;
+  if (!plugin || !plugin.listBiggest) { state.phase = 'error'; state.error = 'Not available in this build.'; renderDupCleaner(); return; }
+  var begin = function () {
+    state.phase = 'loading';
+    renderDupCleaner();
+    plugin.listBiggest({ limit: 100 }).then(function (res) {
+      if (!dupClean) return;
+      state.items = biggestFiles((res && res.items) || [], 100);
+      state.selected = {};
+      state.phase = 'ready';
+      renderDupCleaner();
+      fetchCleanupThumbnails(cleanupShownItems('biggest').slice(0, state.showLimit));
+    }).catch(function (err) {
+      if (!dupClean) return;
+      state.phase = 'error';
+      state.error = (err && err.message) || 'Could not list your biggest files.';
+      renderDupCleaner();
+    });
+  };
+  /* Photos need photo access; videos are included when video
+     access is already there, and the screen offers to allow it
+     otherwise instead of blocking the whole tool. */
+  ensureCleanupPhotoAccess(begin, function () {
+    state.phase = 'denied';
+    renderDupCleaner();
+  });
+}
+function renderBiggestTool() {
+  var state = dupClean.tools.biggest;
+  var head = cleanupToolHead('Biggest files', 'Largest photos and videos first');
+  var body = dupPartialBannerHtml() + cleanupVideoAccessNoteHtml();
+  if (state.phase === 'loading' || state.phase === 'idle') {
+    body += '<div class="learn-entry"><div class="t">Finding your biggest files…</div></div>';
+  } else if (state.phase === 'denied') {
+    body += '<div class="learn-entry"><div class="t">Photo access needed</div>' +
+      '<div class="m">Ksri needs permission to see your photos and videos before it can rank them by size.</div></div>' +
+      '<button class="btn-primary" onclick="loadBiggest()">Allow photo access</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="openDupAppSettings()">Open Android Settings</button>';
+  } else if (state.phase === 'working') {
+    body += '<div class="learn-entry"><div class="t">Moving files…</div></div>';
+  } else if (state.phase === 'error') {
+    body += '<div class="learn-entry"><div class="t">Something went wrong</div>' +
+      '<div class="m">' + esc(state.error || 'Please try again.') + '</div></div>' +
+      '<button class="btn-primary" onclick="loadBiggest()">Try again</button>';
+  } else {
+    var shown = cleanupShownItems('biggest');
+    if (state.phase === 'done') body += cleanupDoneHtml('biggest', 'file');
+    body += dupMoveModeHtml() +
+      '<div class="learn-entry"><div class="t">Top ' + shown.length + ' biggest · ' +
+      formatFileSize(shown.reduce(function (s, i) { return s + (i.size || 0); }, 0)) + ' total</div>' +
+      '<div class="m">Select files to move them to <b>' + esc(DUP_DELETE_PATH) +
+      '</b> for your review — nothing is permanently deleted. The selected total updates as you tap. ' +
+      dupMoveApprovalText() + '</div>' +
+      (shown.length ? cleanupSelectBarHtml('biggest', shown) : '') + '</div>' +
+      (shown.length
+        ? cleanupListHtml('biggest', shown) + cleanupMoveFooterHtml('biggest', shown, 'file')
+        : '<div class="learn-entry"><div class="t">No photos or videos found.</div></div>') +
+      '<button class="btn-outline" style="width:100%" onclick="loadBiggest()">Refresh list</button>';
+  }
+  return head + '<div class="learn-body">' + body + '</div>';
+}
+
+function renderDupCleaner() {
+  var el = $('dupclean-screen'); if (!el || !dupClean) return;
+  if (dupClean.tool === 'hub') { el.innerHTML = renderCleanupHub(); return; }
+  if (dupClean.tool === 'delete') { el.innerHTML = renderDeleteTool(); return; }
+  if (dupClean.tool === 'blur') { el.innerHTML = renderBlurTool(); return; }
+  if (dupClean.tool === 'screenshots') { el.innerHTML = renderScreenshotsTool(); return; }
+  if (dupClean.tool === 'biggest') { el.innerHTML = renderBiggestTool(); return; }
+  if (dupClean.tool === 'videos') { el.innerHTML = renderVideosTool(); return; }
+  var plugin = getMediaCleanerPlugin();
+  var head = '<header class="learn-head"><button class="icon-btn" onclick="backToCleanupHub()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>Duplicate images</b><span class="muted small">Keep the best copy, move the rest to a Delete folder</span></div></header>';
   var body = '';
   if (!plugin || !plugin.scanImages) {
     body = '<div class="learn-entry"><div class="t">Only in the installed Android app</div>' +
@@ -8909,7 +9942,7 @@ function renderDupCleaner() {
       (res.cancelled ? '<div class="m">You declined the Android approval dialog, so the remaining duplicates stayed where they were.</div>' : '') +
       (failed.length ? '<div class="m">' + failed.length + ' could not be moved' +
         (reasons.length ? ' — ' + esc(reasons.join(' ')) : '') + '</div>' : '') +
-      (movedCount ? '<div class="m">Review them in your gallery app under ' + esc(DUP_DELETE_PATH) + ' and delete from there to free the space. The best copy of each photo is untouched.</div>' : '') +
+      (movedCount ? '<div class="m">Review them in <b>KsriDelete review</b> here in Ksri, or in your gallery app under ' + esc(DUP_DELETE_PATH) + ', and permanently delete from there to free the space. The best copy of each photo is untouched.</div>' : '') +
       '</div>' +
       '<button class="btn-primary" onclick="startDupScan()">Scan again</button>' +
       '<button class="btn-outline" style="width:100%" onclick="closeDupCleaner()">Close</button>';

@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -35,6 +36,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -49,16 +51,24 @@ import java.util.concurrent.atomic.AtomicInteger
 // handleOnActivityResult. Picked well away from Capacitor's own
 // internal codes.
 private const val WRITE_REQUEST_CODE = 4711
+// Same routing for the one batch delete-approval dialog
+// (createDeleteRequest) used only by KsriDelete-empty.
+private const val DELETE_REQUEST_CODE = 4712
 
 /**
- * KsriMediaCleaner — duplicate-image cleaner for Ksri.
+ * KsriMediaCleaner — photo-cleanup tools for Ksri.
  *
  * The user asked for a button that "clears the similar duplicate
  * images automatically, compares them and finds the best one and
  * keeps the best one in the folder and the rest should go to
- * delete folder", scanning ALL phone photos. This plugin is the
- * native half; grouping / best-pick / UI live in www/app.js
- * (openDupCleaner and friends).
+ * delete folder", scanning ALL phone photos, then chose "build
+ * all" of five more cleanup tools. Settings -> Clean up photos
+ * is now a hub: duplicate images, KsriDelete review, blurry
+ * photos, screenshots, biggest files, video duplicates. This
+ * plugin is the native half; grouping / best-pick / filtering /
+ * UI live in www/app.js (openPhotoCleanup and friends). Every
+ * tool is review-first; except KsriDelete-empty, tools only
+ * MOVE items into Pictures/KsriDelete.
  *
  * What it does:
  *  - Photo access: READ_MEDIA_IMAGES on Android 13+ (with
@@ -101,10 +111,8 @@ private const val WRITE_REQUEST_CODE = 4711
  *    images the results screen shows (fetching thumbnails for the
  *    whole gallery up front would push megabytes of base64 across
  *    the bridge for pictures that turn out not to be duplicates).
- *  - moveToDeleteFolder({ ids }): moves images into
- *    Pictures/KsriDelete. NOTHING IS EVER PERMANENTLY DELETED —
- *    there is deliberately no MediaStore delete/trash call anywhere
- *    in this plugin. Two modes:
+ *  - moveToDeleteFolder({ items }): moves images/videos into
+ *    Pictures/KsriDelete. Two modes:
  *      Automatic (All-files access granted): direct file moves with
  *      no system dialog. Same-volume Pictures/KsriDelete is used
  *      where possible so a rename normally suffices; if rename is
@@ -138,7 +146,19 @@ private const val WRITE_REQUEST_CODE = 4711
  * reports failure instead of crashing. No androidx imports, so no
  * androidx dependency is declared.
  *
- * JS API (see www/app.js, openDupCleaner):
+ *  - Hub tools: cleanupSummary / listDeleteFolder /
+ *    listScreenshots / listBiggest are metadata queries;
+ *    scanBlur (Laplacian-variance blur score, cached) and
+ *    scanVideos (frame dHash, cached) stream "cleanupBatch"
+ *    events like scanImages. restoreFromDeleteFolder moves
+ *    KsriDelete items back to Pictures/Movies (original folder
+ *    is not tracked). deleteFromDeleteFolder is the ONLY
+ *    permanent-delete path, fenced by re-verifying every item's
+ *    live row is inside Pictures/KsriDelete before deleting:
+ *    dialog-free with All-files access, otherwise one batch
+ *    createDeleteRequest dialog on Android 11+.
+ *
+ * JS API (see www/app.js, openPhotoCleanup):
  *   checkPhotoAccess()   -> Promise<{ state, sdk }>
  *   requestPhotoAccess() -> Promise<{ state, sdk }>
  *   openAppSettings()    -> Promise<{ opened }>
@@ -149,30 +169,50 @@ private const val WRITE_REQUEST_CODE = 4711
  *                                     cached, cancelled }>
  *   cancelScan()         -> Promise<void>
  *   getThumbnails({ ids }) -> Promise<{ thumbnails: { id: dataUri } }>
- *   moveToDeleteFolder({ ids })
- *       -> Promise<{ moved: [id], failed: [{ id, reason }],
+ *   moveToDeleteFolder({ items: [{ id, kind }] })  (or { ids })
+ *       -> Promise<{ moved, movedItems,
+ *                    failed: [{ id, kind, reason }],
+ *                    cancelled, mode }>
+ *   checkVideoAccess() / requestVideoAccess() -> { state, sdk }
+ *   cleanupSummary() -> Promise<{ deleteCount, deleteBytes,
+ *       screenshotCount, screenshotBytes, biggestBytes }>
+ *   listDeleteFolder() / listScreenshots()
+ *       -> Promise<{ items, totalBytes }>
+ *   listBiggest({ limit }) -> Promise<{ items }>
+ *   scanBlur() / scanVideos() -> like scanImages, streaming
+ *       "cleanupBatch" events; blur items add `blur`, video
+ *       items add frame `hash` + `duration`
+ *   restoreFromDeleteFolder({ items }) -> like moveToDeleteFolder
+ *   deleteFromDeleteFolder({ items })
+ *       -> Promise<{ deleted, deletedItems, failed,
  *                    cancelled, mode }>
  * Events:
  *   "scanBatch" { items: [...], scanned, total }
- *     item = { id, path, size, width, height,
+ *     item = { id, kind, name, path, size, width, height,
  *              dateTaken, dateAdded, hash }
+ *   "cleanupBatch" { tool, items, scanned, total }
  *
  * HONEST LIMITS — do not claim otherwise: none of this is proven
- * until it runs on the phone (permission dialog, a real gallery
- * scan, the write-approval dialog, actual moves). dHash catches
- * resized / recompressed / re-saved copies of the same photo; a
- * cropped or heavily edited copy hashes differently and may not
- * group even at the loosest JS sensitivity. Partial photo access
- * (Android 14+ "Select photos") scans only the selected photos,
- * and the UI says so prominently.
+ * until it runs on the phone (permission dialogs, real gallery
+ * scans, approval/delete dialogs, actual moves/deletes, gallery
+ * sync). dHash catches resized / recompressed / re-saved copies;
+ * a cropped or heavily edited copy may not group even at the
+ * loosest JS sensitivity. Blur score is a heuristic (dark or
+ * intentionally soft photos score low too) and its threshold
+ * needs real-photo proof; screenshot detection depends on the
+ * phone's folder/name conventions; video frame hashes may
+ * disagree for re-encoded copies. Partial access (Android 14+
+ * "Select photos") scans only the selected media, and the UI
+ * says so prominently.
  */
 @CapacitorPlugin(
     name = "KsriMediaCleaner",
-    requestCodes = [WRITE_REQUEST_CODE],
+    requestCodes = [WRITE_REQUEST_CODE, DELETE_REQUEST_CODE],
     permissions = [
         Permission(strings = [Manifest.permission.READ_MEDIA_IMAGES], alias = "photos"),
         Permission(strings = [Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED], alias = "photosPartial"),
-        Permission(strings = [Manifest.permission.READ_EXTERNAL_STORAGE], alias = "storage")
+        Permission(strings = [Manifest.permission.READ_EXTERNAL_STORAGE], alias = "storage"),
+        Permission(strings = [Manifest.permission.READ_MEDIA_VIDEO], alias = "videos")
     ]
 )
 class KsriMediaCleanerPlugin : Plugin() {
@@ -184,6 +224,7 @@ class KsriMediaCleanerPlugin : Plugin() {
         const val DELETE_RELATIVE_PATH = "Pictures/KsriDelete"
         private const val PREFS = "ksri_media_cleaner"
         private const val PREF_ASKED = "photo_perm_asked"
+        private const val PREF_VIDEO_ASKED = "video_perm_asked"
         private const val BATCH_SIZE = 200
         // Hash cache (see loadHashCache). The version in the file
         // header must bump whenever the hash computation changes,
@@ -192,6 +233,15 @@ class KsriMediaCleanerPlugin : Plugin() {
         private const val CACHE_FILE = "ksri-dup-hash-cache.tsv"
         private const val CACHE_HEADER = "#ksri-dup-hash-cache v2"
         private const val MAX_CACHE_ENTRIES = 60000
+        // Blur-score and video-frame-hash caches reuse the hash
+        // cache format (id/modified/size/seen/value); blur values
+        // are decimal scores, video values are dHash hex like
+        // image hashes. Separate files so neither invalidates the
+        // image hash cache.
+        private const val BLUR_CACHE_FILE = "ksri-blur-cache.tsv"
+        private const val BLUR_CACHE_HEADER = "#ksri-blur-cache v1"
+        private const val VIDEO_CACHE_FILE = "ksri-video-hash-cache.tsv"
+        private const val VIDEO_CACHE_HEADER = "#ksri-video-hash-cache v1"
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -204,12 +254,40 @@ class KsriMediaCleanerPlugin : Plugin() {
     // fields are safe; they are written before the dialog launches
     // and read in handleOnActivityResult.
     private var pendingMoveCall: PluginCall? = null
-    private var pendingMoved = mutableListOf<Long>()
-    private var pendingFailed = mutableListOf<Pair<Long, String>>()
-    // Android 11+: ids covered by the one batch write request.
-    private var pendingBatchIds = listOf<Long>()
-    // Android 10: (id, consent intent sender) pairs still to ask.
-    private var pendingConsentQueue = mutableListOf<Pair<Long, android.content.IntentSender>>()
+    private var pendingMoved = mutableListOf<MediaRef>()
+    private var pendingFailed = mutableListOf<Pair<MediaRef, String>>()
+    // Android 11+: items covered by the one batch write request.
+    private var pendingBatchRefs = listOf<MediaRef>()
+    // Android 10: (item, consent intent sender) pairs still to ask.
+    private var pendingConsentQueue =
+        mutableListOf<Pair<MediaRef, android.content.IntentSender>>()
+    // Destination folder per pending item (KsriDelete for cleanup
+    // moves, Pictures/Movies for restore), kept across the dialog.
+    private var pendingDestPaths = mapOf<MediaRef, String>()
+    // Same one-dialog pattern for permanent delete from KsriDelete
+    // (the only permanent-delete path in the plugin).
+    private var pendingDeleteCall: PluginCall? = null
+    private var pendingDeleted = mutableListOf<MediaRef>()
+    private var pendingDeleteFailed = mutableListOf<Pair<MediaRef, String>>()
+    private var pendingDeleteBatchRefs = listOf<MediaRef>()
+    private var pendingDeleteConsentQueue =
+        mutableListOf<Pair<MediaRef, android.content.IntentSender>>()
+
+    /* One media item: images and videos live in different
+       MediaStore collections but share column names, so most of
+       the machinery below is parameterised by this ref. */
+    private data class MediaRef(val id: Long, val isVideo: Boolean) {
+        val kind: String get() = if (isVideo) "video" else "image"
+    }
+
+    private fun collectionUri(isVideo: Boolean): Uri {
+        return if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    }
+
+    private fun itemUri(ref: MediaRef): Uri {
+        return ContentUris.withAppendedId(collectionUri(ref.isVideo), ref.id)
+    }
 
     /* ---------------- photo access ---------------- */
 
@@ -242,6 +320,43 @@ class KsriMediaCleanerPlugin : Plugin() {
     @PermissionCallback
     private fun photoAccessCallback(call: PluginCall?) {
         call?.resolve(accessState())
+    }
+
+    /* Video access mirrors photo access (READ_MEDIA_VIDEO on
+       Android 13+, partial "Select photos and videos" on 14+,
+       legacy storage below). The video/biggest/delete-folder
+       tools need it to see videos at all; without it they degrade
+       to images-only and the UI says so. */
+    @PluginMethod
+    fun checkVideoAccess(call: PluginCall) {
+        call.resolve(videoAccessState())
+    }
+
+    @PluginMethod
+    fun requestVideoAccess(call: PluginCall) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(PREF_VIDEO_ASKED, true).apply()
+        val alias = if (Build.VERSION.SDK_INT >= 33) "videos" else "storage"
+        requestPermissionForAlias(alias, call, "videoAccessCallback")
+    }
+
+    @PermissionCallback
+    private fun videoAccessCallback(call: PluginCall?) {
+        call?.resolve(videoAccessState())
+    }
+
+    private fun videoAccessState(): JSObject {
+        val sdk = Build.VERSION.SDK_INT
+        val asked = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(PREF_VIDEO_ASKED, false)
+        val state = when {
+            sdk >= 33 && hasPerm(Manifest.permission.READ_MEDIA_VIDEO) -> "granted"
+            sdk >= 34 && hasPerm(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> "partial"
+            sdk <= 32 && hasPerm(Manifest.permission.READ_EXTERNAL_STORAGE) -> "granted"
+            asked -> "denied"
+            else -> "prompt"
+        }
+        return JSObject().put("state", state).put("sdk", sdk)
     }
 
     /* Deep-link to Ksri's page in Android Settings, where photo
@@ -360,17 +475,24 @@ class KsriMediaCleanerPlugin : Plugin() {
        and the worst case is one photo grouping by its old hash.)
        Any problem — missing file, old version header, malformed
        lines — just means a colder cache, never a failed scan. */
-    private fun loadHashCache(): ConcurrentHashMap<Long, CacheEntry> {
+    private fun loadHashCache(): ConcurrentHashMap<Long, CacheEntry> =
+        loadValueCache(CACHE_FILE, CACHE_HEADER) { it.length == 16 }
+
+    private fun loadValueCache(
+        fileName: String,
+        header: String,
+        validValue: (String) -> Boolean
+    ): ConcurrentHashMap<Long, CacheEntry> {
         val cache = ConcurrentHashMap<Long, CacheEntry>()
         try {
-            val file = File(context.filesDir, CACHE_FILE)
+            val file = File(context.filesDir, fileName)
             if (!file.isFile) return cache
             file.bufferedReader().useLines { lines ->
                 var first = true
                 for (line in lines) {
                     if (first) {
                         first = false
-                        if (line.trim() != CACHE_HEADER) return cache
+                        if (line.trim() != header) return cache
                         continue
                     }
                     val parts = line.split('\t')
@@ -380,7 +502,7 @@ class KsriMediaCleanerPlugin : Plugin() {
                     val size = parts[2].toLongOrNull() ?: continue
                     val seen = parts[3].toLongOrNull() ?: continue
                     val hash = parts[4]
-                    if (hash.length != 16) continue
+                    if (!validValue(hash)) continue
                     cache[id] = CacheEntry(modified, size, seen, hash)
                 }
             }
@@ -397,16 +519,23 @@ class KsriMediaCleanerPlugin : Plugin() {
        evicted, so deleted photos' entries age out instead of
        accumulating forever. Written via a temp file + rename so
        a crash mid-write cannot corrupt the previous cache. */
-    private fun saveHashCache(cache: ConcurrentHashMap<Long, CacheEntry>) {
+    private fun saveHashCache(cache: ConcurrentHashMap<Long, CacheEntry>) =
+        saveValueCache(cache, CACHE_FILE, CACHE_HEADER)
+
+    private fun saveValueCache(
+        cache: ConcurrentHashMap<Long, CacheEntry>,
+        fileName: String,
+        header: String
+    ) {
         try {
             var entries = cache.entries.map { it.key to it.value }
             if (entries.size > MAX_CACHE_ENTRIES) {
                 entries = entries.sortedByDescending { it.second.lastSeen }
                     .take(MAX_CACHE_ENTRIES)
             }
-            val tmp = File(context.filesDir, "$CACHE_FILE.tmp")
+            val tmp = File(context.filesDir, "$fileName.tmp")
             tmp.bufferedWriter().use { out ->
-                out.write(CACHE_HEADER)
+                out.write(header)
                 out.newLine()
                 for ((id, entry) in entries) {
                     out.write(
@@ -416,7 +545,7 @@ class KsriMediaCleanerPlugin : Plugin() {
                     out.newLine()
                 }
             }
-            val dest = File(context.filesDir, CACHE_FILE)
+            val dest = File(context.filesDir, fileName)
             if (!tmp.renameTo(dest)) {
                 tmp.copyTo(dest, overwrite = true)
                 tmp.delete()
@@ -455,6 +584,7 @@ class KsriMediaCleanerPlugin : Plugin() {
 
     private data class ImageRow(
         val id: Long,
+        val name: String,
         val path: String,
         val size: Long,
         val width: Int,
@@ -523,6 +653,8 @@ class KsriMediaCleanerPlugin : Plugin() {
                         if (hash == null) skipped.incrementAndGet()
                         val item = JSObject()
                             .put("id", row.id)
+                            .put("kind", "image")
+                            .put("name", row.name)
                             .put("path", row.path)
                             .put("size", row.size)
                             .put("width", row.width)
@@ -560,6 +692,7 @@ class KsriMediaCleanerPlugin : Plugin() {
         val sdk = Build.VERSION.SDK_INT
         val projection = mutableListOf(
             MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
             MediaStore.Images.Media.SIZE,
             MediaStore.Images.Media.WIDTH,
             MediaStore.Images.Media.HEIGHT,
@@ -608,6 +741,7 @@ class KsriMediaCleanerPlugin : Plugin() {
         ) ?: return rows
         cursor.use { c ->
             val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val nameCol = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
             val sizeCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
             val widthCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
             val heightCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
@@ -629,6 +763,7 @@ class KsriMediaCleanerPlugin : Plugin() {
                 rows.add(
                     ImageRow(
                         id = c.getLong(idCol),
+                        name = if (nameCol >= 0) c.getString(nameCol) ?: "" else "",
                         path = path,
                         size = c.getLong(sizeCol),
                         width = c.getInt(widthCol),
@@ -667,6 +802,20 @@ class KsriMediaCleanerPlugin : Plugin() {
        (DUP_SENSITIVITY_LEVELS in www/app.js). */
     private fun perceptualHash(id: Long): String? {
         val bmp = decodeSmall(id, 64) ?: return null
+        return hashBitmap(bmp)
+    }
+
+    /* Video frame hash: same dHash over a representative frame
+       (system thumbnail, or a mid-video frame via the retriever).
+       Copies of the same video land within a few bits; JS also
+       requires duration and aspect ratio to agree, so duration
+       alone never groups different videos. */
+    private fun videoFrameHash(id: Long, durationMs: Long): String? {
+        val bmp = decodeSmall(id, 64, isVideo = true, durationMs = durationMs) ?: return null
+        return hashBitmap(bmp)
+    }
+
+    private fun hashBitmap(bmp: Bitmap): String? {
         try {
             val small = Bitmap.createScaledBitmap(bmp, 9, 8, true)
             try {
@@ -709,8 +858,13 @@ class KsriMediaCleanerPlugin : Plugin() {
            formats fail the stream path but decode this way.
        Only when all three fail is the image counted as skipped.
        Returns null for anything undecodable. */
-    private fun decodeSmall(id: Long, maxDim: Int): Bitmap? {
-        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+    private fun decodeSmall(
+        id: Long,
+        maxDim: Int,
+        isVideo: Boolean = false,
+        durationMs: Long = 0L
+    ): Bitmap? {
+        val uri = ContentUris.withAppendedId(collectionUri(isVideo), id)
         if (Build.VERSION.SDK_INT >= 29) {
             try {
                 return context.contentResolver.loadThumbnail(uri, Size(maxDim, maxDim), null)
@@ -718,9 +872,81 @@ class KsriMediaCleanerPlugin : Plugin() {
                 // Fall through to a manual decode below.
             }
         }
+        if (isVideo) {
+            // Pre-Android-10 (or thumbnail failure): pull a frame
+            // from the middle of the video — the first frame is
+            // often black or a fade-in and hashes like nothing.
+            return videoFrameBitmap(uri, durationMs, maxDim)
+        }
         sampledDecode(uri, maxDim)?.let { return applyExifOrientation(uri, it) }
         sampledDecodeFd(uri, maxDim)?.let { return applyExifOrientation(uri, it) }
         return null
+    }
+
+    private fun videoFrameBitmap(uri: Uri, durationMs: Long, maxDim: Int): Bitmap? {
+        var retriever: MediaMetadataRetriever? = null
+        return try {
+            retriever = MediaMetadataRetriever()
+            retriever.setDataSource(context, uri)
+            val atUs = if (durationMs > 0) durationMs * 500L else 0L // halfway, in µs
+            val frame = retriever.getFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: return null
+            val scale = maxDim.toFloat() / maxOf(frame.width, frame.height).coerceAtLeast(1)
+            if (scale >= 1f) frame else {
+                val scaled = Bitmap.createScaledBitmap(
+                    frame,
+                    (frame.width * scale).toInt().coerceAtLeast(1),
+                    (frame.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+                if (scaled !== frame) frame.recycle()
+                scaled
+            }
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { retriever?.release() } catch (e: Exception) { /* ignore */ }
+        }
+    }
+
+    /* Blur score: variance of the Laplacian (edge energy) over a
+       256px grayscale decode. Sharp, detailed photos score in
+       the hundreds or more; out-of-focus or shaky shots have
+       little edge energy and score low. It is a heuristic, not
+       proof: dark, foggy or intentionally soft photos also score
+       low, which is why the UI is review-first with a
+       conservative default threshold and the blurriest first. */
+    private fun blurScore(id: Long): Double? {
+        val bmp = decodeSmall(id, 256) ?: return null
+        try {
+            val w = bmp.width
+            val h = bmp.height
+            if (w < 3 || h < 3) return null
+            val pixels = IntArray(w * h)
+            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+            val gray = IntArray(w * h) { luminance(pixels[it]) }
+            var sum = 0.0
+            var sumSq = 0.0
+            var count = 0L
+            for (y in 1 until h - 1) {
+                val row = y * w
+                for (x in 1 until w - 1) {
+                    val i = row + x
+                    val lap = (gray[i - w] + gray[i + w] + gray[i - 1] + gray[i + 1] -
+                        4 * gray[i]).toDouble()
+                    sum += lap
+                    sumSq += lap * lap
+                    count++
+                }
+            }
+            if (count == 0L) return null
+            val mean = sum / count
+            val variance = sumSq / count - mean * mean
+            return if (variance.isFinite() && variance >= 0) variance else null
+        } finally {
+            bmp.recycle()
+        }
     }
 
     private fun sampleSize(width: Int, height: Int, maxDim: Int): Int {
@@ -805,21 +1031,401 @@ class KsriMediaCleanerPlugin : Plugin() {
         }
     }
 
+    /* ---------------- cleanup tools: listing & scans ----------------
+       The hub tools beyond duplicate images. Listing tools
+       (KsriDelete review, screenshots, biggest files, summary)
+       are metadata queries only — no decoding. Scan tools
+       (blurry photos, video duplicates) decode per item on a
+       thread pool, stream "cleanupBatch" events tagged with the
+       tool name, and cache their scores/hashes like the image
+       hash cache so repeat scans are fast. Everything except
+       KsriDelete-empty only ever MOVES items into KsriDelete
+       through moveToDeleteFolder below. */
+
+    private data class MediaRowFull(
+        val id: Long,
+        val isVideo: Boolean,
+        val name: String,
+        val path: String,
+        val size: Long,
+        val width: Int,
+        val height: Int,
+        val dateTaken: Long,
+        val dateAdded: Long,
+        val dateModified: Long,
+        val duration: Long
+    ) {
+        fun toJS(): JSObject {
+            return JSObject()
+                .put("id", id)
+                .put("kind", if (isVideo) "video" else "image")
+                .put("name", name)
+                .put("path", path)
+                .put("size", size)
+                .put("width", width)
+                .put("height", height)
+                .put("dateTaken", dateTaken)
+                .put("dateAdded", dateAdded)
+                .put("duration", duration)
+        }
+    }
+
+    /* Metadata query over one collection. onlyDeleteFolder limits
+       to Pictures/KsriDelete (the review tool); otherwise the
+       delete folder is excluded (every other tool), matching the
+       duplicate scan. Trashed/pending items are never listed. */
+    private fun queryMedia(
+        isVideo: Boolean,
+        onlyDeleteFolder: Boolean,
+        limit: Int = 0,
+        orderBySizeDesc: Boolean = false
+    ): List<MediaRowFull> {
+        val sdk = Build.VERSION.SDK_INT
+        val projection = mutableListOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED
+        )
+        if (sdk >= 29) {
+            projection.add(MediaStore.MediaColumns.RELATIVE_PATH)
+            projection.add(MediaStore.MediaColumns.DATE_TAKEN)
+        } else {
+            @Suppress("DEPRECATION")
+            projection.add(MediaStore.MediaColumns.DATA)
+        }
+        if (isVideo && sdk >= 29) projection.add(MediaStore.Video.Media.DURATION)
+        val selectionParts = mutableListOf<String>()
+        if (sdk >= 29) {
+            if (onlyDeleteFolder) {
+                selectionParts.add(
+                    "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?)"
+                )
+            } else {
+                selectionParts.add(
+                    "(${MediaStore.MediaColumns.RELATIVE_PATH} IS NULL OR (" +
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} != ? AND " +
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} != ? AND " +
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} NOT LIKE ?))"
+                )
+            }
+            selectionParts.add("${MediaStore.MediaColumns.IS_PENDING} = 0")
+        }
+        if (sdk >= 30) selectionParts.add("${MediaStore.MediaColumns.IS_TRASHED} = 0")
+        val selection = if (selectionParts.isEmpty()) null
+            else selectionParts.joinToString(" AND ")
+        val selectionArgs = if (sdk >= 29) arrayOf(
+            DELETE_RELATIVE_PATH, "$DELETE_RELATIVE_PATH/", "$DELETE_RELATIVE_PATH/%"
+        ) else null
+        var sort = if (orderBySizeDesc) "${MediaStore.MediaColumns.SIZE} DESC"
+            else "${MediaStore.MediaColumns._ID} ASC"
+        if (limit > 0) sort += " LIMIT $limit"
+        val rows = mutableListOf<MediaRowFull>()
+        val cursor = try {
+            context.contentResolver.query(
+                collectionUri(isVideo), projection.toTypedArray(),
+                selection, selectionArgs, sort
+            )
+        } catch (e: Exception) {
+            null
+        } ?: return rows
+        cursor.use { c ->
+            fun col(name: String) = c.getColumnIndex(name)
+            val idCol = col(MediaStore.MediaColumns._ID)
+            val nameCol = col(MediaStore.MediaColumns.DISPLAY_NAME)
+            val sizeCol = col(MediaStore.MediaColumns.SIZE)
+            val widthCol = col(MediaStore.MediaColumns.WIDTH)
+            val heightCol = col(MediaStore.MediaColumns.HEIGHT)
+            val addedCol = col(MediaStore.MediaColumns.DATE_ADDED)
+            val modifiedCol = col(MediaStore.MediaColumns.DATE_MODIFIED)
+            val pathCol = if (sdk >= 29) col(MediaStore.MediaColumns.RELATIVE_PATH) else -1
+            @Suppress("DEPRECATION")
+            val dataCol = if (sdk < 29) col(MediaStore.MediaColumns.DATA) else -1
+            val takenCol = if (sdk >= 29) col(MediaStore.MediaColumns.DATE_TAKEN) else -1
+            val durationCol = if (isVideo && sdk >= 29) col(MediaStore.Video.Media.DURATION) else -1
+            while (c.moveToNext()) {
+                val path = when {
+                    pathCol >= 0 -> c.getString(pathCol) ?: ""
+                    dataCol >= 0 -> folderOf(c.getString(dataCol) ?: "")
+                    else -> ""
+                }
+                val inDelete = isDeleteFolderPath(path)
+                if (onlyDeleteFolder != inDelete && sdk < 29) continue
+                if (!onlyDeleteFolder && inDelete) continue
+                if (onlyDeleteFolder && !inDelete) continue
+                rows.add(
+                    MediaRowFull(
+                        id = c.getLong(idCol),
+                        isVideo = isVideo,
+                        name = if (nameCol >= 0) c.getString(nameCol) ?: "" else "",
+                        path = path,
+                        size = if (sizeCol >= 0) c.getLong(sizeCol) else 0L,
+                        width = if (widthCol >= 0) c.getInt(widthCol) else 0,
+                        height = if (heightCol >= 0) c.getInt(heightCol) else 0,
+                        dateTaken = if (takenCol >= 0) c.getLong(takenCol) else 0L,
+                        dateAdded = if (addedCol >= 0) c.getLong(addedCol) * 1000L else 0L,
+                        dateModified = if (modifiedCol >= 0) c.getLong(modifiedCol) else 0L,
+                        duration = if (durationCol >= 0) c.getLong(durationCol) else 0L
+                    )
+                )
+            }
+        }
+        return rows
+    }
+
+    /* Screenshot detection, mirrored in JS (isScreenshotItem in
+       www/app.js — keep the two in sync; JS re-checks every item
+       this returns). Folder names cover the common OEM layouts
+       (Pictures/Screenshots, DCIM/Screenshots, ScreenCapture…);
+       file names cover Screenshot_2024…, Screen_Shot…, etc. */
+    private fun isScreenshot(name: String, path: String): Boolean {
+        val segments = path.replace('\\', '/').lowercase().split('/')
+            .map { it.replace(" ", "").replace("_", "").replace("-", "") }
+        if (segments.any {
+                it == "screenshots" || it == "screenshot" ||
+                    it == "screencapture" || it == "screencaptures" ||
+                    it == "screenrecordings" && name.lowercase().endsWith(".png")
+            }) return true
+        val n = name.lowercase()
+        return n.startsWith("screenshot") || n.startsWith("screen_shot") ||
+            n.startsWith("screen-shot") || n.startsWith("screen shot") ||
+            n.startsWith("screencapture") || n.startsWith("screen_capture")
+    }
+
+    /* Cheap hub counts: metadata queries only, no decoding.
+       Videos are included only when video access lets us see
+       them; the UI wording reflects the visible library. */
+    @PluginMethod
+    fun cleanupSummary(call: PluginCall) {
+        Thread {
+            try {
+                val deleteItems = queryMedia(false, true) + queryMedia(true, true)
+                val screenshots = queryMedia(false, false)
+                    .filter { isScreenshot(it.name, it.path) }
+                val biggest = (queryMedia(false, false, 1, true) +
+                    queryMedia(true, false, 1, true)).maxOfOrNull { it.size } ?: 0L
+                call.resolve(
+                    JSObject()
+                        .put("deleteCount", deleteItems.size)
+                        .put("deleteBytes", deleteItems.sumOf { it.size })
+                        .put("screenshotCount", screenshots.size)
+                        .put("screenshotBytes", screenshots.sumOf { it.size })
+                        .put("biggestBytes", biggest)
+                )
+            } catch (e: Exception) {
+                call.reject("Could not summarise your photos: " + (e.message ?: "unknown error"))
+            }
+        }.start()
+    }
+
+    @PluginMethod
+    fun listDeleteFolder(call: PluginCall) {
+        Thread {
+            try {
+                val items = (queryMedia(false, true) + queryMedia(true, true))
+                    .sortedByDescending { maxOf(it.dateTaken, it.dateAdded) }
+                val arr = JSArray()
+                for (item in items) arr.put(item.toJS())
+                call.resolve(
+                    JSObject()
+                        .put("items", arr)
+                        .put("totalBytes", items.sumOf { it.size })
+                )
+            } catch (e: Exception) {
+                call.reject("Could not list the Delete folder: " + (e.message ?: "unknown error"))
+            }
+        }.start()
+    }
+
+    @PluginMethod
+    fun listScreenshots(call: PluginCall) {
+        Thread {
+            try {
+                val items = queryMedia(false, false)
+                    .filter { isScreenshot(it.name, it.path) }
+                    .sortedByDescending { maxOf(it.dateTaken, it.dateAdded) }
+                val arr = JSArray()
+                for (item in items) arr.put(item.toJS())
+                call.resolve(
+                    JSObject()
+                        .put("items", arr)
+                        .put("totalBytes", items.sumOf { it.size })
+                )
+            } catch (e: Exception) {
+                call.reject("Could not list screenshots: " + (e.message ?: "unknown error"))
+            }
+        }.start()
+    }
+
+    @PluginMethod
+    fun listBiggest(call: PluginCall) {
+        val limit = (call.getInt("limit") ?: 100).coerceIn(1, 200)
+        Thread {
+            try {
+                val items = (queryMedia(false, false, limit, true) +
+                    queryMedia(true, false, limit, true))
+                    .sortedByDescending { it.size }
+                    .take(limit)
+                val arr = JSArray()
+                for (item in items) arr.put(item.toJS())
+                call.resolve(JSObject().put("items", arr))
+            } catch (e: Exception) {
+                call.reject("Could not list your biggest files: " + (e.message ?: "unknown error"))
+            }
+        }.start()
+    }
+
+    /* Shared streaming scan for blur + video duplicates: decode
+       work on a thread pool, batched "cleanupBatch" events with
+       live progress, cancellable via cancelScan, scores/hashes
+       cached so repeat scans mostly hit the cache. `valueFor`
+       returns the extra field to attach (blur score / frame
+       hash) or null when the item could not be read. */
+    private fun runCleanupScan(
+        call: PluginCall,
+        tool: String,
+        rows: List<MediaRowFull>,
+        cacheFile: String,
+        cacheHeader: String,
+        validValue: (String) -> Boolean,
+        field: String,
+        numericField: Boolean,
+        valueFor: (MediaRowFull) -> String?
+    ) {
+        val total = rows.size
+        val scanned = AtomicInteger(0)
+        val skipped = AtomicInteger(0)
+        val cachedCount = AtomicInteger(0)
+        val batch = mutableListOf<JSObject>()
+        val batchLock = Any()
+        val cache = loadValueCache(cacheFile, cacheHeader, validValue)
+        val now = System.currentTimeMillis()
+        fun emitBatch(force: Boolean) {
+            val items: List<JSObject>
+            synchronized(batchLock) {
+                if (batch.isEmpty() || (!force && batch.size < BATCH_SIZE)) return
+                items = ArrayList(batch)
+                batch.clear()
+            }
+            val arr = JSArray()
+            for (item in items) arr.put(item)
+            val payload = JSObject()
+                .put("tool", tool)
+                .put("items", arr)
+                .put("scanned", scanned.get())
+                .put("total", total)
+            mainHandler.post { notifyListeners("cleanupBatch", payload) }
+        }
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(4, 8)
+        val pool = Executors.newFixedThreadPool(threads)
+        try {
+            val futures = rows.map { row ->
+                pool.submit {
+                    if (!scanCancelled.get()) {
+                        val hit = cache[row.id]
+                        val value: String?
+                        if (hit != null && hit.dateModified == row.dateModified &&
+                            hit.size == row.size
+                        ) {
+                            hit.lastSeen = now
+                            cachedCount.incrementAndGet()
+                            value = hit.hash
+                        } else {
+                            value = try { valueFor(row) } catch (e: Exception) { null }
+                            if (value != null) {
+                                cache[row.id] =
+                                    CacheEntry(row.dateModified, row.size, now, value)
+                            }
+                        }
+                        if (value == null) skipped.incrementAndGet()
+                        val item = row.toJS()
+                        if (value != null) {
+                            if (numericField) item.put(field, value.toDoubleOrNull() ?: 0.0)
+                            else item.put(field, value)
+                        }
+                        synchronized(batchLock) { batch.add(item) }
+                        scanned.incrementAndGet()
+                        emitBatch(false)
+                    }
+                }
+            }
+            for (f in futures) {
+                try { f.get() } catch (e: Exception) { /* counted per item */ }
+            }
+        } finally {
+            pool.shutdown()
+        }
+        emitBatch(true)
+        saveValueCache(cache, cacheFile, cacheHeader)
+        call.resolve(
+            JSObject()
+                .put("total", total)
+                .put("scanned", scanned.get())
+                .put("skipped", skipped.get())
+                .put("cached", cachedCount.get())
+                .put("cancelled", scanCancelled.get())
+        )
+    }
+
+    private fun startCleanupScan(call: PluginCall, tool: String, body: () -> Unit) {
+        if (!scanRunning.compareAndSet(false, true)) {
+            call.reject("A scan is already running.")
+            return
+        }
+        scanCancelled.set(false)
+        Thread {
+            try {
+                body()
+            } catch (e: Exception) {
+                call.reject("Could not scan: " + (e.message ?: "unknown error"))
+            } finally {
+                scanRunning.set(false)
+            }
+        }.start()
+    }
+
+    @PluginMethod
+    fun scanBlur(call: PluginCall) {
+        startCleanupScan(call, "blur") {
+            runCleanupScan(
+                call, "blur", queryMedia(false, false),
+                BLUR_CACHE_FILE, BLUR_CACHE_HEADER,
+                { it.toDoubleOrNull() != null }, "blur", true
+            ) { row -> blurScore(row.id)?.let { String.format(Locale.US, "%.3f", it) } }
+        }
+    }
+
+    @PluginMethod
+    fun scanVideos(call: PluginCall) {
+        startCleanupScan(call, "videos") {
+            runCleanupScan(
+                call, "videos", queryMedia(true, false),
+                VIDEO_CACHE_FILE, VIDEO_CACHE_HEADER,
+                { it.length == 16 }, "hash", false
+            ) { row -> videoFrameHash(row.id, row.duration) }
+        }
+    }
+
     /* ---------------- thumbnails ---------------- */
 
     @PluginMethod
     fun getThumbnails(call: PluginCall) {
-        val ids = readIds(call)
+        val refs = readRefs(call)
         Thread {
             val thumbs = JSObject()
-            for (id in ids) {
+            for (ref in refs) {
                 try {
-                    val bmp = decodeSmall(id, 160) ?: continue
+                    val bmp = decodeSmall(ref.id, 160, ref.isVideo) ?: continue
                     try {
                         val out = ByteArrayOutputStream()
                         bmp.compress(Bitmap.CompressFormat.JPEG, 65, out)
                         val base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-                        thumbs.put(id.toString(), "data:image/jpeg;base64,$base64")
+                        thumbs.put("${ref.kind}:${ref.id}", "data:image/jpeg;base64,$base64")
                     } finally {
                         bmp.recycle()
                     }
@@ -835,10 +1441,50 @@ class KsriMediaCleanerPlugin : Plugin() {
 
     @PluginMethod
     fun moveToDeleteFolder(call: PluginCall) {
-        // Dedupe defensively: the same id twice would otherwise be
-        // moved once and then reported failed on the second pass.
-        val ids = readIds(call).distinct()
-        if (ids.isEmpty()) {
+        startMoveRefs(
+            call, readRefs(call).distinct(),
+            destFor = { DELETE_RELATIVE_PATH },
+            guard = { row ->
+                if (isDeleteFolderPath(row.relativePath)) {
+                    "This item is already in the Delete folder."
+                } else null
+            },
+            destLabel = "the Delete folder"
+        )
+    }
+
+    /* Restore from KsriDelete back to Pictures (photos) or
+       Movies (videos). The original folder is not tracked, so
+       restore cannot put items back exactly where they came
+       from — the UI says so plainly. Only items actually inside
+       KsriDelete can be restored. */
+    @PluginMethod
+    fun restoreFromDeleteFolder(call: PluginCall) {
+        startMoveRefs(
+            call, readRefs(call).distinct(),
+            destFor = { ref -> if (ref.isVideo) "Movies" else "Pictures" },
+            guard = { row ->
+                if (!isDeleteFolderPath(row.relativePath)) {
+                    "This item is not in the Delete folder, so it was not restored."
+                } else null
+            },
+            destLabel = "Pictures/Movies"
+        )
+    }
+
+    /* Shared move entry: automatic direct-file moves when
+       All-files access is on, one batch approval dialog when it
+       is off. `guard` is checked against the live MediaStore row
+       before anything moves (already-in-delete for cleanup
+       moves, must-be-in-delete for restore). */
+    private fun startMoveRefs(
+        call: PluginCall,
+        refs: List<MediaRef>,
+        destFor: (MediaRef) -> String,
+        guard: (MoveRow) -> String?,
+        destLabel: String
+    ) {
+        if (refs.isEmpty()) {
             call.resolve(moveSummary(
                 emptyList(), emptyList(), false,
                 if (hasAllFilesAccess()) "automatic" else "approval"
@@ -850,17 +1496,13 @@ class KsriMediaCleanerPlugin : Plugin() {
             return
         }
         if (hasAllFilesAccess()) {
-            // The user deliberately enabled All-files access: move by
-            // direct file operations, with no approval dialog. The
-            // keeper is never sent by JS and is never touched here;
-            // only these duplicate ids are processed.
             Thread {
                 try {
-                    startAutomaticMove(call, ids)
+                    startAutomaticMove(call, refs, destFor, guard, destLabel)
                 } catch (e: Exception) {
                     finishMove(
                         call, emptyList(),
-                        ids.map { it to (e.message ?: "Move failed.") },
+                        refs.map { it to (e.message ?: "Move failed.") },
                         false, "automatic"
                     )
                 }
@@ -868,20 +1510,16 @@ class KsriMediaCleanerPlugin : Plugin() {
             return
         }
         if (Build.VERSION.SDK_INT < 29) {
-            // RELATIVE_PATH (and with it, moving media by updating
-            // MediaStore) arrived in Android 10. Older Android would
-            // need raw file renames under legacy storage rules —
-            // report honestly instead of risking the user's files.
             moveRunning.set(false)
-            val failed = ids.map { it to "Moving photos needs Android 10 or later." }
+            val failed = refs.map { it to "Moving media needs Android 10 or later." }
             call.resolve(moveSummary(emptyList(), failed, false))
             return
         }
         Thread {
             try {
-                startMove(call, ids)
+                startMove(call, refs, destFor, guard)
             } catch (e: Exception) {
-                finishMove(call, emptyList(), ids.map { it to (e.message ?: "Move failed.") }, false)
+                finishMove(call, emptyList(), refs.map { it to (e.message ?: "Move failed.") }, false)
             }
         }.start()
     }
@@ -890,6 +1528,7 @@ class KsriMediaCleanerPlugin : Plugin() {
 
     private data class MoveRow(
         val id: Long,
+        val isVideo: Boolean,
         val displayName: String,
         val relativePath: String,
         val volumeName: String?,
@@ -902,8 +1541,10 @@ class KsriMediaCleanerPlugin : Plugin() {
 
     private data class MovedFile(
         val id: Long,
+        val isVideo: Boolean,
         val sourcePath: String,
         var destFile: File,
+        val destRelativePath: String,
         val size: Long,
         val mimeType: String?,
         // True when a verified copy reached KsriDelete but the
@@ -932,92 +1573,99 @@ class KsriMediaCleanerPlugin : Plugin() {
        auto-rename instead of overwriting, and MediaStore is
        reconciled and verified afterwards. Per-item failures are
        reported with plain reasons; nothing is silently skipped. */
-    private fun startAutomaticMove(call: PluginCall, ids: List<Long>) {
+    private fun startAutomaticMove(
+        call: PluginCall,
+        refs: List<MediaRef>,
+        destFor: (MediaRef) -> String,
+        guard: (MoveRow) -> String?,
+        destLabel: String
+    ) {
         val candidates = mutableListOf<MovedFile>()
-        val candidateFailures = mutableMapOf<Long, String>()
-        val failed = mutableListOf<Pair<Long, String>>()
-        for ((index, id) in ids.withIndex()) {
+        val candidateFailures = mutableMapOf<MediaRef, String>()
+        val failed = mutableListOf<Pair<MediaRef, String>>()
+        for ((index, ref) in refs.withIndex()) {
             if (!hasAllFilesAccess()) {
-                val remaining = ids.drop(index)
+                val remaining = refs.drop(index)
                 if (candidates.isEmpty() && failed.isEmpty()) {
                     // Access was turned off before anything moved:
                     // fall back to the ordinary approval flow.
-                    startMove(call, ids)
+                    startMove(call, refs, destFor, guard)
                     return
                 }
                 failed.addAll(remaining.map {
-                    it to "All-files access was turned off before this photo could be moved."
+                    it to "All-files access was turned off before this item could be moved."
                 })
                 break
             }
             try {
-                val outcome = processAutomaticMove(id)
+                val outcome = processAutomaticMove(ref, destFor(ref), guard, destLabel)
                 outcome.movedFile?.let { candidates.add(it) }
                 if (outcome.failure != null) {
-                    if (outcome.movedFile != null) candidateFailures[id] = outcome.failure
-                    else failed.add(id to outcome.failure)
+                    if (outcome.movedFile != null) candidateFailures[ref] = outcome.failure
+                    else failed.add(ref to outcome.failure)
                 }
             } catch (e: MoveFailure) {
-                failed.add(id to (e.message ?: "Move failed."))
+                failed.add(ref to (e.message ?: "Move failed."))
             } catch (e: Exception) {
-                failed.add(id to (e.message ?: "Move failed."))
+                failed.add(ref to (e.message ?: "Move failed."))
             }
         }
         val syncResults = syncMovedFiles(candidates)
-        val moved = mutableListOf<Long>()
+        val moved = mutableListOf<MediaRef>()
         for (job in candidates) {
-            val syncFailure = syncResults[job.id]
-            val moveFailure = candidateFailures[job.id]
+            val ref = MediaRef(job.id, job.isVideo)
+            val syncFailure = syncResults[ref]
+            val moveFailure = candidateFailures[ref]
             when {
                 moveFailure != null && syncFailure != null ->
-                    failed.add(job.id to "$moveFailure $syncFailure")
-                moveFailure != null -> failed.add(job.id to moveFailure)
-                syncFailure != null -> failed.add(job.id to syncFailure)
-                else -> moved.add(job.id)
+                    failed.add(ref to "$moveFailure $syncFailure")
+                moveFailure != null -> failed.add(ref to moveFailure)
+                syncFailure != null -> failed.add(ref to syncFailure)
+                else -> moved.add(ref)
             }
         }
         finishMove(call, moved, failed, false, "automatic")
     }
 
-    private fun processAutomaticMove(id: Long): AutomaticMoveOutcome {
-        val row = queryMoveRow(id)
-            ?: throw MoveFailure("Android could not find this photo in the gallery index.")
-        if (isDeleteFolderPath(row.relativePath)) {
-            throw MoveFailure("This photo is already in the Delete folder.")
-        }
+    private fun processAutomaticMove(
+        ref: MediaRef,
+        destRelativePath: String,
+        guard: (MoveRow) -> String?,
+        destLabel: String
+    ): AutomaticMoveOutcome {
+        val id = ref.id
+        val row = queryMoveRow(ref)
+            ?: throw MoveFailure("Android could not find this item in the gallery index.")
+        guard(row)?.let { throw MoveFailure(it) }
         val resolved = resolveMoveFile(row)
         val source = resolved.source
         if (!source.isFile) {
-            throw MoveFailure("Could not find this photo's file on storage.")
+            throw MoveFailure("Could not find this item's file on storage.")
         }
         val sourceCanonical = try { source.canonicalFile } catch (e: Exception) { source.absoluteFile }
-        if (sourceCanonical.path.replace('\\', '/').lowercase()
-                .contains("/${DELETE_RELATIVE_PATH.lowercase()}/")
-        ) {
-            throw MoveFailure("This photo is already in the Delete folder.")
-        }
-        val destDir = File(resolved.volumeRoot, DELETE_RELATIVE_PATH)
+        val destDir = File(resolved.volumeRoot, destRelativePath)
         if (destDir.exists() && !destDir.isDirectory) {
-            throw MoveFailure("Pictures/KsriDelete exists but is not a folder.")
+            throw MoveFailure("$destRelativePath exists but is not a folder.")
         }
         if (!destDir.isDirectory && !destDir.mkdirs() && !destDir.isDirectory) {
-            throw MoveFailure("Could not create the Pictures/KsriDelete folder.")
+            throw MoveFailure("Could not create the $destRelativePath folder.")
         }
         val destDirCanonical = try { destDir.canonicalFile } catch (e: Exception) { destDir.absoluteFile }
         val sourceParent = sourceCanonical.parentFile
         if (sourceParent != null && sourceParent == destDirCanonical) {
-            throw MoveFailure("This photo is already in the Delete folder.")
+            throw MoveFailure("This item is already in $destLabel.")
         }
         val displayName = row.displayName.ifBlank { source.name }
-        val dest = uniqueDestination(destDir, displayName, id)
+        val dest = uniqueDestination(destDir, displayName, ref)
         if (sourceCanonical == (try { dest.canonicalFile } catch (e: Exception) { dest.absoluteFile })) {
-            throw MoveFailure("This photo is already in the Delete folder.")
+            throw MoveFailure("This item is already in $destLabel.")
         }
         val size = source.length()
         return try {
             moveFileVerified(source, dest, id)
             AutomaticMoveOutcome(
-                MovedFile(id, sourceCanonical.absolutePath, dest, size, row.mimeType),
+                MovedFile(id, ref.isVideo, sourceCanonical.absolutePath, dest,
+                    destRelativePath, size, row.mimeType),
                 null
             )
         } catch (e: MoveFailure) {
@@ -1028,7 +1676,8 @@ class KsriMediaCleanerPlugin : Plugin() {
                 // the copy, while reporting the item as failed.
                 AutomaticMoveOutcome(
                     MovedFile(
-                        id, sourceCanonical.absolutePath, dest, size, row.mimeType,
+                        id, ref.isVideo, sourceCanonical.absolutePath, dest,
+                        destRelativePath, size, row.mimeType,
                         preserveSourceRow = e.preserveSourceRow
                     ),
                     e.message ?: "Move failed."
@@ -1039,7 +1688,8 @@ class KsriMediaCleanerPlugin : Plugin() {
         }
     }
 
-    private fun queryMoveRow(id: Long): MoveRow? {
+    private fun queryMoveRow(ref: MediaRef): MoveRow? {
+        val id = ref.id
         val projection = mutableListOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
@@ -1052,7 +1702,7 @@ class KsriMediaCleanerPlugin : Plugin() {
         }
         @Suppress("DEPRECATION")
         projection.add(MediaStore.Images.Media.DATA)
-        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+        val uri = itemUri(ref)
         var cursor = try {
             context.contentResolver.query(uri, projection.toTypedArray(), null, null, null)
         } catch (e: Exception) {
@@ -1080,6 +1730,7 @@ class KsriMediaCleanerPlugin : Plugin() {
             val sizeIndex = c.getColumnIndex(MediaStore.Images.Media.SIZE)
             return MoveRow(
                 id = id,
+                isVideo = ref.isVideo,
                 displayName = text(MediaStore.Images.Media.DISPLAY_NAME) ?: "",
                 relativePath = if (Build.VERSION.SDK_INT >= 29) {
                     text(MediaStore.Images.Media.RELATIVE_PATH) ?: ""
@@ -1180,7 +1831,7 @@ class KsriMediaCleanerPlugin : Plugin() {
        "photo (2).jpg", ... A name is also skipped when a stale
        MediaStore row still claims that destination path, so the
        row update afterwards cannot collide with a ghost entry. */
-    private fun uniqueDestination(destDir: File, displayName: String, excludeId: Long): File {
+    private fun uniqueDestination(destDir: File, displayName: String, exclude: MediaRef): File {
         val safeName = File(displayName).name.ifBlank { "photo.jpg" }
         val dot = safeName.lastIndexOf('.')
         val base = if (dot > 0) safeName.substring(0, dot) else safeName
@@ -1188,21 +1839,21 @@ class KsriMediaCleanerPlugin : Plugin() {
         for (counter in 0..9999) {
             val name = if (counter == 0) safeName else "$base ($counter)$extension"
             val candidate = File(destDir, name)
-            if (!candidate.exists() && !mediaPathTaken(candidate.absolutePath, excludeId)) {
+            if (!candidate.exists() && !mediaPathTaken(candidate.absolutePath, exclude)) {
                 return candidate
             }
         }
         throw MoveFailure("Could not find an unused name in the Delete folder.")
     }
 
-    private fun mediaPathTaken(path: String, excludeId: Long): Boolean {
+    private fun mediaPathTaken(path: String, exclude: MediaRef): Boolean {
         return try {
             @Suppress("DEPRECATION")
             val cursor = context.contentResolver.query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.Images.Media._ID),
-                "${MediaStore.Images.Media.DATA} = ? AND ${MediaStore.Images.Media._ID} != ?",
-                arrayOf(path, excludeId.toString()),
+                collectionUri(exclude.isVideo),
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.DATA} = ? AND ${MediaStore.MediaColumns._ID} != ?",
+                arrayOf(path, exclude.id.toString()),
                 null
             )
             cursor?.use { it.moveToFirst() } ?: false
@@ -1298,9 +1949,9 @@ class KsriMediaCleanerPlugin : Plugin() {
        removed. Every job is verified by re-querying; an unverified
        sync is reported as a per-item failure with the file's actual
        location stated, never silently claimed as moved. */
-    private fun syncMovedFiles(jobs: List<MovedFile>): Map<Long, String?> {
+    private fun syncMovedFiles(jobs: List<MovedFile>): Map<MediaRef, String?> {
         if (jobs.isEmpty()) return emptyMap()
-        val results = mutableMapOf<Long, String?>()
+        val results = mutableMapOf<MediaRef, String?>()
         val unsynced = mutableListOf<MovedFile>()
         for (job in jobs) {
             if (job.preserveSourceRow) {
@@ -1309,7 +1960,7 @@ class KsriMediaCleanerPlugin : Plugin() {
                 // stealing the original's row.
                 unsynced.add(job)
             } else if (verifyMovedRow(job) || (updateMovedRow(job) && verifyMovedRow(job))) {
-                results[job.id] = null
+                results[MediaRef(job.id, job.isVideo)] = null
             } else {
                 unsynced.add(job)
             }
@@ -1317,8 +1968,9 @@ class KsriMediaCleanerPlugin : Plugin() {
         if (unsynced.isNotEmpty()) {
             scanMovedPaths(unsynced)
             for (job in unsynced) {
-                results[job.id] = if (verifyMovedRow(job)) null else
-                    "Photo was moved to $DELETE_RELATIVE_PATH, but Android's gallery index could not be updated."
+                results[MediaRef(job.id, job.isVideo)] =
+                    if (verifyMovedRow(job)) null else
+                    "Item was moved to ${job.destRelativePath}, but Android's gallery index could not be updated."
             }
         }
         return results
@@ -1326,9 +1978,9 @@ class KsriMediaCleanerPlugin : Plugin() {
 
     private fun updateMovedRow(job: MovedFile): Boolean {
         return try {
-            val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, job.id)
+            val uri = itemUri(MediaRef(job.id, job.isVideo))
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.RELATIVE_PATH, DELETE_RELATIVE_PATH)
+                put(MediaStore.Images.Media.RELATIVE_PATH, job.destRelativePath)
                 put(MediaStore.Images.Media.DISPLAY_NAME, job.destFile.name)
                 put(MediaStore.Images.Media.SIZE, job.destFile.length())
                 put(
@@ -1350,14 +2002,14 @@ class KsriMediaCleanerPlugin : Plugin() {
 
     private data class RowLocation(val dataPath: String?, val relativePath: String, val displayName: String)
 
-    private fun queryRowLocation(id: Long): RowLocation? {
+    private fun queryRowLocation(ref: MediaRef): RowLocation? {
         val projection = mutableListOf(
             MediaStore.Images.Media.DISPLAY_NAME,
             MediaStore.Images.Media.RELATIVE_PATH
         )
         @Suppress("DEPRECATION")
         projection.add(MediaStore.Images.Media.DATA)
-        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+        val uri = itemUri(ref)
         var cursor = try {
             context.contentResolver.query(uri, projection.toTypedArray(), null, null, null)
         } catch (e: Exception) {
@@ -1389,16 +2041,16 @@ class KsriMediaCleanerPlugin : Plugin() {
 
     private fun verifyMovedRow(job: MovedFile): Boolean {
         if (job.preserveSourceRow) {
-            return mediaPathExists(job.destFile.absolutePath)
+            return mediaPathExists(job.destFile.absolutePath, job.isVideo, job.destRelativePath)
         }
-        val row = queryRowLocation(job.id)
+        val row = queryRowLocation(MediaRef(job.id, job.isVideo))
         if (row == null) {
             // The old row is gone; synced only if the destination
             // file itself is indexed (scanner created its row).
-            return mediaPathExists(job.destFile.absolutePath)
+            return mediaPathExists(job.destFile.absolutePath, job.isVideo, job.destRelativePath)
         }
         val relative = row.relativePath.trim('/').lowercase()
-        if (relative == DELETE_RELATIVE_PATH.lowercase()) {
+        if (relative == job.destRelativePath.lowercase()) {
             if (row.displayName == job.destFile.name) return true
             // The provider may have auto-renamed on update. Accept
             // only if that renamed file really is our moved copy.
@@ -1411,33 +2063,33 @@ class KsriMediaCleanerPlugin : Plugin() {
         return row.dataPath == job.destFile.absolutePath
     }
 
-    private fun mediaPathExists(path: String): Boolean {
+    private fun mediaPathExists(path: String, isVideo: Boolean, destRelativePath: String): Boolean {
         return try {
             @Suppress("DEPRECATION")
             val cursor = context.contentResolver.query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.Images.Media._ID),
-                "${MediaStore.Images.Media.DATA} = ?",
+                collectionUri(isVideo),
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.DATA} = ?",
                 arrayOf(path),
                 null
             )
             cursor?.use { it.moveToFirst() } ?: false
         } catch (e: Exception) {
-            // DATA may be unavailable; destination files always live
-            // under Pictures/KsriDelete, so relative path + display
-            // name is an equivalent index check there.
+            // DATA may be unavailable; destination files live
+            // under a known relative path, so relative path +
+            // display name is an equivalent index check there.
             try {
-                val marker = "/$DELETE_RELATIVE_PATH/"
+                val marker = "/$destRelativePath/"
                 val index = path.lowercase().lastIndexOf(marker.lowercase())
                 if (index < 0) return false
                 val displayName = path.substring(index + marker.length)
                 val cursor = context.contentResolver.query(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    arrayOf(MediaStore.Images.Media._ID),
-                    "(${MediaStore.Images.Media.RELATIVE_PATH} = ? OR " +
-                        "${MediaStore.Images.Media.RELATIVE_PATH} = ?) AND " +
-                        "${MediaStore.Images.Media.DISPLAY_NAME} = ?",
-                    arrayOf(DELETE_RELATIVE_PATH, "$DELETE_RELATIVE_PATH/", displayName),
+                    collectionUri(isVideo),
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+                        "${MediaStore.MediaColumns.RELATIVE_PATH} = ?) AND " +
+                        "${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                    arrayOf(destRelativePath, "$destRelativePath/", displayName),
                     null
                 )
                 cursor?.use { it.moveToFirst() } ?: false
@@ -1474,40 +2126,47 @@ class KsriMediaCleanerPlugin : Plugin() {
        move, and anything that cannot join the batch is reported
        as failed with a reason instead of prompting again. (Only
        Android 10, which has no batch API, consents per item.) */
-    private fun startMove(call: PluginCall, ids: List<Long>) {
-        val moved = mutableListOf<Long>()
-        val failed = mutableListOf<Pair<Long, String>>()
-        val needsApproval = mutableListOf<Long>()
-        val consentQueue = mutableListOf<Pair<Long, android.content.IntentSender>>()
-        for (id in ids) {
+    private fun startMove(
+        call: PluginCall,
+        refs: List<MediaRef>,
+        destFor: (MediaRef) -> String,
+        guard: (MoveRow) -> String?
+    ) {
+        val moved = mutableListOf<MediaRef>()
+        val failed = mutableListOf<Pair<MediaRef, String>>()
+        val needsApproval = mutableListOf<MediaRef>()
+        val consentQueue = mutableListOf<Pair<MediaRef, android.content.IntentSender>>()
+        for (ref in refs) {
+            // Guard against the live row first (already in the
+            // Delete folder / not in it for restore), so the
+            // approval dialog only ever covers movable items.
+            val row = queryMoveRow(ref)
+            if (row == null) {
+                failed.add(ref to "Android could not find this item in the gallery index.")
+                continue
+            }
+            val guardFailure = guard(row)
+            if (guardFailure != null) {
+                failed.add(ref to guardFailure)
+                continue
+            }
             try {
-                if (updateRelativePath(id)) moved.add(id)
-                else failed.add(id to "Android would not move this photo.")
+                if (updateRelativePath(ref, destFor(ref))) moved.add(ref)
+                else failed.add(ref to "Android would not move this item.")
             } catch (e: SecurityException) {
                 if (Build.VERSION.SDK_INT == 29 && e is RecoverableSecurityException) {
-                    // Android 10: consent is per item.
-                    consentQueue.add(id to e.userAction.actionIntent.intentSender)
+                    consentQueue.add(ref to e.userAction.actionIntent.intentSender)
                 } else {
-                    // Android 11+: one batch write-request dialog
-                    // covers all of these, whatever the exact
-                    // SecurityException subtype thrown.
-                    needsApproval.add(id)
+                    needsApproval.add(ref)
                 }
             } catch (e: Exception) {
-                failed.add(id to (e.message ?: "Move failed."))
+                failed.add(ref to (e.message ?: "Move failed."))
             }
         }
         when {
             needsApproval.isNotEmpty() && Build.VERSION.SDK_INT >= 30 -> {
-                // One system dialog approves the whole batch. If
-                // building that request itself fails, the batch is
-                // reported failed with the reason — what already
-                // moved silently still counts as moved, and no
-                // second prompt is attempted.
                 val pendingIntent = try {
-                    val uris = needsApproval.map {
-                        ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, it)
-                    }
+                    val uris = needsApproval.map { itemUri(it) }
                     MediaStore.createWriteRequest(context.contentResolver, uris)
                 } catch (e: Exception) {
                     val allFailed = failed + needsApproval.map {
@@ -1520,11 +2179,10 @@ class KsriMediaCleanerPlugin : Plugin() {
                 pendingMoveCall = call
                 pendingMoved = moved
                 pendingFailed = failed
-                pendingBatchIds = needsApproval
+                pendingBatchRefs = needsApproval
+                pendingDestPaths = needsApproval.associateWith { destFor(it) }
                 pendingConsentQueue = mutableListOf()
                 launchApproval(pendingIntent.intentSender) {
-                    // No activity to show the dialog from: report the
-                    // batch as failed, keep what already moved.
                     val allFailed = failed + needsApproval.map { it to "Could not show the Android approval dialog." }
                     finishMove(call, moved, allFailed, false)
                 }
@@ -1533,7 +2191,8 @@ class KsriMediaCleanerPlugin : Plugin() {
                 pendingMoveCall = call
                 pendingMoved = moved
                 pendingFailed = failed
-                pendingBatchIds = emptyList()
+                pendingBatchRefs = emptyList()
+                pendingDestPaths = consentQueue.associate { it.first to destFor(it.first) }
                 pendingConsentQueue = consentQueue
                 launchNextConsent()
             }
@@ -1541,15 +2200,18 @@ class KsriMediaCleanerPlugin : Plugin() {
         }
     }
 
-    private fun updateRelativePath(id: Long): Boolean {
-        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+    private fun updateRelativePath(ref: MediaRef, destRelativePath: String): Boolean {
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.RELATIVE_PATH, DELETE_RELATIVE_PATH)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, destRelativePath)
         }
-        return context.contentResolver.update(uri, values, null, null) > 0
+        return context.contentResolver.update(itemUri(ref), values, null, null) > 0
     }
 
-    private fun launchApproval(sender: android.content.IntentSender, onNoActivity: () -> Unit) {
+    private fun launchApproval(
+        sender: android.content.IntentSender,
+        requestCode: Int = WRITE_REQUEST_CODE,
+        onNoActivity: () -> Unit
+    ) {
         mainHandler.post {
             val activity = activityOrNull()
             if (activity == null) {
@@ -1557,7 +2219,7 @@ class KsriMediaCleanerPlugin : Plugin() {
                 return@post
             }
             try {
-                activity.startIntentSenderForResult(sender, WRITE_REQUEST_CODE, null, 0, 0, 0)
+                activity.startIntentSenderForResult(sender, requestCode, null, 0, 0, 0)
             } catch (e: Exception) {
                 onNoActivity()
             }
@@ -1591,15 +2253,19 @@ class KsriMediaCleanerPlugin : Plugin() {
     @Suppress("DEPRECATION")
     override fun handleOnActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.handleOnActivityResult(requestCode, resultCode, data)
+        val approved = resultCode == Activity.RESULT_OK
+        if (requestCode == DELETE_REQUEST_CODE) {
+            handleDeleteResult(approved)
+            return
+        }
         if (requestCode != WRITE_REQUEST_CODE) return
         val call = pendingMoveCall ?: return
-        val approved = resultCode == Activity.RESULT_OK
-        if (pendingBatchIds.isNotEmpty()) {
+        if (pendingBatchRefs.isNotEmpty()) {
             // Android 11+ batch approval — the one and only dialog
             // for this move. Items that still refuse afterwards are
             // reported failed; they are never re-prompted.
-            val batch = pendingBatchIds
-            pendingBatchIds = emptyList()
+            val batch = pendingBatchRefs
+            pendingBatchRefs = emptyList()
             if (!approved) {
                 val failed = pendingFailed + batch.map { it to "Approval declined." }
                 finishMove(call, pendingMoved, failed, true)
@@ -1608,12 +2274,13 @@ class KsriMediaCleanerPlugin : Plugin() {
             Thread {
                 val moved = ArrayList(pendingMoved)
                 val failed = ArrayList(pendingFailed)
-                for (id in batch) {
+                for (ref in batch) {
                     try {
-                        if (updateRelativePath(id)) moved.add(id)
-                        else failed.add(id to "Android would not move this photo.")
+                        val dest = pendingDestPaths[ref] ?: DELETE_RELATIVE_PATH
+                        if (updateRelativePath(ref, dest)) moved.add(ref)
+                        else failed.add(ref to "Android would not move this item.")
                     } catch (e: Exception) {
-                        failed.add(id to (e.message ?: "Move failed."))
+                        failed.add(ref to (e.message ?: "Move failed."))
                     }
                 }
                 finishMove(call, moved, failed, false)
@@ -1622,60 +2289,390 @@ class KsriMediaCleanerPlugin : Plugin() {
         }
         if (pendingConsentQueue.isNotEmpty()) {
             // Android 10 per-item consent.
-            val (id, _) = pendingConsentQueue.removeAt(0)
+            val (ref, _) = pendingConsentQueue.removeAt(0)
             if (!approved) {
-                // The user said no: stop asking. Everything still
-                // queued counts as declined, not silently retried.
                 val rest = pendingConsentQueue.map { it.first to "Approval declined." }
                 pendingConsentQueue = mutableListOf()
-                finishMove(call, pendingMoved, pendingFailed + (id to "Approval declined.") + rest, true)
+                finishMove(call, pendingMoved, pendingFailed + (ref to "Approval declined.") + rest, true)
                 return
             }
             Thread {
                 try {
-                    if (updateRelativePath(id)) pendingMoved.add(id)
-                    else pendingFailed.add(id to "Android would not move this photo.")
+                    val dest = pendingDestPaths[ref] ?: DELETE_RELATIVE_PATH
+                    if (updateRelativePath(ref, dest)) pendingMoved.add(ref)
+                    else pendingFailed.add(ref to "Android would not move this item.")
                 } catch (e: Exception) {
-                    pendingFailed.add(id to (e.message ?: "Move failed."))
+                    pendingFailed.add(ref to (e.message ?: "Move failed."))
                 }
                 launchNextConsent()
             }.start()
         }
     }
 
+    /* ---------------- permanent delete (KsriDelete only) ----------------
+       The ONLY permanent-delete path in the plugin, and it is
+       fenced: every item is re-verified against its live
+       MediaStore row to actually be inside Pictures/KsriDelete
+       before any delete is attempted, whatever JS sent. JS shows
+       the items and requires an explicit confirmation first.
+       All-files access on: direct file delete + row removal, no
+       dialog. Off: owned items delete silently, the rest go
+       through ONE batch createDeleteRequest dialog on Android
+       11+ (per-item consent on Android 10, honest failure below).
+       Per-item deleted/failed reporting, never silent. */
+
+    @PluginMethod
+    fun deleteFromDeleteFolder(call: PluginCall) {
+        val refs = readRefs(call).distinct()
+        if (refs.isEmpty()) {
+            call.resolve(deleteSummary(
+                emptyList(), emptyList(), false,
+                if (hasAllFilesAccess()) "automatic" else "approval"
+            ))
+            return
+        }
+        if (!moveRunning.compareAndSet(false, true)) {
+            call.reject("Another move or delete is already in progress.")
+            return
+        }
+        Thread {
+            try {
+                if (hasAllFilesAccess()) startAutomaticDelete(call, refs)
+                else startApprovalDelete(call, refs)
+            } catch (e: Exception) {
+                finishDelete(
+                    call, emptyList(),
+                    refs.map { it to (e.message ?: "Delete failed.") },
+                    false, if (hasAllFilesAccess()) "automatic" else "approval"
+                )
+            }
+        }.start()
+    }
+
+    /* Fence check shared by both delete modes: the live row must
+       place the item inside KsriDelete. Returns a failure reason
+       or null when the item may be deleted. */
+    private fun deleteGuard(ref: MediaRef): Pair<MoveRow?, String?> {
+        val row = queryMoveRow(ref)
+            ?: return null to "Android could not find this item in the gallery index."
+        if (!isDeleteFolderPath(row.relativePath)) {
+            return row to "This item is not in the Delete folder, so it was not deleted."
+        }
+        return row to null
+    }
+
+    private fun startAutomaticDelete(call: PluginCall, refs: List<MediaRef>) {
+        val deleted = mutableListOf<MediaRef>()
+        val failed = mutableListOf<Pair<MediaRef, String>>()
+        for (ref in refs) {
+            try {
+                val (row, guardFailure) = deleteGuard(ref)
+                if (guardFailure != null || row == null) {
+                    failed.add(ref to (guardFailure ?: "Delete failed."))
+                    continue
+                }
+                val resolved = try { resolveMoveFile(row) } catch (e: Exception) { null }
+                val file = resolved?.source
+                var fileGone = file == null || !file.exists()
+                if (!fileGone && file != null) {
+                    fileGone = try { file.delete() } catch (e: Exception) { false }
+                }
+                if (!fileGone) {
+                    failed.add(ref to "Android would not delete this file.")
+                    continue
+                }
+                // Remove the gallery row too, then verify: a ghost
+                // entry pointing at a deleted file is a failure the
+                // user should hear about, not a silent success.
+                try { context.contentResolver.delete(itemUri(ref), null, null) }
+                catch (e: Exception) { /* scanner fallback below */ }
+                if (file != null) scanPaths(listOf(file.absolutePath))
+                if (queryMoveRow(ref) == null) deleted.add(ref)
+                else failed.add(ref to "File deleted, but Android's gallery index still lists it.")
+            } catch (e: Exception) {
+                failed.add(ref to (e.message ?: "Delete failed."))
+            }
+        }
+        finishDelete(call, deleted, failed, false, "automatic")
+    }
+
+    private fun startApprovalDelete(call: PluginCall, refs: List<MediaRef>) {
+        val deleted = mutableListOf<MediaRef>()
+        val failed = mutableListOf<Pair<MediaRef, String>>()
+        val needsApproval = mutableListOf<MediaRef>()
+        val consentQueue = mutableListOf<Pair<MediaRef, android.content.IntentSender>>()
+        for (ref in refs) {
+            val (_, guardFailure) = deleteGuard(ref)
+            if (guardFailure != null) {
+                failed.add(ref to guardFailure)
+                continue
+            }
+            try {
+                if (context.contentResolver.delete(itemUri(ref), null, null) > 0) {
+                    deleted.add(ref)
+                } else {
+                    failed.add(ref to "Android would not delete this item.")
+                }
+            } catch (e: SecurityException) {
+                when {
+                    Build.VERSION.SDK_INT >= 30 -> needsApproval.add(ref)
+                    Build.VERSION.SDK_INT == 29 && e is RecoverableSecurityException ->
+                        consentQueue.add(ref to e.userAction.actionIntent.intentSender)
+                    else -> failed.add(ref to
+                        "Permanent delete needs Android 11 or later, or All-files access.")
+                }
+            } catch (e: Exception) {
+                failed.add(ref to (e.message ?: "Delete failed."))
+            }
+        }
+        when {
+            needsApproval.isNotEmpty() && Build.VERSION.SDK_INT >= 30 -> {
+                val pendingIntent = try {
+                    MediaStore.createDeleteRequest(
+                        context.contentResolver, needsApproval.map { itemUri(it) }
+                    )
+                } catch (e: Exception) {
+                    finishDelete(
+                        call, deleted,
+                        failed + needsApproval.map {
+                            it to ("Android could not prepare the delete dialog: " +
+                                (e.message ?: "unknown error"))
+                        },
+                        false, "approval"
+                    )
+                    return
+                }
+                pendingDeleteCall = call
+                pendingDeleted = deleted
+                pendingDeleteFailed = failed
+                pendingDeleteBatchRefs = needsApproval
+                pendingDeleteConsentQueue = mutableListOf()
+                launchApproval(pendingIntent.intentSender, DELETE_REQUEST_CODE) {
+                    finishDelete(
+                        call, deleted,
+                        failed + needsApproval.map {
+                            it to "Could not show the Android delete dialog."
+                        },
+                        false, "approval"
+                    )
+                }
+            }
+            consentQueue.isNotEmpty() -> {
+                pendingDeleteCall = call
+                pendingDeleted = deleted
+                pendingDeleteFailed = failed
+                pendingDeleteBatchRefs = emptyList()
+                pendingDeleteConsentQueue = consentQueue
+                launchNextDeleteConsent()
+            }
+            else -> finishDelete(call, deleted, failed, false, "approval")
+        }
+    }
+
+    private fun launchNextDeleteConsent() {
+        val next = pendingDeleteConsentQueue.firstOrNull()
+        if (next == null) {
+            val call = pendingDeleteCall ?: return
+            finishDelete(call, pendingDeleted, pendingDeleteFailed, false, "approval")
+            return
+        }
+        launchApproval(next.second, DELETE_REQUEST_CODE) {
+            val call = pendingDeleteCall ?: return@launchApproval
+            val rest = pendingDeleteConsentQueue.map {
+                it.first to "Could not show the Android delete dialog."
+            }
+            finishDelete(call, pendingDeleted, pendingDeleteFailed + rest, false, "approval")
+        }
+    }
+
+    private fun handleDeleteResult(approved: Boolean) {
+        val call = pendingDeleteCall ?: return
+        if (pendingDeleteBatchRefs.isNotEmpty()) {
+            val batch = pendingDeleteBatchRefs
+            pendingDeleteBatchRefs = emptyList()
+            if (!approved) {
+                finishDelete(
+                    call, pendingDeleted,
+                    pendingDeleteFailed + batch.map { it to "Delete declined." },
+                    true, "approval"
+                )
+                return
+            }
+            Thread {
+                val deleted = ArrayList(pendingDeleted)
+                val failed = ArrayList(pendingDeleteFailed)
+                for (ref in batch) {
+                    // Re-verify the fence after the dialog too:
+                    // approval covers these items in KsriDelete,
+                    // nothing that moved in the meantime.
+                    val (_, guardFailure) = deleteGuard(ref)
+                    if (guardFailure != null) {
+                        failed.add(ref to guardFailure)
+                        continue
+                    }
+                    try {
+                        if (context.contentResolver.delete(itemUri(ref), null, null) > 0) {
+                            deleted.add(ref)
+                        } else {
+                            failed.add(ref to "Android would not delete this item.")
+                        }
+                    } catch (e: Exception) {
+                        failed.add(ref to (e.message ?: "Delete failed."))
+                    }
+                }
+                finishDelete(call, deleted, failed, false, "approval")
+            }.start()
+            return
+        }
+        if (pendingDeleteConsentQueue.isNotEmpty()) {
+            val (ref, _) = pendingDeleteConsentQueue.removeAt(0)
+            if (!approved) {
+                val rest = pendingDeleteConsentQueue.map { it.first to "Delete declined." }
+                pendingDeleteConsentQueue = mutableListOf()
+                finishDelete(
+                    call, pendingDeleted,
+                    pendingDeleteFailed + (ref to "Delete declined.") + rest,
+                    true, "approval"
+                )
+                return
+            }
+            Thread {
+                val (_, guardFailure) = deleteGuard(ref)
+                if (guardFailure != null) {
+                    pendingDeleteFailed.add(ref to guardFailure)
+                } else {
+                    try {
+                        if (context.contentResolver.delete(itemUri(ref), null, null) > 0) {
+                            pendingDeleted.add(ref)
+                        } else {
+                            pendingDeleteFailed.add(ref to "Android would not delete this item.")
+                        }
+                    } catch (e: Exception) {
+                        pendingDeleteFailed.add(ref to (e.message ?: "Delete failed."))
+                    }
+                }
+                launchNextDeleteConsent()
+            }.start()
+        }
+    }
+
+    private fun scanPaths(paths: List<String>) {
+        if (paths.isEmpty()) return
+        val latch = CountDownLatch(paths.size)
+        try {
+            MediaScannerConnection.scanFile(context, paths.toTypedArray(), null) { _, _ ->
+                latch.countDown()
+            }
+            latch.await(30, TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            // Verification by re-query decides the reported outcome.
+        }
+    }
+
+    private fun finishDelete(
+        call: PluginCall,
+        deleted: List<MediaRef>,
+        failed: List<Pair<MediaRef, String>>,
+        cancelled: Boolean,
+        mode: String
+    ) {
+        pendingDeleteCall = null
+        pendingDeleted = mutableListOf()
+        pendingDeleteFailed = mutableListOf()
+        pendingDeleteBatchRefs = emptyList()
+        pendingDeleteConsentQueue = mutableListOf()
+        moveRunning.set(false)
+        call.resolve(deleteSummary(deleted, failed, cancelled, mode))
+    }
+
+    private fun deleteSummary(
+        deleted: List<MediaRef>,
+        failed: List<Pair<MediaRef, String>>,
+        cancelled: Boolean,
+        mode: String
+    ): JSObject {
+        val deletedArr = JSArray()
+        val deletedItems = JSArray()
+        for (ref in deleted) {
+            deletedArr.put(ref.id)
+            deletedItems.put(JSObject().put("id", ref.id).put("kind", ref.kind))
+        }
+        val failedArr = JSArray()
+        for ((ref, reason) in failed) {
+            failedArr.put(
+                JSObject().put("id", ref.id).put("kind", ref.kind).put("reason", reason)
+            )
+        }
+        return JSObject()
+            .put("deleted", deletedArr)
+            .put("deletedItems", deletedItems)
+            .put("failed", failedArr)
+            .put("cancelled", cancelled)
+            .put("mode", mode)
+    }
+
     private fun finishMove(
         call: PluginCall,
-        moved: List<Long>,
-        failed: List<Pair<Long, String>>,
+        moved: List<MediaRef>,
+        failed: List<Pair<MediaRef, String>>,
         cancelled: Boolean,
         mode: String = "approval"
     ) {
         pendingMoveCall = null
         pendingMoved = mutableListOf()
         pendingFailed = mutableListOf()
-        pendingBatchIds = emptyList()
+        pendingBatchRefs = emptyList()
         pendingConsentQueue = mutableListOf()
+        pendingDestPaths = emptyMap()
         moveRunning.set(false)
         call.resolve(moveSummary(moved, failed, cancelled, mode))
     }
 
     private fun moveSummary(
-        moved: List<Long>,
-        failed: List<Pair<Long, String>>,
+        moved: List<MediaRef>,
+        failed: List<Pair<MediaRef, String>>,
         cancelled: Boolean,
         mode: String = "approval"
     ): JSObject {
         val movedArr = JSArray()
-        for (id in moved) movedArr.put(id)
+        val movedItems = JSArray()
+        for (ref in moved) {
+            movedArr.put(ref.id)
+            movedItems.put(JSObject().put("id", ref.id).put("kind", ref.kind))
+        }
         val failedArr = JSArray()
-        for ((id, reason) in failed) {
-            failedArr.put(JSObject().put("id", id).put("reason", reason))
+        for ((ref, reason) in failed) {
+            failedArr.put(
+                JSObject().put("id", ref.id).put("kind", ref.kind).put("reason", reason)
+            )
         }
         return JSObject()
             .put("moved", movedArr)
+            .put("movedItems", movedItems)
             .put("failed", failedArr)
             .put("cancelled", cancelled)
             .put("mode", mode)
+    }
+
+    /* Items arrive as { items: [{ id, kind }] } for the mixed
+       image/video tools; the original duplicate flow sends
+       { ids: [...] } (images). Both are accepted everywhere. */
+    private fun readRefs(call: PluginCall): List<MediaRef> {
+        val refs = mutableListOf<MediaRef>()
+        val items = call.getArray("items")
+        if (items != null) {
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                val id = when (val v = obj.opt("id")) {
+                    is Number -> v.toLong()
+                    is String -> v.toLongOrNull()
+                    else -> null
+                } ?: continue
+                refs.add(MediaRef(id, obj.optString("kind") == "video"))
+            }
+        }
+        for (id in readIds(call)) refs.add(MediaRef(id, false))
+        return refs
     }
 
     private fun readIds(call: PluginCall): List<Long> {

@@ -4642,7 +4642,7 @@ test('video editor export: pre-validation, MIME types, single export-failed pref
   assert.ok(appJs.includes('could not be read and'), 'export success should report skipped shots');
 });
 
-test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never deletes', () => {
+test('photo cleanup hub: media-cleaner plugin, duplicate/blur/screenshot/biggest/video tools, delete fenced to KsriDelete', () => {
   // The plugin package exists and is a Capacitor Android plugin
   // that CI picks up the same way as the other local plugins
   // (npm ci + cap sync discover it from package.json).
@@ -4660,6 +4660,9 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   assert.match(cleanerKt, /READ_MEDIA_IMAGES[\s\S]+?alias = "photos"/);
   assert.match(cleanerKt, /READ_MEDIA_VISUAL_USER_SELECTED[\s\S]+?alias = "photosPartial"/);
   assert.match(cleanerKt, /READ_EXTERNAL_STORAGE[\s\S]+?alias = "storage"/);
+  assert.match(cleanerKt, /READ_MEDIA_VIDEO[\s\S]+?alias = "videos"/);
+  assert.match(cleanerKt, /fun checkVideoAccess/);
+  assert.match(cleanerKt, /fun requestVideoAccess/);
   assert.match(cleanerKt, /fun checkPhotoAccess/);
   assert.match(cleanerKt, /fun requestPhotoAccess/);
   // Partial-access upgrade paths: re-request (above) plus a deep
@@ -4678,7 +4681,7 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   // query, dHash perceptual hash, batched progress events.
   assert.match(cleanerKt, /fun scanImages/);
   assert.match(cleanerKt, /MediaStore\.Images\.Media\.EXTERNAL_CONTENT_URI/);
-  assert.doesNotMatch(cleanerKt, /MediaStore\.Video/);
+  assert.match(cleanerKt, /MediaStore\.Video\.Media\.EXTERNAL_CONTENT_URI/);
   assert.match(cleanerKt, /Pictures\/KsriDelete/);
   assert.match(cleanerKt, /NOT LIKE/);
   assert.match(cleanerKt, /perceptualHash/);
@@ -4705,14 +4708,14 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   // write-approval dialog on Android 11+, per-item consent on
   // Android 10, result routed by declared request code.
   assert.match(cleanerKt, /fun moveToDeleteFolder/);
-  assert.match(cleanerKt, /RELATIVE_PATH, DELETE_RELATIVE_PATH/);
+  assert.match(cleanerKt, /destFor = \{ DELETE_RELATIVE_PATH \}/);
   assert.match(cleanerKt, /MediaStore\.createWriteRequest/);
   // Exactly ONE batch-dialog call site: the whole move needs a
   // single system approval on Android 11+, never per-item prompts.
   assert.equal((cleanerKt.match(/MediaStore\.createWriteRequest\(/g) || []).length, 1,
     'one createWriteRequest call site — one approval dialog per move');
   assert.match(cleanerKt, /RecoverableSecurityException/);
-  assert.match(cleanerKt, /requestCodes = \[WRITE_REQUEST_CODE\]/);
+  assert.match(cleanerKt, /requestCodes = \[WRITE_REQUEST_CODE, DELETE_REQUEST_CODE\]/);
   assert.match(cleanerKt, /override fun handleOnActivityResult/);
   // Automatic move (All-files access on): direct file operations,
   // same-volume destination, collision auto-rename instead of
@@ -4736,16 +4739,42 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   assert.match(cleanerKt, /fun verifyMovedRow/);
   assert.match(cleanerKt, /"automatic"/);
   assert.match(cleanerKt, /"approval"/);
-  // NEVER permanently deletes via MediaStore: no delete/trash API
-  // anywhere in the plugin, whatever future edits do. (The only
-  // file removal is the source half of a verified copy move and
-  // cleanup of the plugin's own temporary copy.)
-  assert.doesNotMatch(cleanerKt, /createDeleteRequest|createTrashRequest|contentResolver\.delete/);
+  // Permanent delete exists ONLY as KsriDelete-empty, fenced by
+  // re-verifying every item's live row is inside KsriDelete
+  // before deleting (both modes, and again after the dialog).
+  // Exactly one batch delete-dialog call site; no trash API.
+  assert.match(cleanerKt, /fun deleteFromDeleteFolder/);
+  assert.match(cleanerKt, /fun deleteGuard/);
+  assert.match(cleanerKt, /not in the Delete folder, so it was not deleted/);
+  assert.equal((cleanerKt.match(/MediaStore\.createDeleteRequest\(/g) || []).length, 1,
+    'one createDeleteRequest call site — one delete dialog per batch');
+  assert.doesNotMatch(cleanerKt, /createTrashRequest/);
+  // Restore moves back to Pictures/Movies (original folder is
+  // not tracked) and is fenced to KsriDelete items too.
+  assert.match(cleanerKt, /fun restoreFromDeleteFolder/);
+  assert.match(cleanerKt, /if \(ref\.isVideo\) "Movies" else "Pictures"/);
+  // Hub tools: metadata listing/summary, blur + video scans with
+  // their own caches, screenshot detection mirrored in JS.
+  assert.match(cleanerKt, /fun cleanupSummary/);
+  assert.match(cleanerKt, /fun listDeleteFolder/);
+  assert.match(cleanerKt, /fun listScreenshots/);
+  assert.match(cleanerKt, /fun listBiggest/);
+  assert.match(cleanerKt, /fun scanBlur/);
+  assert.match(cleanerKt, /fun scanVideos/);
+  assert.match(cleanerKt, /fun blurScore/);
+  assert.match(cleanerKt, /Laplacian|laplacian/);
+  assert.match(cleanerKt, /ksri-blur-cache\.tsv/);
+  assert.match(cleanerKt, /ksri-video-hash-cache\.tsv/);
+  assert.match(cleanerKt, /fun videoFrameHash/);
+  assert.match(cleanerKt, /MediaMetadataRetriever/);
+  assert.match(cleanerKt, /notifyListeners\("cleanupBatch"/);
+  assert.match(cleanerKt, /fun isScreenshot/);
   // Manifest: the three photo permissions, legacy one capped so
   // modern Android never sees it, plus optional All-files access
   // (declared only — Android grants it solely from Settings).
   const cleanerManifest = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
   assert.match(cleanerManifest, /android\.permission\.READ_MEDIA_IMAGES/);
+  assert.match(cleanerManifest, /android\.permission\.READ_MEDIA_VIDEO/);
   assert.match(cleanerManifest, /android\.permission\.READ_MEDIA_VISUAL_USER_SELECTED/);
   assert.match(cleanerManifest, /READ_EXTERNAL_STORAGE"[\s\S]+?android:maxSdkVersion="32"/);
   assert.match(cleanerManifest, /android\.permission\.MANAGE_EXTERNAL_STORAGE/);
@@ -4757,9 +4786,34 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   assert.doesNotMatch(cleanerGradle, /implementation "androidx\./);
   // JS seam: Settings entry with a rendered handler, grouping /
   // best-pick logic, results UI wording, overlay + styles.
-  assert.match(appJs, /Clean duplicate images/);
-  assert.match(appJs, /'openDupCleaner\(\)'/);
+  assert.match(appJs, /Clean up photos/);
+  assert.match(appJs, /'openPhotoCleanup\(\)'/);
+  assert.match(appJs, /function openPhotoCleanup\(\)/);
   assert.match(appJs, /function openDupCleaner\(\)/);
+  // Hub lists all six tools (duplicates + the five new ones).
+  for (const title of ['Duplicate images', 'KsriDelete review', 'Blurry photos',
+    'Screenshots', 'Biggest files', 'Video duplicates']) {
+    assert.ok(appJs.includes("title: '" + title + "'"), 'hub tool card: ' + title);
+  }
+  assert.match(appJs, /function openCleanupTool\(/);
+  assert.match(appJs, /function backToCleanupHub\(/);
+  assert.match(appJs, /function cleanupSummary|plugin\.cleanupSummary/);
+  // Tool logic seams, pinned behaviourally in the real harness.
+  assert.match(appJs, /BLUR_LEVELS = \{ very: 25, blurry: 60, soft: 120 \}/);
+  assert.match(appJs, /function blurryPhotos\(/);
+  assert.match(appJs, /function isScreenshotItem\(/);
+  assert.match(appJs, /function filterScreenshots\(/);
+  assert.match(appJs, /function biggestFiles\(/);
+  assert.match(appJs, /function groupDuplicateVideos\(/);
+  assert.match(appJs, /function videoCleanPlan\(/);
+  assert.match(appJs, /function deleteFolderItems\(/);
+  // Permanent delete requires the explicit confirmation wording.
+  assert.match(appJs, /function askDeleteKsriDelete\(/);
+  assert.match(appJs, /Permanently delete/);
+  assert.match(appJs, /This cannot be undone/);
+  assert.match(appJs, /function confirmDeleteKsriDelete\(/);
+  assert.match(appJs, /function restoreCleanupSelected\(/);
+  assert.match(appJs, /original folder is not tracked/);
   assert.match(appJs, /getCapacitorPlugin\('KsriMediaCleaner'\)/);
   // Similarity sensitivity selector: Strict/Balanced/Loose
   // thresholds, regrouping instantly from scanned hashes.
@@ -4806,4 +4860,8 @@ test('duplicate-image cleaner: media-cleaner plugin wired, scan/hash/move, never
   assert.match(css, /\.dup-move-mode/);
   assert.match(css, /\.dup-move-mode\.automatic/);
   assert.match(css, /\.dup-sensitivity/);
+  assert.match(css, /\.cleanup-card/);
+  assert.match(css, /\.cleanup-row/);
+  assert.match(css, /\.cleanup-check/);
+  assert.match(css, /\.cleanup-thumb/);
 });

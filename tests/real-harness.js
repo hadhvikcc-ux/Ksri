@@ -3886,11 +3886,69 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // Full flow against a fake native plugin.
   const dupCalls = [];
   let dupAccess = 'granted';
+  let dupVideoAccess = 'granted';
+  let deleteFolderItemsFake = [];
+  let screenshotItemsFake = [];
+  let biggestItemsFake = [];
+  let blurItemsFake = [];
+  let videoItemsFake = [];
   let dupAllFiles = false;
   let dupAllFilesSupported = true;
   let dupScanItems = dupItems;
   const fakeCleaner = {
     checkPhotoAccess: () => Promise.resolve({ state: dupAccess, sdk: 35 }),
+    checkVideoAccess: () => Promise.resolve({ state: dupVideoAccess, sdk: 35 }),
+    requestVideoAccess: () => { dupCalls.push(['requestVideoAccess']); return Promise.resolve({ state: dupVideoAccess, sdk: 35 }); },
+    cleanupSummary: () => Promise.resolve({
+      deleteCount: deleteFolderItemsFake.length,
+      deleteBytes: deleteFolderItemsFake.reduce((sum, i) => sum + i.size, 0),
+      screenshotCount: screenshotItemsFake.length,
+      screenshotBytes: screenshotItemsFake.reduce((sum, i) => sum + i.size, 0),
+      biggestBytes: biggestItemsFake.reduce((m, i) => Math.max(m, i.size), 0)
+    }),
+    listDeleteFolder: () => {
+      dupCalls.push(['listDeleteFolder']);
+      return Promise.resolve({
+        items: deleteFolderItemsFake.slice(),
+        totalBytes: deleteFolderItemsFake.reduce((sum, i) => sum + i.size, 0)
+      });
+    },
+    deleteFromDeleteFolder: (opts) => {
+      dupCalls.push(['deleteFromDeleteFolder', opts.items.map((i) => i.kind + ':' + i.id)]);
+      return Promise.resolve({
+        deleted: opts.items.map((i) => i.id),
+        deletedItems: opts.items.slice(),
+        failed: [], cancelled: false,
+        mode: dupAllFiles ? 'automatic' : 'approval'
+      });
+    },
+    restoreFromDeleteFolder: (opts) => {
+      dupCalls.push(['restoreFromDeleteFolder', opts.items.map((i) => i.kind + ':' + i.id)]);
+      return Promise.resolve({
+        moved: opts.items.map((i) => i.id),
+        movedItems: opts.items.slice(),
+        failed: [], cancelled: false,
+        mode: dupAllFiles ? 'automatic' : 'approval'
+      });
+    },
+    listScreenshots: () => {
+      dupCalls.push(['listScreenshots']);
+      return Promise.resolve({ items: screenshotItemsFake.slice(), totalBytes: 0 });
+    },
+    listBiggest: (opts) => {
+      dupCalls.push(['listBiggest', opts && opts.limit]);
+      return Promise.resolve({ items: biggestItemsFake.slice() });
+    },
+    scanBlur: () => {
+      dupCalls.push(['scanBlur']);
+      if (fakeCleaner._batch) fakeCleaner._batch({ tool: 'blur', items: blurItemsFake, scanned: blurItemsFake.length, total: blurItemsFake.length });
+      return Promise.resolve({ total: blurItemsFake.length, scanned: blurItemsFake.length, skipped: 1, cached: 2, cancelled: false });
+    },
+    scanVideos: () => {
+      dupCalls.push(['scanVideos']);
+      if (fakeCleaner._batch) fakeCleaner._batch({ tool: 'videos', items: videoItemsFake, scanned: videoItemsFake.length, total: videoItemsFake.length });
+      return Promise.resolve({ total: videoItemsFake.length, scanned: videoItemsFake.length, skipped: 0, cached: 0, cancelled: false });
+    },
     requestPhotoAccess: () => { dupCalls.push(['requestPhotoAccess']); return Promise.resolve({ state: dupAccess, sdk: 35 }); },
     openAppSettings: () => { dupCalls.push(['openAppSettings']); return Promise.resolve({ opened: true }); },
     checkAllFilesAccess: () => Promise.resolve({ granted: dupAllFiles, supported: dupAllFilesSupported, sdk: 35 }),
@@ -3906,14 +3964,18 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     },
     cancelScan: () => Promise.resolve(),
     getThumbnails: (opts) => {
-      dupCalls.push(['getThumbnails', opts.ids.slice()]);
-      const t = {}; opts.ids.forEach((id) => { t[id] = 'data:image/jpeg;base64,AAAA'; });
+      const refs = opts.items || (opts.ids || []).map((id) => ({ id, kind: 'image' }));
+      dupCalls.push(['getThumbnails', refs.map((r) => r.id)]);
+      const t = {}; refs.forEach((r) => { t[r.kind + ':' + r.id] = 'data:image/jpeg;base64,AAAA'; });
       return Promise.resolve({ thumbnails: t });
     },
     moveToDeleteFolder: (opts) => {
-      dupCalls.push(['moveToDeleteFolder', opts.ids.slice()]);
+      const refs = opts.items || (opts.ids || []).map((id) => ({ id, kind: 'image' }));
+      dupCalls.push(['moveToDeleteFolder', refs.map((r) => r.id),
+        refs.map((r) => r.kind + ':' + r.id)]);
       return Promise.resolve({
-        moved: opts.ids.slice(), failed: [], cancelled: false,
+        moved: refs.map((r) => r.id), movedItems: refs.slice(),
+        failed: [], cancelled: false,
         mode: dupAllFiles ? 'automatic' : 'approval'
       });
     }
@@ -3921,13 +3983,25 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriMediaCleaner: fakeCleaner }, registerPlugin: (n) => (n === 'KsriMediaCleaner' ? fakeCleaner : null) };
   ctx.renderSettings();
   const dupSettingsHtml = els['settings-list'].innerHTML || '';
-  check('dupclean: Settings row renders with its handler',
-    dupSettingsHtml.indexOf('Clean duplicate images') !== -1 &&
-    dupSettingsHtml.indexOf('onclick="openDupCleaner()"') !== -1);
+  check('cleanup: Settings row renders with its handler',
+    dupSettingsHtml.indexOf('Clean up photos') !== -1 &&
+    dupSettingsHtml.indexOf('onclick="openPhotoCleanup()"') !== -1);
   const dupVisStart = (listeners['visibilitychange'] || []).length;
   ctx.openDupCleaner();
   await sleep(10);
   let dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: hub lists all six tools with handlers',
+    ['Duplicate images', 'KsriDelete review', 'Blurry photos', 'Screenshots',
+     'Biggest files', 'Video duplicates'].every((t) => dupHtml.indexOf(t) !== -1) &&
+    dupHtml.indexOf("openCleanupTool('duplicates')") !== -1 &&
+    dupHtml.indexOf("openCleanupTool('delete')") !== -1 &&
+    dupHtml.indexOf("openCleanupTool('blur')") !== -1 &&
+    dupHtml.indexOf("openCleanupTool('screenshots')") !== -1 &&
+    dupHtml.indexOf("openCleanupTool('biggest')") !== -1 &&
+    dupHtml.indexOf("openCleanupTool('videos')") !== -1);
+  ctx.openCleanupTool('duplicates');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
   check('dupclean: intro explains keep-best, Delete folder, no permanent delete',
     dupHtml.indexOf('Scan my photos') !== -1 &&
     dupHtml.indexOf('Pictures/KsriDelete') !== -1 &&
@@ -4013,7 +4087,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('dupclean: done screen reports the automatic move and where to review',
     dupHtml.indexOf('3 duplicates moved to Pictures/KsriDelete') !== -1 &&
     dupHtml.indexOf('Moved automatically — no approval dialog was needed.') !== -1 &&
-    dupHtml.indexOf('Review them in your gallery app') !== -1);
+    dupHtml.indexOf('KsriDelete review') !== -1);
   // Turning All-files access off returns to approval mode; the
   // move still sends exactly the duplicate ids, never the keeper.
   dupAllFiles = false;
@@ -4046,6 +4120,11 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.openDupCleaner();
   await sleep(10);
   dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: partial access banner also shows on the hub',
+    dupHtml.indexOf('Ksri can only see some of your photos') !== -1);
+  ctx.openCleanupTool('duplicates');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
   check('dupclean: partial access banner with Allow all photos on intro',
     dupHtml.indexOf('Ksri can only see some of your photos') !== -1 &&
     dupHtml.indexOf('onclick="allowAllDupPhotos()">Allow all photos') !== -1 &&
@@ -4075,6 +4154,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   dupAccess = 'partial';
   const dupVisBefore = (listeners['visibilitychange'] || []).length;
   ctx.openDupCleaner();
+  ctx.openCleanupTool('duplicates');
   await sleep(10);
   dupHtml = els['dupclean-screen'].innerHTML || '';
   check('dupclean: opening registers a foreground access re-check',
@@ -4090,6 +4170,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // Denied permission: plain explanation, no scan, Settings path.
   dupAccess = 'denied';
   ctx.openDupCleaner();
+  ctx.openCleanupTool('duplicates');
   await sleep(10);
   ctx.startDupScan();
   await sleep(20);
@@ -4104,6 +4185,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   dupAccess = 'granted';
   dupScanItems = [dupItems[0], dupItems[4]]; // keeper + the distant photo
   ctx.openDupCleaner();
+  ctx.openCleanupTool('duplicates');
   await sleep(10);
   ctx.startDupScan();
   await sleep(20);
@@ -4135,6 +4217,258 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     dupHtml.indexOf('onclick="enableAutomaticDupMoves()"') === -1);
   dupAllFilesSupported = true;
   ctx.setDupSensitivity('balanced');
+  ctx.closeDupCleaner();
+  // ---- Clean up photos: five new tools ----
+  // Pure logic: screenshot detection, age filter, blur ordering,
+  // biggest sorting, video grouping, delete-folder fence.
+  const DAY = 86400000;
+  const nowTs = Date.now();
+  const shot = (id, name, path, ageDays, size) => ({
+    id, kind: 'image', name, path, size: size || 1000000,
+    width: 1080, height: 2400,
+    dateTaken: nowTs - ageDays * DAY, dateAdded: nowTs - ageDays * DAY
+  });
+  check('cleanup: screenshot folders and names detected, lookalikes not',
+    ctx.isScreenshotItem(shot(1, 'Screenshot_20260101.png', 'Pictures/Screenshots/', 1)) === true &&
+    ctx.isScreenshotItem(shot(2, 'IMG_0001.jpg', 'DCIM/Screenshots/', 1)) === true &&
+    ctx.isScreenshotItem(shot(3, 'Screen_Shot_1.png', 'Download/', 1)) === true &&
+    ctx.isScreenshotItem(shot(4, 'IMG_0002.jpg', 'Pictures/ScreenshotsOld/', 1)) === false &&
+    ctx.isScreenshotItem(shot(5, 'IMG-20260101-WA0001.jpg', 'Pictures/WhatsApp/', 1)) === false &&
+    ctx.isScreenshotItem({ id: 6, kind: 'video', name: 'Screenshot_1.mp4', path: 'Pictures/Screenshots/' }) === false);
+  const shotItems = [
+    shot(11, 'Screenshot_a.png', 'Pictures/Screenshots/', 10),
+    shot(12, 'Screenshot_b.png', 'Pictures/Screenshots/', 45),
+    shot(13, 'Screenshot_c.png', 'DCIM/Screenshots/', 120),
+    shot(14, 'Screenshot_d.png', 'Pictures/KsriDelete/', 200)
+  ];
+  check('cleanup: screenshot age filters, delete folder excluded',
+    ctx.filterScreenshots(shotItems, 30, nowTs).map((i) => i.id).join(',') === '12,13' &&
+    ctx.filterScreenshots(shotItems, 90, nowTs).map((i) => i.id).join(',') === '13' &&
+    ctx.filterScreenshots(shotItems, 0, nowTs).length === 3);
+  const blurItemsPure = [
+    { id: 21, kind: 'image', blur: 500, size: 100, path: 'DCIM/Camera/' },
+    { id: 22, kind: 'image', blur: 5, size: 100, path: 'DCIM/Camera/' },
+    { id: 23, kind: 'image', blur: 40, size: 100, path: 'DCIM/Camera/' },
+    { id: 24, kind: 'image', blur: 90, size: 100, path: 'DCIM/Camera/' },
+    { id: 25, kind: 'image', blur: null, size: 100, path: 'DCIM/Camera/' },
+    { id: 26, kind: 'image', blur: 1, size: 100, path: 'Pictures/KsriDelete/' }
+  ];
+  check('cleanup: blurry first, threshold levels, unscored/delete-folder excluded',
+    ctx.blurryPhotos(blurItemsPure).map((i) => i.id).join(',') === '22,23' &&
+    ctx.blurryPhotos(blurItemsPure, ctx.BLUR_LEVELS.very).map((i) => i.id).join(',') === '22' &&
+    ctx.blurryPhotos(blurItemsPure, ctx.BLUR_LEVELS.soft).map((i) => i.id).join(',') === '22,23,24');
+  const bigItemsPure = [
+    { id: 31, kind: 'image', size: 300, path: 'DCIM/Camera/' },
+    { id: 32, kind: 'video', size: 900, path: 'DCIM/Camera/', duration: 60000 },
+    { id: 33, kind: 'image', size: 5000, path: 'Pictures/KsriDelete/' },
+    { id: 34, kind: 'video', size: 700, path: 'Movies/', duration: 30000 }
+  ];
+  check('cleanup: biggest files sorted by size, delete folder excluded',
+    ctx.biggestFiles(bigItemsPure, 100).map((i) => i.id).join(',') === '32,34,31' &&
+    ctx.cleanupSelectedBytes({ selected: { 'video:32': true, 'image:31': true } },
+      ctx.biggestFiles(bigItemsPure, 100)) === 1200);
+  const vid = (id, hash, w, h, size, duration, taken) => ({
+    id, kind: 'video', hash, width: w, height: h, size, duration,
+    path: 'DCIM/Camera/', dateTaken: taken, dateAdded: taken
+  });
+  const vidItemsPure = [
+    vid(41, '0000000000000000', 3840, 2160, 90000000, 60000, 1000),
+    vid(42, '0000000000000003', 1920, 1080, 20000000, 60500, 2000),
+    vid(43, 'ffffffffffffffff', 1920, 1080, 20000000, 60200, 2000),
+    vid(44, '0000000000000000', 1920, 1080, 20000000, 90000, 2000),
+    vid(45, '0000000000000001', 1080, 1920, 20000000, 60100, 2000)
+  ];
+  const vidPlanPure = ctx.videoCleanPlan(vidItemsPure);
+  check('cleanup: video duplicates need duration + aspect + frame hash to agree',
+    vidPlanPure.groups.length === 1 &&
+    vidPlanPure.groups[0].keeper.id === 41 &&
+    vidPlanPure.groups[0].duplicates.map((v) => v.id).join(',') === '42' &&
+    ctx.videosMatch(vidItemsPure[0], vidItemsPure[2]) === false &&
+    ctx.videosMatch(vidItemsPure[0], vidItemsPure[3]) === false &&
+    ctx.videosMatch(vidItemsPure[0], vidItemsPure[4]) === false);
+  check('cleanup: delete-folder fence keeps only KsriDelete items',
+    ctx.deleteFolderItems([
+      { id: 51, kind: 'image', path: 'Pictures/KsriDelete/' },
+      { id: 52, kind: 'video', path: 'Pictures/KsriDelete/' },
+      { id: 53, kind: 'image', path: 'DCIM/Camera/' }
+    ]).map((i) => i.id).join(',') === '51,52');
+
+  // Full flows against the fake plugin. Hub counts come from
+  // cleanupSummary; each tool is review-first and sends exactly
+  // the selected/duplicate items.
+  dupAccess = 'granted';
+  dupVideoAccess = 'granted';
+  dupAllFiles = false;
+  deleteFolderItemsFake = [
+    { id: 61, kind: 'image', name: 'dup-a.jpg', path: 'Pictures/KsriDelete/', size: 2000000, width: 2000, height: 1500, dateTaken: 3000, dateAdded: 3000, duration: 0 },
+    { id: 62, kind: 'video', name: 'dup-b.mp4', path: 'Pictures/KsriDelete/', size: 8000000, width: 1920, height: 1080, dateTaken: 2000, dateAdded: 2000, duration: 45000 },
+    { id: 63, kind: 'image', name: 'not-in-delete.jpg', path: 'DCIM/Camera/', size: 1000000, width: 2000, height: 1500, dateTaken: 1000, dateAdded: 1000, duration: 0 }
+  ];
+  screenshotItemsFake = shotItems.slice(0, 3);
+  biggestItemsFake = bigItemsPure.slice(0, 2).concat([bigItemsPure[3]]);
+  ctx.openPhotoCleanup();
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: hub shows cheap counts for delete folder, screenshots, biggest',
+    dupHtml.indexOf('3 items') !== -1 &&
+    dupHtml.indexOf('3 screenshots') !== -1 &&
+    dupHtml.indexOf('Largest file:') !== -1);
+  // KsriDelete review: only folder items listed (63 fenced out),
+  // restore sends exactly the selection.
+  ctx.openCleanupTool('delete');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: KsriDelete review lists only delete-folder items with total',
+    dupHtml.indexOf('2 items') !== -1 &&
+    dupHtml.indexOf('dup-a.jpg') !== -1 &&
+    dupHtml.indexOf('dup-b.mp4') !== -1 &&
+    dupHtml.indexOf('not-in-delete.jpg') === -1 &&
+    dupHtml.indexOf('original folder is not tracked') !== -1);
+  ctx.toggleCleanupSelect('delete', 'image', 61);
+  ctx.restoreCleanupSelected();
+  await sleep(10);
+  check('cleanup: restore sends exactly the selected item',
+    dupCalls.filter((c) => c[0] === 'restoreFromDeleteFolder').length === 1 &&
+    dupCalls.filter((c) => c[0] === 'restoreFromDeleteFolder')[0][1].join(',') === 'image:61');
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: restored item leaves the review list',
+    dupHtml.indexOf('1 item restored to Pictures/Movies') !== -1 &&
+    dupHtml.indexOf('dup-a.jpg') === -1);
+  // Permanent delete: confirmation first, then exactly the
+  // selected items; empty state afterwards.
+  ctx.selectAllCleanup('delete');
+  ctx.askDeleteKsriDelete();
+  await sleep(10);
+  const deleteModalHtml = (els['modal-card'] && els['modal-card'].innerHTML) || '';
+  check('cleanup: permanent delete asks explicit confirmation with count and size',
+    deleteModalHtml.indexOf('Permanently delete 1 item') !== -1 &&
+    deleteModalHtml.indexOf('cannot be undone') !== -1 &&
+    !dupCalls.some((c) => c[0] === 'deleteFromDeleteFolder'));
+  ctx.confirmDeleteKsriDelete();
+  await sleep(10);
+  check('cleanup: confirmed delete sends exactly the selected items',
+    dupCalls.filter((c) => c[0] === 'deleteFromDeleteFolder').length === 1 &&
+    dupCalls.filter((c) => c[0] === 'deleteFromDeleteFolder')[0][1].join(',') === 'video:62');
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: delete done state, folder now empty',
+    dupHtml.indexOf('1 item permanently deleted') !== -1 &&
+    dupHtml.indexOf('The Delete folder is empty.') !== -1);
+  ctx.backToCleanupHub();
+  await sleep(10);
+  // Blurry photos: scan, default level, select all, move exact.
+  blurItemsFake = blurItemsPure.slice(0, 5).map((i) => Object.assign({ name: 'IMG_' + i.id + '.jpg', width: 4000, height: 3000, dateTaken: 1000, dateAdded: 1000 }, i));
+  ctx.openCleanupTool('blur');
+  await sleep(10);
+  ctx.startCleanupScan('blur');
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: blur results blurriest first at default level, honest wording',
+    dupHtml.indexOf('2 blurry photos') !== -1 &&
+    dupHtml.indexOf('sharpness 5') !== -1 &&
+    dupHtml.indexOf('sharpness 5') < dupHtml.indexOf('sharpness 40') &&
+    dupHtml.indexOf('Dark or intentionally soft photos may appear') !== -1 &&
+    dupHtml.indexOf('1 could not be read and were skipped') !== -1);
+  ctx.setBlurLevel('soft');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: Slightly soft level includes more without rescanning',
+    dupHtml.indexOf('3 blurry photos') !== -1 &&
+    dupCalls.filter((c) => c[0] === 'scanBlur').length === 1);
+  ctx.setBlurLevel('blurry');
+  ctx.selectAllCleanup('blur');
+  const movesBeforeBlur = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder').length;
+  ctx.moveCleanupSelected('blur');
+  await sleep(10);
+  const blurMove = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder')[movesBeforeBlur];
+  check('cleanup: blur move sends exactly the selected photos',
+    blurMove && blurMove[2].slice().sort().join(',') === 'image:22,image:23');
+  ctx.backToCleanupHub();
+  await sleep(10);
+  // Screenshots: default older-than-90, age switch, move exact.
+  ctx.openCleanupTool('screenshots');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: screenshots default to older than 90 days',
+    dupHtml.indexOf('1 screenshot') !== -1 &&
+    dupHtml.indexOf('Screenshot_c.png') !== -1 &&
+    dupHtml.indexOf('Screenshot_a.png') === -1);
+  ctx.setScreenshotAge('all');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: all-screenshots filter shows every screenshot',
+    dupHtml.indexOf('3 screenshots') !== -1);
+  ctx.toggleCleanupSelect('screenshots', 'image', 11);
+  ctx.toggleCleanupSelect('screenshots', 'image', 13);
+  const movesBeforeShots = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder').length;
+  ctx.moveCleanupSelected('screenshots');
+  await sleep(10);
+  const shotMove = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder')[movesBeforeShots];
+  check('cleanup: screenshot move sends exactly the selected screenshots',
+    shotMove && shotMove[2].slice().sort().join(',') === 'image:11,image:13');
+  ctx.backToCleanupHub();
+  await sleep(10);
+  // Biggest files: sorted, selected total, mixed-kind move exact.
+  biggestItemsFake = [
+    { id: 71, kind: 'image', name: 'big.jpg', path: 'DCIM/Camera/', size: 5000000, width: 4000, height: 3000, dateTaken: 1000, dateAdded: 1000, duration: 0 },
+    { id: 72, kind: 'video', name: 'huge.mp4', path: 'DCIM/Camera/', size: 90000000, width: 3840, height: 2160, dateTaken: 1000, dateAdded: 1000, duration: 120000 },
+    { id: 73, kind: 'video', name: 'mid.mp4', path: 'Movies/', size: 40000000, width: 1920, height: 1080, dateTaken: 1000, dateAdded: 1000, duration: 60000 }
+  ];
+  ctx.openCleanupTool('biggest');
+  await sleep(10);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: biggest files sorted largest first with durations',
+    dupHtml.indexOf('huge.mp4') !== -1 &&
+    dupHtml.indexOf('huge.mp4') < dupHtml.indexOf('mid.mp4') &&
+    dupHtml.indexOf('mid.mp4') < dupHtml.indexOf('big.jpg') &&
+    dupHtml.indexOf('2:00') !== -1);
+  ctx.toggleCleanupSelect('biggest', 'video', 72);
+  ctx.toggleCleanupSelect('biggest', 'image', 71);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: biggest selected total updates in the footer',
+    dupHtml.indexOf('Move 2 files') !== -1 &&
+    dupHtml.indexOf(ctx.formatFileSize(95000000)) !== -1);
+  const movesBeforeBig = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder').length;
+  ctx.moveCleanupSelected('biggest');
+  await sleep(10);
+  const bigMove = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder')[movesBeforeBig];
+  check('cleanup: biggest move sends exactly the selected mixed items',
+    bigMove && bigMove[2].slice().sort().join(',') === 'image:71,video:72');
+  ctx.backToCleanupHub();
+  await sleep(10);
+  // Video duplicates: group, keeper kept, move exact duplicate.
+  videoItemsFake = vidItemsPure.map((v) => Object.assign({ name: 'VID_' + v.id + '.mp4' }, v));
+  ctx.openCleanupTool('videos');
+  await sleep(10);
+  ctx.startCleanupScan('videos');
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: video duplicates grouped with Keep/Move marks',
+    dupHtml.indexOf('1 duplicate group') !== -1 &&
+    dupHtml.indexOf('1 duplicate video') !== -1 &&
+    (dupHtml.match(/dup-chip keep/g) || []).length === 1 &&
+    (dupHtml.match(/dup-chip move/g) || []).length === 1 &&
+    dupHtml.indexOf('Move 1 duplicate video to Delete folder') !== -1);
+  const movesBeforeVid = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder').length;
+  ctx.moveVideoDuplicates();
+  await sleep(10);
+  const vidMove = dupCalls.filter((c) => c[0] === 'moveToDeleteFolder')[movesBeforeVid];
+  check('cleanup: video move sends exactly the duplicate, never the keeper',
+    vidMove && vidMove[2].join(',') === 'video:42');
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: video done state reports the move',
+    dupHtml.indexOf('1 video moved to Pictures/KsriDelete') !== -1);
+  // Video access denied: videos tool explains, biggest warns.
+  dupVideoAccess = 'denied';
+  ctx.backToCleanupHub();
+  ctx.openCleanupTool('videos');
+  ctx.refreshDupAccess();
+  await sleep(10);
+  ctx.startCleanupScan('videos');
+  await sleep(20);
+  dupHtml = els['dupclean-screen'].innerHTML || '';
+  check('cleanup: denied video access explains itself in the videos tool',
+    dupHtml.indexOf('Video access needed') !== -1);
+  dupVideoAccess = 'granted';
   ctx.closeDupCleaner();
   delete store.ksri_dup_sensitivity;
   delete ctx.Capacitor;

@@ -1,26 +1,27 @@
-# ksri-media-cleaner — duplicate-image cleaner for Ksri
+# ksri-media-cleaner — photo-cleanup tools for Ksri
 
-Scans **all photos on the phone** (MediaStore), perceptual-hashes
-each one, and moves duplicate copies into a `Pictures/KsriDelete`
-folder for review. The best copy of each photo stays exactly where
-it is. **Nothing is ever permanently deleted** — there is
-deliberately no MediaStore delete/trash call anywhere in this
-plugin (the only file removal is the source half of a verified
-copy-then-remove move, where the copy in KsriDelete survives);
-the user reviews the KsriDelete folder in their gallery app and
-deletes from there if they want the space back.
+Native half of Settings → **Clean up photos**, a hub of
+review-first cleanup tools over **all media on the phone**
+(MediaStore): duplicate images, KsriDelete review, blurry
+photos, screenshots, biggest files, and video duplicates.
+Every tool except KsriDelete review only **moves** items into a
+`Pictures/KsriDelete` folder for review — the best copy of a
+duplicate stays exactly where it is. **Permanent delete exists
+only inside KsriDelete review**, fenced natively to items
+verified to actually be inside `Pictures/KsriDelete`, behind an
+explicit in-app confirmation (see below).
 
 ## How the user gets there
 
-Settings → **Clean duplicate images**. The screen explains what will
-happen, shows the current move mode (automatic with All-files
-access on, or one Android approval dialog with it off), scans with
-live progress, then lists duplicate groups with thumbnails — the
-keeper marked **Keep**, the copies marked **Move** — and one
-button: *Move N duplicates to Delete folder*. Grouping, best-pick
-(highest resolution, then largest file, then oldest) and all UI
-live in `www/app.js` (`openDupCleaner`); this plugin is only the
-native half.
+Settings → **Clean up photos** opens the hub: one card per tool
+(with cheap metadata counts where available), the partial-access
+banner when relevant, and the current move mode (automatic with
+All-files access on, or one Android approval dialog with it off).
+Each tool shows items with thumbnails and acts only on the user's
+tap/selection. Grouping, best-pick (highest resolution, then
+largest file, then oldest), filtering and all UI live in
+`www/app.js` (`openPhotoCleanup` and friends); this plugin is
+only the native half.
 
 ## JS API
 
@@ -55,12 +56,58 @@ native half.
   cannot decode (after thumbnail, sampled-decode and
   file-descriptor attempts) get no hash and are counted as
   skipped; `cached` counts hashes reused from the previous scan.
-- `cancelScan()` → stops the running scan.
-- `getThumbnails({ ids })` → `{ thumbnails: { id: dataUri } }`,
-  small JPEGs for just the images the results screen shows.
-- `moveToDeleteFolder({ ids })` →
-  `{ moved: [id], failed: [{ id, reason }], cancelled, mode }`
-  where mode is `automatic` or `approval`.
+- `checkVideoAccess()` / `requestVideoAccess()` → same state
+  shape for videos (`READ_MEDIA_VIDEO` on Android 13+). Without
+  it, video/biggest/delete-folder tools degrade to images-only
+  and the UI says so.
+- `cancelScan()` → stops the running scan (any tool).
+- `getThumbnails({ items: [{ id, kind }] })` (legacy `{ ids }`
+  also accepted) → `{ thumbnails: { "kind:id": dataUri } }`,
+  small JPEGs for just the items a screen shows.
+- `moveToDeleteFolder({ items })` (legacy `{ ids }` = images) →
+  `{ moved, movedItems, failed: [{ id, kind, reason }],
+  cancelled, mode }` where mode is `automatic` or `approval`.
+- `cleanupSummary()` → `{ deleteCount, deleteBytes,
+  screenshotCount, screenshotBytes, biggestBytes }` — metadata
+  queries only, for the hub cards.
+- `listDeleteFolder()` → items already inside
+  `Pictures/KsriDelete` (images + videos) with `totalBytes`.
+- `restoreFromDeleteFolder({ items })` → moves KsriDelete items
+  back to `Pictures` (photos) / `Movies` (videos) through the
+  same two move modes. The original folder is not tracked, so
+  restore cannot return items exactly where they came from.
+  Fenced: items not in KsriDelete are refused.
+- `deleteFromDeleteFolder({ items })` → the ONLY permanent
+  delete. Every item is re-verified against its live row to be
+  inside `Pictures/KsriDelete` before deleting (both modes, and
+  again after the approval dialog). All-files access on: direct
+  file delete + row removal, no dialog. Off: owned items delete
+  silently, the rest go through exactly one batch
+  `MediaStore.createDeleteRequest` dialog on Android 11+
+  (per-item consent on Android 10, honest failure below).
+  Returns `{ deleted, deletedItems, failed, cancelled, mode }`.
+- `scanBlur()` → streams `cleanupBatch` events
+  (`{ tool: 'blur', items, scanned, total }`, item adds `blur`)
+  and resolves like `scanImages`. Blur score is Laplacian
+  variance (edge energy) over a 256px grayscale decode: sharp
+  detailed photos score in the hundreds+, blurry ones low. A
+  heuristic — dark/foggy/intentionally soft photos also score
+  low — so the UI is review-first, blurriest first, with a
+  conservative default threshold (levels 25/60/120). Scores are
+  cached (`ksri-blur-cache.tsv`) like hashes.
+- `listScreenshots()` → screenshot metadata (folder/name
+  detection mirrored in JS `isScreenshotItem`; JS re-checks and
+  age-filters). Covers `Pictures/Screenshots`,
+  `DCIM/Screenshots`, ScreenCapture folders and
+  `Screenshot_*`/`Screen_Shot_*` names.
+- `listBiggest({ limit })` → largest images + videos by size
+  (default top 100), with duration for videos.
+- `scanVideos()` → streams `cleanupBatch` events
+  (`{ tool: 'videos', … }`, item adds frame `hash` + `duration`).
+  Frame hash is the same dHash over a representative frame
+  (system thumbnail; mid-video retriever frame as fallback),
+  cached in `ksri-video-hash-cache.tsv`. JS groups only when
+  duration (±1s), aspect ratio and frame hash all agree.
 
 ## Partial photo access
 
@@ -176,6 +223,12 @@ hashes for photos it could not see.
 - Cropped or heavily edited copies hash differently and may not
   group even at Loose; burst shots that gradually change can
   chain into one group. Results are always review-first.
-- Partial photo access scans only the selected photos (the UI
-  says so prominently, with upgrade actions).
-- Images only — videos are never scanned or touched.
+- Partial photo/video access scans only the selected media (the
+  UI says so prominently, with upgrade actions); without video
+  access the video tools cannot see videos at all.
+- Blur scores and video frame hashes are heuristics needing
+  phone proof: the blur threshold on real photos (dark/soft
+  shots may be flagged), screenshot detection on the phone's
+  actual folders, frame-hash agreement for re-encoded video
+  copies, permanent delete in both modes, and gallery sync
+  after moves/deletes/restores.
