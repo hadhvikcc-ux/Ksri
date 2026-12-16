@@ -232,3 +232,45 @@ hashes for photos it could not see.
   actual folders, frame-hash agreement for re-encoded video
   copies, permanent delete in both modes, and gallery sync
   after moves/deletes/restores.
+
+## Video compressor list + Downloads cleanup
+
+- `listBiggestVideos({ limit })` → largest videos first
+  (KsriDelete excluded), same item shape as `listBiggest`. This
+  feeds the Video compressor tool; compression itself lives in
+  ksri-video-export (it already carries Media3 Transformer, and
+  this plugin stays androidx-free). After a verified compressed
+  copy exists, the UI moves originals through the existing
+  `moveToDeleteFolder` modes on the user's explicit tap.
+- `cleanupSummary()` also returns `biggestVideoBytes`,
+  `downloadsAvailable`, `downloadsCount`, `downloadsBytes` for
+  the hub cards. Downloads are only countable with All-files
+  access; without it `downloadsAvailable` is false and the card
+  says so instead of showing a misleading zero.
+- `listDownloads()` → files directly inside the primary shared
+  storage **Download** folder only (top level; subdirectories
+  skipped and counted, hidden dotfiles skipped, symlinks leaving
+  the folder skipped). Android's standard folder is `Download`;
+  a `Downloads` folder is used only if `Download` does not exist,
+  and the folder actually used is named in the result. Items are
+  `{ id (list index), kind: 'download', name, path, size,
+  dateAdded (modified ms), ext }`, largest first, capped at 5000
+  across the bridge with `totalCount`/`totalBytes` covering
+  everything and a `truncated` flag. Without All-files access it
+  resolves `{ available: false, supported, items: [] }` — never a
+  misleading empty list — because the MediaStore approval dialog
+  only covers media and non-media files (APKs, PDFs, ZIPs…)
+  cannot be listed reliably without the grant.
+- `moveDownloadsToDeleteFolder({ names })` → `{ movedNames,
+  failed: [{ name, reason }], cancelled, mode }`. Requires
+  All-files access; without it every item fails with that reason
+  (mode `unavailable`) rather than pretending the approval dialog
+  can move non-media files. Each name is re-validated (plain file
+  name, real file directly inside Download), destination
+  collisions in `Pictures/KsriDelete` auto-rename, the move is
+  the same verified rename/copy as automatic media moves, and
+  MediaStore is scanned afterwards so media files leave no
+  ghosts. Nothing is permanently deleted. Note: KsriDelete
+  review lists photos/videos only, so non-media files moved
+  there are reviewed/deleted in the Files app at
+  `Pictures/KsriDelete` — the UI states this plainly.

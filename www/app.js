@@ -916,7 +916,7 @@ function renderChats() {
   var list = state.chats.filter(function (c) { return !c.archived; });
   /* REAL MODE: seeded demo contacts are not real people — hide them and
      show only real Firestore chats (plus the local Notes chat). */
-  if (realMode) list = list.filter(function (c) { return c.real || c.isNotes; });
+  if (realMode) list = list.filter(function (c) { return c.real || c.isNotes || c.restored; }); /* restored backup copies are local, read-only */
   if (state.folder === 'unread') list = list.filter(function (c) { return c.unread > 0; });
   if (state.folder === 'personal') list = list.filter(function (c) { return c.folder === 'personal'; });
   if (state.folder === 'work') list = list.filter(function (c) { return c.folder === 'work'; });
@@ -945,7 +945,7 @@ function renderChats() {
     '<p class="muted center" style="padding:30px 16px">No chats here yet.<br>Tap ＋ to start a new chat.</p>';
 
   var arch = state.chats.filter(function (c) { return c.archived; });
-  if (realMode) arch = arch.filter(function (c) { return c.real || c.isNotes; });
+  if (realMode) arch = arch.filter(function (c) { return c.real || c.isNotes || c.restored; });
   $('archived-row').innerHTML = arch.length ? (ic('archive') + ' Archived (' + arch.length + ')' + (state.showArchived ? ' ▾' : ' ▸')) : '';
   $('archived-list').classList.toggle('hidden', !state.showArchived);
   $('archived-list').innerHTML = arch.map(chatRow).join('');
@@ -967,7 +967,7 @@ function renderChats() {
 function renderToday(totalUnread) {
   var el = $('today-section'); if (!el) return;
   var list = state.chats.filter(function (c) { return !c.archived; });
-  if (realMode) list = list.filter(function (c) { return c.real || c.isNotes; });
+  if (realMode) list = list.filter(function (c) { return c.real || c.isNotes || c.restored; }); /* restored backup copies are local, read-only */
   var online = list.filter(function (c) { return !c.isGroup && !c.isNotes && chatIsOnline(c); }).slice(0, 3);
   var today = fmtDateStr(new Date());
   var todaysEvents = (state.events || []).filter(function (e) { return e.date === today; }).slice(0, 3);
@@ -1056,6 +1056,7 @@ function openChat(id) {
   renderChats();
 }
 function updateChatStatus(chat) {
+  if (chat.restored) { $('chat-status').textContent = 'Restored backup · read-only copy on this phone'; return; }
   if (chat.typing) { $('chat-status').textContent = 'typing…'; return; }
   if (chat.isNotes) { $('chat-status').textContent = 'Your personal space'; return; }
   /* Real 1:1 — live presence from the profile listener (online only
@@ -1191,6 +1192,7 @@ function messageHtml(chat, m, isNew) {
   else body = linkPreviewCardHtml(m.text) + linkifyHtml(esc(m.text));
   if (m.translated) body += '<div class="translated">' + ic('globe') + ' ' + esc(LANG_NAMES[m.translated.lang]) + ': ' + esc(m.translated.text) + '</div>';
   if (m.edited && !m.deleted) body += ' <span class="muted tiny">(edited)</span>';
+  if (m.backupNote) body += '<div class="muted tiny">' + esc(m.backupNote) + '</div>';
   var reacts = '';
   var keys = Object.keys(m.reactions || {});
   if (keys.length) reacts = '<span class="reactions">' + keys.join(' ') + '</span>';
@@ -1316,6 +1318,7 @@ function pollHtml(chat, m) {
 }
 function votePoll(mid, idx) {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m || !m.poll) return;
   if (m.poll.voted === idx) { m.poll.options[idx].votes = Math.max(0, m.poll.options[idx].votes - 1); m.poll.voted = null; }
   else {
@@ -1371,6 +1374,7 @@ function pushMessage(chat, m) {
 }
 function sendMessage() {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) return;
   var input = $('msg-input');
   var text = input.value.trim();
   if (!text) return;
@@ -1517,6 +1521,7 @@ function compressAvatarDataUrl(dataUrl, done) {
 }
 function attachPhoto(ev) {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) { ev.target.value = ''; return; }
   var file = ev.target.files[0]; if (!file) return;
   var reader = new FileReader();
   reader.onload = function () {
@@ -2041,6 +2046,7 @@ function readFileAsDataURL(file, done) {
 }
 function attachFile(ev) {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) { ev.target.value = ''; return; }
   var file = ev.target.files && ev.target.files[0]; if (!file) return;
   /* Images keep the existing photo path (compress → inline). */
   if ((file.type || '').indexOf('image/') === 0) { attachPhoto(ev); return; }
@@ -2249,6 +2255,7 @@ function voiceSecsOf(m) {
 }
 function startVoiceNote(ev) {
   ev.preventDefault();
+  if (restoredChatGuard(getChat(currentChatId))) return;
   requestMedia('audio').then(function (stream) {
     voiceChunks = [];
     mediaRecorder = new MediaRecorder(stream);
@@ -2697,6 +2704,7 @@ function doForward(mid, targetId) {
 }
 function editMessage(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m || m.from !== 'me') return;
   closeModal();
   var html = '<h3>Edit message</h3><input id="edit-input" type="text" value="' + esc(m.text) + '">' +
@@ -2740,6 +2748,7 @@ function deleteMessage(mid, forEveryone) {
 /* ---------- SCHEDULED MESSAGES & POLLS ---------- */
 function openSchedulePicker() {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) return;
   var html = '<h3>' + ic('clock') + ' Schedule a message</h3><p class="muted small">To ' + esc(chat.name) + ' — it will send automatically at the chosen time, even if you close the app (checked on next open).</p>' +
     '<label>Message</label><input id="sched-text" type="text" placeholder="Type your message…">' +
     '<label>Send at</label><input id="sched-time" type="datetime-local">' +
@@ -2809,6 +2818,7 @@ function openPollCreator() {
 }
 function savePoll() {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) return;
   var q = $('poll-q').value.trim();
   var opts = Array.prototype.slice.call(document.querySelectorAll('.poll-opt-input')).map(function (i) { return i.value.trim(); }).filter(Boolean);
   if (!q || opts.length < 2) { toast('Add a question and at least 2 options'); return; }
@@ -2868,6 +2878,17 @@ if (_modalEl) _modalEl.addEventListener('click', function (e) { if (e.target ===
 function openChatMenu() { if (currentChatId) openChatMenuFor(currentChatId); }
 function openChatMenuFor(id) {
   var chat = getChat(id); if (!chat) return;
+  if (chat.restored) {
+    openModal('<h3>' + esc(chat.name) + '</h3>' +
+      '<p class="muted small">A read-only copy restored from a backup. It lives on this phone only — nothing here is sent to anyone. Open the original chat to message.</p>' +
+      '<button class="menu-item" onclick="togglePin(\'' + id + '\')">' + ic('bookmark') + ' ' + (chat.pinned ? 'Unpin chat' : 'Pin chat') + '</button>' +
+      '<button class="menu-item" onclick="toggleArchive(\'' + id + '\')">' + (chat.archived ? ic('upload') + ' Unarchive chat' : ic('archive') + ' Archive chat') + '</button>' +
+      '<button class="menu-item" onclick="toggleLock(\'' + id + '\')">' + (chat.locked ? ic('unlock') + ' Unlock chat' : ic('lock') + ' Lock chat (PIN)') + '</button>' +
+      '<button class="menu-item" onclick="viewStarred()">' + ic('star') + ' View starred messages</button>' +
+      '<button class="menu-item danger" onclick="deleteChat(\'' + id + '\')">' + ic('trash') + ' Delete restored copy</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>');
+    return;
+  }
   var html = '<h3>' + esc(chat.name) + '</h3>' +
     '<button class="menu-item" onclick="closeModal();startChatScreenShare()">' + ic('screen') + ' Share screen in call</button>' +
     '<button class="menu-item" onclick="closeModal();openLiveLocationPicker(\'' + id + '\')">' + ic('pin') + ' ' + (isLiveLocationActive(id) ? 'Sharing live location — tap to stop' : 'Share live location') + '</button>' +
@@ -3720,17 +3741,18 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
    Letters are text only — no per-letter
    audio. On top of the categories sits the structured C1 & C2
    English course (www/learning-course.js, window.
-   KSRI_LEARNING_COURSE): eight modules — the first four teach C1
+   KSRI_LEARNING_COURSE): nine modules — the first four teach C1
    speaking, ten lessons each; the next two teach C1 and C2 US
    vocabulary, five lessons each; Module 7 teaches articulation and
-   confident speaking in ten lessons, and Module 8 tells five
-   great-speaker stories — six expressions or vocabulary items, a
+   confident speaking in ten lessons, Module 8 tells ten
+   great-speaker stories, and Module 9 teaches interview speaking
+   in ten lessons — six expressions or vocabulary items, a
    model dialogue with a Listen button (same native-first
    TTS as conversations), a speaking practice task, and a takeaway
    — with mark-complete progress saved in localStorage under
    ksri_learning_progress — a small map of completed lesson ids,
    separate from the ksri_v1 app state. Lesson ids carry the c1-
-   or c2- prefix, so the course starts clean at 0 of 70. Story
+   or c2- prefix, so the course starts clean at 0 of 80. Story
    lessons carry a story instead of a dialogue: the full story text
    with its own Listen button (speakLearningStory), key phrases
    drawn from the story, and a reference to the source. */
@@ -4514,6 +4536,7 @@ function startScreenShareCallPrompt() {
 }
 function startChatCall(isVideo) {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) return;
   startCall(chat.name, isVideo ? 'video' : 'voice', { chatId: chat.id });
 }
 /* Group-call button in the chat header: offers a voice or video
@@ -4521,6 +4544,7 @@ function startChatCall(isVideo) {
    normal voice call. */
 function startChatGroupCallPrompt() {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) return;
   if (!chat.isGroup) { startChatCall(false); return; }
   openModal('<h3>' + ic('users') + ' Group call — ' + esc(chat.name) + '</h3><p class="muted small">Real conference call with the group members:</p>' +
     '<button class="menu-item" onclick="closeModal();startChatGroupCall(\'' + esc(chat.id).replace(/'/g, "\\'") + '\',\'voice\')">' + ic('phone') + ' Voice conference</button>' +
@@ -5008,6 +5032,7 @@ function renderFloatMessages() {
 }
 function sendFloatMessage() {
   var chat = getChat(floatChatId); if (!chat) return;
+  if (restoredChatGuard(chat)) return;
   var input = $('float-input'); var text = (input.value || '').trim(); if (!text) return;
   if (chat.real && firebaseReady && window.KsriFirebase) {
     input.value = '';
@@ -8472,7 +8497,7 @@ function renderSettings() {
     row(ic('book') + ' English learning', 'Phrases, idioms, words, conversations & meeting skills', 'openLearningHub()') +
     row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
-    row(ic('database') + ' Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
+    row(ic('database') + ' Chat backup', 'Back up or restore chats, notes & tasks', 'openBackup()') +
     row(ic('image') + ' Clean up photos', 'Duplicates, chat media, blurry & dark photos, screenshots, biggest files & more', 'openPhotoCleanup()') +
     row(ic('download') + ' Check for updates', updateSettingsValue(), 'openUpdateSettings()') +
     row(ic('info') + ' About Ksri', updateState.currentVersion ? 'Version ' + updateState.currentVersion : 'Version 1.0.0', 'openAbout()');
@@ -8626,41 +8651,1227 @@ function openScheduledList() {
   openModal(html);
 }
 function openPlannerFromSettings() { closeModal(); switchTab('calendar'); }
+/* ================= CHAT BACKUP & RESTORE =================
+   Settings → Chat backup. Replaces the old whole-state JSON dump,
+   which exported EVERYTHING in ksri_v1 (including the App Lock PIN
+   in settings), downloaded through an anchor that does nothing in
+   the installed app, and whose import REPLACED the whole state —
+   wiping current chats. This feature instead:
+
+   EXPORT reads every real chat's messages fresh from Firestore
+   (messages are otherwise only loaded for the open chat), plus
+   Notes to Self, any restored copies, and local notes / tasks /
+   events / reminders, and writes ONE versioned file to
+   Documents/Ksri (or the share sheet; a download on the web).
+   Settings are never exported (they hold the App Lock PIN),
+   scheduled messages are never exported (restoring them could
+   send messages), and view-once media is never exported.
+   Photos, voice notes and small files that already travel inside
+   the Firestore message as a data URL are embedded as-is.
+   Direct-transfer (P2P) files and Storage files are reference-only:
+   their bytes were never in Firestore — P2P bytes live in
+   Documents/Ksri on the phone that received them. The file can
+   optionally be password-encrypted (AES-GCM + PBKDF2 via
+   WebCrypto); a forgotten password cannot be recovered.
+
+   RESTORE never writes to Firestore. Writing restored messages
+   back into shared chats would re-send old messages to the other
+   participants (sendChatMessage always sends as you, now), and
+   the rules rightly forbid forging another sender or time. So a
+   restore merges into read-only local copies named
+   "<chat> (restored)" on this phone only, deduped by original
+   chat id + message id. Existing chats are never wiped or
+   touched; restoring the same file twice adds nothing the second
+   time. The whole file is validated before anything is written,
+   and if the phone's local storage cannot hold the result the
+   restore is rolled back completely instead of half-applied. */
+
+/* === CHAT BACKUP PURE LOGIC START ===
+   Everything between these markers is pure (no DOM, no state):
+   format, sanitising, merge/dedupe and the optional encryption.
+   It is extracted and round-trip tested outside the app. */
+var BACKUP_FORMAT = 'ksri-backup';
+var BACKUP_VERSION = 1;
+var BACKUP_MAX_CHATS = 1000;
+var BACKUP_MAX_MESSAGES_PER_CHAT = 50000;
+var BACKUP_MAX_MESSAGES_TOTAL = 200000;
+var BACKUP_MAX_TEXT = 100000;
+var BACKUP_MAX_DATA_URL = 1600000; /* inline media budget is ~900k chars; headroom, not a hole */
+var BACKUP_MESSAGE_TYPES = ['text', 'image', 'video', 'voice', 'file', 'poll', 'live-location'];
+
+function backupHash(s) {
+  var h = 5381, str = String(s || '');
+  for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+/* Local id for a restored copy. Original ids come from a file, so
+   they are never trusted inside an inline onclick: keep only safe
+   characters and add a hash so sanitising cannot collide two ids. */
+function backupRestoredChatId(originalId) {
+  var safe = String(originalId || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+  return 'restored-' + safe + '-' + backupHash(originalId);
+}
+function backupStr(v, max) {
+  if (typeof v !== 'string') return '';
+  return v.length > (max || BACKUP_MAX_TEXT) ? v.slice(0, max || BACKUP_MAX_TEXT) : v;
+}
+function backupTimeMs(v) {
+  if (typeof v === 'number' && isFinite(v) && v > 0) return Math.round(v);
+  if (v && typeof v.toMillis === 'function') { var t = v.toMillis(); return (typeof t === 'number' && t > 0) ? t : 0; }
+  if (v && typeof v.seconds === 'number') return v.seconds * 1000 + Math.round((v.nanoseconds || 0) / 1e6);
+  if (typeof v === 'string') { var p = Date.parse(v); return isNaN(p) ? 0 : p; }
+  return 0;
+}
+/* Same allow-list idea as safeMediaSrc, self-contained for the pure
+   section: only base64 data URLs of kinds this app itself produces
+   (plus generic base64 for small inline files). Anything else in a
+   backup file is dropped, never rendered. */
+function backupSafeDataUrl(s, type) {
+  var v = String(s || '');
+  if (!v || v.length > BACKUP_MAX_DATA_URL) return null;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v)) return v;
+  if (/^data:audio\/(mpeg|wav|ogg|mp4|webm|x-wav);base64,[A-Za-z0-9+/=]+$/.test(v)) return v;
+  if (/^data:video\/(mp4|webm|ogg|quicktime|x-matroska);base64,[A-Za-z0-9+/=]+$/.test(v)) return v;
+  if (type === 'file' && /^data:[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+;base64,[A-Za-z0-9+/=]+$/.test(v)) return v;
+  return null;
+}
+/* Storage URLs: only this project's own chat-files/ objects, the
+   same rule safeFileUrl applies at render time. */
+function backupSafeFileUrl(s, bucket) {
+  var v = String(s || '');
+  var b = bucket || 'ksri-8974b.firebasestorage.app';
+  var prefix = 'https://firebasestorage.googleapis.com/v0/b/' + b + '/o/chat-files%2F';
+  if (v.indexOf(prefix) !== 0) return null;
+  if (/[<>"'`\s\\]/.test(v) || v.length > 4000) return null;
+  return v;
+}
+function backupSanitizePoll(p) {
+  if (!p || typeof p !== 'object' || !Array.isArray(p.options)) return null;
+  var options = [];
+  p.options.slice(0, 12).forEach(function (o) {
+    if (!o || typeof o !== 'object') return;
+    var text = backupStr(o.text, 500);
+    if (!text) return;
+    options.push({ text: text, votes: (typeof o.votes === 'number' && o.votes > 0) ? Math.floor(o.votes) : 0 });
+  });
+  if (options.length < 2) return null;
+  return {
+    question: backupStr(p.question, 1000),
+    options: options,
+    voted: (typeof p.voted === 'number' && p.voted >= 0 && p.voted < options.length) ? Math.floor(p.voted) : null
+  };
+}
+/* One message, from any of the three shapes it can arrive in:
+   a raw Firestore doc, a local state message, or a backup message.
+   Returns the backup shape, or null when the entry is unusable or
+   was deleted for the backup owner (a backup must not resurrect
+   what the owner deleted for themselves). */
+function backupNormalizeMessage(raw, ctx) {
+  if (!raw || typeof raw !== 'object') return null;
+  var accountUid = (ctx && ctx.accountUid) || null;
+  var id = backupStr(raw.id || raw._id, 200);
+  if (!id || id === 'preview') return null; /* 'preview' is the chat-list placeholder, not a message */
+  if (raw.deletedForMe) return null;
+  if (accountUid && Array.isArray(raw.deletedFor) && raw.deletedFor.indexOf(accountUid) !== -1) return null;
+  if (raw.pendingUpload) return null; /* a local upload bubble, never a sent message */
+  var type = BACKUP_MESSAGE_TYPES.indexOf(raw.type) !== -1 ? raw.type : 'text';
+  var senderId = backupStr(raw.senderId, 200) || null;
+  var fromMe;
+  if (typeof raw.fromMe === 'boolean') fromMe = raw.fromMe;
+  else if (senderId && accountUid) fromMe = senderId === accountUid;
+  else fromMe = raw.from === 'me';
+  var senderName = backupStr(raw.senderName, 200) ||
+    (fromMe ? '' : (raw.from && raw.from !== 'me' && raw.from !== 'other' ? backupStr(raw.from, 200) : ''));
+  var deleted = !!raw.deleted;
+  var viewOnce = !!raw.viewOnce;
+  var m = {
+    id: id,
+    senderId: senderId,
+    senderName: senderName,
+    fromMe: fromMe,
+    text: deleted ? '' : backupStr(raw.text),
+    type: type,
+    time: backupTimeMs(raw.time != null ? raw.time : raw.createdAt),
+    edited: !!raw.edited,
+    deleted: deleted,
+    replyTo: backupStr(raw.replyTo, 200) || null,
+    starred: !!raw.starred
+  };
+  var reactions = [];
+  if (Array.isArray(raw.reactions)) reactions = raw.reactions;
+  else if (raw.reactions && typeof raw.reactions === 'object') {
+    reactions = Object.keys(raw.reactions).filter(function (k) { return raw.reactions[k]; });
+  }
+  reactions = reactions.filter(function (r) { return typeof r === 'string' && r.length <= 16; }).slice(0, 20);
+  if (reactions.length) m.reactions = reactions;
+  if (raw.status === 'read' || raw.status === 'delivered' || raw.status === 'sent') m.status = raw.status;
+  if (type === 'poll') {
+    var poll = backupSanitizePoll(raw.poll);
+    if (poll) m.poll = poll;
+    else { m.type = 'text'; if (!m.text) m.text = 'Poll (could not be read from the backup)'; }
+  }
+  if (raw.fileName) m.fileName = backupStr(raw.fileName, 300);
+  if (typeof raw.fileSize === 'number' && raw.fileSize > 0) m.fileSize = Math.floor(raw.fileSize);
+  if (raw.fileType) m.fileType = backupStr(raw.fileType, 200);
+  if (raw.fileKind) m.fileKind = backupStr(raw.fileKind, 50);
+  if (typeof raw.voiceSecs === 'number' && raw.voiceSecs > 0) m.voiceSecs = Math.round(raw.voiceSecs);
+  if (type === 'live-location') {
+    if (raw.liveLocationUid) m.liveLocationUid = backupStr(raw.liveLocationUid, 200);
+    if (typeof raw.liveLocationUntil === 'number') m.liveLocationUntil = raw.liveLocationUntil;
+  }
+  /* Media. View-once and deleted media are stripped here, at the
+     single choke point, so no caller can leak them into a file or
+     resurrect them from one. */
+  var hadMediaRef = !!(raw.dataUrl || raw.fileUrl || raw.p2pTransferId || raw.p2pGroupId || raw.p2p);
+  if (viewOnce) {
+    m.viewOnce = true;
+    m.viewOnceState = raw.viewOnceState === 'viewed' ? 'viewed' : 'unopened';
+    m.mediaExcluded = 'view-once';
+  } else if (deleted) {
+    if (hadMediaRef) m.mediaExcluded = 'deleted';
+  } else {
+    var dataUrl = raw.dataUrl ? backupSafeDataUrl(raw.dataUrl, type) : null;
+    if (dataUrl) m.dataUrl = dataUrl;
+    var fileUrl = raw.fileUrl ? backupSafeFileUrl(raw.fileUrl, ctx && ctx.bucket) : null;
+    if (fileUrl) m.fileUrl = fileUrl;
+    if (raw.p2pTransferId || raw.p2pGroupId || raw.p2p) m.p2p = true;
+    if ((type === 'image' || type === 'video' || type === 'voice' || type === 'file') && !m.dataUrl && !m.fileUrl) {
+      m.mediaMissing = true; /* bytes are elsewhere (P2P / Documents/Ksri) or were unusable */
+    }
+  }
+  return m;
+}
+function backupNormalizeChat(raw, ctx) {
+  if (!raw || typeof raw !== 'object') return null;
+  var id = backupStr(raw.id || raw._id, 200);
+  if (!id) return null;
+  var participants = [];
+  (Array.isArray(raw.participants) ? raw.participants : []).slice(0, 500).forEach(function (p) {
+    if (typeof p === 'string' && p) participants.push({ uid: backupStr(p, 200), name: '' });
+    else if (p && typeof p === 'object' && p.uid) participants.push({ uid: backupStr(p.uid, 200), name: backupStr(p.name, 200) });
+  });
+  var isGroup = raw.isGroup != null ? !!raw.isGroup : (raw.type === 'group');
+  var kind = raw.kind === 'notes' || raw.isNotes ? 'notes' : (isGroup ? 'group' : 'dm');
+  var seen = {};
+  var messages = [];
+  var skipped = 0, duplicates = 0;
+  (Array.isArray(raw.messages) ? raw.messages : []).forEach(function (rm) {
+    if (messages.length >= BACKUP_MAX_MESSAGES_PER_CHAT) { skipped++; return; }
+    var m = backupNormalizeMessage(rm, ctx);
+    if (!m) { skipped++; return; }
+    if (seen[m.id]) { duplicates++; return; }
+    seen[m.id] = true;
+    messages.push(m);
+  });
+  messages.sort(function (a, b) { return (a.time - b.time) || (a.id < b.id ? -1 : 1); });
+  var chat = {
+    id: id,
+    name: backupStr(raw.name, 300) || (kind === 'group' ? 'Group' : 'Ksri chat'),
+    kind: kind,
+    isGroup: isGroup,
+    participants: participants,
+    messages: messages
+  };
+  if (raw.otherUid) chat.otherUid = backupStr(raw.otherUid, 200);
+  if (raw.admin) chat.admin = backupStr(raw.admin, 200);
+  if (raw.color) chat.color = backupStr(raw.color, 50);
+  var prefs = {};
+  ['pinned', 'muted'].forEach(function (k) {
+    var v = raw.prefs && typeof raw.prefs === 'object' ? raw.prefs[k] : raw[k];
+    if (typeof v === 'boolean') prefs[k] = v;
+  });
+  var wallpaper = (raw.prefs && raw.prefs.wallpaper) || raw.wallpaper;
+  if (typeof wallpaper === 'string' && wallpaper.length <= 50) prefs.wallpaper = wallpaper;
+  if (Object.keys(prefs).length) chat.prefs = prefs;
+  return { chat: chat, skippedMessages: skipped, duplicateMessages: duplicates };
+}
+/* Local items (notes/tasks/events/reminders): plain JSON only,
+   size-capped, secret-looking keys stripped. Settings never pass
+   through here at all. */
+function backupSanitizeLocalItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+  var clone;
+  try { clone = JSON.parse(JSON.stringify(item)); } catch (e) { return null; }
+  ['appLockPin', 'lockPin', 'password', 'pin'].forEach(function (k) { delete clone[k]; });
+  var text = '';
+  try { text = JSON.stringify(clone); } catch (e) { return null; }
+  if (text.length > 20000) return null;
+  if (!clone.id) clone.id = 'bk-' + backupHash(text);
+  return clone;
+}
+function backupSanitizeLocal(local) {
+  var out = { notes: [], todos: [], events: [], reminders: [] };
+  var skipped = 0;
+  Object.keys(out).forEach(function (key) {
+    var seen = {};
+    (local && Array.isArray(local[key]) ? local[key] : []).slice(0, 5000).forEach(function (item) {
+      var clean = backupSanitizeLocalItem(item);
+      if (!clean || seen[clean.id]) { skipped++; return; }
+      seen[clean.id] = true;
+      out[key].push(clean);
+    });
+  });
+  return { local: out, skipped: skipped };
+}
+/* Build a backup object from collected raw chats + local data.
+   Chats with the same original id (a live chat and its restored
+   copy) merge into one, messages unioned by id. */
+function backupBuild(input) {
+  var ctx = { accountUid: input.account && input.account.uid, bucket: input.bucket };
+  var byId = {};
+  var order = [];
+  var skippedMessages = 0, duplicateMessages = 0, skippedChats = 0;
+  (input.chats || []).forEach(function (raw) {
+    var norm = backupNormalizeChat(raw, ctx);
+    if (!norm) { skippedChats++; return; }
+    skippedMessages += norm.skippedMessages;
+    duplicateMessages += norm.duplicateMessages;
+    var existing = byId[norm.chat.id];
+    if (!existing) {
+      if (order.length >= BACKUP_MAX_CHATS) { skippedChats++; return; }
+      byId[norm.chat.id] = norm.chat;
+      order.push(norm.chat.id);
+      return;
+    }
+    var seen = {};
+    existing.messages.forEach(function (m) { seen[m.id] = true; });
+    norm.chat.messages.forEach(function (m) {
+      if (seen[m.id]) { duplicateMessages++; return; }
+      seen[m.id] = true;
+      existing.messages.push(m);
+    });
+    existing.messages.sort(function (a, b) { return (a.time - b.time) || (a.id < b.id ? -1 : 1); });
+    if (!existing.participants.length && norm.chat.participants.length) existing.participants = norm.chat.participants;
+  });
+  var local = backupSanitizeLocal(input.local);
+  var backup = {
+    app: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: input.exportedAt || new Date().toISOString(),
+    account: {
+      uid: (input.account && input.account.uid) || null,
+      name: backupStr(input.account && input.account.name, 200),
+      email: backupStr(input.account && input.account.email, 300)
+    },
+    chats: order.map(function (id) { return byId[id]; }),
+    local: local.local
+  };
+  return {
+    backup: backup,
+    stats: backupStats(backup),
+    skippedMessages: skippedMessages,
+    duplicateMessages: duplicateMessages,
+    skippedChats: skippedChats,
+    skippedLocal: local.skipped
+  };
+}
+function backupStats(backup) {
+  var s = {
+    chats: 0, messages: 0, mediaEmbedded: 0, mediaEmbeddedBytes: 0,
+    mediaReferenceOnly: 0, viewOnceExcluded: 0,
+    notes: 0, todos: 0, events: 0, reminders: 0
+  };
+  (backup.chats || []).forEach(function (c) {
+    s.chats++;
+    (c.messages || []).forEach(function (m) {
+      s.messages++;
+      if (m.dataUrl) { s.mediaEmbedded++; s.mediaEmbeddedBytes += m.dataUrl.length; }
+      else if (m.mediaMissing || m.fileUrl) s.mediaReferenceOnly++;
+      if (m.mediaExcluded === 'view-once') s.viewOnceExcluded++;
+    });
+  });
+  ['notes', 'todos', 'events', 'reminders'].forEach(function (k) {
+    s[k] = (backup.local && Array.isArray(backup.local[k])) ? backup.local[k].length : 0;
+  });
+  return s;
+}
+/* The old whole-state export ({format:'ksri-backup-v1', state}):
+   read its chats + local items, ignore its settings/user entirely
+   (they can contain the App Lock PIN). */
+function backupFromLegacy(obj) {
+  var st = obj && obj.state;
+  if (!st || !Array.isArray(st.chats)) return null;
+  return {
+    exportedAt: obj.exportedAt || null,
+    account: {
+      uid: (st.user && st.user.uid) || null,
+      name: (st.user && st.user.name) || '',
+      email: (st.user && st.user.value && String(st.user.value).indexOf('@') !== -1) ? st.user.value : ''
+    },
+    chats: st.chats,
+    local: { notes: st.notes, todos: st.todos, events: st.events, reminders: st.reminders }
+  };
+}
+/* Validate a parsed backup object fully, before anything is
+   written. Returns {ok:true, backup, stats, warnings} with every
+   chat/message re-sanitised (a hand-edited file gets the same
+   treatment as our own), or {ok:false, code, error}. */
+function backupValidate(obj, bucket) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return { ok: false, code: 'not-a-backup', error: 'That file is not a Ksri backup.' };
+  }
+  if (obj.format === 'ksri-backup-v1') {
+    var legacy = backupFromLegacy(obj);
+    if (!legacy) return { ok: false, code: 'not-a-backup', error: 'That old-format backup file is damaged — it has no chats in it.' };
+    var builtLegacy = backupBuild({ exportedAt: legacy.exportedAt, account: legacy.account, chats: legacy.chats, local: legacy.local, bucket: bucket });
+    return { ok: true, backup: builtLegacy.backup, stats: builtLegacy.stats, legacy: true,
+      warnings: ['This is an old-format backup. Its settings were ignored; only chats, notes, tasks, events and reminders will be restored.'],
+      skippedMessages: builtLegacy.skippedMessages, duplicateMessages: builtLegacy.duplicateMessages, skippedLocal: builtLegacy.skippedLocal };
+  }
+  if (obj.app !== BACKUP_FORMAT) {
+    return { ok: false, code: 'not-a-backup', error: 'That file is not a Ksri backup.' };
+  }
+  if (typeof obj.version !== 'number') {
+    return { ok: false, code: 'corrupt', error: 'That backup file is damaged — it has no version number.' };
+  }
+  if (obj.version > BACKUP_VERSION) {
+    return { ok: false, code: 'newer-version', error: 'That backup was made by a newer version of Ksri (backup version ' + obj.version + '). Update Ksri first, then restore it.' };
+  }
+  if (!Array.isArray(obj.chats)) {
+    return { ok: false, code: 'corrupt', error: 'That backup file is damaged — its chat list is missing.' };
+  }
+  if (obj.chats.length > BACKUP_MAX_CHATS) {
+    return { ok: false, code: 'too-large', error: 'That backup has more chats than Ksri can restore safely.' };
+  }
+  var totalMessages = 0;
+  for (var i = 0; i < obj.chats.length; i++) {
+    var c = obj.chats[i];
+    if (c && Array.isArray(c.messages)) totalMessages += c.messages.length;
+  }
+  if (totalMessages > BACKUP_MAX_MESSAGES_TOTAL) {
+    return { ok: false, code: 'too-large', error: 'That backup has more messages than Ksri can restore safely.' };
+  }
+  var built = backupBuild({
+    exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : null,
+    account: obj.account || {},
+    chats: obj.chats,
+    local: obj.local || {},
+    bucket: bucket
+  });
+  var warnings = [];
+  if (built.skippedMessages) warnings.push(built.skippedMessages + ' unreadable or deleted-for-you message(s) in the file will be skipped.');
+  if (built.duplicateMessages) warnings.push(built.duplicateMessages + ' duplicate message(s) in the file will be skipped.');
+  if (built.skippedChats) warnings.push(built.skippedChats + ' unreadable chat(s) in the file will be skipped.');
+  return { ok: true, backup: built.backup, stats: built.stats, warnings: warnings,
+    skippedMessages: built.skippedMessages, duplicateMessages: built.duplicateMessages, skippedLocal: built.skippedLocal };
+}
+function backupParseText(text, bucket) {
+  var obj;
+  try { obj = JSON.parse(text); } catch (e) {
+    return { ok: false, code: 'corrupt', error: 'That file could not be read — it is damaged, or it is not a Ksri backup file.' };
+  }
+  if (obj && obj.app === BACKUP_FORMAT && obj.encrypted) {
+    if (typeof obj.version === 'number' && obj.version > BACKUP_VERSION) {
+      return { ok: false, code: 'newer-version', error: 'That backup was made by a newer version of Ksri (backup version ' + obj.version + '). Update Ksri first, then restore it.' };
+    }
+    return { ok: false, code: 'encrypted', envelope: obj };
+  }
+  return backupValidate(obj, bucket);
+}
+/* Backup message -> local state message (the shape messageHtml
+   renders). Media the backup does not carry becomes an honest
+   note on the bubble instead of a broken attachment. */
+function backupLocalMessage(bm, includeMedia) {
+  var m = {
+    id: bm.id,
+    from: bm.fromMe ? 'me' : (bm.senderName || 'Ksri user'),
+    senderId: bm.senderId || null,
+    text: bm.text || '',
+    time: bm.time || 0,
+    type: bm.type,
+    ticks: 2,
+    starred: !!bm.starred,
+    reactions: {},
+    edited: !!bm.edited,
+    deleted: !!bm.deleted,
+    replyTo: bm.replyTo || null,
+    restored: true
+  };
+  (bm.reactions || []).forEach(function (r) { m.reactions[r] = true; });
+  if (bm.poll) m.poll = bm.poll;
+  if (bm.fileName) m.fileName = bm.fileName;
+  if (bm.fileSize) m.fileSize = bm.fileSize;
+  if (bm.fileType) m.fileType = bm.fileType;
+  if (bm.fileKind) m.fileKind = bm.fileKind;
+  if (bm.voiceSecs) m.voiceSecs = bm.voiceSecs;
+  if (bm.liveLocationUid) m.liveLocationUid = bm.liveLocationUid;
+  if (bm.liveLocationUntil) m.liveLocationUntil = bm.liveLocationUntil;
+  if (bm.viewOnce) {
+    /* The media was deliberately never backed up. A plain note is
+       honest; a "tap to view" placeholder would promise media
+       that does not exist. */
+    m.type = 'text';
+    m.text = (bm.type === 'video' ? 'View-once video' : 'View-once photo') + ' — not included in the backup';
+    return m;
+  }
+  if (!bm.deleted) {
+    if (bm.dataUrl && includeMedia) m.dataUrl = bm.dataUrl;
+    else if (bm.dataUrl && !includeMedia) m.backupNote = 'Photo/file stored in the backup was not restored (you chose text only)';
+    if (bm.fileUrl) m.fileUrl = bm.fileUrl;
+    if (bm.p2p) m.p2pRestored = true;
+    if (bm.mediaMissing && !m.dataUrl && !m.fileUrl) {
+      m.backupNote = bm.p2p
+        ? 'Direct-transfer file — its bytes are not in the backup (check Documents/Ksri)'
+        : 'File itself is not in the backup';
+    }
+  }
+  return m;
+}
+/* Merge a validated backup into the chat list as read-only local
+   copies. Pure: returns a NEW chats array (only restored copies
+   are cloned; live chats pass through untouched) plus a per-chat
+   report. Dedupe is by original chat id + message id, so
+   restoring the same file twice adds nothing. */
+function backupMergeRestored(existingChats, backup, opts) {
+  var includeMedia = !opts || opts.includeMedia !== false;
+  var chats = (existingChats || []).slice();
+  var report = [];
+  (backup.chats || []).forEach(function (bc) {
+    var restoredId = backupRestoredChatId(bc.id);
+    var idx = -1;
+    for (var i = 0; i < chats.length; i++) {
+      if (chats[i].restored && chats[i].restoredFrom === bc.id) { idx = i; break; }
+    }
+    var isNew = idx === -1;
+    var chat;
+    if (isNew) {
+      chat = {
+        id: restoredId,
+        name: bc.name + ' (restored)',
+        restoredName: bc.name,
+        restored: true,
+        restoredFrom: bc.id,
+        restoredAt: (opts && opts.now) || Date.now(),
+        real: false,
+        isGroup: !!bc.isGroup,
+        isNotes: bc.kind === 'notes',
+        participants: (bc.participants || []).map(function (p) { return p.uid; }),
+        participantNames: bc.participants || [],
+        otherUid: bc.otherUid || null,
+        admin: bc.admin || null,
+        color: bc.color || '#8A7B66',
+        folder: bc.isGroup ? 'groups' : 'personal',
+        pinned: !!(bc.prefs && bc.prefs.pinned),
+        muted: !!(bc.prefs && bc.prefs.muted),
+        archived: false,
+        locked: false,
+        online: false,
+        typing: false,
+        unread: 0,
+        disappearing: 'off',
+        wallpaper: (bc.prefs && bc.prefs.wallpaper) || 'default',
+        members: null,
+        messages: []
+      };
+      chats.push(chat);
+    } else {
+      chat = JSON.parse(JSON.stringify(chats[idx]));
+      chat.archived = false; /* an explicit restore should be findable */
+      chats[idx] = chat;
+    }
+    var byId = {};
+    chat.messages.forEach(function (m, mi) { byId[m.id] = mi; });
+    var added = 0, updated = 0, unchanged = 0;
+    bc.messages.forEach(function (bm) {
+      var local = backupLocalMessage(bm, includeMedia);
+      if (byId[local.id] == null) {
+        byId[local.id] = chat.messages.length;
+        chat.messages.push(local);
+        added++;
+      } else {
+        var prev = chat.messages[byId[local.id]];
+        local.starred = !!prev.starred || !!local.starred; /* a local star survives a re-restore */
+        if (JSON.stringify(prev) === JSON.stringify(local)) unchanged++;
+        else { chat.messages[byId[local.id]] = local; updated++; }
+      }
+    });
+    chat.messages.sort(function (a, b) { return (a.time - b.time) || (a.id < b.id ? -1 : 1); });
+    report.push({
+      originalId: bc.id, restoredId: chat.id, name: bc.name, isNew: isNew,
+      added: added, updated: updated, unchanged: unchanged, total: chat.messages.length
+    });
+  });
+  return { chats: chats, report: report };
+}
+function backupMergeLocal(existingLocal, backupLocal) {
+  var out = {};
+  var report = {};
+  ['notes', 'todos', 'events', 'reminders'].forEach(function (key) {
+    var existing = (existingLocal && Array.isArray(existingLocal[key])) ? existingLocal[key] : [];
+    var seen = {};
+    existing.forEach(function (item) { if (item && item.id) seen[item.id] = true; });
+    var merged = existing.slice();
+    var added = 0, skipped = 0;
+    ((backupLocal && backupLocal[key]) || []).forEach(function (item) {
+      if (!item || seen[item.id]) { skipped++; return; }
+      seen[item.id] = true;
+      merged.push(item);
+      added++;
+    });
+    out[key] = merged;
+    report[key] = { added: added, skipped: skipped };
+  });
+  return { local: out, report: report };
+}
+/* ---- optional password encryption (WebCrypto) ----
+   AES-GCM-256 with a PBKDF2-SHA256 key (210k iterations, random
+   salt + IV per file). The envelope is self-describing; the
+   plaintext inside is the ordinary backup JSON. A wrong password
+   fails the GCM tag check and is reported as exactly that. */
+function backupCrypto() {
+  if (typeof crypto !== 'undefined' && crypto && crypto.subtle) return crypto;
+  return null;
+}
+function backupBytesToB64(bytes) {
+  var bin = '';
+  var chunk = 0x8000;
+  for (var i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+function backupB64ToBytes(b64) {
+  var bin = atob(String(b64 || ''));
+  var bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+function backupTextToBytes(text) {
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text);
+  var utf8 = unescape(encodeURIComponent(text));
+  var bytes = new Uint8Array(utf8.length);
+  for (var i = 0; i < utf8.length; i++) bytes[i] = utf8.charCodeAt(i);
+  return bytes;
+}
+function backupBytesToText(bytes) {
+  if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes);
+  var bin = '';
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return decodeURIComponent(escape(bin));
+}
+function backupDeriveKey(c, password, salt, iterations) {
+  return c.subtle.importKey('raw', backupTextToBytes(password), 'PBKDF2', false, ['deriveKey']).then(function (base) {
+    return c.subtle.deriveKey(
+      { name: 'PBKDF2', salt: salt, iterations: iterations, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  });
+}
+var BACKUP_KDF_ITERATIONS = 210000;
+function backupEncryptText(plainText, password) {
+  var c = backupCrypto();
+  if (!c) {
+    var e = new Error('Password protection is not available on this device.');
+    e.code = 'crypto-unavailable';
+    return Promise.reject(e);
+  }
+  var salt = c.getRandomValues(new Uint8Array(16));
+  var iv = c.getRandomValues(new Uint8Array(12));
+  return backupDeriveKey(c, password, salt, BACKUP_KDF_ITERATIONS).then(function (key) {
+    return c.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, backupTextToBytes(plainText));
+  }).then(function (cipher) {
+    return {
+      app: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      encrypted: true,
+      exportedAt: new Date().toISOString(),
+      kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: BACKUP_KDF_ITERATIONS, salt: backupBytesToB64(salt) },
+      cipher: { name: 'AES-GCM', iv: backupBytesToB64(iv) },
+      data: backupBytesToB64(new Uint8Array(cipher))
+    };
+  });
+}
+function backupDecryptEnvelope(envelope, password) {
+  var c = backupCrypto();
+  if (!c) {
+    var e0 = new Error('Password-protected backups cannot be opened on this device.');
+    e0.code = 'crypto-unavailable';
+    return Promise.reject(e0);
+  }
+  var kdf = envelope && envelope.kdf, cipher = envelope && envelope.cipher;
+  var iterations = kdf && kdf.iterations;
+  if (!kdf || kdf.name !== 'PBKDF2' || !cipher || cipher.name !== 'AES-GCM' ||
+      typeof iterations !== 'number' || iterations < 10000 || iterations > 1000000 ||
+      typeof envelope.data !== 'string' || envelope.data.length > 300000000) {
+    var e1 = new Error('That encrypted backup file is damaged.');
+    e1.code = 'corrupt';
+    return Promise.reject(e1);
+  }
+  var salt, iv, data;
+  try {
+    salt = backupB64ToBytes(kdf.salt);
+    iv = backupB64ToBytes(cipher.iv);
+    data = backupB64ToBytes(envelope.data);
+  } catch (e) {
+    var e2 = new Error('That encrypted backup file is damaged.');
+    e2.code = 'corrupt';
+    return Promise.reject(e2);
+  }
+  if (salt.length < 8 || salt.length > 64 || iv.length < 8 || iv.length > 32 || !data.length) {
+    var e3 = new Error('That encrypted backup file is damaged.');
+    e3.code = 'corrupt';
+    return Promise.reject(e3);
+  }
+  return backupDeriveKey(c, password, salt, iterations).then(function (key) {
+    return c.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, data);
+  }).then(function (plain) {
+    return backupBytesToText(new Uint8Array(plain));
+  }).catch(function (err) {
+    if (err && err.code) throw err;
+    var e = new Error('Wrong password — that password does not open this backup.');
+    e.code = 'wrong-password';
+    throw e;
+  });
+}
+/* === CHAT BACKUP PURE LOGIC END === */
+
+/* ---- backup UI + device plumbing (DOM/state live here) ---- */
+var backupPendingExport = null;  /* { built, text, fileName } awaiting Save/Share */
+var backupPendingRestore = null; /* validated restore awaiting confirmation */
+var backupPendingEnvelope = null; /* encrypted file awaiting its password */
+var backupBusy = false;
+
+function backupBucket() {
+  return (window.KSRI_FIREBASE_CONFIG && window.KSRI_FIREBASE_CONFIG.storageBucket) || 'ksri-8974b.firebasestorage.app';
+}
+function backupIsNative() {
+  return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+}
+function backupDateLabel(iso) {
+  var t = backupTimeMs(iso);
+  return t ? new Date(t).toLocaleString() : 'date unknown';
+}
+function backupFileName(encrypted) {
+  var d = new Date();
+  function p(n) { return ('0' + n).slice(-2); }
+  return 'ksri-backup-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) +
+    '-' + p(d.getHours()) + p(d.getMinutes()) + (encrypted ? '-encrypted' : '') + '.json';
+}
+/* Read-only guard for restored copies: sending from one must never
+   look like messaging the real person (and must never trigger the
+   local simulated reply). Returns true when the action is blocked. */
+function restoredChatGuard(chat) {
+  if (!chat || !chat.restored) return false;
+  toast('This is a restored backup copy on this phone only — open the original chat to message.');
+  return true;
+}
 function openBackup() {
-  var total = state.chats.reduce(function (s, c) { return s + c.messages.length; }, 0);
-  var html = '<h3>' + ic('database') + ' Storage &amp; backup</h3><p class="muted small">' + state.chats.length + ' chats · ' + total + ' messages · stored on this device only.</p>' +
-    '<button class="btn-primary" onclick="exportBackup()">' + ic('download') + ' Export backup (JSON)</button>' +
-    '<label style="margin-top:14px">Import backup</label><input id="import-file" type="file" accept=".json,application/json" onchange="importBackup(event)">' +
-    '<button class="btn-danger-outline" onclick="clearAllData()">Erase all Ksri data</button>' +
+  var realChats = state.chats.filter(function (c) { return c.real; }).length;
+  var restored = state.chats.filter(function (c) { return c.restored; }).length;
+  var html = '<h3>' + ic('database') + ' Chat backup</h3>' +
+    '<p class="muted small">' + realChats + ' real chat' + (realChats === 1 ? '' : 's') +
+    (restored ? ' · ' + restored + ' restored cop' + (restored === 1 ? 'y' : 'ies') : '') +
+    ' · ' + state.notes.length + ' notes · ' + state.todos.length + ' tasks · ' +
+    state.events.length + ' events · ' + state.reminders.length + ' reminders</p>' +
+    '<div class="backup-note">' + ic('shield') + '<span>A backup file contains your <b>private chats</b>. ' +
+    'Keep it somewhere safe, or protect it with a password when you export.</span></div>' +
+    '<p class="small">Export saves your chats and messages, Notes to Self, notes, tasks, events and reminders ' +
+    'into one file. Photos and voice notes stored inside messages are included; big direct-transfer files are ' +
+    'listed by name only (their bytes stay in Documents/Ksri). View-once media, settings and scheduled ' +
+    'messages are never included.</p>' +
+    '<p class="small">Restore adds the backup back as <b>read-only copies on this phone</b> (“… (restored)”). ' +
+    'Nothing is sent to anyone, and your current chats are never wiped or changed.</p>' +
+    '<button class="btn-primary" onclick="exportBackup()">' + ic('download') + ' Export backup</button>' +
+    '<label style="margin-top:14px">Restore from a backup file</label>' +
+    '<input id="backup-import-file" type="file" accept=".json,application/json" onchange="importBackup(event)">' +
+    '<button class="btn-danger-outline" onclick="clearAllData()">Erase all Ksri data on this phone</button>' +
+    '<p class="muted tiny">Erasing removes local data on this phone only. Your real chats stay in your account and come back when you sign in.</p>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
   openModal(html);
 }
+/* Fetch one real chat's full message history. The public
+   KsriFirebase API only listens to the open chat (newest listener
+   capped at the first 500), so a complete backup reads the same
+   collection through the adapter's Firestore handle, paged.
+   If that handle is unavailable (adapter changed), fall back to
+   the listener and report truncation honestly. */
+function backupFetchChatMessages(chat) {
+  var F = window.KsriFirebase;
+  var fs = F && F._fns && F._fns.fs;
+  function withTimeout(promise, ms) {
+    return Promise.race([promise, new Promise(function (resolve, reject) {
+      setTimeout(function () { reject(new Error('timed out')); }, ms);
+    })]);
+  }
+  if (fs && F._db && fs.getDocs && fs.collection && fs.query && fs.orderBy && fs.limit) {
+    var docs = [];
+    var fromCache = false;
+    var page = function (after) {
+      var parts = [fs.collection(F._db, 'chats', chat.id, 'messages'), fs.orderBy('createdAt', 'asc')];
+      if (after && fs.startAfter) parts.push(fs.startAfter(after));
+      parts.push(fs.limit(500));
+      return withTimeout(fs.getDocs(fs.query.apply(null, parts)), 30000).then(function (snap) {
+        if (snap.metadata && snap.metadata.fromCache) fromCache = true;
+        var last = null, count = 0;
+        snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); last = d; count++; });
+        if (docs.length >= BACKUP_MAX_MESSAGES_PER_CHAT) return { docs: docs, truncated: true, fromCache: fromCache };
+        if (count === 500 && last && fs.startAfter) return page(last);
+        return { docs: docs, truncated: count === 500 && !fs.startAfter, fromCache: fromCache };
+      });
+    };
+    return page(null);
+  }
+  if (F && F.listenToMessages) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return; done = true;
+        try { unsub(); } catch (e) { /* ignore */ }
+        reject(new Error('timed out'));
+      }, 20000);
+      var unsub = F.listenToMessages(chat.id, function (docs, err) {
+        if (done) return; done = true;
+        clearTimeout(timer);
+        try { unsub(); } catch (e) { /* ignore */ }
+        if (err) reject(err);
+        else resolve({ docs: docs || [], truncated: (docs || []).length >= 500, fromCache: false });
+      });
+    });
+  }
+  return Promise.reject(new Error('chat history is not available'));
+}
+function backupCollectExport(onProgress) {
+  var me = myUid();
+  var realChats = state.chats.filter(function (c) { return c.real; });
+  var localChats = state.chats.filter(function (c) {
+    return !c.real && (c.isNotes || c.restored || !realMode);
+  });
+  var fetched = {};
+  var failures = [];
+  var truncated = [];
+  var fromCacheChats = [];
+  var queue = realChats.slice();
+  var doneCount = 0;
+  function worker() {
+    var chat = queue.shift();
+    if (!chat) return Promise.resolve();
+    return backupFetchChatMessages(chat).then(function (res) {
+      /* An empty read for a chat whose list preview proves it has
+         messages means the history never reached this phone
+         (offline, never opened) — fail loudly instead of writing
+         a backup that silently misses the whole chat. */
+      var hasPreview = (chat.messages || []).some(function (m) { return m.id === 'preview' && m.text; });
+      if (!res.docs.length && hasPreview) throw new Error('history not on this phone yet');
+      fetched[chat.id] = res.docs;
+      if (res.truncated) truncated.push(chat.name);
+      if (res.fromCache) fromCacheChats.push(chat.name);
+    }).catch(function () {
+      failures.push(chat.name);
+    }).then(function () {
+      doneCount++;
+      if (onProgress) onProgress(doneCount, realChats.length);
+      return worker();
+    });
+  }
+  var workers = [];
+  for (var i = 0; i < Math.min(3, realChats.length); i++) workers.push(worker());
+  return Promise.all(workers).then(function () {
+    if (failures.length) {
+      var err = new Error('Could not read ' + failures.length + ' chat(s): ' + failures.slice(0, 5).join(', ') +
+        (failures.length > 5 ? '…' : '') + '. No backup was made — check your connection and try again.');
+      err.code = 'fetch-failed';
+      throw err;
+    }
+    function participantList(chat) {
+      return (chat.participants || []).map(function (uid) {
+        var name = '';
+        if (uid === me) name = state.user ? state.user.name : '';
+        else if (realUserCache[uid]) name = realUserCache[uid].displayName || '';
+        else if (!chat.isGroup && chat.otherUid === uid) name = chat.name;
+        return { uid: uid, name: name };
+      });
+    }
+    var rawChats = [];
+    realChats.forEach(function (chat) {
+      var starred = {};
+      (chat.messages || []).forEach(function (m) { if (m.starred) starred[m.id] = true; });
+      var messages = (fetched[chat.id] || []).map(function (d) {
+        var copy = Object.assign({}, d);
+        if (!copy.createdAt) copy.createdAt = Date.now(); /* server timestamp not acknowledged yet */
+        if (starred[d._id]) copy.starred = true;
+        if (!copy.senderName && copy.senderId && copy.senderId !== me && realUserCache[copy.senderId]) {
+          copy.senderName = realUserCache[copy.senderId].displayName || '';
+        }
+        if (!copy.senderName && !chat.isGroup && copy.senderId === chat.otherUid) copy.senderName = chat.name;
+        return copy;
+      });
+      rawChats.push({
+        id: chat.id, name: chat.name, isGroup: !!chat.isGroup,
+        participants: participantList(chat), otherUid: chat.otherUid || null,
+        admin: chat.admin || null, color: chat.color,
+        pinned: !!chat.pinned, muted: !!chat.muted, wallpaper: chat.wallpaper,
+        messages: messages
+      });
+    });
+    localChats.forEach(function (chat) {
+      rawChats.push({
+        id: chat.restored ? chat.restoredFrom : chat.id,
+        name: chat.restored ? (chat.restoredName || chat.name.replace(/ \(restored\)$/, '')) : chat.name,
+        isGroup: !!chat.isGroup, isNotes: !!chat.isNotes,
+        participants: chat.participantNames && chat.participantNames.length ? chat.participantNames : participantList(chat),
+        otherUid: chat.otherUid || null, admin: chat.admin || null, color: chat.color,
+        pinned: !!chat.pinned, muted: !!chat.muted, wallpaper: chat.wallpaper,
+        messages: (chat.messages || []).filter(function (m) { return !m._hiddenForMe; })
+      });
+    });
+    var built = backupBuild({
+      exportedAt: new Date().toISOString(),
+      account: {
+        uid: me,
+        name: state.user ? state.user.name : '',
+        email: state.user && state.user.value && String(state.user.value).indexOf('@') !== -1 ? state.user.value : ''
+      },
+      chats: rawChats,
+      local: { notes: state.notes, todos: state.todos, events: state.events, reminders: state.reminders },
+      bucket: backupBucket()
+    });
+    built.truncatedChats = truncated;
+    built.fromCacheChats = fromCacheChats;
+    return built;
+  });
+}
 function exportBackup() {
-  /* View-once media must not leak into a backup file either: the
-     replacer drops the media fields of view-once messages (their
-     holder object carries viewOnce). Normal photos keep theirs. */
-  var blob = new Blob([JSON.stringify({ format: 'ksri-backup-v1', exportedAt: new Date().toISOString(), state: state }, function (k, v) {
-    if ((k === 'dataUrl' || k === 'fileUrl') && this && this.viewOnce) return undefined;
-    return v;
-  }, 2)], { type: 'application/json' });
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'ksri-backup.json';
-  a.click();
-  toast('Backup downloaded 💾');
+  if (backupBusy) return;
+  backupBusy = true;
+  backupPendingExport = null;
+  openModal('<h3>' + ic('database') + ' Export backup</h3>' +
+    '<p class="small" id="backup-progress">Reading your chats…</p>' +
+    '<p class="muted small">Every chat is read fresh, so the backup is complete — not just the chat you have open.</p>');
+  backupCollectExport(function (done, total) {
+    var el = $('backup-progress');
+    if (el) el.textContent = 'Reading your chats… ' + done + ' of ' + total;
+  }).then(function (built) {
+    backupBusy = false;
+    var text = JSON.stringify(built.backup, null, 2);
+    backupPendingExport = { built: built, text: text };
+    backupShowExportSummary();
+  }).catch(function (err) {
+    backupBusy = false;
+    openModal('<h3>' + ic('database') + ' Export backup</h3>' +
+      '<p class="error">' + esc(plainError(err, 'Could not make the backup.')) + '</p>' +
+      '<div class="modal-actions"><button class="btn-outline" onclick="openBackup()">Back</button>' +
+      '<button class="btn-primary" onclick="exportBackup()">Try again</button></div>');
+  });
+}
+function backupShowExportSummary() {
+  var pending = backupPendingExport;
+  if (!pending) { openBackup(); return; }
+  var s = pending.built.stats;
+  var size = pending.text.length;
+  var native = backupIsNative();
+  var lines = [
+    s.chats + ' chats · ' + s.messages + ' messages',
+    s.mediaEmbedded + ' photos / voice notes / small files included (' + formatFileSize(s.mediaEmbeddedBytes) + ')',
+    s.mediaReferenceOnly + ' big files listed by name only — their bytes stay in Documents/Ksri',
+    s.notes + ' notes · ' + s.todos + ' tasks · ' + s.events + ' events · ' + s.reminders + ' reminders'
+  ];
+  if (s.viewOnceExcluded) lines.push(s.viewOnceExcluded + ' view-once item(s) left out, as always');
+  if (pending.built.skippedMessages) lines.push(pending.built.skippedMessages + ' deleted-for-you / unreadable message(s) left out');
+  var html = '<h3>' + ic('database') + ' Export backup</h3>' +
+    '<div class="backup-list">' + lines.map(function (l) { return '<div>' + ic('check') + '<span>' + esc(l) + '</span></div>'; }).join('') + '</div>' +
+    '<p class="small">File size: <b>' + formatFileSize(size) + '</b>' +
+    (size > 25 * 1024 * 1024 ? ' — a large file; sharing it may be slow.' : '') + '</p>' +
+    (pending.built.truncatedChats && pending.built.truncatedChats.length
+      ? '<div class="backup-note backup-warn">' + ic('info') + '<span>These chats have more messages than could be read, so only the first 500 are included: ' +
+        esc(pending.built.truncatedChats.join(', ')) + '</span></div>' : '') +
+    (pending.built.fromCacheChats && pending.built.fromCacheChats.length
+      ? '<div class="backup-note">' + ic('info') + '<span>Read from this phone’s offline copy (' +
+        esc(pending.built.fromCacheChats.slice(0, 5).join(', ')) +
+        (pending.built.fromCacheChats.length > 5 ? '…' : '') +
+        '). If you are offline, very recent messages may be missing — export again when online for a complete copy.</span></div>' : '') +
+    '<div class="backup-note backup-warn">' + ic('lock') + '<span>This file contains your <b>private chats</b>. ' +
+    'Anyone who gets the file can read them unless you set a password below. ' +
+    'If you forget the password, the backup can never be opened — Ksri cannot recover it.</span></div>' +
+    '<label>Password (optional, recommended)</label>' +
+    '<input id="backup-password" type="password" autocomplete="new-password" placeholder="Leave empty for no password">' +
+    '<label>Repeat password</label>' +
+    '<input id="backup-password2" type="password" autocomplete="new-password" placeholder="Repeat it">' +
+    '<p class="error hidden" id="backup-export-error"></p>' +
+    (native
+      ? '<button class="btn-primary" onclick="backupDeliver(\'documents\')">' + ic('download') + ' Save to Documents/Ksri</button>' +
+        '<button class="btn-outline" style="width:100%" onclick="backupDeliver(\'share\')">' + ic('forward') + ' Share backup file…</button>'
+      : '<button class="btn-primary" onclick="backupDeliver(\'download\')">' + ic('download') + ' Download backup file</button>') +
+    '<button class="btn-outline" style="width:100%" onclick="backupCancelExport()">Cancel</button>';
+  openModal(html);
+}
+function backupCancelExport() { backupPendingExport = null; openBackup(); }
+function backupCancelRestore() { backupPendingRestore = null; openBackup(); }
+function backupCancelUnlock() { backupPendingEnvelope = null; openBackup(); }
+function backupExportError(message) {
+  var el = $('backup-export-error');
+  if (el) { el.textContent = message; el.classList.remove('hidden'); }
+  else toastError(message);
+}
+function backupDeliver(mode) {
+  var pending = backupPendingExport;
+  if (!pending || backupBusy) return;
+  var pwEl = $('backup-password'), pw2El = $('backup-password2');
+  var password = pwEl ? pwEl.value : '';
+  var password2 = pw2El ? pw2El.value : '';
+  if (password && password.length < 6) { backupExportError('Use a password of at least 6 characters, or leave it empty.'); return; }
+  if (password !== password2) { backupExportError('The two passwords do not match.'); return; }
+  backupBusy = true;
+  var prepare = password
+    ? backupEncryptText(pending.text, password).then(function (envelope) {
+        return { text: JSON.stringify(envelope, null, 2), fileName: backupFileName(true), encrypted: true };
+      })
+    : Promise.resolve({ text: pending.text, fileName: backupFileName(false), encrypted: false });
+  prepare.then(function (file) {
+    if (mode === 'download' || !backupIsNative()) {
+      var blob = new Blob([file.text], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = file.fileName;
+      if (document.body && document.body.appendChild) {
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      } else a.click();
+      return { where: 'downloaded', fileName: file.fileName, encrypted: file.encrypted };
+    }
+    var Filesystem = getCapacitorPlugin('Filesystem');
+    if (!Filesystem) throw new Error('File saving is not available in this build.');
+    if (mode === 'share') {
+      var Share = getCapacitorPlugin('Share');
+      if (!Share) throw new Error('Sharing is not available in this build.');
+      return Filesystem.writeFile({ path: file.fileName, data: file.text, directory: 'CACHE', encoding: 'utf8' })
+        .then(function (res) {
+          return Share.share({ title: 'Ksri chat backup', files: [res.uri], dialogTitle: 'Save or send your Ksri backup' });
+        })
+        .then(function () { return { where: 'shared', fileName: file.fileName, encrypted: file.encrypted }; })
+        .catch(function (err) {
+          var e = new Error('Sharing did not finish — the backup was not shared. You can save it to Documents/Ksri instead.');
+          e.code = 'share-failed';
+          throw e;
+        });
+    }
+    return Filesystem.writeFile({ path: 'Ksri/' + file.fileName, data: file.text, directory: 'DOCUMENTS', recursive: true, encoding: 'utf8' })
+      .then(function () { return { where: 'Documents/Ksri', fileName: file.fileName, encrypted: file.encrypted }; })
+      .catch(function () {
+        /* Scoped storage can refuse Documents: keep the file in the
+           app cache and hand it to the share sheet so the user can
+           still put it somewhere safe — and say exactly that. */
+        var Share = getCapacitorPlugin('Share');
+        if (!Share) throw new Error('Could not save to Documents/Ksri on this phone.');
+        return Filesystem.writeFile({ path: file.fileName, data: file.text, directory: 'CACHE', encoding: 'utf8' })
+          .then(function (res) {
+            return Share.share({ title: 'Ksri chat backup', files: [res.uri], dialogTitle: 'Save your Ksri backup' });
+          })
+          .then(function () { return { where: 'shared (Documents/Ksri was not writable)', fileName: file.fileName, encrypted: file.encrypted }; });
+      });
+  }).then(function (result) {
+    backupBusy = false;
+    backupPendingExport = null;
+    var s = pending.built.stats;
+    openModal('<h3>' + ic('check') + ' Backup ' + (result.where === 'downloaded' ? 'downloaded' : result.where.indexOf('shared') === 0 ? 'shared' : 'saved') + '</h3>' +
+      '<p class="small"><b>' + esc(result.fileName) + '</b>' +
+      (result.where === 'Documents/Ksri' ? ' is in your <b>Documents/Ksri</b> folder.' : '') +
+      '<br>' + s.chats + ' chats · ' + s.messages + ' messages' +
+      (result.encrypted ? '<br>Password-protected — you will need that password to restore it.' : '<br>Not password-protected — keep the file private.') + '</p>' +
+      '<button class="btn-primary" onclick="closeModal()">Done</button>');
+  }).catch(function (err) {
+    backupBusy = false;
+    if (err && err.code === 'crypto-unavailable') {
+      backupExportError('Password protection is not available on this device. Clear the password to export without one, or update the app.');
+      return;
+    }
+    backupExportError(plainError(err, 'Could not save the backup file.'));
+  });
 }
 function importBackup(ev) {
-  var file = ev.target.files[0]; if (!file) return;
-  var r = new FileReader();
-  r.onload = function () {
-    try {
-      var data = JSON.parse(r.result);
-      if (data.format !== 'ksri-backup-v1' || !data.state || !data.state.chats) throw new Error('bad format');
-      state = data.state; save(); closeModal(); enterApp();
-      toast('Backup restored ✅');
-    } catch (e) { toast('Invalid Ksri backup file'); }
+  var file = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!file || backupBusy) return;
+  if (file.size > 200 * 1024 * 1024) { toastError('That file is too large to be a Ksri backup.'); return; }
+  backupBusy = true;
+  openModal('<h3>' + ic('database') + ' Restore backup</h3><p class="small">Reading the file…</p>');
+  var reader = new FileReader();
+  reader.onload = function () {
+    backupBusy = false;
+    backupHandleRestoreText(String(reader.result || ''));
   };
-  r.readAsText(file);
+  reader.onerror = function () {
+    backupBusy = false;
+    openModal('<h3>' + ic('database') + ' Restore backup</h3>' +
+      '<p class="error">That file could not be read. Nothing was changed.</p>' +
+      '<button class="btn-outline" style="width:100%" onclick="openBackup()">Back</button>');
+  };
+  reader.readAsText(file);
+}
+function backupHandleRestoreText(text) {
+  var parsed = backupParseText(text, backupBucket());
+  if (parsed.code === 'encrypted') {
+    backupPendingEnvelope = parsed.envelope;
+    backupShowUnlock('');
+    return;
+  }
+  if (!parsed.ok) {
+    openModal('<h3>' + ic('database') + ' Restore backup</h3>' +
+      '<p class="error">' + esc(parsed.error) + ' Nothing was changed.</p>' +
+      '<button class="btn-outline" style="width:100%" onclick="openBackup()">Back</button>');
+    return;
+  }
+  backupPendingRestore = parsed;
+  backupShowRestoreSummary();
+}
+function backupShowUnlock(error) {
+  openModal('<h3>' + ic('lock') + ' Password-protected backup</h3>' +
+    '<p class="small">This backup is encrypted. Enter the password you set when you exported it.</p>' +
+    '<label>Backup password</label>' +
+    '<input id="backup-unlock-password" type="password" autocomplete="current-password" placeholder="Password">' +
+    (error ? '<p class="error">' + esc(error) + '</p>' : '') +
+    '<div class="modal-actions"><button class="btn-outline" onclick="backupCancelUnlock()">Cancel</button>' +
+    '<button class="btn-primary" onclick="backupUnlock()">Unlock</button></div>');
+}
+function backupUnlock() {
+  var envelope = backupPendingEnvelope;
+  if (!envelope || backupBusy) return;
+  var pwEl = $('backup-unlock-password');
+  var password = pwEl ? pwEl.value : '';
+  if (!password) { backupShowUnlock('Enter the backup password.'); return; }
+  backupBusy = true;
+  backupDecryptEnvelope(envelope, password).then(function (text) {
+    backupBusy = false;
+    backupPendingEnvelope = null;
+    var parsed = backupParseText(text, backupBucket());
+    if (!parsed.ok) {
+      openModal('<h3>' + ic('database') + ' Restore backup</h3>' +
+        '<p class="error">' + esc(parsed.error || 'That backup could not be read.') + ' Nothing was changed.</p>' +
+        '<button class="btn-outline" style="width:100%" onclick="openBackup()">Back</button>');
+      return;
+    }
+    backupPendingRestore = parsed;
+    backupShowRestoreSummary();
+  }).catch(function (err) {
+    backupBusy = false;
+    if (err && err.code === 'wrong-password') backupShowUnlock('Wrong password — that password does not open this backup. Try again.');
+    else backupShowUnlock(plainError(err, 'That backup could not be opened.'));
+  });
+}
+function backupShowRestoreSummary() {
+  var pending = backupPendingRestore;
+  if (!pending) { openBackup(); return; }
+  var backup = pending.backup;
+  var s = pending.stats;
+  var me = myUid();
+  var account = backup.account || {};
+  var differentAccount = !!(account.uid && me && account.uid !== me);
+  var liveIds = {};
+  state.chats.forEach(function (c) { if (c.real) liveIds[c.id] = true; });
+  var stillLive = backup.chats.filter(function (c) { return liveIds[c.id]; }).length;
+  var warnings = (pending.warnings || []).slice();
+  if (differentAccount) {
+    warnings.push('This backup belongs to a different Ksri account' +
+      (account.email ? ' (' + account.email + ')' : account.name ? ' (' + account.name + ')' : '') +
+      '. It will still restore as read-only copies on this phone, shown as they were in the backup. Nothing is sent to anyone.');
+  }
+  if (stillLive) {
+    warnings.push(stillLive + ' of these chats still exist in your account. The restore adds separate “(restored)” copies — the live chats are not changed.');
+  }
+  var missingLive = backup.chats.filter(function (c) { return c.kind !== 'notes' && !liveIds[c.id]; }).length;
+  if (missingLive) {
+    warnings.push(missingLive + ' chat(s) in this backup are not in your account any more (left, removed, or a different account). They restore as read-only copies on this phone only.');
+  }
+  if (s.mediaReferenceOnly) {
+    warnings.push(s.mediaReferenceOnly + ' big file(s) are listed by name only; their bytes were never in the backup (check Documents/Ksri).');
+  }
+  if (s.viewOnceExcluded) {
+    warnings.push(s.viewOnceExcluded + ' view-once item(s) were never backed up and cannot be restored.');
+  }
+  var mediaHeavy = s.mediaEmbeddedBytes > 3 * 1024 * 1024;
+  var html = '<h3>' + ic('database') + ' Restore this backup?</h3>' +
+    '<p class="small">Made <b>' + esc(backupDateLabel(backup.exportedAt)) + '</b>' +
+    (account.name || account.email ? ' by <b>' + esc(account.name || account.email) + '</b>' : '') + '</p>' +
+    '<div class="backup-list">' +
+    '<div>' + ic('chat') + '<span>' + s.chats + ' chats · ' + s.messages + ' messages</span></div>' +
+    '<div>' + ic('image') + '<span>' + s.mediaEmbedded + ' photos / voice notes / small files stored in the file (' + formatFileSize(s.mediaEmbeddedBytes) + ')</span></div>' +
+    '<div>' + ic('note') + '<span>' + s.notes + ' notes · ' + s.todos + ' tasks · ' + s.events + ' events · ' + s.reminders + ' reminders</span></div>' +
+    '</div>' +
+    warnings.map(function (w) {
+      return '<div class="backup-note backup-warn">' + ic('info') + '<span>' + esc(w) + '</span></div>';
+    }).join('') +
+    '<p class="small">Restoring <b>merges</b>: chats come back as read-only “(restored)” copies on this phone, ' +
+    'duplicates are skipped, and your current chats, notes and tasks are never wiped or changed. ' +
+    'Nothing is sent to other people.</p>' +
+    '<label class="backup-check"><input type="checkbox" id="backup-include-media"' + (mediaHeavy ? '' : ' checked') + '> ' +
+    '<span>Also restore the photos / voice notes / small files stored in the backup' +
+    (mediaHeavy ? ' (a lot of media — this phone may not have room for all of it; text-only restore is safer)' : '') +
+    '</span></label>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="backupCancelRestore()">Cancel</button>' +
+    '<button class="btn-primary" onclick="confirmBackupRestore()">Restore (merge)</button></div>';
+  openModal(html);
+}
+function confirmBackupRestore() {
+  var pending = backupPendingRestore;
+  if (!pending || backupBusy) return;
+  var mediaEl = $('backup-include-media');
+  var includeMedia = !mediaEl || mediaEl.checked;
+  backupPendingRestore = null;
+  /* Snapshot for a complete rollback: if local storage cannot
+     hold the result, nothing is left half-restored. */
+  var snapshot = JSON.stringify({
+    chats: state.chats, notes: state.notes, todos: state.todos,
+    events: state.events, reminders: state.reminders
+  });
+  var merged = backupMergeRestored(state.chats, pending.backup, { includeMedia: includeMedia, now: Date.now() });
+  var mergedLocal = backupMergeLocal(
+    { notes: state.notes, todos: state.todos, events: state.events, reminders: state.reminders },
+    pending.backup.local);
+  state.chats = merged.chats;
+  state.notes = mergedLocal.local.notes;
+  state.todos = mergedLocal.local.todos;
+  state.events = mergedLocal.local.events;
+  state.reminders = mergedLocal.local.reminders;
+  save();
+  if (!backupVerifyPersisted(merged.report)) {
+    var snap = JSON.parse(snapshot);
+    state.chats = snap.chats; state.notes = snap.notes; state.todos = snap.todos;
+    state.events = snap.events; state.reminders = snap.reminders;
+    save();
+    renderChats();
+    openModal('<h3>' + ic('database') + ' Restore did not fit</h3>' +
+      '<p class="error">This phone does not have enough local storage for that backup, so nothing was restored and nothing was changed.</p>' +
+      '<p class="small">Try again with “Also restore photos / voice notes…” turned off — messages and notes take far less room than media.</p>' +
+      '<button class="btn-outline" style="width:100%" onclick="openBackup()">Back</button>');
+    return;
+  }
+  renderChats();
+  if (currentChatId) renderMessages();
+  var totalAdded = 0, totalUpdated = 0, totalUnchanged = 0, newChats = 0;
+  merged.report.forEach(function (r) {
+    totalAdded += r.added; totalUpdated += r.updated; totalUnchanged += r.unchanged;
+    if (r.isNew) newChats++;
+  });
+  var localAdded = ['notes', 'todos', 'events', 'reminders'].reduce(function (sum, k) {
+    return sum + mergedLocal.report[k].added;
+  }, 0);
+  var rows = merged.report.slice(0, 30).map(function (r) {
+    return '<div>' + ic(r.isNew ? 'plus' : 'check') + '<span><b>' + esc(r.name) + '</b> — ' +
+      (r.added ? r.added + ' message(s) restored' : 'already up to date') +
+      (r.updated ? ', ' + r.updated + ' updated' : '') +
+      (r.unchanged ? ', ' + r.unchanged + ' already here' : '') + '</span></div>';
+  }).join('');
+  if (merged.report.length > 30) rows += '<div>' + ic('info') + '<span>and ' + (merged.report.length - 30) + ' more chats</span></div>';
+  openModal('<h3>' + ic('check') + ' Backup restored</h3>' +
+    '<p class="small">' + newChats + ' new restored chat(s) · ' + totalAdded + ' message(s) added' +
+    (totalUpdated ? ' · ' + totalUpdated + ' updated' : '') +
+    (totalUnchanged ? ' · ' + totalUnchanged + ' already here (skipped)' : '') +
+    (localAdded ? ' · ' + localAdded + ' note/task/event/reminder item(s) added' : '') +
+    '.<br>Find them in your chat list as “(restored)” copies. They live on this phone only.</p>' +
+    '<div class="backup-list">' + rows + '</div>' +
+    '<button class="btn-primary" onclick="closeModal()">Done</button>');
+}
+/* save() swallows a full-storage failure, so prove the restore
+   actually persisted before claiming success. */
+function backupVerifyPersisted(report) {
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw) return false;
+    var stored = JSON.parse(raw);
+    var byId = {};
+    (stored.chats || []).forEach(function (c) { byId[c.id] = c; });
+    return report.every(function (r) {
+      var chat = byId[r.restoredId];
+      return chat && (chat.messages || []).length >= r.total;
+    });
+  } catch (e) { return false; }
 }
 function clearAllData() {
   confirmModal('Erase ALL Ksri data on this device (chats, statuses, settings)?', function () {
@@ -8916,6 +10127,9 @@ function dupCleanPlan(items, maxDistance) {
 }
 
 function closeDupCleaner() {
+  /* compressor: leaving stops any running compression */
+  if (dupClean && dupClean.tools && dupClean.tools.compressor &&
+      dupClean.tools.compressor.compressing) cancelCompression();
   var plugin = getMediaCleanerPlugin();
   var toolState = dupClean && dupClean.tools && dupClean.tools[dupClean.tool];
   if (dupClean && (dupClean.phase === 'scanning' ||
@@ -8987,6 +10201,12 @@ function refreshDupAccess() {
       dupClean.allFilesSupported = supported;
       if (granted && before === false) {
         toast('Automatic moves are on — duplicates will move with no approval dialog');
+      }
+      /* downloads tool: pick up the grant on return from Settings */
+      if (granted && dupClean.tool === 'downloads' &&
+          dupClean.tools.downloads.phase === 'needsAccess') {
+        loadDownloads();
+        return;
       }
       if (dupClean.phase !== 'scanning' && dupClean.phase !== 'moving') renderDupCleaner();
     }).catch(function () {
@@ -9295,7 +10515,12 @@ var CLEANUP_TOOLS = [
   { id: 'dark', group: 'Clear clutter', icon: 'eye', title: 'Dark & overexposed',
     desc: 'Near-black pocket shots and blown-out photos' },
   { id: 'biggest', group: 'Clear clutter', icon: 'database', title: 'Biggest files',
-    desc: 'Your largest photos and videos first — fastest way to free space' }
+    desc: 'Your largest photos and videos first — fastest way to free space' },
+  /* compressor + downloads tools */
+  { id: 'compressor', group: 'Clear clutter', icon: 'video', title: 'Video compressor',
+    desc: 'Shrink your largest videos — originals move only after you review the copy' },
+  { id: 'downloads', group: 'Clear clutter', icon: 'download', title: 'Downloads cleanup',
+    desc: 'Old APKs, PDFs, ZIPs and other files in your Download folder' }
 ];
 var CLEANUP_TOOL_GROUPS = ['Overview', 'Find duplicates', 'Clear clutter'];
 /* Blur thresholds on the native Laplacian-variance score (256px
@@ -9310,6 +10535,111 @@ var SCREENSHOT_AGES = [
   { id: '90', days: 90, label: 'Older than 90 days' },
   { id: 'all', days: 0, label: 'All screenshots' }
 ];
+/* ===== VIDEO COMPRESSOR + DOWNLOADS CLEANUP: pure helpers =====
+   Presets cap the SHORT side (720p = 720x1280 portrait) and set
+   the video bitrate; audio is kept and estimated at 128 kbps.
+   Estimates are duration-based and labelled approximate in the
+   UI — the real size is only known after compression, and the
+   original moves only after the copy is verified natively. */
+var COMPRESS_PRESETS = [
+  { id: 'high', label: 'High', detail: 'up to 1080p', maxShortSide: 1080, videoBitrate: 8000000 },
+  { id: 'balanced', label: 'Balanced', detail: 'up to 720p', maxShortSide: 720, videoBitrate: 4000000 },
+  { id: 'small', label: 'Small', detail: 'up to 480p', maxShortSide: 480, videoBitrate: 1500000 }
+];
+var COMPRESS_AUDIO_BPS = 128000;
+function compressPresetById(id) {
+  for (var i = 0; i < COMPRESS_PRESETS.length; i++) {
+    if (COMPRESS_PRESETS[i].id === id) return COMPRESS_PRESETS[i];
+  }
+  return COMPRESS_PRESETS[1];
+}
+/* Estimated compressed size in bytes, or null when the duration
+   is unknown (no honest estimate possible). */
+function estimateCompressedBytes(item, preset) {
+  if (!item || !item.duration || item.duration <= 0 || !preset) return null;
+  return Math.round((preset.videoBitrate + COMPRESS_AUDIO_BPS) * item.duration / 8000);
+}
+/* Totals over compression results ({ originalSize, size, smaller,
+   movedOriginal }): what the copies weigh vs the originals, and
+   how much space emptying KsriDelete would actually free once
+   the moved originals are permanently deleted from there. */
+function compressedTotals(results) {
+  var totals = { count: 0, originalBytes: 0, compressedBytes: 0,
+    savedBytes: 0, movedCount: 0, movedSavedBytes: 0 };
+  Object.keys(results || {}).forEach(function (key) {
+    var r = results[key];
+    if (!r || r.status !== 'done') return;
+    totals.count++;
+    totals.originalBytes += r.originalSize || 0;
+    totals.compressedBytes += r.size || 0;
+    if (r.smaller) totals.savedBytes += (r.originalSize || 0) - (r.size || 0);
+    if (r.movedOriginal) {
+      totals.movedCount++;
+      if (r.smaller) totals.movedSavedBytes += (r.originalSize || 0) - (r.size || 0);
+    }
+  });
+  return totals;
+}
+/* Downloads cleanup file types, by extension (the native list
+   carries ext; name is the fallback). */
+var DOWNLOAD_TYPES = [
+  { id: 'all', label: 'All files', icon: 'file' },
+  { id: 'apk', label: 'Apps (APK)', icon: 'download' },
+  { id: 'pdf', label: 'PDFs', icon: 'file-text' },
+  { id: 'archive', label: 'Archives', icon: 'archive' },
+  { id: 'doc', label: 'Documents', icon: 'file-text' },
+  { id: 'image', label: 'Images', icon: 'image' },
+  { id: 'video', label: 'Videos', icon: 'video' },
+  { id: 'audio', label: 'Audio', icon: 'music' },
+  { id: 'other', label: 'Other', icon: 'file' }
+];
+function downloadFileType(item) {
+  var ext = String((item && item.ext) || '').toLowerCase();
+  if (!ext && item && item.name) {
+    var dot = String(item.name).lastIndexOf('.');
+    if (dot > 0) ext = String(item.name).slice(dot + 1).toLowerCase();
+  }
+  if (ext === 'apk' || ext === 'xapk' || ext === 'apks') return 'apk';
+  if (ext === 'pdf') return 'pdf';
+  if (['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz'].indexOf(ext) !== -1) return 'archive';
+  if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'odt', 'ods', 'odp', 'rtf', 'md'].indexOf(ext) !== -1) return 'doc';
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'svg'].indexOf(ext) !== -1) return 'image';
+  if (['mp4', 'mov', 'webm', 'mkv', 'avi', '3gp', 'm4v'].indexOf(ext) !== -1) return 'video';
+  if (['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus'].indexOf(ext) !== -1) return 'audio';
+  return 'other';
+}
+function downloadTypeLabel(typeId) {
+  for (var i = 0; i < DOWNLOAD_TYPES.length; i++) {
+    if (DOWNLOAD_TYPES[i].id === typeId) return DOWNLOAD_TYPES[i].label;
+  }
+  return 'Other';
+}
+/* Age + type filter for the Download list, largest first (the
+   fastest way to reclaim space). Age uses the file's modified
+   time, which native returns as dateAdded. */
+function filterDownloads(items, ageDays, typeId, now) {
+  var cutoff = ageDays > 0 ? (now || Date.now()) - ageDays * 86400000 : Infinity;
+  return (items || []).filter(function (item) {
+    if (!item) return false;
+    if (cleanupItemTime(item) > cutoff) return false;
+    if (typeId && typeId !== 'all' && downloadFileType(item) !== typeId) return false;
+    return true;
+  }).slice().sort(function (a, b) { return (b.size || 0) - (a.size || 0); });
+}
+/* Per-type count + bytes over a list, biggest pile first, for
+   the Downloads header summary. */
+function downloadTypeTotals(items) {
+  var byType = {};
+  (items || []).forEach(function (item) {
+    var type = downloadFileType(item);
+    if (!byType[type]) byType[type] = { type: type, count: 0, bytes: 0 };
+    byType[type].count++;
+    byType[type].bytes += item.size || 0;
+  });
+  return Object.keys(byType).map(function (type) { return byType[type]; })
+    .sort(function (a, b) { return b.bytes - a.bytes; });
+}
+/* ===== end compressor/downloads pure helpers ===== */
 function cleanupKey(item) { return (item.kind || 'image') + ':' + item.id; }
 function cleanupItemTime(item) { return item.dateTaken || item.dateAdded || 0; }
 /* Screenshot detection, mirrored natively (isScreenshot in the
@@ -9660,13 +10990,21 @@ function openPhotoCleanup() {
       videos: freshCleanupToolState(),
       chat: freshCleanupToolState(),
       burst: freshCleanupToolState(),
-      dark: freshCleanupToolState()
+      dark: freshCleanupToolState(),
+      /* compressor + downloads tools */
+      compressor: freshCleanupToolState(),
+      downloads: freshCleanupToolState()
     }
   };
   dupClean.tools.blur.filter = 'blurry';
   dupClean.tools.screenshots.filter = '90';
   dupClean.tools.chat.filter = '90';
   dupClean.tools.dark.filter = 'all';
+  /* compressor + downloads defaults */
+  dupClean.tools.compressor.preset = 'balanced';
+  dupClean.tools.compressor.results = {};
+  dupClean.tools.downloads.filter = '90';
+  dupClean.tools.downloads.typeFilter = 'all';
   var el = $('dupclean-screen'); if (!el) return;
   el.classList.remove('hidden');
   renderDupCleaner();
@@ -9684,6 +11022,9 @@ function openPhotoCleanup() {
 function openDupCleaner() { openPhotoCleanup(); }
 function backToCleanupHub() {
   if (!dupClean) return;
+  /* compressor: leaving stops any running compression */
+  if (dupClean.tools && dupClean.tools.compressor &&
+      dupClean.tools.compressor.compressing) cancelCompression();
   var plugin = getMediaCleanerPlugin();
   var toolState = dupClean.tools[dupClean.tool];
   if ((dupClean.phase === 'scanning' ||
@@ -9705,6 +11046,9 @@ function openCleanupTool(tool) {
   else if (tool === 'biggest') loadBiggest();
   else if (tool === 'chat') loadChatMedia();
   else if (tool === 'dashboard') loadStorageDashboard();
+  /* compressor + downloads tools */
+  else if (tool === 'compressor') loadCompressor();
+  else if (tool === 'downloads') loadDownloads();
 }
 function loadCleanupSummary() {
   var plugin = getMediaCleanerPlugin();
@@ -9733,6 +11077,21 @@ function cleanupHubCountHtml(toolId) {
   }
   if (toolId === 'biggest' && sum.biggestBytes) {
     return 'Largest file: ' + formatFileSize(sum.biggestBytes);
+  }
+  /* compressor + downloads hub counts */
+  if (toolId === 'compressor') {
+    if (sum.biggestVideoBytes === undefined) return '';
+    return sum.biggestVideoBytes
+      ? 'Largest video: ' + formatFileSize(sum.biggestVideoBytes)
+      : 'No videos found';
+  }
+  if (toolId === 'downloads') {
+    if (sum.downloadsAvailable === undefined) return '';
+    if (!sum.downloadsAvailable) return 'Needs All-files access';
+    return sum.downloadsCount
+      ? sum.downloadsCount + ' file' + (sum.downloadsCount === 1 ? '' : 's') +
+        ' · ' + formatFileSize(sum.downloadsBytes || 0)
+      : 'Download folder is empty';
   }
   if (toolId === 'chat') {
     return sum.chatCount
@@ -9794,6 +11153,7 @@ function allowCleanupVideos() {
     else if (dupClean.tool === 'biggest') loadBiggest();
     else if (dupClean.tool === 'chat') loadChatMedia();
     else if (dupClean.tool === 'dashboard') loadStorageDashboard();
+    else if (dupClean.tool === 'compressor') loadCompressor();
   }).catch(function () { if (dupClean) renderDupCleaner(); });
 }
 /* Ensure photo access before a scan/list that needs it, mirroring
@@ -9893,6 +11253,12 @@ function cleanupShownItems(tool) {
     return filterChatMedia(state.items, chatAge ? chatAge.days : 90);
   }
   if (tool === 'dark') return exposurePhotos(state.items, state.filter || 'all');
+  /* compressor + downloads shown items */
+  if (tool === 'compressor') return biggestFiles(state.items, 100);
+  if (tool === 'downloads') {
+    var dlAge = SCREENSHOT_AGES.filter(function (a) { return a.id === state.filter; })[0];
+    return filterDownloads(state.items, dlAge ? dlAge.days : 90, state.typeFilter || 'all');
+  }
   return state.items || [];
 }
 function toggleCleanupSelect(tool, kind, id) {
@@ -10848,6 +12214,691 @@ function renderDarkTool() {
   return head + '<div class="learn-body">' + body + '</div>';
 }
 
+/* ===== VIDEO COMPRESSOR + DOWNLOADS CLEANUP tools =====
+   Compressor: largest videos (media-cleaner listBiggestVideos),
+   quality preset, sequential compression via ksri-video-export's
+   compress() (Media3 Transformer, resolution cap + bitrate).
+   Native verifies the copy (exists, decodes, duration matches)
+   and publishes it next to the original as
+   "name (compressed).mp4" when Android allows, else
+   Movies/KsriCompressed, reporting the exact location. The
+   original is untouched until the user's separate explicit tap
+   moves it to Pictures/KsriDelete through the existing move
+   modes. Nothing is ever permanently deleted here.
+   Downloads: Download-folder files of all types. Listing and
+   moving non-media files needs All-files access (Android's
+   approval dialog only covers media), so without the grant the
+   tool explains and offers the enable flow — never an empty
+   list. Moves go to Pictures/KsriDelete; non-media files there
+   are reviewed in the Files app (KsriDelete review lists
+   photos/videos only), which the UI states plainly. */
+function getVideoExportPlugin() { return getCapacitorPlugin('KsriVideoExport'); }
+function compressorToolState() {
+  var state = dupClean.tools.compressor;
+  if (!state.preset) state.preset = 'balanced';
+  if (!state.results) state.results = {};
+  return state;
+}
+function loadCompressor() {
+  var plugin = getMediaCleanerPlugin();
+  var state = compressorToolState();
+  if (!plugin || !plugin.listBiggestVideos) {
+    state.phase = 'error'; state.error = 'Not available in this build.';
+    renderDupCleaner(); return;
+  }
+  var begin = function () {
+    state.phase = 'loading';
+    renderDupCleaner();
+    plugin.listBiggestVideos({ limit: 100 }).then(function (res) {
+      if (!dupClean) return;
+      state.items = biggestFiles(((res && res.items) || []).filter(function (item) {
+        return item && item.kind === 'video' && (item.size || 0) > 0;
+      }), 100);
+      state.selected = {};
+      state.phase = 'ready';
+      renderDupCleaner();
+      fetchCleanupThumbnails(cleanupShownItems('compressor').slice(0, state.showLimit));
+    }).catch(function (err) {
+      if (!dupClean) return;
+      state.phase = 'error';
+      state.error = (err && err.message) || 'Could not list your biggest videos.';
+      renderDupCleaner();
+    });
+  };
+  ensureCleanupVideoAccess(begin, function () {
+    state.phase = 'denied';
+    renderDupCleaner();
+  });
+}
+function setCompressPreset(presetId) {
+  var state = compressorToolState();
+  if (state.compressing) return;
+  state.preset = compressPresetById(presetId).id;
+  renderDupCleaner();
+}
+function compressEstimateText(item, preset) {
+  var est = estimateCompressedBytes(item, preset);
+  if (est === null) return 'length unknown — size known after compressing';
+  if (est >= (item.size || 0)) {
+    return '→ about ' + formatFileSize(est) + ' — may not save space';
+  }
+  return '→ about ' + formatFileSize(est) + ' · save about ' +
+    formatFileSize((item.size || 0) - est);
+}
+function startCompression() {
+  var plugin = getVideoExportPlugin();
+  var state = compressorToolState();
+  if (state.compressing) return;
+  if (!plugin || !plugin.compress) {
+    toast('Video compression is not available in this build.');
+    return;
+  }
+  var preset = compressPresetById(state.preset);
+  var queue = cleanupSelectedItems(state, cleanupShownItems('compressor'))
+    .filter(function (item) {
+      var r = state.results[item.id];
+      return !(r && r.status === 'done');
+    });
+  if (!queue.length) {
+    toast('Select at least one video that is not already compressed.');
+    return;
+  }
+  var session = dupClean;
+  state.compressing = true;
+  state.cancelRequested = false;
+  state.queueTotal = queue.length;
+  state.queueDone = 0;
+  state.currentId = null;
+  state.progress = 0;
+  state.moveError = '';
+  renderDupCleaner();
+  var next = function (index) {
+    if (!dupClean || dupClean !== session) return;
+    if (index >= queue.length || state.cancelRequested) {
+      state.compressing = false;
+      state.currentId = null;
+      renderDupCleaner();
+      loadCleanupSummary();
+      var totals = compressedTotals(state.results);
+      if (totals.count) {
+        toast(totals.count + ' compressed copy' + (totals.count === 1 ? '' : 'ies') +
+          ' ready — review below, then move the originals');
+      }
+      return;
+    }
+    var item = queue[index];
+    state.currentId = item.id;
+    state.progress = 0;
+    renderDupCleaner();
+    var poll = null;
+    if (plugin.compressProgress) {
+      poll = setInterval(function () {
+        if (!dupClean || dupClean !== session || !state.compressing) return;
+        plugin.compressProgress().then(function (res) {
+          if (!dupClean || dupClean !== session || !res) return;
+          state.progress = res.progress || 0;
+          var fill = $('compress-progress-fill');
+          var count = $('compress-progress-count');
+          if (fill) fill.style.width = Math.round(state.progress * 100) + '%';
+          if (count) {
+            count.textContent = 'Video ' + (state.queueDone + 1) + ' of ' +
+              state.queueTotal + ' · ' + Math.round(state.progress * 100) + '%';
+          }
+        }).catch(function () { /* progress is best-effort */ });
+      }, 500);
+    }
+    plugin.compress({
+      id: item.id,
+      maxShortSide: preset.maxShortSide,
+      videoBitrate: preset.videoBitrate
+    }).then(function (res) {
+      if (poll) clearInterval(poll);
+      if (!dupClean || dupClean !== session) return;
+      state.results[item.id] = {
+        status: 'done', id: item.id, name: item.name || 'Video',
+        compressedId: (res && res.compressedId) || 0,
+        compressedName: (res && res.name) || '',
+        path: (res && res.path) || '',
+        size: (res && res.size) || 0,
+        originalSize: (res && res.originalSize) || item.size || 0,
+        smaller: !!(res && res.smaller),
+        movedOriginal: false, copyMoved: false
+      };
+      delete state.selected[cleanupKey(item)];
+      state.queueDone++;
+      next(index + 1);
+    }).catch(function (err) {
+      if (poll) clearInterval(poll);
+      if (!dupClean || dupClean !== session) return;
+      state.results[item.id] = {
+        status: state.cancelRequested ? 'cancelled' : 'failed',
+        id: item.id, name: item.name || 'Video',
+        originalSize: item.size || 0, size: 0, smaller: false,
+        error: (err && err.message) || 'Compression failed. The original was not touched.'
+      };
+      state.queueDone++;
+      next(index + 1);
+    });
+  };
+  next(0);
+}
+function cancelCompression() {
+  var state = dupClean && dupClean.tools.compressor;
+  if (!state || !state.compressing || state.cancelRequested) return;
+  state.cancelRequested = true;
+  var plugin = getVideoExportPlugin();
+  if (plugin && plugin.cancelCompress) {
+    try { plugin.cancelCompress(); } catch (e) { /* queue settles on reject */ }
+  }
+  renderDupCleaner();
+}
+/* The explicit second tap: only verified, smaller copies have
+   their originals moved, through the existing move modes
+   (automatic with All-files access, one approval dialog without).
+   Space actually frees when KsriDelete is emptied in review. */
+function moveCompressedOriginals() {
+  var plugin = getMediaCleanerPlugin();
+  var state = compressorToolState();
+  if (!plugin || !plugin.moveToDeleteFolder || state.compressing ||
+      state.movingOriginals) return;
+  var candidates = Object.keys(state.results).map(function (key) {
+    return state.results[key];
+  }).filter(function (r) {
+    return r.status === 'done' && r.smaller && !r.movedOriginal;
+  });
+  if (!candidates.length) return;
+  state.movingOriginals = true;
+  state.moveError = '';
+  renderDupCleaner();
+  plugin.moveToDeleteFolder({
+    items: candidates.map(function (r) { return { id: r.id, kind: 'video' }; })
+  }).then(function (res) {
+    if (!dupClean) return;
+    state.movingOriginals = false;
+    var movedKeys = {};
+    ((res && res.movedItems) || []).forEach(function (m) {
+      movedKeys[m.kind + ':' + m.id] = true;
+    });
+    var movedCount = 0;
+    candidates.forEach(function (r) {
+      if (movedKeys['video:' + r.id]) { r.movedOriginal = true; movedCount++; }
+    });
+    state.items = state.items.filter(function (item) {
+      return !movedKeys[cleanupKey(item)];
+    });
+    var failed = (res && res.failed) || [];
+    if (failed.length) {
+      var reasons = [];
+      failed.forEach(function (f) {
+        if (f.reason && reasons.indexOf(f.reason) === -1) reasons.push(f.reason);
+      });
+      state.moveError = failed.length + ' original' +
+        (failed.length === 1 ? '' : 's') + ' could not be moved' +
+        (reasons.length ? ' — ' + reasons.join(' ') : '') +
+        ' The compressed copies are safe either way.';
+    } else if (res && res.cancelled && !movedCount) {
+      state.moveError = 'Nothing was moved — you declined the Android approval dialog. ' +
+        'The compressed copies are safe; tap again when ready.';
+    }
+    renderDupCleaner();
+    loadCleanupSummary();
+    if (movedCount) {
+      toast(movedCount + ' original' + (movedCount === 1 ? '' : 's') +
+        ' moved to ' + DUP_DELETE_PATH);
+    }
+  }).catch(function (err) {
+    if (!dupClean) return;
+    state.movingOriginals = false;
+    state.moveError = (err && err.message) || 'The move failed. The compressed copies are safe.';
+    renderDupCleaner();
+  });
+}
+/* A copy that did not save space: offer to move the COPY (never
+   the original) to the Delete folder for review. */
+function moveCompressedCopyToDelete(id) {
+  var plugin = getMediaCleanerPlugin();
+  var state = compressorToolState();
+  var result = state.results[id];
+  if (!plugin || !plugin.moveToDeleteFolder || !result ||
+      !result.compressedId || result.copyMoved) return;
+  plugin.moveToDeleteFolder({
+    items: [{ id: result.compressedId, kind: 'video' }]
+  }).then(function (res) {
+    if (!dupClean) return;
+    if (res && (res.moved || []).length) {
+      result.copyMoved = true;
+      toast('Compressed copy moved to ' + DUP_DELETE_PATH);
+    } else {
+      toast('The compressed copy was not moved.');
+    }
+    renderDupCleaner();
+    loadCleanupSummary();
+  }).catch(function () {
+    toast('The compressed copy could not be moved.');
+  });
+}
+function compressResultsHtml(state) {
+  var results = Object.keys(state.results).map(function (key) {
+    return state.results[key];
+  });
+  if (!results.length) return '';
+  var totals = compressedTotals(state.results);
+  var candidates = results.filter(function (r) {
+    return r.status === 'done' && r.smaller && !r.movedOriginal;
+  });
+  var html = '<div class="cleanup-group-head">Compressed — review</div>';
+  if (totals.count) {
+    html += '<div class="learn-entry"><div class="t">' + totals.count +
+      ' compressed · ' + formatFileSize(totals.originalBytes) + ' → ' +
+      formatFileSize(totals.compressedBytes) + '</div>' +
+      '<div class="m">' +
+      (totals.savedBytes > 0
+        ? 'About <b>' + formatFileSize(totals.savedBytes) + '</b> saved once the ' +
+          'originals are moved to ' + esc(DUP_DELETE_PATH) + ' and permanently ' +
+          'deleted from <b>KsriDelete review</b>. Until then both copies exist ' +
+          'and no space is freed.'
+        : 'No space saved yet — the copies were not smaller than the originals.') +
+      (totals.movedCount
+        ? '<br>' + totals.movedCount + ' original' + (totals.movedCount === 1 ? '' : 's') +
+          ' already in ' + esc(DUP_DELETE_PATH) + ' (about ' +
+          formatFileSize(totals.movedSavedBytes) + ' to free there).'
+        : '') +
+      '</div></div>';
+  }
+  html += results.map(function (r) {
+    if (r.status !== 'done') {
+      return '<div class="learn-entry"><div class="t">' + esc(r.name) + '</div>' +
+        '<div class="m">' + esc(r.error || 'Compression did not finish.') + '</div></div>';
+    }
+    var where = (r.path ? r.path + '/' : '') + (r.compressedName || '');
+    return '<div class="learn-entry"><div class="t">' + esc(r.name) + '</div>' +
+      '<div class="m">' + formatFileSize(r.originalSize) + ' → <b>' +
+      formatFileSize(r.size) + '</b>' +
+      (r.smaller
+        ? ' · save about ' + formatFileSize(r.originalSize - r.size)
+        : ' · <b>not smaller</b> — keeping the original is recommended') +
+      '<br>Compressed copy: ' + esc(where) +
+      (r.movedOriginal
+        ? '<br>Original moved to ' + esc(DUP_DELETE_PATH) + ' — empty it in KsriDelete review to free the space.'
+        : r.copyMoved
+          ? '<br>Compressed copy moved to ' + esc(DUP_DELETE_PATH) + '; the original stayed where it was.'
+          : '') +
+      '</div>' +
+      (!r.smaller && !r.copyMoved && r.compressedId
+        ? '<button class="btn-outline" style="width:100%" onclick="moveCompressedCopyToDelete(' +
+          r.id + ')">Move compressed copy to Delete folder</button>'
+        : '') +
+      '</div>';
+  }).join('');
+  if (state.moveError) {
+    html += '<div class="dup-banner"><div class="t">Move problem</div>' +
+      '<div class="m">' + esc(state.moveError) + '</div></div>';
+  }
+  if (candidates.length) {
+    html += '<div class="dup-footer"><button class="btn-primary" ' +
+      (state.movingOriginals || state.compressing ? 'disabled ' : '') +
+      'onclick="moveCompressedOriginals()">' + ic('trash') +
+      (state.movingOriginals ? ' Moving originals…'
+        : ' Move ' + candidates.length + ' original' +
+          (candidates.length === 1 ? '' : 's') + ' to Delete folder') +
+      '</button></div>';
+  }
+  return html;
+}
+function renderCompressorTool() {
+  var state = compressorToolState();
+  var head = cleanupToolHead('Video compressor', 'Shrink your largest videos, keep the originals safe');
+  var body = '';
+  if (dupClean.videoAccess === 'partial') {
+    body += '<div class="dup-banner"><div class="t">Ksri can only see some of your videos</div>' +
+      '<div class="m">You allowed access to selected photos and videos only, so other ' +
+      'large videos cannot be shown here. Allow all videos in Android Settings to see everything.</div>' +
+      '<button class="btn-primary" onclick="allowCleanupVideos()">Allow all videos</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="openDupAppSettings()">Open Android Settings</button></div>';
+  }
+  if (state.phase === 'loading' || state.phase === 'idle') {
+    body += '<div class="learn-entry"><div class="t">Finding your biggest videos…</div></div>';
+  } else if (state.phase === 'denied') {
+    body += '<div class="learn-entry"><div class="t">Video access needed</div>' +
+      '<div class="m">Ksri needs permission to see your videos before it can list the largest ones.</div></div>' +
+      '<button class="btn-primary" onclick="loadCompressor()">Allow video access</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="openDupAppSettings()">Open Android Settings</button>';
+  } else if (state.phase === 'error') {
+    body += '<div class="learn-entry"><div class="t">Something went wrong</div>' +
+      '<div class="m">' + esc(state.error || 'Please try again.') + '</div></div>' +
+      '<button class="btn-primary" onclick="loadCompressor()">Try again</button>';
+  } else {
+    var shown = cleanupShownItems('compressor');
+    var preset = compressPresetById(state.preset);
+    var selected = cleanupSelectedItems(state, shown);
+    var estimatePool = selected.length ? selected : shown;
+    var estTotal = 0, origTotal = 0, estKnown = 0;
+    estimatePool.forEach(function (item) {
+      var est = estimateCompressedBytes(item, preset);
+      if (est !== null) { estTotal += est; origTotal += item.size || 0; estKnown++; }
+    });
+    body += dupMoveModeHtml() +
+      '<div class="learn-entry"><div class="t">Top ' + shown.length +
+      ' biggest videos · ' +
+      formatFileSize(shown.reduce(function (s, i) { return s + (i.size || 0); }, 0)) +
+      ' total</div>' +
+      '<div class="m">Pick videos and a quality, then compress. The compressed copy ' +
+      'is saved next to the original as <b>“name (compressed).mp4”</b> when Android ' +
+      'allows it, otherwise in <b>Movies/KsriCompressed</b> — the exact location is ' +
+      'shown after. Ksri checks the copy\'s length matches the original before ' +
+      'offering anything else. <b>The original stays exactly where it is</b> until ' +
+      'you tap “Move originals to Delete folder”; space frees only when you then ' +
+      'empty <b>KsriDelete review</b>. Estimates are approximate. ' +
+      dupMoveApprovalText() + '</div>' +
+      '<div class="dup-sensitivity"><span class="muted small">Quality</span>' +
+      COMPRESS_PRESETS.map(function (p) {
+        return '<button class="chip' + (p.id === state.preset ? ' active' : '') +
+          '" onclick="setCompressPreset(\'' + p.id + '\')">' +
+          p.label + ' · ' + p.detail + '</button>';
+      }).join('') + '</div>' +
+      (estKnown
+        ? '<div class="m">' + (selected.length ? 'Selected' : 'Shown') + ' at ' +
+          preset.label + ': about ' + formatFileSize(origTotal) + ' → about ' +
+          formatFileSize(estTotal) +
+          (estTotal < origTotal
+            ? ' (save about ' + formatFileSize(origTotal - estTotal) + ')'
+            : ' (may not save space at this quality)') +
+          (estKnown < estimatePool.length
+            ? ' · ' + (estimatePool.length - estKnown) + ' with unknown length not estimated'
+            : '') + '.</div>'
+        : '') +
+      (shown.length && !state.compressing ? cleanupSelectBarHtml('compressor', shown) : '') +
+      '</div>';
+    if (state.compressing) {
+      var current = shown.filter(function (item) { return item.id === state.currentId; })[0];
+      body += '<div class="learn-entry"><div class="t">Compressing' +
+        (current ? ' ' + esc(current.name || 'video') : '') + '…</div>' +
+        '<div class="m" id="compress-progress-count">Video ' +
+        (state.queueDone + 1) + ' of ' + state.queueTotal + ' · ' +
+        Math.round((state.progress || 0) * 100) + '%</div>' +
+        '<div class="learn-progress"><div class="learn-progress-fill" ' +
+        'id="compress-progress-fill" style="width:' +
+        Math.round((state.progress || 0) * 100) + '%"></div></div>' +
+        '<div class="m">Keep Ksri open while this runs. Cancelling leaves every ' +
+        'original untouched; copies already finished stay listed below.</div></div>' +
+        '<button class="btn-outline" style="width:100%" ' +
+        (state.cancelRequested ? 'disabled ' : '') +
+        'onclick="cancelCompression()">' +
+        (state.cancelRequested ? 'Cancelling…' : 'Cancel compression') + '</button>';
+    }
+    body += compressResultsHtml(state);
+    body += shown.length
+      ? cleanupListHtml('compressor', shown, function (item) {
+          var r = state.results[item.id];
+          if (r && r.status === 'done') {
+            return 'compressed → ' + formatFileSize(r.size) +
+              (r.movedOriginal ? ' · original in Delete folder' : '');
+          }
+          if (state.compressing && item.id === state.currentId) return 'compressing…';
+          return compressEstimateText(item, preset);
+        })
+      : '<div class="learn-entry"><div class="t">No videos found.</div></div>';
+    if (!state.compressing && selected.length) {
+      body += '<div class="dup-footer"><button class="btn-primary" ' +
+        'onclick="startCompression()">' + ic('video') + ' Compress ' +
+        selected.length + ' selected at ' + preset.label + '</button></div>';
+    }
+    if (!state.compressing) {
+      body += '<button class="btn-outline" style="width:100%" ' +
+        'onclick="loadCompressor()">Refresh list</button>';
+    }
+  }
+  return head + '<div class="learn-body">' + body + '</div>';
+}
+
+/* ----- Downloads cleanup ----- */
+function downloadsToolState() {
+  var state = dupClean.tools.downloads;
+  if (!state.filter) state.filter = '90';
+  if (!state.typeFilter) state.typeFilter = 'all';
+  return state;
+}
+function loadDownloads() {
+  var plugin = getMediaCleanerPlugin();
+  var state = downloadsToolState();
+  if (!plugin || !plugin.listDownloads) {
+    state.phase = 'error'; state.error = 'Not available in this build.';
+    renderDupCleaner(); return;
+  }
+  state.phase = 'loading';
+  renderDupCleaner();
+  plugin.listDownloads().then(function (res) {
+    if (!dupClean) return;
+    state.folder = (res && res.folder) || 'Download';
+    state.supported = !res || res.supported !== false;
+    if (!res || !res.available) {
+      state.phase = 'needsAccess';
+      state.items = [];
+      if (state.supported) dupClean.allFilesAccess = false;
+      renderDupCleaner();
+      return;
+    }
+    dupClean.allFilesAccess = true;
+    dupClean.allFilesSupported = true;
+    state.items = ((res && res.items) || []).filter(function (item) {
+      return item && item.name;
+    });
+    state.totalCount = res.totalCount || state.items.length;
+    state.totalBytes = res.totalBytes || 0;
+    state.truncated = !!res.truncated;
+    state.skippedDirectories = res.skippedDirectories || 0;
+    state.selected = {};
+    state.result = null;
+    state.moveError = '';
+    state.phase = 'ready';
+    renderDupCleaner();
+  }).catch(function (err) {
+    if (!dupClean) return;
+    state.phase = 'error';
+    state.error = (err && err.message) || 'Could not list your Download folder.';
+    renderDupCleaner();
+  });
+}
+function setDownloadAge(ageId) {
+  var state = downloadsToolState();
+  state.filter = ageId;
+  renderDupCleaner();
+}
+function setDownloadType(typeId) {
+  var state = downloadsToolState();
+  state.typeFilter = typeId;
+  renderDupCleaner();
+}
+function showMoreDownloads() {
+  var state = downloadsToolState();
+  state.showLimit += 300;
+  renderDupCleaner();
+}
+function moveDownloadsSelected() {
+  var plugin = getMediaCleanerPlugin();
+  var state = downloadsToolState();
+  if (!plugin || !plugin.moveDownloadsToDeleteFolder ||
+      state.phase === 'working') return;
+  var selected = cleanupSelectedItems(state, cleanupShownItems('downloads'));
+  if (!selected.length) return;
+  var names = selected.map(function (item) { return item.name; });
+  state.phase = 'working';
+  state.moveError = '';
+  renderDupCleaner();
+  plugin.moveDownloadsToDeleteFolder({ names: names }).then(function (res) {
+    if (!dupClean) return;
+    state.result = res || { movedNames: [], failed: [], cancelled: false };
+    var movedNames = {};
+    (state.result.movedNames || []).forEach(function (name) {
+      movedNames[name] = true;
+    });
+    state.items = state.items.filter(function (item) {
+      return !movedNames[item.name];
+    });
+    selected.forEach(function (item) {
+      if (movedNames[item.name]) delete state.selected[cleanupKey(item)];
+    });
+    state.totalCount = Math.max(0, (state.totalCount || 0) -
+      (state.result.movedNames || []).length);
+    state.phase = 'done';
+    renderDupCleaner();
+    loadCleanupSummary();
+    var moved = (state.result.movedNames || []).length;
+    if (moved) {
+      toast(moved + ' file' + (moved === 1 ? '' : 's') + ' moved to ' + DUP_DELETE_PATH);
+    }
+  }).catch(function (err) {
+    if (!dupClean) return;
+    state.phase = 'ready';
+    state.moveError = (err && err.message) || 'The move failed. Nothing was permanently deleted.';
+    renderDupCleaner();
+  });
+}
+function downloadRowHtml(item) {
+  var state = downloadsToolState();
+  var key = cleanupKey(item);
+  var selected = !!state.selected[key];
+  var type = downloadFileType(item);
+  var typeInfo = DOWNLOAD_TYPES.filter(function (t) { return t.id === type; })[0];
+  var when = cleanupItemTime(item);
+  return '<div class="cleanup-row' + (selected ? ' selected' : '') + '">' +
+    '<button class="cleanup-check" aria-label="Select" ' +
+    'onclick="toggleCleanupSelect(\'downloads\',\'download\',' + item.id + ')">' +
+    (selected ? ic('check') : '') + '</button>' +
+    '<div class="cleanup-thumb empty">' + ic(typeInfo ? typeInfo.icon : 'file') + '</div>' +
+    '<div class="cleanup-row-text"><div class="t">' + esc(item.name || 'File') + '</div>' +
+    '<div class="m">' + esc(formatFileSize(item.size || 0) + ' · ' +
+      downloadTypeLabel(type) +
+      (when ? ' · ' + new Date(when).toLocaleDateString() : '')) + '</div>' +
+    '<div class="m muted">' + esc(item.path || state.folder || 'Download') + '</div>' +
+    '</div></div>';
+}
+function renderDownloadsTool() {
+  var state = downloadsToolState();
+  var head = cleanupToolHead('Downloads cleanup', 'Clear old files from your Download folder');
+  var body = '';
+  if (state.phase === 'loading' || state.phase === 'idle') {
+    body += '<div class="learn-entry"><div class="t">Listing your Download folder…</div></div>';
+  } else if (state.phase === 'needsAccess') {
+    body += '<div class="dup-banner"><div class="t">All-files access needed for this tool</div>' +
+      '<div class="m">The Download folder holds APKs, PDFs, ZIPs and other files that ' +
+      'are not photos or videos. Android\'s one-dialog approval only covers photos ' +
+      'and videos, so Ksri cannot list or move these files reliably without ' +
+      '<b>All-files access</b>. That is why no list is shown — an empty list would ' +
+      'be misleading.' +
+      (state.supported === false
+        ? '<br>All-files access needs Android 11 or later, so this tool cannot run on this phone.'
+        : '<br>Turn it on once in Android Settings; you can turn it off anytime. ' +
+          'Ksri only ever looks inside the Download folder with this tool.') +
+      '</div>' +
+      (state.supported === false ? ''
+        : '<button class="btn-primary" onclick="enableAutomaticDupMoves()">' +
+          'Enable All-files access</button>') +
+      '<button class="btn-outline" style="width:100%" onclick="loadDownloads()">' +
+      'Check again</button></div>';
+  } else if (state.phase === 'working') {
+    body += '<div class="learn-entry"><div class="t">Moving files to ' +
+      esc(DUP_DELETE_PATH) + '…</div></div>';
+  } else if (state.phase === 'error') {
+    body += '<div class="learn-entry"><div class="t">Something went wrong</div>' +
+      '<div class="m">' + esc(state.error || 'Please try again.') + '</div></div>' +
+      '<button class="btn-primary" onclick="loadDownloads()">Try again</button>';
+  } else {
+    var shown = cleanupShownItems('downloads');
+    var age = SCREENSHOT_AGES.filter(function (a) { return a.id === state.filter; })[0];
+    var ageFiltered = filterDownloads(state.items, age ? age.days : 90, 'all');
+    var typeTotals = downloadTypeTotals(ageFiltered);
+    var selected = cleanupSelectedItems(state, shown);
+    if (state.phase === 'done' && state.result) {
+      var movedCount = (state.result.movedNames || []).length;
+      var failed = state.result.failed || [];
+      var reasons = [];
+      failed.forEach(function (f) {
+        if (f.reason && reasons.indexOf(f.reason) === -1) reasons.push(f.reason);
+      });
+      body += '<div class="learn-entry"><div class="t">' +
+        (movedCount
+          ? movedCount + ' file' + (movedCount === 1 ? '' : 's') +
+            ' moved to ' + esc(DUP_DELETE_PATH) + '.'
+          : 'Nothing was moved.') + '</div>' +
+        (failed.length
+          ? '<div class="m">' + failed.length + ' could not be moved' +
+            (reasons.length ? ' — ' + esc(reasons.join(' ')) : '') + '</div>'
+          : '') +
+        '<div class="m">Photos and videos moved there appear in <b>KsriDelete ' +
+        'review</b>. Other files (APKs, PDFs, ZIPs…) are in the <b>' +
+        esc(DUP_DELETE_PATH) + '</b> folder in your Files app — review or ' +
+        'permanently delete them from there. Nothing was permanently deleted.</div></div>';
+    }
+    if (state.moveError) {
+      body += '<div class="dup-banner"><div class="t">Move problem</div>' +
+        '<div class="m">' + esc(state.moveError) + '</div></div>';
+    }
+    body += '<div class="dup-move-mode automatic"><div class="t">' +
+      'All-files access is on</div><div class="m">Selected files move straight ' +
+      'into <b>' + esc(DUP_DELETE_PATH) + '</b> with no approval dialog. Only ' +
+      'files directly inside the ' + esc(state.folder || 'Download') +
+      ' folder are listed — subfolders are skipped, never entered.</div></div>' +
+      '<div class="learn-entry"><div class="t">' + shown.length + ' file' +
+      (shown.length === 1 ? '' : 's') + ' · ' +
+      formatFileSize(shown.reduce(function (s, i) { return s + (i.size || 0); }, 0)) +
+      '</div>' +
+      '<div class="m">Download folder total: ' + (state.totalCount || 0) +
+      ' files · ' + formatFileSize(state.totalBytes || 0) + ', largest first.' +
+      (typeTotals.length
+        ? '<br>' + typeTotals.map(function (t) {
+            return esc(downloadTypeLabel(t.type)) + ': ' + t.count + ' · ' +
+              formatFileSize(t.bytes);
+          }).join(' · ')
+        : '') +
+      (state.skippedDirectories
+        ? '<br>' + state.skippedDirectories + ' subfolder' +
+          (state.skippedDirectories === 1 ? '' : 's') + ' skipped (not listed).'
+        : '') +
+      (state.truncated
+        ? '<br>Only the largest files are listed; the totals above cover everything.'
+        : '') +
+      '<br>Selected files move to <b>' + esc(DUP_DELETE_PATH) + '</b> for review — ' +
+      'nothing is permanently deleted. Photos/videos then show in KsriDelete ' +
+      'review; other files are reviewed in the Files app at that folder.</div>' +
+      '<div class="dup-sensitivity"><span class="muted small">Age</span>' +
+      SCREENSHOT_AGES.map(function (a) {
+        return '<button class="chip' + (a.id === state.filter ? ' active' : '') +
+          '" onclick="setDownloadAge(\'' + a.id + '\')">' +
+          a.label.replace('screenshots', 'files') + '</button>';
+      }).join('') + '</div>' +
+      '<div class="dup-sensitivity"><span class="muted small">Type</span>' +
+      '<button class="chip' + (state.typeFilter === 'all' ? ' active' : '') +
+      '" onclick="setDownloadType(\'all\')">All files</button>' +
+      typeTotals.map(function (t) {
+        return '<button class="chip' + (state.typeFilter === t.type ? ' active' : '') +
+          '" onclick="setDownloadType(\'' + t.type + '\')">' +
+          esc(downloadTypeLabel(t.type)) + ' (' + t.count + ')</button>';
+      }).join('') + '</div>' +
+      (shown.length ? cleanupSelectBarHtml('downloads', shown) : '') +
+      '</div>' +
+      (shown.length
+        ? shown.slice(0, state.showLimit).map(downloadRowHtml).join('') +
+          (shown.length > state.showLimit
+            ? '<button class="btn-outline" style="width:100%" ' +
+              'onclick="showMoreDownloads()">Show more (' +
+              (shown.length - state.showLimit) + ' more)</button>'
+            : '')
+        : '<div class="learn-entry"><div class="t">No files match this age and type.</div></div>');
+    if (selected.length) {
+      body += '<div class="dup-footer"><button class="btn-primary" ' +
+        'onclick="moveDownloadsSelected()">' + ic('trash') + ' Move ' +
+        selected.length + ' file' + (selected.length === 1 ? '' : 's') +
+        ' (' + formatFileSize(cleanupSelectedBytes(state, shown)) +
+        ') to Delete folder</button></div>';
+    }
+    body += '<button class="btn-outline" style="width:100%" ' +
+      'onclick="loadDownloads()">Refresh list</button>';
+  }
+  return head + '<div class="learn-body">' + body + '</div>';
+}
+/* ===== end VIDEO COMPRESSOR + DOWNLOADS CLEANUP tools ===== */
+
 /* ----- Monthly cleanup reminder -----
    Local notification only (no FCM, no server): the Capacitor
    local-notifications plugin repeats it about every 30 days.
@@ -10952,6 +13003,9 @@ function renderDupCleaner() {
   if (dupClean.tool === 'dashboard') { el.innerHTML = renderDashboardTool(); return; }
   if (dupClean.tool === 'burst') { el.innerHTML = renderBurstTool(); return; }
   if (dupClean.tool === 'dark') { el.innerHTML = renderDarkTool(); return; }
+  /* compressor + downloads tools */
+  if (dupClean.tool === 'compressor') { el.innerHTML = renderCompressorTool(); return; }
+  if (dupClean.tool === 'downloads') { el.innerHTML = renderDownloadsTool(); return; }
   var plugin = getMediaCleanerPlugin();
   var head = '<header class="learn-head"><button class="icon-btn" onclick="backToCleanupHub()">' + ic('back') + '</button>' +
     '<div class="learn-head-info"><b>Duplicate images</b><span class="muted small">Keep the best copy, move the rest to a Delete folder</span></div></header>';
@@ -12604,6 +14658,14 @@ try {
     enterPipFromFloat: enterPipFromFloat,
     estimateDataUrlBytes: estimateDataUrlBytes,
     exportBackup: exportBackup,
+    openBackup: openBackup,
+    backupDeliver: backupDeliver,
+    backupCancelExport: backupCancelExport,
+    backupCancelRestore: backupCancelRestore,
+    backupCancelUnlock: backupCancelUnlock,
+    backupUnlock: backupUnlock,
+    confirmBackupRestore: confirmBackupRestore,
+    restoredChatGuard: restoredChatGuard,
     exportVideoEditor: exportVideoEditor,
     fileKindFor: fileKindFor,
     fitsInline: fitsInline,

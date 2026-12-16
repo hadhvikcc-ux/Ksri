@@ -696,3 +696,24 @@ body.dark .update-banner{background:rgba(27,67,50,.9); color:#d8f3dc}
 /* Download progress in the update modal. */
 .update-progress{height:8px; border-radius:4px; background:var(--border); overflow:hidden; margin:10px 0}
 .update-progress-bar{height:100%; background:#2e7d32; border-radius:4px; transition:width .2s ease}
+
+/* ===== Video compressor + Downloads cleanup =====
+   Both tools reuse the cleanup card/row/chip language above;
+   only the disabled-button and progress states are new. */
+.learn-entry button[disabled]{opacity:.45}
+#compress-progress-fill{transition:width .4s ease}
+
+/* ===== Chat backup & restore =====
+   Summary lists and the private-file warning in the backup
+   modals; colours come from the theme variables so both themes
+   work. */
+.backup-note{display:flex; gap:8px; align-items:flex-start; border:1px solid var(--border); border-radius:14px; padding:12px; margin:12px 0; font-size:14px; line-height:1.45}
+.backup-note .ic{width:18px; height:18px; flex:0 0 auto; margin-top:2px; color:var(--green)}
+.backup-warn{border-color:var(--danger)}
+.backup-warn .ic{color:var(--danger)}
+.backup-list{margin:10px 0}
+.backup-list>div{display:flex; gap:8px; align-items:flex-start; padding:6px 0; border-bottom:1px solid var(--border); font-size:14px; line-height:1.45}
+.backup-list>div:last-child{border-bottom:none}
+.backup-list .ic{width:16px; height:16px; flex:0 0 auto; margin-top:2px; color:var(--green)}
+.backup-check{display:flex; gap:10px; align-items:flex-start; margin:14px 0 4px; padding:12px; border:1px solid var(--border); border-radius:14px; font-size:14px; line-height:1.45; cursor:pointer}
+.backup-check input{width:20px; height:20px; flex:0 0 auto; margin-top:1px}

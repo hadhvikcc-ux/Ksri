@@ -188,6 +188,9 @@ private const val DELETE_REQUEST_CODE = 4712
  *   scanBurst() -> items add `burst` = "dHash:blurScore"
  *   scanExposure() -> items add `exposure` =
  *       "meanLuminance,darkFraction,brightFraction"
+ *   listBiggestVideos({ limit }) -> largest videos (compressor)
+ *   listDownloads() -> Download-folder files, All-files only
+ *   moveDownloadsToDeleteFolder({ names }) -> like move summary
  *   restoreFromDeleteFolder({ items }) -> like moveToDeleteFolder
  *   deleteFromDeleteFolder({ items })
  *       -> Promise<{ deleted, deletedItems, failed,
@@ -1397,6 +1400,16 @@ class KsriMediaCleanerPlugin : Plugin() {
                     queryMedia(true, false, 1, true)).maxOfOrNull { it.size } ?: 0L
                 val chat = (queryMedia(false, false) + queryMedia(true, false))
                     .filter { chatAppFor(it.name, it.path) != null }
+                /* Compressor + downloads hub counts. Downloads are
+                   only countable with All-files access; without it
+                   downloadsAvailable=false and the card says so
+                   instead of showing a misleading zero. */
+                val biggestVideo = queryMedia(true, false, 1, true)
+                    .maxOfOrNull { it.size } ?: 0L
+                val downloadsAvailable = hasAllFilesAccess()
+                val downloadEntries = if (downloadsAvailable) {
+                    listDownloadEntries().first
+                } else emptyList()
                 call.resolve(
                     JSObject()
                         .put("deleteCount", deleteItems.size)
@@ -1406,6 +1419,10 @@ class KsriMediaCleanerPlugin : Plugin() {
                         .put("biggestBytes", biggest)
                         .put("chatCount", chat.size)
                         .put("chatBytes", chat.sumOf { it.size })
+                        .put("biggestVideoBytes", biggestVideo)
+                        .put("downloadsAvailable", downloadsAvailable)
+                        .put("downloadsCount", downloadEntries.size)
+                        .put("downloadsBytes", downloadEntries.sumOf { it.size })
                 )
             } catch (e: Exception) {
                 call.reject("Could not summarise your photos: " + (e.message ?: "unknown error"))
@@ -1469,6 +1486,326 @@ class KsriMediaCleanerPlugin : Plugin() {
             }
         }.start()
     }
+
+    /* ---------------- video compressor list + downloads cleanup ----
+       Added for the Video compressor and Downloads cleanup hub
+       tools (www/app.js). Compression itself lives in
+       ksri-video-export (it already carries Media3 Transformer;
+       this plugin stays androidx-free). This plugin supplies the
+       biggest-videos list the compressor picks from, and the
+       Download-folder listing/move, which need the All-files
+       state and move machinery owned here. */
+
+    /* Largest videos first, KsriDelete excluded — the compressor's
+       pick list (same metadata shape as listBiggest). */
+    @PluginMethod
+    fun listBiggestVideos(call: PluginCall) {
+        val limit = (call.getInt("limit") ?: 100).coerceIn(1, 200)
+        Thread {
+            try {
+                val items = queryMedia(true, false, limit, true)
+                    .sortedByDescending { it.size }
+                    .take(limit)
+                val arr = JSArray()
+                for (item in items) arr.put(item.toJS())
+                call.resolve(JSObject().put("items", arr))
+            } catch (e: Exception) {
+                call.reject("Could not list your biggest videos: " + (e.message ?: "unknown error"))
+            }
+        }.start()
+    }
+
+    /* Downloads cleanup. Scope is STRICTLY the primary shared
+       storage Download folder, top level only: subdirectories are
+       skipped (counted, never entered), hidden dotfiles are
+       skipped, and symlinks whose real target leaves the folder
+       are skipped — nothing outside Download can be listed or
+       moved by this tool. Android's standard folder is "Download"
+       (Environment.DIRECTORY_DOWNLOADS); some file managers label
+       it "Downloads", so if Download does not exist but a
+       Downloads folder does, that one is used and named in the
+       result. If both exist, only Download is used.
+       Listing/moving arbitrary files (APKs, PDFs, ZIPs...) needs
+       All-files access: the MediaStore write-approval dialog only
+       covers media items, and non-media files cannot be listed
+       reliably without it. Without the grant this resolves
+       available=false (never a misleading empty list) and the UI
+       explains + offers the enable flow. */
+    private fun downloadFolder(): File? {
+        val root = primaryVolumeRoot() ?: return null
+        @Suppress("DEPRECATION")
+        val standard = File(root, Environment.DIRECTORY_DOWNLOADS)
+        if (standard.isDirectory) return standard
+        val alias = File(root, "Downloads")
+        if (alias.isDirectory) return alias
+        return standard
+    }
+
+    private data class DownloadEntry(
+        val file: File,
+        val name: String,
+        val size: Long,
+        val modifiedMs: Long
+    )
+
+    /* Top-level regular files directly inside the Download folder.
+       Returns (entries, skippedDirectories, skippedOther). */
+    private fun listDownloadEntries(): Triple<List<DownloadEntry>, Int, Int> {
+        val dir = downloadFolder() ?: return Triple(emptyList(), 0, 0)
+        if (!dir.isDirectory) return Triple(emptyList(), 0, 0)
+        val dirCanonical = try {
+            dir.canonicalFile
+        } catch (e: Exception) {
+            dir.absoluteFile
+        }
+        val children = try {
+            dir.listFiles()
+        } catch (e: Exception) {
+            null
+        } ?: return Triple(emptyList(), 0, 0)
+        val entries = mutableListOf<DownloadEntry>()
+        var skippedDirs = 0
+        var skippedOther = 0
+        for (child in children) {
+            try {
+                if (child.isDirectory) {
+                    skippedDirs++
+                    continue
+                }
+                if (!child.isFile || child.name.startsWith(".")) {
+                    skippedOther++
+                    continue
+                }
+                // Symlink fence: the real file must live directly
+                // in the Download folder.
+                val canonical = try {
+                    child.canonicalFile
+                } catch (e: Exception) {
+                    child.absoluteFile
+                }
+                if (canonical.parentFile != dirCanonical) {
+                    skippedOther++
+                    continue
+                }
+                entries.add(
+                    DownloadEntry(
+                        file = canonical,
+                        name = child.name,
+                        size = canonical.length(),
+                        modifiedMs = canonical.lastModified()
+                    )
+                )
+            } catch (e: Exception) {
+                skippedOther++
+            }
+        }
+        return Triple(entries, skippedDirs, skippedOther)
+    }
+
+    @PluginMethod
+    fun listDownloads(call: PluginCall) {
+        Thread {
+            try {
+                val folder = downloadFolder()
+                if (!hasAllFilesAccess()) {
+                    call.resolve(
+                        JSObject()
+                            .put("available", false)
+                            .put("supported", Build.VERSION.SDK_INT >= 30)
+                            .put("folder", folder?.name ?: "Download")
+                            .put("items", JSArray())
+                            .put("totalCount", 0)
+                            .put("totalBytes", 0L)
+                    )
+                    return@Thread
+                }
+                val (entries, skippedDirs, skippedOther) = listDownloadEntries()
+                val sorted = entries.sortedByDescending { it.size }
+                // Cap what crosses the bridge; totals still cover
+                // every file so the header never understates.
+                val cap = 5000
+                val shown = sorted.take(cap)
+                val arr = JSArray()
+                shown.forEachIndexed { index, entry ->
+                    val dot = entry.name.lastIndexOf('.')
+                    arr.put(
+                        JSObject()
+                            .put("id", index)
+                            .put("kind", "download")
+                            .put("name", entry.name)
+                            .put("path", folder?.name ?: "Download")
+                            .put("size", entry.size)
+                            .put("dateAdded", entry.modifiedMs)
+                            .put("dateTaken", 0L)
+                            .put(
+                                "ext",
+                                if (dot > 0) entry.name.substring(dot + 1).lowercase()
+                                else ""
+                            )
+                    )
+                }
+                call.resolve(
+                    JSObject()
+                        .put("available", true)
+                        .put("supported", true)
+                        .put("folder", folder?.name ?: "Download")
+                        .put("items", arr)
+                        .put("totalCount", entries.size)
+                        .put("totalBytes", entries.sumOf { it.size })
+                        .put("truncated", sorted.size > cap)
+                        .put("skippedDirectories", skippedDirs)
+                        .put("skippedOther", skippedOther)
+                )
+            } catch (e: Exception) {
+                call.reject("Could not list your Download folder: " + (e.message ?: "unknown error"))
+            }
+        }.start()
+    }
+
+    /* Move selected Download files into Pictures/KsriDelete.
+       All-files access is required (see listDownloads); without
+       it every item comes back failed with that reason — the
+       approval-dialog mode cannot move non-media files and is
+       never pretended to. Each name is re-validated here: plain
+       file name only, real file directly inside the Download
+       folder. Destination collisions auto-rename via
+       uniqueDestination, the move itself is moveFileVerified
+       (rename, else verified copy then remove source), and
+       MediaStore is scanned afterwards so media files do not
+       leave ghosts. Note: KsriDelete review lists photos/videos
+       only, so non-media files moved here are reviewed in the
+       Files app at Pictures/KsriDelete — the UI says so plainly.
+       Nothing is permanently deleted. */
+    @PluginMethod
+    fun moveDownloadsToDeleteFolder(call: PluginCall) {
+        val names = mutableListOf<String>()
+        val arr = call.getArray("names")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                arr.optString(i)?.takeIf { it.isNotBlank() }?.let { names.add(it) }
+            }
+        }
+        val distinctNames = names.distinct()
+        if (distinctNames.isEmpty()) {
+            call.resolve(downloadMoveSummary(emptyList(), emptyList()))
+            return
+        }
+        if (!hasAllFilesAccess()) {
+            val reason = "Downloads cleanup needs All-files access, because " +
+                "Android's approval dialog only covers photos and videos."
+            call.resolve(
+                downloadMoveSummary(
+                    emptyList(),
+                    distinctNames.map { it to reason },
+                    mode = "unavailable"
+                )
+            )
+            return
+        }
+        if (!moveRunning.compareAndSet(false, true)) {
+            call.reject("A move is already in progress.")
+            return
+        }
+        Thread {
+            val moved = mutableListOf<String>()
+            val failed = mutableListOf<Pair<String, String>>()
+            try {
+                val dir = downloadFolder()
+                val root = primaryVolumeRoot()
+                if (dir == null || !dir.isDirectory || root == null) {
+                    failed.addAll(distinctNames.map {
+                        it to "Android could not find the Download folder."
+                    })
+                } else {
+                    val dirCanonical = try {
+                        dir.canonicalFile
+                    } catch (e: Exception) {
+                        dir.absoluteFile
+                    }
+                    val destDir = File(root, DELETE_RELATIVE_PATH)
+                    if (destDir.exists() && !destDir.isDirectory) {
+                        failed.addAll(distinctNames.map {
+                            it to "$DELETE_RELATIVE_PATH exists but is not a folder."
+                        })
+                    } else if (!destDir.isDirectory && !destDir.mkdirs() &&
+                        !destDir.isDirectory
+                    ) {
+                        failed.addAll(distinctNames.map {
+                            it to "Could not create the $DELETE_RELATIVE_PATH folder."
+                        })
+                    } else {
+                        val scanPaths = mutableListOf<String>()
+                        for (name in distinctNames) {
+                            try {
+                                if (!hasAllFilesAccess()) {
+                                    failed.add(
+                                        name to "All-files access was turned off before this file could be moved."
+                                    )
+                                    continue
+                                }
+                                // Name fence: a plain file name, no
+                                // separators, no dotfiles, and the
+                                // real file directly in Download.
+                                if (name != File(name).name || name.startsWith(".")) {
+                                    failed.add(name to "This file name was not accepted.")
+                                    continue
+                                }
+                                val source = File(dir, name)
+                                val canonical = try {
+                                    source.canonicalFile
+                                } catch (e: Exception) {
+                                    source.absoluteFile
+                                }
+                                if (canonical.parentFile != dirCanonical || !canonical.isFile) {
+                                    failed.add(name to "This file is no longer in the Download folder.")
+                                    continue
+                                }
+                                val dest = uniqueDestination(
+                                    destDir, name, MediaRef(-1L, false)
+                                )
+                                moveFileVerified(canonical, dest, name.hashCode().toLong())
+                                moved.add(name)
+                                scanPaths.add(canonical.absolutePath)
+                                scanPaths.add(dest.absolutePath)
+                            } catch (e: MoveFailure) {
+                                failed.add(name to (e.message ?: "Move failed."))
+                            } catch (e: Exception) {
+                                failed.add(name to (e.message ?: "Move failed."))
+                            }
+                        }
+                        if (scanPaths.isNotEmpty()) scanPaths(scanPaths.distinct())
+                    }
+                }
+            } catch (e: Exception) {
+                val remaining = distinctNames.filter {
+                    it !in moved && failed.none { f -> f.first == it }
+                }
+                failed.addAll(remaining.map { it to (e.message ?: "Move failed.") })
+            } finally {
+                moveRunning.set(false)
+            }
+            call.resolve(downloadMoveSummary(moved, failed))
+        }.start()
+    }
+
+    private fun downloadMoveSummary(
+        moved: List<String>,
+        failed: List<Pair<String, String>>,
+        mode: String = "automatic"
+    ): JSObject {
+        val movedArr = JSArray()
+        for (name in moved) movedArr.put(name)
+        val failedArr = JSArray()
+        for ((name, reason) in failed) {
+            failedArr.put(JSObject().put("name", name).put("reason", reason))
+        }
+        return JSObject()
+            .put("movedNames", movedArr)
+            .put("failed", failedArr)
+            .put("cancelled", false)
+            .put("mode", mode)
+    }
+    /* ---------------- end compressor list + downloads -------------- */
 
     /* Shared streaming scan for blur + video duplicates: decode
        work on a thread pool, batched "cleanupBatch" events with

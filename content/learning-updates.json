@@ -50,6 +50,66 @@
         "example": "“Shall we meet at six?” — “That sounds good to me.”",
         "meaning": "Agreeing happily with a suggestion.",
         "title": "That sounds good to me."
+      },
+      {
+        "example": "“Shall we meet on Thursday morning?” — “That works for me.”",
+        "meaning": "Agreeing that a plan or time is suitable for you.",
+        "title": "That works for me."
+      },
+      {
+        "example": "Just to be clear, the price includes delivery.",
+        "meaning": "Introducing a point you want to state exactly, to avoid confusion.",
+        "title": "Just to be clear…"
+      },
+      {
+        "example": "If I understand correctly, you want the report by Friday.",
+        "meaning": "Checking that you have understood someone before you reply.",
+        "title": "If I understand correctly…"
+      },
+      {
+        "example": "Would you mind if I opened the window?",
+        "meaning": "Politely asking for permission to do something.",
+        "title": "Would you mind if…?"
+      },
+      {
+        "example": "“Is this the right platform?” — “I’m not entirely sure.”",
+        "meaning": "Saying honestly that you do not know something for certain.",
+        "title": "I’m not entirely sure."
+      },
+      {
+        "example": "“Sorry I am five minutes late.” — “No worries at all.”",
+        "meaning": "Telling someone not to apologise or feel bad about something small.",
+        "title": "No worries at all."
+      },
+      {
+        "example": "“I have a plan for the weekend.” — “What do you have in mind?”",
+        "meaning": "Asking someone to explain their idea or suggestion.",
+        "title": "What do you have in mind?"
+      },
+      {
+        "example": "“Tea or coffee?” — “I’ll leave it up to you.”",
+        "meaning": "Letting the other person decide.",
+        "title": "I’ll leave it up to you."
+      },
+      {
+        "example": "The journey is long, but so far, so good.",
+        "meaning": "Everything has gone well up to now.",
+        "title": "So far, so good."
+      },
+      {
+        "example": "I meant to call you yesterday, but it slipped my mind.",
+        "meaning": "I forgot something I meant to do or say.",
+        "title": "It slipped my mind."
+      },
+      {
+        "example": "“We cannot afford both.” — “You have a point there.”",
+        "meaning": "Admitting that someone’s argument is reasonable.",
+        "title": "You have a point there."
+      },
+      {
+        "example": "Will the new design succeed? Time will tell.",
+        "meaning": "We will only know the result or truth in the future.",
+        "title": "Time will tell."
       }
     ],
     "idioms": [
@@ -102,6 +162,66 @@
         "example": "Small shops weathered the storm by selling online.",
         "meaning": "To survive a difficult period without serious harm.",
         "title": "To weather the storm"
+      },
+      {
+        "example": "If you think I deleted the file, you are barking up the wrong tree.",
+        "meaning": "To blame or suspect the wrong person, or follow a mistaken idea.",
+        "title": "To bark up the wrong tree"
+      },
+      {
+        "example": "The argument ended years ago — let sleeping dogs lie.",
+        "meaning": "To leave a settled problem alone instead of starting trouble again.",
+        "title": "To let sleeping dogs lie"
+      },
+      {
+        "example": "Do not put all your eggs in one basket; apply to several colleges.",
+        "meaning": "To risk everything on a single plan, person or investment.",
+        "title": "To put all your eggs in one basket"
+      },
+      {
+        "example": "The system works, so nobody wants to rock the boat.",
+        "meaning": "To disturb a stable situation by causing disagreement or change.",
+        "title": "To rock the boat"
+      },
+      {
+        "example": "Leave politely — do not burn bridges with your old employer.",
+        "meaning": "To destroy a relationship or opportunity so you cannot return to it.",
+        "title": "To burn bridges"
+      },
+      {
+        "example": "He missed the deadline and now has to face the music.",
+        "meaning": "To accept the unpleasant consequences of your actions.",
+        "title": "To face the music"
+      },
+      {
+        "example": "His sarcastic reply only added fuel to the fire.",
+        "meaning": "To make a bad situation or argument even worse.",
+        "title": "To add fuel to the fire"
+      },
+      {
+        "example": "Every shop in the street jumped on the bandwagon and started home delivery.",
+        "meaning": "To join a popular trend or activity because others are doing it.",
+        "title": "To jump on the bandwagon"
+      },
+      {
+        "example": "Changing the payment system now would open a can of worms.",
+        "meaning": "To start something that creates many new, complicated problems.",
+        "title": "To open a can of worms"
+      },
+      {
+        "example": "Let the dust settle after the move, then decide what furniture to buy.",
+        "meaning": "To wait until a confused or busy situation becomes calm and clear.",
+        "title": "To let the dust settle"
+      },
+      {
+        "example": "She took the bull by the horns and told the client the truth.",
+        "meaning": "To deal with a difficult problem directly and bravely.",
+        "title": "To take the bull by the horns"
+      },
+      {
+        "example": "We have ten minutes, so let me cut to the chase.",
+        "meaning": "To stop wasting time and get to the main point.",
+        "title": "To cut to the chase"
       }
     ],
     "phrases": [
@@ -154,6 +274,66 @@
         "example": "We got sidetracked in the meeting and never discussed the budget.",
         "meaning": "To be distracted from the main task or topic.",
         "title": "To get sidetracked"
+      },
+      {
+        "example": "It took her months to come to terms with the decision to close the office.",
+        "meaning": "To accept a difficult fact or situation and learn to live with it.",
+        "title": "To come to terms with something"
+      },
+      {
+        "example": "One bad review is disappointing, but we should keep it in perspective.",
+        "meaning": "To judge how important something really is, without exaggerating it.",
+        "title": "To keep something in perspective"
+      },
+      {
+        "example": "Let me set the record straight — nobody on the team was blamed for the delay.",
+        "meaning": "To correct a misunderstanding by giving the true facts.",
+        "title": "To set the record straight"
+      },
+      {
+        "example": "Do not take his promise at face value; ask for it in writing.",
+        "meaning": "To accept something as true without questioning it.",
+        "title": "To take something at face value"
+      },
+      {
+        "example": "We need to strike a balance between speed and quality.",
+        "meaning": "To find a sensible middle point between two opposite needs.",
+        "title": "To strike a balance"
+      },
+      {
+        "example": "When the manager fell ill, the junior staff rose to the occasion.",
+        "meaning": "To perform well when a difficult situation demands it.",
+        "title": "To rise to the occasion"
+      },
+      {
+        "example": "He followed through on his offer and sent the files the same evening.",
+        "meaning": "To complete what you promised or started.",
+        "title": "To follow through on something"
+      },
+      {
+        "example": "The audit brought several billing errors to light.",
+        "meaning": "To reveal something that was hidden or unknown.",
+        "title": "To bring something to light"
+      },
+      {
+        "example": "I am happy to help, but I draw the line at working every weekend.",
+        "meaning": "To set a limit on what you will accept or allow.",
+        "title": "To draw the line"
+      },
+      {
+        "example": "They met each other halfway and agreed on a price between the two offers.",
+        "meaning": "To compromise so that both sides give up part of what they want.",
+        "title": "To meet someone halfway"
+      },
+      {
+        "example": "We will get to the bottom of why the app keeps crashing.",
+        "meaning": "To find the real cause of a problem.",
+        "title": "To get to the bottom of something"
+      },
+      {
+        "example": "Bear in mind that the train journey takes four hours.",
+        "meaning": "To remember and consider something when you decide.",
+        "title": "To bear something in mind"
       }
     ],
     "words": [
@@ -206,6 +386,66 @@
         "example": "A versatile player can defend, pass and score.",
         "meaning": "Able to do many different things well.",
         "title": "Versatile"
+      },
+      {
+        "example": "She made a cogent case for delaying the launch by a week.",
+        "meaning": "Clear, logical and convincing.",
+        "title": "Cogent"
+      },
+      {
+        "example": "Please keep your comments germane to the budget.",
+        "meaning": "Relevant to the subject being discussed.",
+        "title": "Germane"
+      },
+      {
+        "example": "A judicious use of the remaining funds kept the project alive.",
+        "meaning": "Showing good judgement; wise and careful.",
+        "title": "Judicious"
+      },
+      {
+        "example": "His mercurial temper made meetings hard to predict.",
+        "meaning": "Changing mood or behaviour suddenly and unpredictably.",
+        "title": "Mercurial"
+      },
+      {
+        "example": "She gave a nonchalant shrug when the plan changed again.",
+        "meaning": "Calm and relaxed, as if nothing is a problem.",
+        "title": "Nonchalant"
+      },
+      {
+        "example": "He gave the report a perfunctory glance and signed it.",
+        "meaning": "Done quickly with little care or interest, as a duty.",
+        "title": "Perfunctory"
+      },
+      {
+        "example": "The new manager is reticent about her plans for the team.",
+        "meaning": "Unwilling to speak freely or share your thoughts.",
+        "title": "Reticent"
+      },
+      {
+        "example": "The salient point is that costs have doubled in a year.",
+        "meaning": "Most noticeable or important.",
+        "title": "Salient"
+      },
+      {
+        "example": "The training produced tangible improvements in sales.",
+        "meaning": "Real and able to be touched, seen or measured.",
+        "title": "Tangible"
+      },
+      {
+        "example": "He accepted the extra responsibility with alacrity.",
+        "meaning": "Eagerness and cheerful readiness to do something.",
+        "title": "Alacrity"
+      },
+      {
+        "example": "Planting trees can mitigate the effects of extreme heat.",
+        "meaning": "To make something less harmful, serious or painful.",
+        "title": "Mitigate"
+      },
+      {
+        "example": "We have a tentative date for the wedding in June.",
+        "meaning": "Not certain or fixed; provisional.",
+        "title": "Tentative"
       }
     ]
   },
@@ -314,6 +554,111 @@
       "letter": "आसान",
       "name": "Practice word",
       "roman": "āsān"
+    },
+    {
+      "example": "श + ह + र = शहर",
+      "hint": "City.",
+      "letter": "शहर",
+      "name": "Practice word",
+      "roman": "śahar"
+    },
+    {
+      "example": "गाँ + व = गाँव",
+      "hint": "Village.",
+      "letter": "गाँव",
+      "name": "Practice word",
+      "roman": "gāṁv"
+    },
+    {
+      "example": "ट्रे + न = ट्रेन",
+      "hint": "Train.",
+      "letter": "ट्रेन",
+      "name": "Practice word",
+      "roman": "ṭren"
+    },
+    {
+      "example": "पु + ल = पुल",
+      "hint": "Bridge.",
+      "letter": "पुल",
+      "name": "Practice word",
+      "roman": "pul"
+    },
+    {
+      "example": "न + दी = नदी",
+      "hint": "River.",
+      "letter": "नदी",
+      "name": "Practice word",
+      "roman": "nadī"
+    },
+    {
+      "example": "जं + गल = जंगल",
+      "hint": "Forest.",
+      "letter": "जंगल",
+      "name": "Practice word",
+      "roman": "jaṅgal"
+    },
+    {
+      "example": "खे + त = खेत",
+      "hint": "Field.",
+      "letter": "खेत",
+      "name": "Practice word",
+      "roman": "khet"
+    },
+    {
+      "example": "अ + स्प + ता + ल = अस्पताल",
+      "hint": "Hospital.",
+      "letter": "अस्पताल",
+      "name": "Practice word",
+      "roman": "aspatāl"
+    },
+    {
+      "example": "डॉ + क्टर = डॉक्टर",
+      "hint": "Doctor.",
+      "letter": "डॉक्टर",
+      "name": "Practice word",
+      "roman": "ḍŏkṭar"
+    },
+    {
+      "example": "प + रि + वा + र = परिवार",
+      "hint": "Family.",
+      "letter": "परिवार",
+      "name": "Practice word",
+      "roman": "parivār"
+    },
+    {
+      "example": "स + म + य = समय",
+      "hint": "Time.",
+      "letter": "समय",
+      "name": "Practice word",
+      "roman": "samay"
+    },
+    {
+      "example": "नौ + क + री = नौकरी",
+      "hint": "Job.",
+      "letter": "नौकरी",
+      "name": "Practice word",
+      "roman": "naukrī"
+    },
+    {
+      "example": "या + त्रा = यात्रा",
+      "hint": "Journey.",
+      "letter": "यात्रा",
+      "name": "Practice word",
+      "roman": "yātrā"
+    },
+    {
+      "example": "भा + षा = भाषा",
+      "hint": "Language.",
+      "letter": "भाषा",
+      "name": "Practice word",
+      "roman": "bhāṣā"
+    },
+    {
+      "example": "क + हा + नी = कहानी",
+      "hint": "Story.",
+      "letter": "कहानी",
+      "name": "Practice word",
+      "roman": "kahānī"
     }
   ],
   "note": "Extra Learning hub content for Ksri. The app fetches this file from GitHub when the user taps Update in the Learning hub and merges new items into the lists on the phone. To grow the lists further, add items here and raise the version number. English entries carry title + meaning + example. Telugu and Hindi entries are reading-practice words in the same shape as the Level 5 entries in www/learning-content.js (letter + name + roman + hint + example). Items already in the app are skipped automatically, so nothing is ever duplicated.",
@@ -422,8 +767,113 @@
       "letter": "సులభం",
       "name": "Practice word",
       "roman": "sulabhaṁ"
+    },
+    {
+      "example": "న + గ + రం = నగరం",
+      "hint": "City.",
+      "letter": "నగరం",
+      "name": "Practice word",
+      "roman": "nagaraṁ"
+    },
+    {
+      "example": "గ్రా + మం = గ్రామం",
+      "hint": "Village.",
+      "letter": "గ్రామం",
+      "name": "Practice word",
+      "roman": "grāmaṁ"
+    },
+    {
+      "example": "రై + లు = రైలు",
+      "hint": "Train.",
+      "letter": "రైలు",
+      "name": "Practice word",
+      "roman": "railu"
+    },
+    {
+      "example": "వం + తె + న = వంతెన",
+      "hint": "Bridge.",
+      "letter": "వంతెన",
+      "name": "Practice word",
+      "roman": "vantena"
+    },
+    {
+      "example": "న + ది = నది",
+      "hint": "River.",
+      "letter": "నది",
+      "name": "Practice word",
+      "roman": "nadi"
+    },
+    {
+      "example": "అ + డ + వి = అడవి",
+      "hint": "Forest.",
+      "letter": "అడవి",
+      "name": "Practice word",
+      "roman": "aḍavi"
+    },
+    {
+      "example": "పొ + లం = పొలం",
+      "hint": "Field.",
+      "letter": "పొలం",
+      "name": "Practice word",
+      "roman": "polaṁ"
+    },
+    {
+      "example": "ఆ + సు + ప + త్రి = ఆసుపత్రి",
+      "hint": "Hospital.",
+      "letter": "ఆసుపత్రి",
+      "name": "Practice word",
+      "roman": "āsupatri"
+    },
+    {
+      "example": "వై + ద్యు + డు = వైద్యుడు",
+      "hint": "Doctor.",
+      "letter": "వైద్యుడు",
+      "name": "Practice word",
+      "roman": "vaidyuḍu"
+    },
+    {
+      "example": "కు + టుం + బం = కుటుంబం",
+      "hint": "Family.",
+      "letter": "కుటుంబం",
+      "name": "Practice word",
+      "roman": "kuṭumbaṁ"
+    },
+    {
+      "example": "స + మ + యం = సమయం",
+      "hint": "Time.",
+      "letter": "సమయం",
+      "name": "Practice word",
+      "roman": "samayaṁ"
+    },
+    {
+      "example": "ఉ + ద్యో + గం = ఉద్యోగం",
+      "hint": "Job.",
+      "letter": "ఉద్యోగం",
+      "name": "Practice word",
+      "roman": "udyōgaṁ"
+    },
+    {
+      "example": "ప్ర + యా + ణం = ప్రయాణం",
+      "hint": "Journey.",
+      "letter": "ప్రయాణం",
+      "name": "Practice word",
+      "roman": "prayāṇaṁ"
+    },
+    {
+      "example": "భా + ష = భాష",
+      "hint": "Language.",
+      "letter": "భాష",
+      "name": "Practice word",
+      "roman": "bhāṣa"
+    },
+    {
+      "example": "క + థ = కథ",
+      "hint": "Story.",
+      "letter": "కథ",
+      "name": "Practice word",
+      "roman": "katha"
     }
   ],
-  "updated": "2026-12-13",
-  "version": 1
+  "updated": "2026-12-16",
+  "version": 2
 }

@@ -909,7 +909,7 @@ test('Real mode in app.js: Google-only auth, no demo fallback, boot error', () =
   assert.match(appJs, /\$\('boot-error'\)/);
   // Real chats are only shown (never deleted) in real mode; local
   // spaces always stay.
-  assert.match(appJs, /if \(realMode\) list = list\.filter\(function \(c\) \{ return c\.real \|\| c\.isNotes; \}\)/);
+  assert.match(appJs, /if \(realMode\) list = list\.filter\(function \(c\) \{ return c\.real \|\| c\.isNotes \|\| c\.restored; \}\)/);
   // Real messages go through Firestore, not the simulated reply timer.
   const sendFn = appJs.slice(appJs.indexOf('function sendMessage()'), appJs.indexOf('function toggleEmojiPicker('));
   assert.match(sendFn, /sendChatMessage/);
@@ -1924,7 +1924,7 @@ test('view-once photos and videos: preview toggle, placeholder, one view, no per
   // Enforcement: never auto-saved, never in localStorage, never in a backup.
   assert.match(appJs, /function attachmentOf\(m\) \{\n  if \(!m \|\| m\.deleted\) return false;\n  \/\* View-once media is never auto-saved/);
   assert.ok(appJs.includes('var viewOnceMedia = [];'), 'save() strips view-once media before serialising');
-  assert.match(appJs, /this\.viewOnce\) return undefined;/);
+  assert.match(appJs, /m\.mediaExcluded = 'view-once'/); // backup choke point strips view-once media
   // …and never saved or forwarded by hand.
   assert.match(appJs, /Save photo/);
   assert.ok(appJs.includes("if (m.viewOnce) { closeModal(); toast('View-once photos can’t be saved'); return; }"), 'saveSharedPhoto refuses view-once');
@@ -3825,8 +3825,8 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.ok(appJs.includes("localStorage.setItem('ksri_learning_progress'"), 'progress writes its own localStorage key');
   const course = ctx.KSRI_LEARNING_COURSE;
   assert.ok(course && Array.isArray(course.stages), 'course module exposes stages');
-  assert.equal(course.stages.map((s) => s.id).join(','), 'c1-foundations,c1-work,c1-advanced,c1-mastery,c1-us-vocab,c2-us-vocab,c1-articulation,c1-stories');
-  assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking | Module 5 — C1 US English Vocabulary | Module 6 — C2 US English Vocabulary | Module 7 — Articulation & Confident Speaking | Module 8 — Stories of Great Speakers');
+  assert.equal(course.stages.map((s) => s.id).join(','), 'c1-foundations,c1-work,c1-advanced,c1-mastery,c1-us-vocab,c2-us-vocab,c1-articulation,c1-stories,c1-interview');
+  assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking | Module 5 — C1 US English Vocabulary | Module 6 — C2 US English Vocabulary | Module 7 — Articulation & Confident Speaking | Module 8 — Stories of Great Speakers | Module 9 — Interview Speaking');
   const lessonIds = [];
   for (const st of course.stages) {
     assert.equal(st.lessons.length, (st.id === 'c1-us-vocab' || st.id === 'c2-us-vocab') ? 5 : 10, st.id + ' has its lessons');
@@ -3849,13 +3849,13 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
       lessonIds.push(l.id);
     }
   }
-  assert.equal(lessonIds.length, 70, '70 lessons in total');
-  assert.equal(new Set(lessonIds).size, 70, 'lesson ids are unique');
-  // The hub renders the C1 & C2 English course section with 0 of 70 complete.
+  assert.equal(lessonIds.length, 80, '80 lessons in total');
+  assert.equal(new Set(lessonIds).size, 80, 'lesson ids are unique');
+  // The hub renders the C1 & C2 English course section with 0 of 80 complete.
   ctx.openLearningHub();
   hub = ctx.document.getElementById('learning-screen').innerHTML;
-  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 70 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 70');
-  for (const t of ['Module 1 — C1 Speaking Foundations', 'Module 2 — Speaking at Work', 'Module 3 — Advanced Speaking', 'Module 4 — Mastery Speaking', 'Module 5 — C1 US English Vocabulary', 'Module 6 — C2 US English Vocabulary', 'Module 7 — Articulation &amp; Confident Speaking', 'Module 8 — Stories of Great Speakers']) {
+  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 80 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 80');
+  for (const t of ['Module 1 — C1 Speaking Foundations', 'Module 2 — Speaking at Work', 'Module 3 — Advanced Speaking', 'Module 4 — Mastery Speaking', 'Module 5 — C1 US English Vocabulary', 'Module 6 — C2 US English Vocabulary', 'Module 7 — Articulation &amp; Confident Speaking', 'Module 8 — Stories of Great Speakers', 'Module 9 — Interview Speaking']) {
     assert.ok(hub.indexOf(t) !== -1, 'hub lists ' + t);
   }
   ctx.showLearningStage('c1-foundations');
@@ -3892,7 +3892,7 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   assert.ok(fs.existsSync(seedPath), 'content/learning-updates.json exists');
   const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
   assert.ok(typeof seed.version === 'number' && seed.version >= 1, 'seed carries a version');
-  const seedCounts = { phrases: 10, idioms: 10, words: 10, expressions: 10 };
+  const seedCounts = { phrases: 22, idioms: 22, words: 22, expressions: 22 };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
     assert.ok(Array.isArray(seed.english[id]), 'seed has english.' + id);
     assert.equal(seed.english[id].length, seedCounts[id], 'seed ' + id + ' has ' + seedCounts[id] + ' items');
@@ -3903,7 +3903,7 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   }
   for (const lang of ['telugu', 'hindi']) {
     assert.ok(Array.isArray(seed[lang]), 'seed has ' + lang);
-    assert.equal(seed[lang].length, 15, 'seed ' + lang + ' has 15 practice words');
+    assert.equal(seed[lang].length, 30, 'seed ' + lang + ' has 30 practice words');
     for (const e of seed[lang]) {
       assert.ok(e.letter && e.name && e.roman && e.hint && e.example, 'seed ' + lang + ' entries carry letter + name + roman + hint + example: ' + JSON.stringify(e));
     }
@@ -4704,9 +4704,16 @@ test('video editor export: pre-validation, MIME types, single export-failed pref
   assert.ok(appJs.includes("mime === 'image/png' ? 'png'"), 'staged extension should follow the data URL MIME type');
   // A successful export with skipped shots says so plainly.
   assert.ok(appJs.includes('could not be read and'), 'export success should report skipped shots');
+  // Video compressor (Clean up photos): Media3 transcode with a
+  // resolution cap + requested bitrate, progress + cancel, and
+  // verification before the copy is published.
+  for (const s of ['fun compress(', 'fun cancelCompress(', 'fun compressProgress(',
+    'createForShortSide', 'setRequestedVideoEncoderSettings', 'Movies/KsriCompressed']) {
+    assert.ok(exportKt.includes(s), 'video-export plugin should contain ' + s);
+  }
 });
 
-test('photo cleanup hub: media-cleaner plugin, ten cleanup tools, delete fenced to KsriDelete', () => {
+test('photo cleanup hub: media-cleaner plugin, twelve cleanup tools, delete fenced to KsriDelete', () => {
   // The plugin package exists and is a Capacitor Android plugin
   // that CI picks up the same way as the other local plugins
   // (npm ci + cap sync discover it from package.json).
@@ -4728,6 +4735,11 @@ test('photo cleanup hub: media-cleaner plugin, ten cleanup tools, delete fenced 
   assert.match(cleanerKt, /fun checkVideoAccess/);
   assert.match(cleanerKt, /fun requestVideoAccess/);
   assert.match(cleanerKt, /fun checkPhotoAccess/);
+  // Downloads cleanup + compressor pick list live in media-cleaner.
+  for (const fn of ['fun listBiggestVideos', 'fun listDownloads', 'fun moveDownloadsToDeleteFolder']) {
+    assert.match(cleanerKt, new RegExp(fn.replace('(', '\\(')));
+  }
+  assert.match(cleanerKt, /DIRECTORY_DOWNLOADS/);
   assert.match(cleanerKt, /fun requestPhotoAccess/);
   // Partial-access upgrade paths: re-request (above) plus a deep
   // link to the app's system settings. Optional All-files access
@@ -4866,10 +4878,11 @@ test('photo cleanup hub: media-cleaner plugin, ten cleanup tools, delete fenced 
   assert.match(appJs, /'openPhotoCleanup\(\)'/);
   assert.match(appJs, /function openPhotoCleanup\(\)/);
   assert.match(appJs, /function openDupCleaner\(\)/);
-  // Hub lists all ten tools under their group headings.
+  // Hub lists all twelve tools under their group headings.
   for (const title of ['Storage dashboard', 'Duplicate images', 'KsriDelete review',
     'Blurry photos', 'Screenshots', 'Biggest files', 'Video duplicates',
-    'Chat-app media', 'Best of burst', 'Dark & overexposed']) {
+    'Chat-app media', 'Best of burst', 'Dark & overexposed',
+    'Video compressor', 'Downloads cleanup']) {
     assert.ok(appJs.includes("title: '" + title + "'"), 'hub tool card: ' + title);
   }
   assert.match(appJs, /function openCleanupTool\(/);
@@ -4895,6 +4908,13 @@ test('photo cleanup hub: media-cleaner plugin, ten cleanup tools, delete fenced 
   assert.match(appJs, /BURST_MAX_GAP_MS = 5000/);
   assert.match(appJs, /function exposurePhotos\(/);
   assert.match(appJs, /function parseExposure\(/);
+  // Video compressor + Downloads cleanup seams (behaviour pinned
+  // in the real harness).
+  assert.match(appJs, /COMPRESS_PRESETS/);
+  assert.match(appJs, /function estimateCompressedBytes\(/);
+  assert.match(appJs, /function compressedTotals\(/);
+  assert.match(appJs, /function filterDownloads\(/);
+  assert.match(appJs, /function downloadFileType\(/);
   // Monthly reminder: local notification only, fixed id,
   // monthly repeat, cancel on toggle-off, hub deep-link extra.
   assert.match(appJs, /function toggleCleanupReminder\(/);
@@ -5027,4 +5047,82 @@ test('in-app software updates: updater plugin, release check, installer handoff'
   assert.match(indexHtml, /onclick="dismissUpdateBanner\(\)">Later/);
   assert.match(css, /\.update-banner/);
   assert.match(css, /\.update-progress-bar/);
+});
+
+test('video compressor + downloads cleanup: presets, estimates, filters', () => {
+  const ctx = loadAppVm();
+  // Presets cap resolution + bitrate; Balanced is the default.
+  assert.equal(ctx.COMPRESS_PRESETS.length, 3);
+  assert.equal(ctx.compressPresetById('balanced').maxShortSide, 720);
+  assert.equal(ctx.compressPresetById('nope').id, 'balanced');
+  // Estimate = (video + audio bitrate) x duration; unknown duration
+  // estimates nothing rather than guessing.
+  const est = ctx.estimateCompressedBytes({ duration: 60000 }, ctx.compressPresetById('balanced'));
+  assert.equal(est, Math.round((4000000 + 128000) * 60000 / 8000));
+  assert.equal(ctx.estimateCompressedBytes({ duration: 0 }, ctx.compressPresetById('balanced')), null);
+  // Totals only count finished, smaller copies as saved; moved
+  // originals tracked separately.
+  const totals = ctx.compressedTotals({
+    a: { status: 'done', originalSize: 100, size: 40, smaller: true, movedOriginal: true },
+    b: { status: 'done', originalSize: 50, size: 60, smaller: false },
+    c: { status: 'failed', originalSize: 10, size: 1, smaller: true }
+  });
+  assert.equal(totals.count, 2);
+  assert.equal(totals.savedBytes, 60);
+  assert.equal(totals.movedSavedBytes, 60);
+  // Downloads type detection + age/type filtering, largest first.
+  assert.equal(ctx.downloadFileType({ name: 'app.APK' }), 'apk');
+  assert.equal(ctx.downloadFileType({ name: 'x.zip' }), 'archive');
+  assert.equal(ctx.downloadFileType({ name: 'noext' }), 'other');
+  const now = 1800000000000;
+  const items = [
+    { name: 'old.apk', size: 10, dateAdded: now - 100 * 86400000 },
+    { name: 'new.apk', size: 99, dateAdded: now - 1 * 86400000 },
+    { name: 'old.pdf', size: 50, dateAdded: now - 100 * 86400000 }
+  ];
+  const filtered = ctx.filterDownloads(items, 90, 'all', now);
+  assert.deepEqual(filtered.map((i) => i.name), ['old.pdf', 'old.apk']);
+  assert.deepEqual(ctx.filterDownloads(items, 0, 'apk', now).map((i) => i.name), ['new.apk', 'old.apk']);
+});
+
+test('chat backup: versioned export, restore merge/dedupe, corrupt handling', () => {
+  const ctx = loadAppVm();
+  // Settings row + handlers are wired.
+  assert.ok(appJs.includes("'openBackup()'"), 'Settings row opens chat backup');
+  assert.ok(appJs.includes('function restoredChatGuard('), 'restored copies are read-only guarded');
+  const built = ctx.backupBuild({
+    account: { uid: 'u1', name: 'Me', email: 'me@example.com' },
+    chats: [{
+      id: 'dm_u1_u2', name: 'Friend', participants: ['u1', 'u2'],
+      messages: [
+        { id: 'm1', senderId: 'u1', text: 'hello', type: 'text', time: 1000 },
+        { id: 'm2', senderId: 'u2', text: 'secret photo', type: 'image', time: 2000, viewOnce: true, dataUrl: 'data:image/png;base64,AAAA' },
+        { id: 'm3', senderId: 'u2', text: 'gone', type: 'text', time: 3000, deleted: true },
+        { id: 'm1', senderId: 'u1', text: 'hello', type: 'text', time: 1000 }
+      ]
+    }],
+    local: { notes: [{ id: 'n1', text: 'note', appLockPin: '1234' }], todos: [], events: [], reminders: [] }
+  });
+  assert.equal(built.backup.app, 'ksri-backup');
+  assert.equal(built.backup.version, 1);
+  assert.equal(built.backup.chats.length, 1);
+  assert.equal(built.backup.chats[0].messages.length, 3, 'duplicate message ids dedupe at export');
+  const vo = built.backup.chats[0].messages.find((m) => m.id === 'm2');
+  assert.equal(vo.mediaExcluded, 'view-once');
+  assert.ok(!vo.dataUrl, 'view-once media never enters the backup');
+  assert.ok(JSON.stringify(built.backup).indexOf('1234') === -1, 'PIN never enters the backup');
+  // Round-trip: parse + merge twice — second merge adds nothing.
+  const parsed = ctx.backupParseText(JSON.stringify(built.backup));
+  assert.equal(parsed.ok, true);
+  const first = ctx.backupMergeRestored([], parsed.backup, { includeMedia: true });
+  assert.equal(first.report[0].added, 3);
+  assert.equal(first.chats[0].restored, true);
+  assert.match(first.chats[0].name, /\(restored\)$/);
+  const second = ctx.backupMergeRestored(first.chats, parsed.backup, { includeMedia: true });
+  assert.equal(second.report[0].added, 0, 're-restore dedupes by message id');
+  assert.equal(second.chats.length, 1, 're-restore reuses the restored copy');
+  // Corrupt / wrong-format / newer-version files are rejected whole.
+  assert.equal(ctx.backupParseText('not json').code, 'corrupt');
+  assert.equal(ctx.backupParseText('{"app":"other"}').ok, false);
+  assert.equal(ctx.backupParseText(JSON.stringify({ app: 'ksri-backup', version: 99, encrypted: true })).code, 'newer-version');
 });

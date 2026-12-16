@@ -169,3 +169,40 @@ device, and every transition is a hard cut (see table above).
 - `android/src/main/java/com/hadhvik/ksri/videoexport/KsriVideoExportPlugin.kt`
   — the plugin (`export`, `progress`); no `getActivity()` (see the class
   comment for why), nullable intents/URIs null-guarded throughout
+
+## Video compressor (Clean up photos)
+
+`compress({ id, maxShortSide, videoBitrate })` re-encodes one
+MediaStore video (id from ksri-media-cleaner's `listBiggestVideos`)
+with Transformer: `Presentation.createForShortSide(maxShortSide)`
+only when the source short side is larger (never upscales, aspect
+preserved), H.264/AAC, and the target video bitrate via
+`DefaultEncoderFactory.setRequestedVideoEncoderSettings(
+VideoEncoderSettings.setBitrate(...))` with encoder fallback on.
+The storyboard `export()` above exposes no resolution cap or
+bitrate, which is why this is a separate method with its own
+state; export and compression never run at once.
+
+Safety contract: the live MediaStore row is re-queried and
+anything already in `Pictures/KsriDelete` is refused. Transformer
+writes a cache temp file; the copy is verified before publishing
+(exists, non-empty, decodes via `MediaMetadataRetriever`, duration
+within max(1.5s, 2%) of the original). Any failure deletes only
+the temp file and rejects with a plain message — the original is
+never touched by this method. The verified copy is published as
+`<base> (compressed).mp4` in the original's own folder when
+Android allows it (direct file write with All-files access,
+MediaStore `RELATIVE_PATH` insert without it), collisions
+auto-renaming; if that folder refuses, it falls back to
+`Movies/KsriCompressed`. The result reports the exact
+`name`/`path`, sizes, `smaller`, and durations, so the UI can show
+before/after honestly. Moving the original to
+`Pictures/KsriDelete` is a separate explicit user tap handled by
+ksri-media-cleaner. `compressProgress()` polls like `progress()`
+(state `idle|running|done|error|cancelled`);
+`cancelCompress()` cancels and settles the call as cancelled
+(a watchdog covers encoders that swallow the cancel callback).
+Requires Android 10+; refuses up front when free cache space is
+below the estimated output size. HDR/10-bit and unusual audio
+codecs may fail or tone-map depending on the device encoder —
+reported as a plain per-video failure, original untouched.

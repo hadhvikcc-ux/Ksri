@@ -1,16 +1,17 @@
 /* Ksri — C1 & C2 English course (local only, works offline).
    Rendered by the Learning hub in app.js (openLearningHub).
-   Eight modules: the first four teach C1 speaking, ten lessons
+   Nine modules: the first four teach C1 speaking, ten lessons
    each; the next two teach C1 and C2 US vocabulary, five
    lessons each; Module 7 teaches articulation and confident
-   speaking in ten lessons, and Module 8 tells ten great-speaker
-   stories in ten lessons. Every lesson teaches six expressions
+   speaking in ten lessons, Module 8 tells ten great-speaker
+   stories in ten lessons, and Module 9 teaches interview
+   speaking in ten lessons. Every lesson teaches six expressions
    or vocabulary items, a model dialogue you can listen to and
    shadow (or, for story lessons, the full story text you can
    listen to), a speaking practice task, and one takeaway.
    Progress lives in localStorage under ksri_learning_progress
    — a map of completed lesson ids. Lesson ids carry the c1-
-   or c2- prefix, so this course starts clean at 0 of 70 even
+   or c2- prefix, so this course starts clean at 0 of 80 even
    if an older course was completed. */
 window.KSRI_LEARNING_COURSE = {
   stages: [
@@ -1629,6 +1630,257 @@ window.KSRI_LEARNING_COURSE = {
           ],
           practice: { task: 'Speak for 60 seconds: tell your own story, then widen it until it stands for the whole room.', tips: ['Start with one personal memory — a floor, a face, a moment.', 'Connect it to a bigger story: your moment stands for many people.', 'Close with hope in one line — “a new day is on the horizon.”'] },
           takeaway: 'Connect your personal story to a bigger story — when your moment stands for many people, the room listens differently.'
+        }
+      ]
+    },
+    {
+      id: 'c1-interview', title: 'Module 9 — Interview Speaking', subtitle: 'Job interviews, start to finish',
+      lessons: [
+        {
+          id: 'c1-int-opening-small-talk', title: 'Opening & Small Talk',
+          intro: 'The first minute sets the tone — greet warmly, settle in, and show you are glad to be there.',
+          items: [
+            { term: 'Thank you for having me.', meaning: 'A warm way to thank the interviewer for the invitation.', example: 'Thank you for having me — I’m really pleased to be here.' },
+            { term: 'It’s a pleasure to meet you.', meaning: 'A polite greeting when you first meet.', example: 'It’s a pleasure to meet you, Ms Rao.' },
+            { term: 'I found the place easily, thank you.', meaning: 'Answering “did you find us all right?” calmly.', example: 'I found the place easily, thank you — the directions were clear.' },
+            { term: 'I’ve been looking forward to this.', meaning: 'Showing genuine enthusiasm, not nerves.', example: 'I’ve been looking forward to this all week.' },
+            { term: 'How has your day been so far?', meaning: 'Returning small talk politely instead of only answering.', example: 'I’m well, thank you. How has your day been so far?' },
+            { term: 'Shall we get started?', meaning: 'A friendly signal that you are ready — best when they invite it.', example: 'I’m ready whenever you are. Shall we get started?' }
+          ],
+          dialogue: { title: 'The first minute of the interview', scene: 'Nikhil arrives for an interview with Ms Rao.',
+            lines: [
+              { who: 'Ms Rao', text: 'Nikhil? Come in, please. Did you find the place all right?' },
+              { who: 'Nikhil', text: 'I found the place easily, thank you. It’s a pleasure to meet you.' },
+              { who: 'Ms Rao', text: 'Likewise. How has your morning been?' },
+              { who: 'Nikhil', text: 'Good, thank you. How has your day been so far?' },
+              { who: 'Ms Rao', text: 'Busy, but good. Are you ready to begin?' },
+              { who: 'Nikhil', text: 'I’ve been looking forward to this. Shall we get started?' },
+              { who: 'Ms Rao', text: 'Let’s. First, tell me a little about yourself.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: walk into an interview — greet the interviewer, answer two small-talk questions, and show you are ready.', tips: ['Thank them once, warmly — then stop apologising or thanking.', 'Return one small-talk question instead of only answering.', 'Smile while you speak; they can hear it in your voice.'] },
+          takeaway: 'The first minute is not a test of skill — it is a test of ease, so be warm, brief, and glad to be there.'
+        },
+        {
+          id: 'c1-int-tell-me-about-yourself', title: '“Tell Me About Yourself”',
+          intro: 'Answer with present, past, future — who you are now, how you got here, and why this role.',
+          items: [
+            { term: 'I’m currently working as …', meaning: 'Opening with your present role.', example: 'I’m currently working as a support engineer at a payments company.' },
+            { term: 'Over the past five years, I’ve …', meaning: 'Summarising your recent experience in one line.', example: 'Over the past five years, I’ve moved from support into automation.' },
+            { term: 'What I enjoy most is …', meaning: 'Showing what drives you, not just what you do.', example: 'What I enjoy most is turning a messy process into a simple one.' },
+            { term: 'That’s what drew me to this role.', meaning: 'Linking your story to this job.', example: 'Your team builds exactly that kind of tool — that’s what drew me to this role.' },
+            { term: 'In short, …', meaning: 'Closing your introduction with a summary.', example: 'In short, I fix systems, automate the boring parts, and explain both clearly.' },
+            { term: 'I’d be happy to go into more detail on any of that.', meaning: 'Handing the conversation back politely.', example: 'I’d be happy to go into more detail on any of that.' }
+          ],
+          dialogue: { title: 'A ninety-second introduction', scene: 'Ms Rao opens with the classic question; Nikhil answers in present, past, future.',
+            lines: [
+              { who: 'Ms Rao', text: 'So — tell me about yourself.' },
+              { who: 'Nikhil', text: 'I’m currently working as a support engineer at a payments company.' },
+              { who: 'Ms Rao', text: 'And before that?' },
+              { who: 'Nikhil', text: 'Over the past five years, I’ve moved from front-line support into automation. What I enjoy most is turning a messy process into a simple one.' },
+              { who: 'Ms Rao', text: 'Why us, then?' },
+              { who: 'Nikhil', text: 'Your team builds exactly that kind of tool — that’s what drew me to this role. In short, I fix systems and explain them clearly.' },
+              { who: 'Ms Rao', text: 'Good. Let’s dig into the automation work.' }
+            ] },
+          practice: { task: 'Speak for 90 seconds: answer “Tell me about yourself” in present, past, future — then stop.', tips: ['Keep it under ninety seconds; longer is not stronger.', 'End on why this role, not on your whole life story.', 'Practise out loud until the first sentence is automatic.'] },
+          takeaway: 'Present, past, future — ninety seconds, ending on why this job, beats a ten-minute life story.'
+        },
+        {
+          id: 'c1-int-describing-experience', title: 'Describing Your Experience',
+          intro: 'Describe what you actually did — your role, your scope, and the tools — without inflating or shrinking it.',
+          items: [
+            { term: 'In my current role, I’m responsible for …', meaning: 'Stating your actual responsibility.', example: 'In my current role, I’m responsible for the onboarding flow for new merchants.' },
+            { term: 'I work closely with …', meaning: 'Showing who you collaborate with.', example: 'I work closely with design and the risk team.' },
+            { term: 'Day to day, that means …', meaning: 'Making a job title concrete.', example: 'Day to day, that means reviewing failures, fixing the top causes, and reporting back weekly.' },
+            { term: 'I led a small team of …', meaning: 'Claiming leadership precisely, with its size.', example: 'I led a small team of three during the migration.' },
+            { term: 'I was involved in …, though I didn’t own it.', meaning: 'Being honest about your share of the work.', example: 'I was involved in the redesign, though I didn’t own it.' },
+            { term: 'That experience taught me …', meaning: 'Turning a job into a lesson.', example: 'That experience taught me to check the data before trusting my first guess.' }
+          ],
+          dialogue: { title: 'Walking through the current role', scene: 'Ms Rao asks what Nikhil actually does day to day.',
+            lines: [
+              { who: 'Ms Rao', text: 'What does your current role involve?' },
+              { who: 'Nikhil', text: 'In my current role, I’m responsible for the onboarding flow for new merchants.' },
+              { who: 'Ms Rao', text: 'Day to day, what does that look like?' },
+              { who: 'Nikhil', text: 'Day to day, that means reviewing failed sign-ups, fixing the top causes, and reporting back weekly. I work closely with design and the risk team.' },
+              { who: 'Ms Rao', text: 'Have you led anyone?' },
+              { who: 'Nikhil', text: 'I led a small team of three during our migration last year. I was also involved in the redesign, though I didn’t own it.' },
+              { who: 'Ms Rao', text: 'That experience taught you what?' },
+              { who: 'Nikhil', text: 'To check the data before trusting my first guess.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: describe your current or most recent role — responsibility, day to day, and one thing it taught you.', tips: ['Use “I” for your work and “we” for the team’s — interviewers listen for both.', 'Say the size of what you owned: team, budget, or users.', 'Never claim a title you did not hold; precision builds trust.'] },
+          takeaway: 'Say exactly what you owned, how big it was, and what it taught you — precision is more impressive than inflation.'
+        },
+        {
+          id: 'c1-int-achievements-numbers', title: 'Achievements with Numbers',
+          intro: 'An achievement without a number is a claim; with a number, it is evidence.',
+          items: [
+            { term: 'We cut … from X to Y.', meaning: 'Showing a before-and-after improvement.', example: 'We cut onboarding time from nine days to three.' },
+            { term: 'That translated into …', meaning: 'Turning a technical win into a business result.', example: 'That translated into roughly two hundred extra merchants a month.' },
+            { term: 'I’m particularly proud of …', meaning: 'Flagging your best result.', example: 'I’m particularly proud of the support backlog — we cleared it in six weeks.' },
+            { term: 'Against a target of …, we delivered …', meaning: 'Comparing your result with the goal.', example: 'Against a target of 90% on-time delivery, we delivered 97%.' },
+            { term: 'Roughly speaking, that saved …', meaning: 'Rounding a saving honestly.', example: 'Roughly speaking, that saved the team ten hours a week.' },
+            { term: 'The result was …', meaning: 'Landing the outcome in one short sentence.', example: 'The result was simple: complaints fell by half in one quarter.' }
+          ],
+          dialogue: { title: 'Putting numbers on the work', scene: 'Ms Rao pushes Nikhil for measurable results.',
+            lines: [
+              { who: 'Ms Rao', text: 'What result are you most proud of?' },
+              { who: 'Nikhil', text: 'I’m particularly proud of the onboarding work. We cut sign-up time from nine days to three.' },
+              { who: 'Ms Rao', text: 'What did that mean for the business?' },
+              { who: 'Nikhil', text: 'That translated into roughly two hundred extra merchants a month.' },
+              { who: 'Ms Rao', text: 'And against your target?' },
+              { who: 'Nikhil', text: 'Against a target of 90% on-time delivery, we delivered 97%. Roughly speaking, the automation also saved the team ten hours a week.' },
+              { who: 'Ms Rao', text: 'The result, in one line?' },
+              { who: 'Nikhil', text: 'The result was simple: more merchants, live faster, with a smaller team.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: give three achievements, each with a before, an after, and what it meant.', tips: ['Prepare five numbers before any interview — results you can say without hesitating.', 'Round honestly: “roughly” protects you and still convinces.', 'Always add what the number meant for the business.'] },
+          takeaway: 'Before, after, and what it meant — that is an achievement; anything less is just a claim.'
+        },
+        {
+          id: 'c1-int-strengths-weaknesses', title: 'Strengths & Weaknesses',
+          intro: 'Name a real strength with proof, and a real weakness with the fix you are already working on.',
+          items: [
+            { term: 'One of my strengths is …', meaning: 'Naming a strength directly.', example: 'One of my strengths is staying calm when a system breaks at midnight.' },
+            { term: 'For example, …', meaning: 'Proving the strength with a moment.', example: 'For example, during last year’s outage I ran the updates while the team fixed the fault.' },
+            { term: 'People I work with would say …', meaning: 'Borrowing other people’s view of you.', example: 'People I work with would say I explain things clearly under pressure.' },
+            { term: 'An area I’m working on is …', meaning: 'Naming a weakness without drama.', example: 'An area I’m working on is saying no — I used to take on too much.' },
+            { term: 'To address that, I’ve started …', meaning: 'Showing the fix already in progress.', example: 'To address that, I’ve started confirming priorities with my manager every Monday.' },
+            { term: 'It’s improved a lot, though I still watch it.', meaning: 'Being honest that the work continues.', example: 'It’s improved a lot, though I still watch it when deadlines pile up.' }
+          ],
+          dialogue: { title: 'The strengths and weaknesses question', scene: 'Ms Rao asks the classic pair; Nikhil answers with proof and a fix.',
+            lines: [
+              { who: 'Ms Rao', text: 'What would you say is your biggest strength?' },
+              { who: 'Nikhil', text: 'One of my strengths is staying calm when things break. For example, during last year’s outage I ran the client updates while the team fixed the fault.' },
+              { who: 'Ms Rao', text: 'And a weakness?' },
+              { who: 'Nikhil', text: 'An area I’m working on is saying no — I used to take on too much and then rush the last piece.' },
+              { who: 'Ms Rao', text: 'What have you done about it?' },
+              { who: 'Nikhil', text: 'To address that, I’ve started confirming priorities with my manager every Monday. It’s improved a lot, though I still watch it.' },
+              { who: 'Ms Rao', text: 'That’s a fair, honest answer.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: one strength with an example, then one weakness with the fix you have started.', tips: ['Never offer a disguised strength like “I’m a perfectionist” — they have heard it.', 'Pick a weakness that is real but not central to this job.', 'Spend more time on the fix than on the weakness.'] },
+          takeaway: 'A strength needs proof and a weakness needs a fix — give both, briefly and honestly.'
+        },
+        {
+          id: 'c1-int-star-answers', title: 'Behavioural Answers with STAR',
+          intro: '“Tell me about a time when…” — answer with Situation, Task, Action, Result, in that order.',
+          items: [
+            { term: 'The situation was …', meaning: 'Setting the scene in one or two sentences.', example: 'The situation was simple: our biggest client was about to leave.' },
+            { term: 'My task was to …', meaning: 'Saying what was yours to do.', example: 'My task was to find out why, and fix it within a month.' },
+            { term: 'So what I did was …', meaning: 'Moving to your actions — the heart of the answer.', example: 'So what I did was sit with their team for a week and watch where they got stuck.' },
+            { term: 'As a result, …', meaning: 'Landing the outcome.', example: 'As a result, they renewed for two years and doubled their volume.' },
+            { term: 'Looking back, I learned …', meaning: 'Adding the lesson — interviewers love this.', example: 'Looking back, I learned that users rarely report the real problem first.' },
+            { term: 'I’d handle it the same way today, except …', meaning: 'Showing growth since the event.', example: 'I’d handle it the same way today, except I’d involve support a week earlier.' }
+          ],
+          dialogue: { title: 'A STAR answer in action', scene: 'Ms Rao asks about a difficult client; Nikhil structures the story.',
+            lines: [
+              { who: 'Ms Rao', text: 'Tell me about a time you dealt with a difficult client.' },
+              { who: 'Nikhil', text: 'The situation was simple: our biggest client was about to leave over slow reports.' },
+              { who: 'Ms Rao', text: 'What was your part in it?' },
+              { who: 'Nikhil', text: 'My task was to find the real cause and fix it within a month. So what I did was sit with their team for a week and watch where they got stuck.' },
+              { who: 'Ms Rao', text: 'And then?' },
+              { who: 'Nikhil', text: 'The reports were fine — the login was the problem. We fixed that first. As a result, they renewed for two years.' },
+              { who: 'Ms Rao', text: 'What did you take from it?' },
+              { who: 'Nikhil', text: 'Looking back, I learned users rarely report the real problem first.' }
+            ] },
+          practice: { task: 'Speak for 90 seconds: answer “Tell me about a time you solved a hard problem” using Situation, Task, Action, Result.', tips: ['Keep the situation to two sentences — the action is the answer.', 'Say “I” in the action part, even if a team helped.', 'Prepare four STAR stories before an interview; most questions fit one of them.'] },
+          takeaway: 'Situation, Task, Action, Result — short scene, your actions, clear outcome, one lesson.'
+        },
+        {
+          id: 'c1-int-explaining-technical', title: 'Explaining Technical Topics Simply',
+          intro: 'Interviewers test whether you can make hard things clear — to a client, a manager, or a new joiner.',
+          items: [
+            { term: 'In simple terms, …', meaning: 'Promising a plain-English version.', example: 'In simple terms, the cache is a notebook of answers we keep close by.' },
+            { term: 'Think of it like …', meaning: 'Using an everyday comparison.', example: 'Think of it like a queue at a bank — one line, served in order.' },
+            { term: 'The key idea is …', meaning: 'Giving the one point that matters.', example: 'The key idea is: we check once, remember it, and reuse it.' },
+            { term: 'A quick example: …', meaning: 'Making the idea concrete.', example: 'A quick example: the second time you open the app, it loads instantly.' },
+            { term: 'Does that make sense so far?', meaning: 'Checking understanding without talking down.', example: 'Does that make sense so far? I can go deeper if useful.' },
+            { term: 'If you’d like, I can go into the technical detail.', meaning: 'Offering depth instead of forcing it.', example: 'If you’d like, I can go into the technical detail — the trade-off is memory versus speed.' }
+          ],
+          dialogue: { title: 'Explaining a cache to a non-engineer', scene: 'Ms Rao, from a business background, asks Nikhil to explain his automation work simply.',
+            lines: [
+              { who: 'Ms Rao', text: 'Pretend I’m a client. What does your automation actually do?' },
+              { who: 'Nikhil', text: 'In simple terms, it remembers answers so the system doesn’t work them out again every time.' },
+              { who: 'Ms Rao', text: 'Give me a picture.' },
+              { who: 'Nikhil', text: 'Think of it like a notebook on your desk. The key idea is: check once, write it down, reuse it.' },
+              { who: 'Ms Rao', text: 'And the benefit?' },
+              { who: 'Nikhil', text: 'A quick example: the second time a merchant opens their dashboard, it loads instantly. Does that make sense so far?' },
+              { who: 'Ms Rao', text: 'It does. If I wanted the detail?' },
+              { who: 'Nikhil', text: 'If you’d like, I can go into the technical detail — the trade-off is memory versus speed.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: explain one technical idea from your work to a smart twelve-year-old, with one comparison and one example.', tips: ['Ban jargon for the first minute; earn the right to use it later.', 'One comparison beats three definitions.', 'Check understanding once — “does that make sense so far?”'] },
+          takeaway: 'Simple first, detail on request — clarity is a skill interviewers are actively testing.'
+        },
+        {
+          id: 'c1-int-asking-questions', title: 'Asking Smart Questions',
+          intro: 'Your questions show how you think — ask about the work, the team, and how success is measured.',
+          items: [
+            { term: 'What would success look like in the first ninety days?', meaning: 'Asking how you will be judged early on.', example: 'What would success look like in the first ninety days?' },
+            { term: 'What’s the biggest challenge facing the team right now?', meaning: 'Showing you want the real picture.', example: 'What’s the biggest challenge facing the team right now?' },
+            { term: 'How is the team structured?', meaning: 'Asking who you would work with.', example: 'How is the team structured — who would I work with day to day?' },
+            { term: 'Why is this role open?', meaning: 'A direct question that reveals a lot.', example: 'Could I ask — why is this role open? Is it growth, or a replacement?' },
+            { term: 'What do people who thrive here have in common?', meaning: 'Asking about culture through evidence.', example: 'What do people who thrive here have in common?' },
+            { term: 'What are the next steps in the process?', meaning: 'Closing the interview professionally.', example: 'What are the next steps in the process, and when should I expect to hear?' }
+          ],
+          dialogue: { title: 'Turning the interview around', scene: 'Ms Rao invites Nikhil’s questions near the end.',
+            lines: [
+              { who: 'Ms Rao', text: 'We have a few minutes — what questions do you have for me?' },
+              { who: 'Nikhil', text: 'What would success look like in the first ninety days?' },
+              { who: 'Ms Rao', text: 'Owning the onboarding flow end to end. What else?' },
+              { who: 'Nikhil', text: 'What’s the biggest challenge facing the team right now?' },
+              { who: 'Ms Rao', text: 'Honestly, hiring fast enough. Good question.' },
+              { who: 'Nikhil', text: 'How is the team structured — who would I work with day to day? And could I ask why this role is open?' },
+              { who: 'Ms Rao', text: 'Growth — we doubled this year. Anything else?' },
+              { who: 'Nikhil', text: 'Just one: what are the next steps in the process?' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: ask four questions you would put to an interviewer, in the order you would ask them.', tips: ['Prepare five questions; some will be answered along the way.', 'Ask about the work before pay, leave, or remote days.', 'Never say “no questions” — it reads as no interest.'] },
+          takeaway: 'Your questions are part of the interview — ask about success, challenges, and the team, not only the package.'
+        },
+        {
+          id: 'c1-int-salary-negotiation', title: 'Salary & Negotiation Phrases',
+          intro: 'Talk about money calmly and late — know your range, give reasons, and never accept on the spot.',
+          items: [
+            { term: 'Based on my research, the range for this role is …', meaning: 'Anchoring with evidence, not a demand.', example: 'Based on my research, the range for this role is twelve to fifteen lakh.' },
+            { term: 'I’m looking for something in the region of …', meaning: 'Giving a range instead of one fixed number.', example: 'I’m looking for something in the region of thirteen to fifteen, depending on the full package.' },
+            { term: 'Could you share the budgeted range for the role?', meaning: 'Asking them to name a number first.', example: 'Could you share the budgeted range for the role?' },
+            { term: 'That’s a little below what I was hoping for.', meaning: 'Pushing back without rejecting.', example: 'That’s a little below what I was hoping for — is there flexibility?' },
+            { term: 'Is there room to move on …?', meaning: 'Negotiating one part of the package.', example: 'Is there room to move on the joining bonus, or on a review at six months?' },
+            { term: 'I’d like a day to consider the full offer.', meaning: 'Buying time instead of answering under pressure.', example: 'Thank you — I’d like a day to consider the full offer before I reply.' }
+          ],
+          dialogue: { title: 'The salary conversation', scene: 'Ms Rao raises compensation; Nikhil stays calm and specific.',
+            lines: [
+              { who: 'Ms Rao', text: 'What are your salary expectations?' },
+              { who: 'Nikhil', text: 'Could you share the budgeted range for the role first?' },
+              { who: 'Ms Rao', text: 'We had eleven to thirteen in mind.' },
+              { who: 'Nikhil', text: 'Based on my research, the range for this role is twelve to fifteen. I’m looking for something in the region of thirteen to fifteen, depending on the full package.' },
+              { who: 'Ms Rao', text: 'Thirteen might be possible with a six-month review.' },
+              { who: 'Nikhil', text: 'That’s closer. Is there room to move on a joining bonus as well?' },
+              { who: 'Ms Rao', text: 'I’ll check and send the full offer.' },
+              { who: 'Nikhil', text: 'Thank you — I’d like a day to consider the full offer before I reply.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: a recruiter offers less than you hoped — respond calmly, give your range with a reason, and ask for time.', tips: ['Decide your walk-away number before the call, not during it.', 'Negotiate the package — bonus, review date, title — not only the salary.', 'Never accept or reject on the spot; always take a day.'] },
+          takeaway: 'Range, reasons, and a day to think — calm specifics beat a single take-it-or-leave-it number.'
+        },
+        {
+          id: 'c1-int-closing-follow-up', title: 'Closing, Follow-Up & Virtual Interviews',
+          intro: 'Close by restating your fit, follow up within a day, and treat a video call like a room you control.',
+          items: [
+            { term: 'To sum up, I think I’d be a strong fit because …', meaning: 'Closing with your case in one sentence.', example: 'To sum up, I think I’d be a strong fit because I’ve already done this exact work at scale.' },
+            { term: 'Is there anything else you’d like to ask me?', meaning: 'Inviting final concerns into the open.', example: 'Is there anything else you’d like to ask me — any concern I can address?' },
+            { term: 'Thank you for your time today.', meaning: 'A clean, warm close.', example: 'Thank you for your time today — I enjoyed the conversation.' },
+            { term: 'I wanted to follow up on …', meaning: 'Opening a polite follow-up message.', example: 'I wanted to follow up on our conversation yesterday and thank you again.' },
+            { term: 'Can you hear me clearly?', meaning: 'Checking audio at the start of a video interview.', example: 'Can you hear me clearly? I’ll mute when I’m not speaking.' },
+            { term: 'Let me share my screen.', meaning: 'Offering to show work on a video call.', example: 'Let me share my screen — this dashboard is the project I mentioned.' }
+          ],
+          dialogue: { title: 'Closing a video interview', scene: 'Nikhil closes a video call with Ms Rao and sets up the follow-up.',
+            lines: [
+              { who: 'Ms Rao', text: 'We’re nearly out of time.' },
+              { who: 'Nikhil', text: 'To sum up, I think I’d be a strong fit because I’ve already done this exact work at scale.' },
+              { who: 'Ms Rao', text: 'Anything else from your side?' },
+              { who: 'Nikhil', text: 'Is there anything else you’d like to ask me — any concern I can address?' },
+              { who: 'Ms Rao', text: 'Not today. We’ll decide by Friday.' },
+              { who: 'Nikhil', text: 'Thank you for your time today. I’ll send a short note to follow up.' },
+              { who: 'Ms Rao', text: 'Please do. Good to meet you, Nikhil.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: close an interview — sum up your fit, invite final questions, thank them, and state your follow-up.', tips: ['On video, look at the camera when you make your key point, not at your own face.', 'Send the follow-up within 24 hours: thanks, one line restating fit, no new demands.', 'Test camera, microphone, and background ten minutes before a virtual interview.'] },
+          takeaway: 'Close with your fit in one sentence, follow up within a day, and control your video room like a real one.'
         }
       ]
     }

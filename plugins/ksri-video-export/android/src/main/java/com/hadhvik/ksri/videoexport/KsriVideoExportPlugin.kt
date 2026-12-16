@@ -1,6 +1,8 @@
 package com.hadhvik.ksri.videoexport
 
+import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -8,12 +10,15 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
+import android.os.storage.StorageManager
 import android.provider.MediaStore
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
@@ -25,6 +30,7 @@ import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -32,6 +38,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -39,6 +46,10 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * KsriVideoExport — Media3 Transformer MP4 export for the Ksri AI
@@ -142,6 +153,10 @@ class KsriVideoExportPlugin : Plugin() {
     // ------------------------------------------------------------------
     @PluginMethod
     fun export(call: PluginCall) {
+        if (compressState == "running") {
+            call.reject("A video compression is already running — wait for it to finish.")
+            return
+        }
         if (activeTransformer != null && progressState == "running") {
             call.reject("An export is already running — wait for it to finish.")
             return
@@ -331,12 +346,739 @@ class KsriVideoExportPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         try {
+            compressJob?.transformer?.cancel()
+        } catch (e: Exception) {
+            // Nothing to cancel, or already finished.
+        }
+        try {
             activeTransformer?.cancel()
         } catch (e: Exception) {
             // Nothing to cancel, or already finished.
         }
         super.handleOnDestroy()
     }
+
+    // ==================================================================
+    // VIDEO COMPRESSOR (Clean up photos -> Video compressor)
+    // ------------------------------------------------------------------
+    // compress({ id, maxShortSide, videoBitrate })
+    //   -> Promise<{ id, compressedId, name, path, size, originalSize,
+    //                savedBytes, smaller, durationMs,
+    //                originalDurationMs, width, height }>
+    // compressProgress() -> Promise<{ progress, state, id }>
+    //   state: idle | running | done | error | cancelled. Poll while
+    //   a compression runs (same contract as progress() above).
+    // cancelCompress() -> Promise<{ cancelling }>
+    //
+    // Why here and not in ksri-media-cleaner: this plugin already
+    // carries Media3 Transformer (the editor export above), while
+    // the media-cleaner deliberately imports no androidx classes.
+    // The storyboard export() above exposes no resolution cap or
+    // bitrate, so compression is a separate method with its own
+    // state; the two never run at once (one encoder at a time).
+    //
+    // Safety contract (JS in www/app.js orchestrates the rest):
+    //  - The input is a MediaStore video id from the cleaner's
+    //    biggest-videos list. The live row is re-queried here and
+    //    anything already in Pictures/KsriDelete is refused.
+    //  - Transformer writes a temp file in the app cache. The copy
+    //    is VERIFIED before it is published anywhere: it must exist,
+    //    be non-empty, decode (MediaMetadataRetriever), and its
+    //    duration must match the original within tolerance
+    //    (max(1.5s, 2%)). Any failure deletes only our temp file
+    //    and rejects with a plain message — the original is never
+    //    touched by this method at all.
+    //  - Only after verification is the copy published, as
+    //    "<original base> (compressed).mp4" in the SAME folder as
+    //    the original when Android allows it (direct file write
+    //    with All-files access; MediaStore insert with the
+    //    original's RELATIVE_PATH without it). Collisions
+    //    auto-rename ("... (compressed) (1).mp4"); nothing is ever
+    //    overwritten. If the same folder refuses the copy (some
+    //    folders, e.g. other apps' Android/media dirs, do), it
+    //    falls back to Movies/KsriCompressed and the returned
+    //    name/path say exactly where it landed — JS shows that.
+    //  - Moving the ORIGINAL to Pictures/KsriDelete is a separate,
+    //    later, explicit user tap handled by ksri-media-cleaner.
+    //    Nothing here deletes or moves user media.
+    // ==================================================================
+
+    private data class CompressRow(
+        val id: Long,
+        val displayName: String,
+        val relativePath: String,
+        val volumeName: String?,
+        val dataPath: String?,
+        val size: Long,
+        val dateTaken: Long
+    )
+
+    private class CompressJob(
+        val call: PluginCall,
+        val row: CompressRow,
+        val tempFile: File,
+        val originalDurationMs: Long
+    ) {
+        val finished = AtomicBoolean(false)
+        @Volatile var transformer: Transformer? = null
+    }
+
+    @Volatile private var compressJob: CompressJob? = null
+    @Volatile private var compressState = "idle"
+    @Volatile private var compressFraction = 0f
+    @Volatile private var compressCancelled = false
+
+    @PluginMethod
+    fun compress(call: PluginCall) {
+        if (progressState == "running") {
+            call.reject("A video export is already running — wait for it to finish.")
+            return
+        }
+        if (compressJob != null && compressState == "running") {
+            call.reject("A compression is already running — wait for it to finish.")
+            return
+        }
+        if (Build.VERSION.SDK_INT < 29) {
+            call.reject("Video compression needs Android 10 or later.")
+            return
+        }
+        val id = when (val v = call.getData().opt("id")) {
+            is Number -> v.toLong()
+            is String -> v.toLongOrNull() ?: 0L
+            else -> 0L
+        }
+        val maxShortSide = call.getInt("maxShortSide") ?: 720
+        val videoBitrate = call.getInt("videoBitrate") ?: 4_000_000
+        if (id <= 0L) {
+            call.reject("That video could not be found.")
+            return
+        }
+        if (maxShortSide !in 240..2160 || videoBitrate !in 300_000..20_000_000) {
+            call.reject("That quality setting is not supported.")
+            return
+        }
+        val row = queryCompressRow(id)
+        if (row == null) {
+            call.reject("Android could not find this video in the gallery index. The original was not touched.")
+            return
+        }
+        if (isKsriDeletePath(row.relativePath)) {
+            call.reject("This video is already in the Delete folder, so it was not compressed.")
+            return
+        }
+        val uri = ContentUris.withAppendedId(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id
+        )
+        val info = retrieverInfo(uri, null)
+        val originalDurationMs = info?.durationMs ?: 0L
+        if (originalDurationMs <= 0L) {
+            call.reject("Ksri could not read this video's length, so it was not compressed. The original was not touched.")
+            return
+        }
+        // The temp copy lives in the app cache until verified and
+        // published; refuse up front rather than filling the phone
+        // mid-encode. Estimate from the target bitrate + audio.
+        val estimatedBytes =
+            (videoBitrate.toLong() + 160_000L) * originalDurationMs / 8_000L
+        val freeBytes = try {
+            StatFs(context.cacheDir.absolutePath).availableBytes
+        } catch (e: Exception) {
+            Long.MAX_VALUE
+        }
+        if (freeBytes < estimatedBytes + 32L * 1024 * 1024) {
+            call.reject("Not enough free space to compress this video safely. Free some space and try again — the original was not touched.")
+            return
+        }
+
+        val tempFile = File(
+            context.cacheDir, "ksri-compress-$id-${System.currentTimeMillis()}.mp4"
+        )
+        val job = CompressJob(call, row, tempFile, originalDurationMs)
+        val mediaItem = MediaItem.Builder().setUri(uri).build()
+        val itemBuilder = EditedMediaItem.Builder(mediaItem)
+        // Cap the SHORT side (720p means 720x1280 portrait /
+        // 1280x720 landscape), preserving aspect. Only when the
+        // source is actually bigger — never upscale. Display dims
+        // account for rotation metadata.
+        val shortSide = if (info != null && info.width > 0 && info.height > 0) {
+            minOf(info.width, info.height)
+        } else 0
+        if (shortSide > maxShortSide) {
+            itemBuilder.setEffects(
+                Effects(
+                    emptyList(),
+                    listOf(Presentation.createForShortSide(maxShortSide))
+                )
+            )
+        }
+        val encoderFactory = DefaultEncoderFactory.Builder(context)
+            .setRequestedVideoEncoderSettings(
+                VideoEncoderSettings.Builder().setBitrate(videoBitrate).build()
+            )
+            .setEnableFallback(true)
+            .build()
+        val transformer = Transformer.Builder(context)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .setEncoderFactory(encoderFactory)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, result: ExportResult) {
+                    finishCompressSuccess(job)
+                }
+
+                override fun onError(
+                    composition: Composition,
+                    result: ExportResult,
+                    exception: ExportException
+                ) {
+                    finishCompressError(job, exception)
+                }
+            })
+            .build()
+        job.transformer = transformer
+        try {
+            call.setKeepAlive(true)
+        } catch (e: Exception) {
+            // Best-effort, as in export() above.
+        }
+        compressJob = job
+        compressCancelled = false
+        compressFraction = 0f
+        compressState = "running"
+        try {
+            transformer.start(itemBuilder.build(), tempFile.absolutePath)
+        } catch (e: Exception) {
+            finishCompressError(job, e)
+        }
+    }
+
+    @PluginMethod
+    fun compressProgress(call: PluginCall) {
+        val job = compressJob
+        if (job != null && compressState == "running") {
+            try {
+                val holder = ProgressHolder()
+                val state = job.transformer?.getProgress(holder)
+                if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                    compressFraction = holder.progress.coerceIn(0, 100) / 100f
+                }
+            } catch (e: Exception) {
+                // Progress is best-effort; a failed poll never rejects.
+            }
+        }
+        val result = JSObject()
+            .put("progress", compressFraction.toDouble())
+            .put("state", compressState)
+        if (job != null) result.put("id", job.row.id)
+        call.resolve(result)
+    }
+
+    @PluginMethod
+    fun cancelCompress(call: PluginCall) {
+        val job = compressJob
+        val cancelling = job != null && compressState == "running"
+        if (cancelling) {
+            compressCancelled = true
+            try {
+                job.transformer?.cancel()
+            } catch (e: Exception) {
+                // The watchdog below still settles the call.
+            }
+            // Transformer.cancel() is expected to report through
+            // onError, but never leave the JS promise hanging if a
+            // device encoder swallows it: settle as cancelled after
+            // a grace period if nothing else finished the job. The
+            // job's finished flag makes double-settling impossible.
+            mainHandler.postDelayed({
+                if (!job.finished.get() && compressJob === job) {
+                    finishCompressCancelled(job)
+                }
+            }, 3000L)
+        }
+        call.resolve(JSObject().put("cancelling", cancelling))
+    }
+
+    private fun finishCompressCancelled(job: CompressJob) {
+        if (!job.finished.compareAndSet(false, true)) return
+        compressState = "cancelled"
+        if (compressJob === job) compressJob = null
+        try {
+            job.tempFile.delete()
+        } catch (e: Exception) {
+            // Our own temp file; best-effort cleanup.
+        }
+        mainHandler.post {
+            job.call.reject("Compression cancelled — the original was not touched.")
+        }
+    }
+
+    private fun finishCompressError(job: CompressJob, error: Exception) {
+        if (compressCancelled) {
+            finishCompressCancelled(job)
+            return
+        }
+        if (!job.finished.compareAndSet(false, true)) return
+        compressState = "error"
+        if (compressJob === job) compressJob = null
+        try {
+            job.tempFile.delete()
+        } catch (e: Exception) {
+            // Our own temp file; best-effort cleanup.
+        }
+        val detail = error.message?.takeIf { it.isNotBlank() }
+            ?: "this video could not be encoded on this phone"
+        val causeText = error.cause?.message?.takeIf { it.isNotBlank() && it != detail }
+        val message = "Compression failed: " +
+            (if (causeText != null) "$detail — $causeText" else detail) +
+            ". The original was not touched."
+        mainHandler.post { job.call.reject(message) }
+    }
+
+    private fun finishCompressSuccess(job: CompressJob) {
+        if (compressCancelled) {
+            finishCompressCancelled(job)
+            return
+        }
+        if (!job.finished.compareAndSet(false, true)) return
+        // Verify + publish off the main thread (file copy of a
+        // potentially large video), then settle the call.
+        Thread {
+            try {
+                val temp = job.tempFile
+                if (!temp.isFile || temp.length() <= 0L) {
+                    throw IllegalStateException("the compressed copy was empty")
+                }
+                val info = retrieverInfo(null, temp)
+                    ?: throw IllegalStateException("the compressed copy could not be read back")
+                if (info.durationMs <= 0L || info.width <= 0 || info.height <= 0) {
+                    throw IllegalStateException("the compressed copy could not be verified")
+                }
+                val tolerance = maxOf(1500L, job.originalDurationMs * 2L / 100L)
+                if (kotlin.math.abs(info.durationMs - job.originalDurationMs) > tolerance) {
+                    throw IllegalStateException(
+                        "the compressed copy's length did not match the original"
+                    )
+                }
+                val published = publishCompressedCopy(temp, job.row)
+                var originalSize = job.row.size
+                if (originalSize <= 0L) {
+                    val dir = originalFolderDir(job.row)
+                    val originalFile = if (dir != null && job.row.displayName.isNotBlank()) {
+                        File(dir, job.row.displayName)
+                    } else null
+                    if (originalFile != null && originalFile.isFile) {
+                        originalSize = originalFile.length()
+                    }
+                }
+                compressFraction = 1f
+                compressState = "done"
+                if (compressJob === job) compressJob = null
+                val out = JSObject()
+                    .put("id", job.row.id)
+                    .put("compressedId", published.id)
+                    .put("name", published.name)
+                    .put("path", published.relativePath)
+                    .put("size", published.size)
+                    .put("originalSize", originalSize)
+                    .put("savedBytes", originalSize - published.size)
+                    .put("smaller", published.size < originalSize)
+                    .put("durationMs", info.durationMs)
+                    .put("originalDurationMs", job.originalDurationMs)
+                    .put("width", info.width)
+                    .put("height", info.height)
+                mainHandler.post { job.call.resolve(out) }
+            } catch (e: Exception) {
+                compressState = "error"
+                if (compressJob === job) compressJob = null
+                val detail = e.message?.takeIf { it.isNotBlank() }
+                    ?: "the compressed copy could not be saved"
+                mainHandler.post {
+                    job.call.reject(
+                        "Compression failed: $detail. The original was not touched."
+                    )
+                }
+            } finally {
+                try {
+                    job.tempFile.delete()
+                } catch (e: Exception) {
+                    // Our own temp file; best-effort cleanup.
+                }
+            }
+        }.start()
+    }
+
+    private data class PublishedCopy(
+        val id: Long,
+        val name: String,
+        val relativePath: String,
+        val size: Long
+    )
+
+    private data class RetrieverInfo(
+        val durationMs: Long,
+        val width: Int,
+        val height: Int
+    )
+
+    /** Duration + display dimensions (rotation applied) for a
+     *  content URI or a plain file; null when unreadable. */
+    private fun retrieverInfo(uri: Uri?, file: File?): RetrieverInfo? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (file != null) retriever.setDataSource(file.absolutePath)
+            else if (uri != null) retriever.setDataSource(context, uri)
+            else return null
+            val duration = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.toLongOrNull() ?: 0L
+            var width = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH
+            )?.toIntOrNull() ?: 0
+            var height = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT
+            )?.toIntOrNull() ?: 0
+            val rotation = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION
+            )?.toIntOrNull() ?: 0
+            if (rotation == 90 || rotation == 270) {
+                val swap = width
+                width = height
+                height = swap
+            }
+            RetrieverInfo(duration, width, height)
+        } catch (e: Exception) {
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (e: Exception) {
+                // Nothing to release cleanly; the info stands.
+            }
+        }
+    }
+
+    private fun queryCompressRow(id: Long): CompressRow? {
+        val projection = mutableListOf(
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.SIZE,
+            MediaStore.Video.Media.RELATIVE_PATH,
+            MediaStore.Video.Media.VOLUME_NAME,
+            MediaStore.Video.Media.DATE_TAKEN
+        )
+        @Suppress("DEPRECATION")
+        projection.add(MediaStore.Video.Media.DATA)
+        val uri = ContentUris.withAppendedId(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id
+        )
+        var cursor = try {
+            context.contentResolver.query(uri, projection.toTypedArray(), null, null, null)
+        } catch (e: Exception) {
+            null
+        }
+        if (cursor == null) {
+            // DATA can be unavailable/redacted; relative path +
+            // volume + name is the primary locator anyway.
+            @Suppress("DEPRECATION")
+            projection.remove(MediaStore.Video.Media.DATA)
+            cursor = try {
+                context.contentResolver.query(uri, projection.toTypedArray(), null, null, null)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        cursor ?: return null
+        cursor.use { c ->
+            if (!c.moveToFirst()) return null
+            fun text(column: String): String? {
+                val index = c.getColumnIndex(column)
+                return if (index >= 0 && !c.isNull(index)) c.getString(index) else null
+            }
+            fun long(column: String): Long {
+                val index = c.getColumnIndex(column)
+                return if (index >= 0 && !c.isNull(index)) c.getLong(index) else 0L
+            }
+            return CompressRow(
+                id = id,
+                displayName = text(MediaStore.Video.Media.DISPLAY_NAME) ?: "",
+                relativePath = text(MediaStore.Video.Media.RELATIVE_PATH) ?: "",
+                volumeName = text(MediaStore.Video.Media.VOLUME_NAME),
+                dataPath = text(MediaStore.Video.Media.DATA),
+                size = long(MediaStore.Video.Media.SIZE),
+                dateTaken = long(MediaStore.Video.Media.DATE_TAKEN)
+            )
+        }
+    }
+
+    private fun isKsriDeletePath(path: String): Boolean {
+        val p = path.replace('\\', '/').trim('/').lowercase()
+        val target = "pictures/ksridelete"
+        return p == target || p.endsWith("/$target") || p.contains("/$target/")
+    }
+
+    private fun compressedNameFor(originalName: String): String {
+        val safe = File(originalName).name.ifBlank { "video.mp4" }
+        val dot = safe.lastIndexOf('.')
+        val base = if (dot > 0) safe.substring(0, dot) else safe
+        return "$base (compressed).mp4"
+    }
+
+    /** Publish the verified temp copy next to the original when
+     *  Android allows it, else Movies/KsriCompressed. Never
+     *  overwrites: collisions auto-rename. Throws only when both
+     *  destinations refused — the caller reports that honestly and
+     *  the original remains untouched either way. */
+    private fun publishCompressedCopy(temp: File, row: CompressRow): PublishedCopy {
+        val wantedName = compressedNameFor(row.displayName)
+        val originalFolder = row.relativePath.trim('/')
+        // 1) All-files access: direct file write in the original's
+        //    own folder on its own volume.
+        if (hasAllFilesAccessForCompress()) {
+            val destDir = originalFolderDir(row)
+            if (destDir != null) {
+                val dest = uniqueCompressDestination(destDir, wantedName)
+                if (dest != null && copyFileVerified(temp, dest)) {
+                    scanCompressPaths(listOf(dest.absolutePath))
+                    return PublishedCopy(
+                        id = mediaIdForPath(dest.absolutePath),
+                        name = dest.name,
+                        relativePath = originalFolder,
+                        size = dest.length()
+                    )
+                }
+            }
+        }
+        // 2) MediaStore insert into the original's folder. Some
+        //    folders refuse new media from another app; that is a
+        //    fallback trigger, not a failure of the compression.
+        if (originalFolder.isNotBlank() && !isKsriDeletePath(originalFolder)) {
+            try {
+                return insertCompressedCopy(temp, row, wantedName, originalFolder)
+            } catch (e: Exception) {
+                // Fall through to Movies/KsriCompressed below.
+            }
+        }
+        // 3) Deterministic fallback the UI can name plainly.
+        return insertCompressedCopy(temp, row, wantedName, "Movies/KsriCompressed")
+    }
+
+    private fun insertCompressedCopy(
+        temp: File,
+        row: CompressRow,
+        wantedName: String,
+        relativePath: String
+    ): PublishedCopy {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, wantedName)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, relativePath)
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+            if (row.dateTaken > 0) {
+                put(MediaStore.Video.Media.DATE_TAKEN, row.dateTaken)
+            }
+        }
+        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Android would not save the compressed copy")
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(temp).use { input -> input.copyTo(out) }
+            } ?: throw IllegalStateException("Android would not save the compressed copy")
+            val done = ContentValues().apply {
+                put(MediaStore.Video.Media.IS_PENDING, 0)
+            }
+            resolver.update(uri, done, null, null)
+        } catch (e: Exception) {
+            // Remove only the pending row we just created.
+            try {
+                resolver.delete(uri, null, null)
+            } catch (ignored: Exception) {
+            }
+            throw e
+        }
+        // The provider may have auto-renamed on collision; report
+        // the name/path it actually used.
+        var actualName = wantedName
+        var actualPath = relativePath
+        var actualSize = temp.length()
+        try {
+            resolver.query(
+                uri,
+                arrayOf(
+                    MediaStore.Video.Media.DISPLAY_NAME,
+                    MediaStore.Video.Media.RELATIVE_PATH,
+                    MediaStore.Video.Media.SIZE
+                ),
+                null, null, null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getString(0)?.takeIf { it.isNotBlank() }?.let { actualName = it }
+                    c.getString(1)?.takeIf { it.isNotBlank() }?.let {
+                        actualPath = it.trim('/')
+                    }
+                    val size = c.getLong(2)
+                    if (size > 0) actualSize = size
+                }
+            }
+        } catch (e: Exception) {
+            // The copy is saved; the wanted name/path is the best
+            // honest report available.
+        }
+        return PublishedCopy(
+            id = try {
+                ContentUris.parseId(uri)
+            } catch (e: Exception) {
+                0L
+            },
+            name = actualName,
+            relativePath = actualPath,
+            size = actualSize
+        )
+    }
+
+    private fun hasAllFilesAccessForCompress(): Boolean {
+        return Build.VERSION.SDK_INT >= 30 && try {
+            Environment.isExternalStorageManager()
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** The original's folder as a File, via volume + relative path
+     *  (DATA alone can be redacted; it is only the fallback). */
+    private fun originalFolderDir(row: CompressRow): File? {
+        val relative = row.relativePath.trim('/')
+        val root = compressVolumeRoot(row.volumeName)
+        if (root != null && relative.isNotBlank() &&
+            relative.split('/').none { it == ".." || it == "." }
+        ) {
+            val dir = File(root, relative)
+            if (dir.isDirectory) return dir
+        }
+        val dataPath = row.dataPath
+        if (!dataPath.isNullOrBlank()) {
+            val parent = File(dataPath).parentFile
+            if (parent != null && parent.isDirectory) return parent
+        }
+        return null
+    }
+
+    private fun compressVolumeRoot(volumeName: String?): File? {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val manager =
+                    context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+                val volumes = manager?.storageVolumes ?: emptyList()
+                val match = when {
+                    volumeName.isNullOrBlank() ||
+                        volumeName == MediaStore.VOLUME_EXTERNAL_PRIMARY ->
+                        volumes.firstOrNull { it.isPrimary }
+                    else -> volumes.firstOrNull {
+                        it.uuid?.equals(volumeName, ignoreCase = true) == true ||
+                            it.directory?.name.equals(volumeName, ignoreCase = true)
+                    }
+                }
+                match?.directory?.let { return it }
+            } catch (e: Exception) {
+                // Fall through to the primary-volume fallback.
+            }
+        }
+        return if (volumeName.isNullOrBlank() ||
+            volumeName == MediaStore.VOLUME_EXTERNAL_PRIMARY
+        ) {
+            @Suppress("DEPRECATION")
+            try {
+                Environment.getExternalStorageDirectory()
+            } catch (e: Exception) {
+                null
+            }
+        } else null
+    }
+
+    /** "name (compressed).mp4", then "name (compressed) (1).mp4",
+     *  ... — an existing file (or a stale MediaStore row claiming
+     *  the path) is never overwritten. */
+    private fun uniqueCompressDestination(destDir: File, wantedName: String): File? {
+        val dot = wantedName.lastIndexOf('.')
+        val base = if (dot > 0) wantedName.substring(0, dot) else wantedName
+        val extension = if (dot > 0) wantedName.substring(dot) else ""
+        for (counter in 0..9999) {
+            val name = if (counter == 0) wantedName else "$base ($counter)$extension"
+            val candidate = File(destDir, name)
+            if (!candidate.exists() && mediaIdForPath(candidate.absolutePath) == 0L) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    private fun mediaIdForPath(path: String): Long {
+        return try {
+            @Suppress("DEPRECATION")
+            val cursor = context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Video.Media._ID),
+                "${MediaStore.Video.Media.DATA} = ?",
+                arrayOf(path),
+                null
+            )
+            cursor?.use { if (it.moveToFirst()) it.getLong(0) else 0L } ?: 0L
+        } catch (e: Exception) {
+            0L
+        }
+    }
+
+    /** Copy temp -> dest (dest is a fresh unique name), verifying
+     *  the size matches exactly. On any failure only the partial
+     *  destination we created is removed; the temp copy survives
+     *  for the MediaStore fallback. */
+    private fun copyFileVerified(source: File, dest: File): Boolean {
+        return try {
+            FileInputStream(source).use { input ->
+                FileOutputStream(dest).use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                    try {
+                        output.channel.force(true)
+                    } catch (e: Exception) {
+                        // Size check below still applies.
+                    }
+                }
+            }
+            if (!dest.isFile || dest.length() != source.length()) {
+                try {
+                    dest.delete()
+                } catch (ignored: Exception) {
+                }
+                false
+            } else true
+        } catch (e: Exception) {
+            try {
+                if (dest.exists()) dest.delete()
+            } catch (ignored: Exception) {
+            }
+            false
+        }
+    }
+
+    private fun scanCompressPaths(paths: List<String>) {
+        if (paths.isEmpty()) return
+        val latch = CountDownLatch(paths.size)
+        try {
+            MediaScannerConnection.scanFile(
+                context, paths.toTypedArray(), null
+            ) { _, _ -> latch.countDown() }
+            latch.await(30, TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            // The file is in place either way; the gallery index
+            // catches up on its own scan.
+        }
+    }
+    // ================= end VIDEO COMPRESSOR =================
 
     // ------------------------------------------------------------------
     // Per-shot EditedMediaItem
