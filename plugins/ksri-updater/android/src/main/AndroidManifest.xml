@@ -8,13 +8,22 @@
          — silent self-install is not possible for a regular app. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application>
-        <!-- Our own FileProvider for the downloaded APK. Authority
-             com.hadhvik.ksri.updater.fileprovider is distinct from
-             Capacitor's ${applicationId}.fileprovider, so the two
-             never collide in the merged manifest. Paths are limited
-             to cache/updates/ (see res/xml/ksri_updater_paths.xml). -->
+        <!-- Our own FileProvider for the downloaded APK. It MUST be
+             declared under our subclass name, not
+             androidx.core.content.FileProvider: the manifest merger
+             keys <provider> elements by android:name, and the
+             Capacitor app template already declares a provider with
+             that class name (authority
+             ${applicationId}.fileprovider, @xml/file_paths), so a
+             second declaration of the same class with a different
+             authority/paths fails the build in the merger (this
+             broke Android builds #125-#127). The subclass name plus
+             our distinct authority
+             com.hadhvik.ksri.updater.fileprovider merges cleanly.
+             Paths are limited to cache/updates/ (see
+             res/xml/ksri_updater_paths.xml). -->
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="com.hadhvik.ksri.updater.KsriUpdaterFileProvider"
             android:authorities="com.hadhvik.ksri.updater.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">

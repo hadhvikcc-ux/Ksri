@@ -4975,10 +4975,20 @@ test('in-app software updates: updater plugin, release check, installer handoff'
   assert.equal(lock.packages['plugins/ksri-updater'].version, '1.0.0');
   // Native side: install permission, own FileProvider authority
   // (distinct from Capacitor's), paths limited to cache/updates.
+  // The provider MUST be declared under our subclass name: the
+  // manifest merger keys <provider> by android:name and the
+  // Capacitor template already declares the plain
+  // androidx.core.content.FileProvider class, so declaring that
+  // class again with a different authority/paths fails every
+  // Android build in the merger (broke #125-#127).
   const manifest = fs.readFileSync(path.join(pluginRoot, 'android/src/main/AndroidManifest.xml'), 'utf8');
   assert.match(manifest, /REQUEST_INSTALL_PACKAGES/);
   assert.match(manifest, /com\.hadhvik\.ksri\.updater\.fileprovider/);
-  assert.match(manifest, /androidx\.core\.content\.FileProvider/);
+  assert.match(manifest, /android:name="com\.hadhvik\.ksri\.updater\.KsriUpdaterFileProvider"/);
+  assert.doesNotMatch(manifest, /android:name="androidx\.core\.content\.FileProvider"/);
+  const providerKt = fs.readFileSync(path.join(pluginRoot,
+    'android/src/main/java/com/hadhvik/ksri/updater/KsriUpdaterFileProvider.kt'), 'utf8');
+  assert.match(providerKt, /class KsriUpdaterFileProvider : FileProvider\(\)/);
   const paths = fs.readFileSync(path.join(pluginRoot, 'android/src/main/res/xml/ksri_updater_paths.xml'), 'utf8');
   assert.match(paths, /cache-path[^>]*path="updates\/"/);
   const gradle = fs.readFileSync(path.join(pluginRoot, 'android/build.gradle'), 'utf8');

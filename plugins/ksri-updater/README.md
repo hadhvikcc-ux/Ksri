@@ -59,7 +59,11 @@ exists and the app says so plainly instead of failing.
   file + Range resume; size/SHA-256 verification),
   `installDownloaded()` (system installer via FileProvider).
 - `AndroidManifest.xml` — `REQUEST_INSTALL_PACKAGES` plus our
-  own FileProvider, authority
+  own FileProvider subclass (`KsriUpdaterFileProvider` — the
+  manifest merger keys providers by class name, and Capacitor's
+  template already declares the plain `FileProvider` class, so
+  re-declaring that class fails the build; this broke Android
+  #125–#127), authority
   `com.hadhvik.ksri.updater.fileprovider` (distinct from
   Capacitor's `${applicationId}.fileprovider`), paths limited to
   `cache/updates/`.
