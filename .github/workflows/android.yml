@@ -17,6 +17,22 @@ name: Android
 # old one as an update (same package + same signature). Each build also
 # bumps versionCode to the GitHub run number, so every new APK is strictly
 # newer than the installed one and Android never refuses it as a downgrade.
+# IN-APP UPDATES: after the APK's signature is verified, this workflow also
+# publishes it to a rolling GitHub Release tagged "latest" (asset name
+# ksri.apk, title "Ksri build <run number>", notes containing a
+# "Build: <run number>" line). That release is the in-app update source:
+# the app asks the GitHub API for the latest release, parses the build
+# number from the release title/notes, compares it with its own build, and
+# downloads the ksri.apk asset when a newer build exists. Those title/notes
+# formats and the asset name are a contract with the app — do not change
+# them without changing the updater to match.
+# NOTE: this repo is public, so publishing the APK to a Release makes it
+# publicly downloadable by anyone (Actions artifacts need a GitHub
+# sign-in; Release assets do not). That is the accepted trade-off for
+# in-app updates without a server.
+# VERSIONS: versionCode = GitHub run number and versionName =
+# 1.0.<run number> (both stamped below), so the build number the app
+# compares, the version Android shows, and the release title all agree.
 on:
   push:
     branches: [main]
@@ -34,6 +50,11 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    # contents: write is needed ONLY to create/update the rolling
+    # "latest" Release below (gh release create/upload/edit). No other
+    # permissions are granted beyond this.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
 
@@ -70,6 +91,30 @@ jobs:
           print('versionCode set to', run_number)
           PYEOF
           grep -n "versionCode" android/app/build.gradle
+
+      - name: Stamp versionName as 1.0.<run number>
+        # Companion to the versionCode step above: `npx cap add android`
+        # generates versionName "1.0" on every build. Stamp it as
+        # 1.0.<run number> so the version Android shows (Settings > Apps
+        # > Ksri) and the versionName named in the "latest" Release notes
+        # identify the exact build, matching versionCode = run number.
+        # Fail loudly if the line is not found (template changed), same
+        # as the versionCode step — silently shipping "1.0" would break
+        # telling builds apart.
+        run: |
+          python3 - << 'PYEOF'
+          import os, pathlib, re
+          p = pathlib.Path('android/app/build.gradle')
+          text = p.read_text()
+          run_number = os.environ['GITHUB_RUN_NUMBER']
+          version_name = '1.0.' + run_number
+          new, n = re.subn(r'versionName\s+["\'][^"\']*["\']', 'versionName "' + version_name + '"', text, count=1)
+          if n == 0:
+              raise SystemExit('versionName line not found in android/app/build.gradle')
+          p.write_text(new)
+          print('versionName set to', version_name)
+          PYEOF
+          grep -n "versionName" android/app/build.gradle
 
       - name: Copy google-services.json for native Google sign-in
         # @capacitor-firebase/authentication needs google-services.json in
@@ -207,6 +252,42 @@ jobs:
           "$APKSIGNER" verify --print-certs "$APK"
           "$APKSIGNER" verify --print-certs "$APK" | grep -qi "12b652c31b05ec248baf574d1e5a3f68b5fb3e18" || { echo "APK is NOT signed with the fixed debug keystore — refusing to ship an APK that cannot update the installed app"; exit 1; }
           echo "APK signature verified: fixed debug keystore (SHA-1 12:B6:52:C3:1B:05:EC:24:8B:AF:57:4D:1E:5A:3F:68:B5:FB:3E:18)"
+
+      - name: Publish APK to rolling "latest" Release for in-app updates
+        # Runs only after the signature-verification step above passed, so
+        # a wrongly-signed APK is never published. The app updates itself
+        # from this release: it reads the latest release via the GitHub
+        # API, parses the build number from the title/notes, and downloads
+        # the ksri.apk asset. CONTRACT — keep these formats exact:
+        #   tag:   latest
+        #   title: Ksri build <run number>
+        #   notes: a line "Build: <run number>", plus versionName
+        #          1.0.<run number> and the commit SHA
+        #   asset: ksri.apk (stable name, replaced every build)
+        # The release must stay a full (non-draft, non-prerelease)
+        # release: the API's /releases/latest endpoint only returns those.
+        # First run creates the release; later runs replace the asset
+        # (--clobber) and rewrite the title/notes to the new build. The
+        # "latest" tag itself stays where it was first created — only the
+        # release title, notes and asset roll forward, which is all the
+        # updater reads. NOTE: this repo is public, so the published APK
+        # is publicly downloadable (see header comment).
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk ksri.apk
+          TITLE="Ksri build ${GITHUB_RUN_NUMBER}"
+          NOTES=$(printf 'Build: %s\nversionName: 1.0.%s\nCommit: %s\n\nRolling release for Ksri in-app updates. The ksri.apk asset is replaced by every successful Android build; the title and these notes always name the current build.\n' "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA")
+          if gh release view latest >/dev/null 2>&1; then
+            echo "Rolling 'latest' release exists — updating it to build ${GITHUB_RUN_NUMBER}"
+          else
+            echo "No 'latest' release yet — creating it for build ${GITHUB_RUN_NUMBER}"
+            gh release create latest --title "$TITLE" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
+          gh release upload latest ksri.apk --clobber
+          gh release edit latest --title "$TITLE" --notes "$NOTES" --draft=false --prerelease=false --latest
+          echo "Published ksri.apk to the 'latest' release as: $TITLE"
+          gh release view latest
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v5
