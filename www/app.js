@@ -817,6 +817,11 @@ function enterApp() {
   /* Probe picture-in-picture support (installed app only): the
      pop-out button on a floated call appears once it answers. */
   maybeCheckPipSupport();
+  /* Software updates: read the installed build (and confirm a
+     just-installed update), then auto-check at most once per
+     6 hours. A newer build only shows a banner — downloading
+     always waits for a tap. */
+  maybeAutoCheckForUpdates();
   /* App Lock: the lock overlay goes up over the entered app — the
      funnel is single (every sign-in path ends in enterApp), so the
      lock cannot be skipped by navigating. */
@@ -8060,6 +8065,383 @@ function saveChannel() {
   save(); closeModal(); renderChannels(); toast('Channel "' + name + '" created 📢');
 }
 
+/* ---------- SOFTWARE UPDATES ----------
+   Ksri updates itself from the rolling "latest" GitHub Release of
+   the public hadhvikcc-ux/Ksri repo: CI publishes each build's APK
+   there as ksri.apk, named "Ksri build <run number>" with a
+   "Build: <run number>" line in the notes. versionCode IS the run
+   number (versionName 1.0.<run>), so "newer" is a plain number
+   comparison against the installed build (native KsriUpdater
+   plugin, plugins/ksri-updater).
+
+   The honest Android limit, stated in the UI: a regular app
+   cannot silently install its own update. Ksri checks
+   automatically (at most once per 6 hours), shows a banner when
+   a newer build exists, downloads it with progress on tap, and
+   hands it to the system installer — Android then asks for one
+   confirmation tap, and the one-time "install unknown apps"
+   grant is deep-linked when missing. The fixed debug keystore
+   means the new APK installs over the old one, keeping chats
+   and the signed-in session.
+
+   Until the release-publishing workflow is pasted on GitHub, no
+   release exists: the check says "No updates available yet"
+   instead of failing, and never loops offering the same build. */
+var UPDATE_RELEASE_API = 'https://api.github.com/repos/hadhvikcc-ux/Ksri/releases/latest';
+var UPDATE_AUTO_CHECK_MS = 6 * 60 * 60 * 1000;
+var updateState = {
+  status: 'idle', /* idle|checking|uptodate|available|unavailable|error|downloading|downloaded|permission|installing */
+  currentBuild: null, currentVersion: '', canInstall: null,
+  latestBuild: null, latestSize: 0, downloadUrl: '', sha256: '',
+  progress: -1, downloadedBytes: 0, downloaded: false, message: ''
+};
+var updateCheckPromise = null;
+var updateProgressWired = false;
+var updateAwaitingPermission = false;
+var updateBannerDismissedBuild = null;
+
+function getUpdaterPlugin() { return getCapacitorPlugin('KsriUpdater'); }
+
+/* Parse the latest-release JSON into {build, size, url, sha256},
+   or null when it is malformed/incomplete. The build number is
+   read from the release name ("Ksri build 125"), the notes
+   ("Build: 125") or the asset name — the workflow writes all
+   three, and any one of them is enough. */
+function parseUpdateRelease(release) {
+  if (!release || typeof release !== 'object') return null;
+  var assets = Array.isArray(release.assets) ? release.assets : [];
+  var apk = null;
+  assets.forEach(function (a) {
+    if (!a || !a.browser_download_url) return;
+    if (a.name === 'ksri.apk') apk = a;
+    else if (!apk && /\.apk$/i.test(a.name || '')) apk = a;
+  });
+  if (!apk) return null;
+  var haystacks = [release.name || '', release.body || '', apk.name || '', release.tag_name || ''];
+  var build = null;
+  for (var i = 0; i < haystacks.length && build === null; i++) {
+    var m = /build[:\s#-]*(\d+)/i.exec(haystacks[i]);
+    if (m) build = parseInt(m[1], 10);
+  }
+  if (build === null || !(build > 0)) return null;
+  var sha = '';
+  if (apk.digest && /^sha256:[0-9a-f]{64}$/i.test(apk.digest)) sha = apk.digest.slice(7).toLowerCase();
+  return {
+    build: build,
+    size: Number(apk.size) || 0,
+    url: String(apk.browser_download_url),
+    sha256: sha
+  };
+}
+/* 1 when latest is newer, 0 when equal, -1 when older, null when
+   either side is not a usable build number. */
+function compareUpdateBuilds(currentBuild, latestBuild) {
+  var cur = Number(currentBuild), lat = Number(latestBuild);
+  if (!isFinite(cur) || !isFinite(lat) || cur <= 0 || lat <= 0) return null;
+  if (lat > cur) return 1;
+  if (lat < cur) return -1;
+  return 0;
+}
+function updateCurrentLabel() {
+  if (updateState.currentBuild) {
+    return 'Build ' + updateState.currentBuild +
+      (updateState.currentVersion ? ' (version ' + updateState.currentVersion + ')' : '');
+  }
+  return 'this build';
+}
+function updateSettingsValue() {
+  var s = updateState;
+  if (s.status === 'checking') return 'Checking for updates…';
+  if (s.status === 'downloading') return 'Downloading build ' + s.latestBuild + '… ' + (s.progress >= 0 ? s.progress + '%' : '');
+  if (s.status === 'available') return 'Build ' + s.latestBuild + ' available' + (s.latestSize ? ' · ' + formatFileSize(s.latestSize) : '') + ' — tap to update';
+  if (s.status === 'downloaded' || s.status === 'installing') return 'Build ' + s.latestBuild + ' downloaded — tap to install';
+  if (s.status === 'permission') return 'Build ' + s.latestBuild + ' downloaded — allow Ksri to install updates';
+  if (s.currentBuild) return updateCurrentLabel() + (s.status === 'uptodate' ? ' · up to date' : ' · tap to check for a newer build');
+  return 'Tap to check for a newer build';
+}
+function renderUpdateSurfaces() {
+  renderUpdateBanner();
+  try { if ($('settings-list')) renderSettings(); } catch (e) { /* settings not up yet */ }
+  renderUpdateModalIfOpen();
+}
+function renderUpdateBanner() {
+  var b = $('update-banner'); if (!b) return;
+  var s = updateState;
+  var show = (s.status === 'available' || s.status === 'downloaded' || s.status === 'permission') &&
+    s.latestBuild && updateBannerDismissedBuild !== s.latestBuild;
+  if (!show) { b.classList.add('hidden'); return; }
+  $('update-banner-text').textContent =
+    'Ksri build ' + s.latestBuild + ' is ready' +
+    (s.latestSize ? ' (' + formatFileSize(s.latestSize) + ')' : '') +
+    (s.downloaded ? ' — tap Update to install it.' : ' — tap Update to download it.');
+  b.classList.remove('hidden');
+}
+function dismissUpdateBanner() {
+  updateBannerDismissedBuild = updateState.latestBuild;
+  renderUpdateBanner();
+}
+/* Read the installed build from the native plugin. Also the
+   "Updated to build N" confirmation: the previously seen build
+   is persisted, so the first open after an update (same app
+   data, new versionCode) can say so exactly once. */
+function refreshInstalledVersion() {
+  var plugin = getUpdaterPlugin();
+  if (!plugin || !plugin.getInfo) return Promise.resolve(null);
+  return plugin.getInfo().then(function (info) {
+    if (!info) return null;
+    var build = Number(info.versionCode) || null;
+    updateState.currentBuild = build;
+    updateState.currentVersion = info.versionName || '';
+    updateState.canInstall = info.canInstall !== false;
+    if (build) {
+      var prev = null;
+      try { prev = Number(localStorage.getItem('ksri_update_previous_build')) || null; } catch (e) { /* ignore */ }
+      if (prev && build > prev) toast('Updated to build ' + build + ' ✅');
+      try { localStorage.setItem('ksri_update_previous_build', String(build)); } catch (e) { /* ignore */ }
+    }
+    return info;
+  }).catch(function () { return null; });
+}
+function checkForUpdates(manual) {
+  var plugin = getUpdaterPlugin();
+  if (!plugin || !isNativeApp()) {
+    updateState.status = 'unavailable';
+    updateState.message = 'Software updates work in the installed Android app.';
+    renderUpdateSurfaces();
+    return Promise.resolve(updateState);
+  }
+  if (updateState.status === 'downloading') return Promise.resolve(updateState);
+  if (updateCheckPromise) return updateCheckPromise;
+  updateState.status = 'checking';
+  updateState.message = '';
+  renderUpdateSurfaces();
+  updateCheckPromise = refreshInstalledVersion().then(function () {
+    if (!updateState.currentBuild) throw new Error('no-version');
+    return fetch(UPDATE_RELEASE_API, { headers: { 'Accept': 'application/vnd.github+json' } });
+  }).then(function (res) {
+    if (res.status === 404) {
+      updateState.status = 'unavailable';
+      updateState.message = 'No updates available yet. Once the first update is published, Ksri will find it here.';
+      return null;
+    }
+    if (res.status === 403 || res.status === 429) {
+      updateState.status = 'error';
+      updateState.message = 'Couldn’t check right now — GitHub is rate-limiting update checks. Please try again later.';
+      return null;
+    }
+    if (!res.ok) {
+      updateState.status = 'error';
+      updateState.message = 'Couldn’t check for updates (GitHub answered ' + res.status + '). Please try again later.';
+      return null;
+    }
+    return res.json();
+  }).then(function (release) {
+    if (!release) return updateState;
+    var parsed = parseUpdateRelease(release);
+    if (!parsed) {
+      updateState.status = 'error';
+      updateState.message = 'Couldn’t check — the latest update information was incomplete.';
+      return updateState;
+    }
+    var cmp = compareUpdateBuilds(updateState.currentBuild, parsed.build);
+    if (cmp === null) {
+      updateState.status = 'error';
+      updateState.message = 'Couldn’t check — the latest update information was incomplete.';
+      return updateState;
+    }
+    updateState.latestBuild = parsed.build;
+    updateState.latestSize = parsed.size;
+    updateState.downloadUrl = parsed.url;
+    updateState.sha256 = parsed.sha256;
+    if (cmp > 0) {
+      if (!updateState.downloaded) updateState.status = 'available';
+      updateState.message = '';
+    } else {
+      updateState.status = 'uptodate';
+      updateState.downloaded = false;
+      updateState.message = 'Ksri is up to date (' + updateCurrentLabel() + ').';
+    }
+    return updateState;
+  }).catch(function (err) {
+    updateState.status = 'error';
+    updateState.message = (err && err.message === 'no-version')
+      ? 'Couldn’t read the installed version, so Ksri can’t check for updates.'
+      : 'Couldn’t check — check your internet connection and try again.';
+    return updateState;
+  }).then(function (state) {
+    /* Every real attempt starts the 6-hour auto-check clock, so a
+       rate-limited or offline phone is not re-checking on every
+       open. Manual checks always run. */
+    try { localStorage.setItem('ksri_update_last_check', String(Date.now())); } catch (e) { /* ignore */ }
+    updateCheckPromise = null;
+    renderUpdateSurfaces();
+    return state;
+  });
+  return updateCheckPromise;
+}
+/* Automatic check on entering the app: throttled, silent unless a
+   newer build exists (banner), and it never downloads anything
+   without a tap. */
+function maybeAutoCheckForUpdates() {
+  var plugin = getUpdaterPlugin();
+  if (!plugin || !isNativeApp()) return;
+  refreshInstalledVersion().then(function () {
+    renderUpdateSurfaces();
+    var last = 0;
+    try { last = Number(localStorage.getItem('ksri_update_last_check')) || 0; } catch (e) { /* ignore */ }
+    if (Date.now() - last < UPDATE_AUTO_CHECK_MS) return;
+    checkForUpdates(false);
+  });
+}
+function wireUpdateProgress(plugin) {
+  if (updateProgressWired || !plugin.addListener) return;
+  updateProgressWired = true;
+  try {
+    plugin.addListener('downloadProgress', function (ev) {
+      if (!ev) return;
+      updateState.downloadedBytes = Number(ev.downloaded) || 0;
+      updateState.progress = (typeof ev.percent === 'number') ? ev.percent : -1;
+      renderUpdateSurfaces();
+    });
+  } catch (e) { /* progress is best-effort; the download still runs */ }
+}
+function startUpdateDownload() {
+  var plugin = getUpdaterPlugin();
+  var s = updateState;
+  if (!plugin || !s.downloadUrl || s.status === 'downloading') return Promise.resolve(s);
+  wireUpdateProgress(plugin);
+  s.status = 'downloading';
+  s.progress = 0;
+  s.downloadedBytes = 0;
+  s.message = '';
+  renderUpdateSurfaces();
+  return plugin.downloadUpdate({ url: s.downloadUrl, size: s.latestSize, sha256: s.sha256 })
+    .then(function () {
+      s.downloaded = true;
+      s.status = 'downloaded';
+      s.progress = 100;
+      renderUpdateSurfaces();
+      return tryInstallDownloadedUpdate();
+    })
+    .catch(function (err) {
+      /* Back to "available" with the reason shown; tapping
+         Download again resumes the partial file natively. */
+      s.status = 'available';
+      s.message = plainError(err, 'The update download failed. Please try again.');
+      renderUpdateSurfaces();
+      return s;
+    });
+}
+function tryInstallDownloadedUpdate() {
+  var plugin = getUpdaterPlugin();
+  var s = updateState;
+  if (!plugin || !s.downloaded) return Promise.resolve(s);
+  return refreshInstalledVersion().then(function () {
+    if (s.canInstall === false) {
+      s.status = 'permission';
+      updateAwaitingPermission = true;
+      s.message = 'Android needs your permission before Ksri can install updates. ' +
+        'Tap “Open install settings”, allow “Install unknown apps” for Ksri, then come back — ' +
+        'the download is kept and Ksri will continue.';
+      renderUpdateSurfaces();
+      return s;
+    }
+    return plugin.installDownloaded().then(function (res) {
+      if (res && res.launched) {
+        s.status = 'installing';
+        s.message = 'The Android installer is open — tap Update there to finish. ' +
+          'Your chats and sign-in stay as they are.';
+      } else if (res && res.needsPermission) {
+        s.status = 'permission';
+        updateAwaitingPermission = true;
+        s.message = 'Android needs your permission before Ksri can install updates. ' +
+          'Tap “Open install settings”, allow “Install unknown apps” for Ksri, then come back.';
+      }
+      renderUpdateSurfaces();
+      return s;
+    }).catch(function (err) {
+      s.status = 'downloaded';
+      s.message = plainError(err, 'Could not open the installer. Please try again.');
+      renderUpdateSurfaces();
+      return s;
+    });
+  });
+}
+function openUpdateInstallSettings() {
+  var plugin = getUpdaterPlugin();
+  if (!plugin || !plugin.openInstallSettings) return;
+  updateAwaitingPermission = true;
+  plugin.openInstallSettings().catch(function () {
+    toastError('Could not open the install settings');
+  });
+}
+/* Returning from the install-permission settings page (or the
+   installer): if the grant landed and a download is waiting,
+   continue straight to the installer. */
+function maybeResumeUpdateInstall() {
+  if (!updateAwaitingPermission || !updateState.downloaded) return;
+  refreshInstalledVersion().then(function () {
+    if (updateState.canInstall) {
+      updateAwaitingPermission = false;
+      tryInstallDownloadedUpdate();
+    }
+  });
+}
+function updateModalHtml() {
+  var s = updateState;
+  var html = '<h3>' + ic('download') + ' Software update</h3>' +
+    '<p class="muted small">You are on ' + esc(updateCurrentLabel()) + '. ' +
+    'Ksri checks for new builds automatically and downloads them here — ' +
+    'Android then asks you to confirm the install, because apps cannot ' +
+    'update themselves silently.</p>';
+  if (s.status === 'checking') {
+    html += '<p>Checking for updates…</p>';
+  } else if (s.status === 'available') {
+    html += '<p><b>Build ' + s.latestBuild + ' is available</b>' +
+      (s.latestSize ? ' (' + formatFileSize(s.latestSize) + ')' : '') + '.</p>' +
+      (s.message ? '<p class="error">' + esc(s.message) + '</p>' : '') +
+      '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Later</button>' +
+      '<button class="btn-primary" onclick="startUpdateDownload()">Download update</button></div>';
+  } else if (s.status === 'downloading') {
+    html += '<p>Downloading build ' + s.latestBuild + '… ' +
+      (s.progress >= 0 ? s.progress + '%' : '') +
+      (s.latestSize ? ' (' + formatFileSize(s.downloadedBytes) + ' of ' + formatFileSize(s.latestSize) + ')' : '') + '</p>' +
+      '<div class="update-progress"><div class="update-progress-bar" style="width:' + Math.max(0, s.progress) + '%"></div></div>' +
+      '<p class="muted small">Keep Ksri open while it downloads. If it is interrupted, tapping Download again resumes it.</p>';
+  } else if (s.status === 'permission') {
+    html += '<p><b>Build ' + s.latestBuild + ' is downloaded.</b></p>' +
+      '<p>' + esc(s.message) + '</p>' +
+      '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Later</button>' +
+      '<button class="btn-primary" onclick="openUpdateInstallSettings()">Open install settings</button></div>';
+  } else if (s.status === 'downloaded' || s.status === 'installing') {
+    html += '<p><b>Build ' + s.latestBuild + ' is downloaded.</b></p>' +
+      (s.message ? '<p>' + esc(s.message) + '</p>' : '') +
+      '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Later</button>' +
+      '<button class="btn-primary" onclick="tryInstallDownloadedUpdate()">Install update</button></div>';
+  } else {
+    if (s.message) html += '<p>' + esc(s.message) + '</p>';
+    html += '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Close</button>' +
+      '<button class="btn-primary" onclick="checkForUpdates(true)">Check again</button></div>';
+  }
+  return html;
+}
+function renderUpdateModalIfOpen() {
+  var modal = $('modal'), card = $('modal-card');
+  if (!modal || !card || modal.classList.contains('hidden')) return;
+  if ((card.innerHTML || '').indexOf('Software update') === -1) return;
+  card.innerHTML = updateModalHtml();
+}
+function openUpdateSettings() {
+  openModal(updateModalHtml());
+  /* Opening the update screen is the manual check, unless a
+     download/install step is already in flight. */
+  if (['idle', 'uptodate', 'unavailable', 'error'].indexOf(updateState.status) !== -1) {
+    checkForUpdates(true);
+  } else if (!updateState.currentBuild) {
+    refreshInstalledVersion().then(renderUpdateSurfaces);
+  }
+}
+
 /* ---------- SETTINGS ---------- */
 function renderSettings() {
   var s = state.settings;
@@ -8092,7 +8474,8 @@ function renderSettings() {
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Storage & backup', 'Export / import your chats as JSON', 'openBackup()') +
     row(ic('image') + ' Clean up photos', 'Duplicates, chat media, blurry & dark photos, screenshots, biggest files & more', 'openPhotoCleanup()') +
-    row(ic('info') + ' About Ksri', 'Version 1.0.0', 'openAbout()');
+    row(ic('download') + ' Check for updates', updateSettingsValue(), 'openUpdateSettings()') +
+    row(ic('info') + ' About Ksri', updateState.currentVersion ? 'Version ' + updateState.currentVersion : 'Version 1.0.0', 'openAbout()');
 }
 /* The photo picked (or removed) in this edit-profile modal, not
    yet saved. undefined = no change in this edit. */
@@ -12080,7 +12463,7 @@ document.addEventListener('DOMContentLoaded', function () {
      clock, returning after it re-locks. */
   if (document.addEventListener) document.addEventListener('visibilitychange', function () {
     if (document.hidden) { markPresenceOffline(); appLockWentBackground(); }
-    else { startPresenceHeartbeat(); appLockCameForeground(); }
+    else { startPresenceHeartbeat(); appLockCameForeground(); maybeResumeUpdateInstall(); }
   });
   onTypingInput();
   var booted = false;
@@ -12504,6 +12887,12 @@ try {
     stopLearningSpeech: stopLearningSpeech,
     updateLearningContent: updateLearningContent,
     renderSettings: renderSettings,
+    openUpdateSettings: openUpdateSettings,
+    checkForUpdates: checkForUpdates,
+    startUpdateDownload: startUpdateDownload,
+    tryInstallDownloadedUpdate: tryInstallDownloadedUpdate,
+    openUpdateInstallSettings: openUpdateInstallSettings,
+    dismissUpdateBanner: dismissUpdateBanner,
   };
   Object.keys(KSRI_HANDLERS).forEach(function (name) {
     try { window[name] = KSRI_HANDLERS[name]; } catch (e) { /* ignore */ }

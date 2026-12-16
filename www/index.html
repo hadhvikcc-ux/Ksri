@@ -151,6 +151,11 @@
       <button class="btn-outline" style="margin:0;padding:6px 10px" onclick="snoozeReminder(activeReminderId,10)">Snooze 10m</button>
       <button class="btn-primary" style="width:auto;margin:0;padding:6px 12px" onclick="dismissReminder(activeReminderId)">Dismiss</button>
     </div>
+    <div id="update-banner" class="update-banner hidden">
+      <div class="body"><b><svg class="ic"><use href="#i-download"/></svg> Update available</b><div class="small" id="update-banner-text"></div></div>
+      <button class="btn-primary" style="width:auto;margin:0;padding:6px 12px" onclick="openUpdateSettings()">Update</button>
+      <button class="btn-outline" style="margin:0;padding:6px 10px" onclick="dismissUpdateBanner()">Later</button>
+    </div>
     <div id="global-search" class="hidden">
       <input id="global-search-input" type="text" placeholder="Search chats, messages, contacts…" oninput="renderChats()">
       <button class="btn-link" onclick="toggleGlobalSearch()">Cancel</button>

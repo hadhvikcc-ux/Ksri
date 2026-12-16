@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Only the updater's own download folder is shareable, and
+         only through the install intent's temporary URI grant. -->
+    <cache-path name="ksri_updates" path="updates/" />
+</paths>

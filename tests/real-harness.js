@@ -4775,6 +4775,196 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   delete store.ksri_dup_sensitivity;
   delete ctx.Capacitor;
 
+  // ---- In-app software updates ----
+  // Fake KsriUpdater bridge + fake GitHub Releases API. The app
+  // compares the installed build (versionCode = workflow run
+  // number) with the rolling "latest" release, banners when a
+  // newer build exists, downloads on tap with progress, handles
+  // the install-permission grant, then hands off to the system
+  // installer. No release yet / rate limit / offline must all
+  // degrade honestly.
+  const updCalls = [];
+  let updInfo = { versionCode: 124, versionName: '1.0.124', canInstall: true };
+  let updProgressCb = null;
+  let updDownloadFails = false;
+  const fakeUpdater = {
+    getInfo: () => { updCalls.push(['getInfo']); return Promise.resolve(Object.assign({}, updInfo)); },
+    addListener: (ev, cb) => { updCalls.push(['addListener', ev]); updProgressCb = cb; return Promise.resolve({ remove: () => {} }); },
+    downloadUpdate: (opts) => {
+      updCalls.push(['downloadUpdate', opts]);
+      if (updDownloadFails) { updDownloadFails = false; return Promise.reject(new Error('The download did not finish. Tap Download again to resume it.')); }
+      if (updProgressCb) updProgressCb({ downloaded: 7000000, total: 14000000, percent: 50 });
+      return Promise.resolve({ downloaded: true, size: 14000000, canInstall: updInfo.canInstall });
+    },
+    installDownloaded: () => {
+      updCalls.push(['installDownloaded']);
+      return Promise.resolve(updInfo.canInstall ? { launched: true } : { launched: false, needsPermission: true });
+    },
+    openInstallSettings: () => { updCalls.push(['openInstallSettings']); return Promise.resolve({ opened: true }); }
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriUpdater: fakeUpdater } };
+  let updFetchImpl = () => Promise.reject(new Error('offline'));
+  ctx.fetch = (url, opts) => { updCalls.push(['fetch', url]); return updFetchImpl(url, opts); };
+  const updRelease = (build) => ({
+    name: 'Ksri build ' + build,
+    tag_name: 'latest',
+    body: 'Build: ' + build + '\nversionName: 1.0.' + build,
+    assets: [{
+      name: 'ksri.apk', size: 14000000,
+      browser_download_url: 'https://github.com/hadhvikcc-ux/Ksri/releases/download/latest/ksri.apk',
+      digest: 'sha256:' + 'a'.repeat(64)
+    }]
+  });
+  const updOk = (build) => () => Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve(updRelease(build)) });
+  const resetUpdate = () => {
+    Object.assign(ctx.updateState, {
+      status: 'idle', currentBuild: null, currentVersion: '', canInstall: null,
+      latestBuild: null, latestSize: 0, downloadUrl: '', sha256: '',
+      progress: -1, downloadedBytes: 0, downloaded: false, message: ''
+    });
+    ctx.updateBannerDismissedBuild = null;
+    ctx.updateAwaitingPermission = false;
+    delete store.ksri_update_last_check;
+    delete store.ksri_update_previous_build;
+  };
+  resetUpdate();
+  // Pure parsing/comparison: newer, equal, older, malformed.
+  check('update: parse release build/size/url/sha',
+    (() => { const r = ctx.parseUpdateRelease(updRelease(125));
+      return r && r.build === 125 && r.size === 14000000 &&
+        r.url === 'https://github.com/hadhvikcc-ux/Ksri/releases/download/latest/ksri.apk' &&
+        r.sha256 === 'a'.repeat(64); })());
+  check('update: compare newer/equal/older/malformed',
+    ctx.compareUpdateBuilds(124, 125) === 1 &&
+    ctx.compareUpdateBuilds(124, 124) === 0 &&
+    ctx.compareUpdateBuilds(124, 123) === -1 &&
+    ctx.compareUpdateBuilds(null, 125) === null &&
+    ctx.compareUpdateBuilds(124, 'x') === null);
+  check('update: malformed releases parse to null',
+    ctx.parseUpdateRelease(null) === null &&
+    ctx.parseUpdateRelease({}) === null &&
+    ctx.parseUpdateRelease({ name: 'Ksri build 125', assets: [] }) === null &&
+    ctx.parseUpdateRelease({ name: 'Ksri', body: '', assets: [{ name: 'ksri.apk', browser_download_url: 'https://github.com/x/ksri.apk' }] }) === null);
+  // Settings row is rendered with its handler.
+  ctx.renderSettings();
+  check('update: settings row rendered with handler',
+    els['settings-list'].innerHTML.indexOf('Check for updates') !== -1 &&
+    els['settings-list'].innerHTML.indexOf('onclick="openUpdateSettings()"') !== -1);
+  // No release yet (workflow not pasted): honest unavailable.
+  updFetchImpl = () => Promise.resolve({ status: 404, ok: false, json: () => Promise.resolve({}) });
+  await ctx.checkForUpdates(true);
+  check('update: no release yet says so plainly',
+    ctx.updateState.status === 'unavailable' &&
+    ctx.updateState.message.indexOf('No updates available yet') !== -1 &&
+    ctx.updateState.currentBuild === 124);
+  check('update: check hits the public latest-release API',
+    updCalls.some((c) => c[0] === 'fetch' &&
+      c[1] === 'https://api.github.com/repos/hadhvikcc-ux/Ksri/releases/latest'));
+  // Rate limit and offline are honest errors, not crashes.
+  updFetchImpl = () => Promise.resolve({ status: 403, ok: false, json: () => Promise.resolve({}) });
+  await ctx.checkForUpdates(true);
+  check('update: rate limit is explained',
+    ctx.updateState.status === 'error' &&
+    ctx.updateState.message.indexOf('rate-limiting') !== -1);
+  updFetchImpl = () => Promise.reject(new Error('offline'));
+  await ctx.checkForUpdates(true);
+  check('update: offline is explained',
+    ctx.updateState.status === 'error' &&
+    ctx.updateState.message.indexOf('internet connection') !== -1);
+  updFetchImpl = () => Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ name: 'x', assets: [] }) });
+  await ctx.checkForUpdates(true);
+  check('update: malformed release data is an honest error',
+    ctx.updateState.status === 'error' &&
+    ctx.updateState.message.indexOf('incomplete') !== -1);
+  // Same build: up to date, no banner, never re-offered.
+  updFetchImpl = updOk(124);
+  await ctx.checkForUpdates(true);
+  check('update: same build is up to date with no banner',
+    ctx.updateState.status === 'uptodate' &&
+    ctx.updateState.message.indexOf('up to date') !== -1 &&
+    els['update-banner']._cls.has('hidden'));
+  // Newer build: available, banner shows, modal offers download.
+  updFetchImpl = updOk(125);
+  await ctx.checkForUpdates(true);
+  check('update: newer build is available with banner',
+    ctx.updateState.status === 'available' &&
+    ctx.updateState.latestBuild === 125 &&
+    !els['update-banner']._cls.has('hidden') &&
+    els['update-banner-text'].textContent.indexOf('build 125') !== -1);
+  ctx.openUpdateSettings();
+  await sleep(10);
+  check('update: modal shows build, size and Download handler',
+    els['modal-card'].innerHTML.indexOf('Software update') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('Build 125 is available') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('13.4 MB') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('onclick="startUpdateDownload()">Download update') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('update themselves silently') !== -1);
+  // Download failure: back to available with reason, retry resumes.
+  updDownloadFails = true;
+  await ctx.startUpdateDownload();
+  check('update: failed download returns to available with reason',
+    ctx.updateState.status === 'available' &&
+    ctx.updateState.message.indexOf('resume') !== -1);
+  // Download + install handoff with the exact URL/size/sha.
+  const installsBefore = updCalls.filter((c) => c[0] === 'installDownloaded').length;
+  await ctx.startUpdateDownload();
+  const dl = updCalls.filter((c) => c[0] === 'downloadUpdate').pop();
+  check('update: download sends exact url, size and sha256',
+    dl && dl[1].url === 'https://github.com/hadhvikcc-ux/Ksri/releases/download/latest/ksri.apk' &&
+    dl[1].size === 14000000 && dl[1].sha256 === 'a'.repeat(64));
+  check('update: progress listener wired and installer launched',
+    updCalls.some((c) => c[0] === 'addListener' && c[1] === 'downloadProgress') &&
+    updCalls.filter((c) => c[0] === 'installDownloaded').length === installsBefore + 1 &&
+    ctx.updateState.status === 'installing' &&
+    ctx.updateState.message.indexOf('Android installer is open') !== -1);
+  // Missing install permission: explain, deep-link, continue on return.
+  resetUpdate();
+  updInfo = { versionCode: 124, versionName: '1.0.124', canInstall: false };
+  updFetchImpl = updOk(125);
+  await ctx.checkForUpdates(true);
+  await ctx.startUpdateDownload();
+  check('update: missing install permission is a first-class state',
+    ctx.updateState.status === 'permission' &&
+    ctx.updateState.downloaded === true &&
+    ctx.updateState.message.indexOf('Install unknown apps') !== -1 &&
+    ctx.updateModalHtml().indexOf('onclick="openUpdateInstallSettings()">Open install settings') !== -1);
+  ctx.openUpdateInstallSettings();
+  check('update: install settings deep-link opened',
+    updCalls.some((c) => c[0] === 'openInstallSettings'));
+  updInfo.canInstall = true;
+  const installsBeforeResume = updCalls.filter((c) => c[0] === 'installDownloaded').length;
+  ctx.maybeResumeUpdateInstall();
+  await sleep(20);
+  check('update: granting permission continues to the installer',
+    updCalls.filter((c) => c[0] === 'installDownloaded').length === installsBeforeResume + 1 &&
+    ctx.updateState.status === 'installing');
+  // Auto-check throttle: inside 6h no fetch, after 6h it checks.
+  resetUpdate();
+  updFetchImpl = updOk(124);
+  store.ksri_update_last_check = String(Date.now());
+  const fetchesBefore = updCalls.filter((c) => c[0] === 'fetch').length;
+  ctx.maybeAutoCheckForUpdates();
+  await sleep(20);
+  check('update: auto-check is throttled inside 6 hours',
+    updCalls.filter((c) => c[0] === 'fetch').length === fetchesBefore);
+  store.ksri_update_last_check = String(Date.now() - 7 * 60 * 60 * 1000);
+  ctx.maybeAutoCheckForUpdates();
+  await sleep(20);
+  check('update: auto-check runs again after 6 hours',
+    updCalls.filter((c) => c[0] === 'fetch').length === fetchesBefore + 1 &&
+    ctx.updateState.status === 'uptodate');
+  // First open after installing: one-time Updated confirmation.
+  resetUpdate();
+  store.ksri_update_previous_build = '124';
+  updInfo = { versionCode: 125, versionName: '1.0.125', canInstall: true };
+  await ctx.refreshInstalledVersion();
+  check('update: updated build is confirmed once and persisted',
+    els['toast'].textContent.indexOf('Updated to build 125') !== -1 &&
+    store.ksri_update_previous_build === '125');
+  resetUpdate();
+  delete ctx.Capacitor;
+  delete ctx.fetch;
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

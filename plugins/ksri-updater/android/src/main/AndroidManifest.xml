@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- In-app updates: Ksri downloads its own new APK and hands it
+         to the system installer. REQUEST_INSTALL_PACKAGES is the
+         declaration; the user still grants "install unknown apps"
+         for Ksri once in Android Settings (the app deep-links
+         there), and Android always shows its install confirmation
+         — silent self-install is not possible for a regular app. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application>
+        <!-- Our own FileProvider for the downloaded APK. Authority
+             com.hadhvik.ksri.updater.fileprovider is distinct from
+             Capacitor's ${applicationId}.fileprovider, so the two
+             never collide in the merged manifest. Paths are limited
+             to cache/updates/ (see res/xml/ksri_updater_paths.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.hadhvik.ksri.updater.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ksri_updater_paths" />
+        </provider>
+    </application>
+</manifest>

@@ -685,3 +685,14 @@ body.pip .call-video-remote{position:absolute; inset:0}
 .cleanup-group-head{font-weight:700; font-size:13px; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin:18px 2px 2px}
 .cleanup-card .learn-progress{margin-top:8px}
 .learn-entry .learn-progress{margin-top:8px}
+
+/* Software-update banner: same shape as the reminder banner, in
+   Ksri green. Shows only when a newer build is waiting; the
+   download itself always waits for the Update tap. */
+.update-banner{display:flex; gap:8px; align-items:center; background:rgba(220,248,198,.9); color:#1b4332; border-bottom:1px solid rgba(46,125,50,.35); padding:10px 12px; margin-top:calc(58px + env(safe-area-inset-top))}
+body.dark .update-banner{background:rgba(27,67,50,.9); color:#d8f3dc}
+.update-banner .body{flex:1; min-width:0}
+.update-banner .ic{width:16px; height:16px; vertical-align:-3px}
+/* Download progress in the update modal. */
+.update-progress{height:8px; border-radius:4px; background:var(--border); overflow:hidden; margin:10px 0}
+.update-progress-bar{height:100%; background:#2e7d32; border-radius:4px; transition:width .2s ease}

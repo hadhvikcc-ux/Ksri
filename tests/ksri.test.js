@@ -4962,3 +4962,59 @@ test('photo cleanup hub: media-cleaner plugin, ten cleanup tools, delete fenced 
   assert.match(css, /\.cleanup-thumb/);
   assert.match(css, /\.cleanup-group-head/);
 });
+
+test('in-app software updates: updater plugin, release check, installer handoff', () => {
+  // Plugin package exists and cap sync discovers it from package.json.
+  const pluginRoot = path.join(root, 'plugins', 'ksri-updater');
+  const pluginPkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
+  assert.equal(pluginPkg.capacitor.android.src, 'android');
+  assert.equal(pkg.dependencies['ksri-updater'], 'file:plugins/ksri-updater');
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(lock.packages[''].dependencies['ksri-updater'], 'file:plugins/ksri-updater');
+  assert.equal(lock.packages['node_modules/ksri-updater'].resolved, 'plugins/ksri-updater');
+  assert.equal(lock.packages['plugins/ksri-updater'].version, '1.0.0');
+  // Native side: install permission, own FileProvider authority
+  // (distinct from Capacitor's), paths limited to cache/updates.
+  const manifest = fs.readFileSync(path.join(pluginRoot, 'android/src/main/AndroidManifest.xml'), 'utf8');
+  assert.match(manifest, /REQUEST_INSTALL_PACKAGES/);
+  assert.match(manifest, /com\.hadhvik\.ksri\.updater\.fileprovider/);
+  assert.match(manifest, /androidx\.core\.content\.FileProvider/);
+  const paths = fs.readFileSync(path.join(pluginRoot, 'android/src/main/res/xml/ksri_updater_paths.xml'), 'utf8');
+  assert.match(paths, /cache-path[^>]*path="updates\/"/);
+  const gradle = fs.readFileSync(path.join(pluginRoot, 'android/build.gradle'), 'utf8');
+  assert.match(gradle, /androidx\.core:core:1\.17\.0/);
+  assert.match(gradle, /namespace = "com\.hadhvik\.ksri\.updater"/);
+  const kotlin = fs.readFileSync(path.join(pluginRoot,
+    'android/src/main/java/com/hadhvik/ksri/updater/KsriUpdaterPlugin.kt'), 'utf8');
+  for (const s of ['KsriUpdater', 'getInfo', 'canRequestPackageInstalls',
+    'ACTION_MANAGE_UNKNOWN_APP_SOURCES', 'downloadUpdate', 'installDownloaded',
+    'downloadProgress', 'FileProvider.getUriForFile',
+    'application/vnd.android.package-archive', 'githubusercontent.com',
+    '"Range"', 'SHA-256', 'ksri-update.apk.part']) {
+    assert.ok(kotlin.includes(s), 'updater Kotlin should contain ' + s);
+  }
+  // JS side: rolling-release check, 6-hour auto-check throttle,
+  // honest states, download -> permission -> installer flow.
+  for (const s of ['getUpdaterPlugin', 'parseUpdateRelease', 'compareUpdateBuilds',
+    'checkForUpdates', 'maybeAutoCheckForUpdates', 'startUpdateDownload',
+    'tryInstallDownloadedUpdate', 'openUpdateInstallSettings',
+    'maybeResumeUpdateInstall', 'openUpdateSettings', 'dismissUpdateBanner',
+    'ksri_update_last_check', 'ksri_update_previous_build',
+    'No updates available yet', 'rate-limiting update checks',
+    'check your internet connection', 'Updated to build',
+    'Install unknown apps', 'update themselves silently']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(appJs, /https:\/\/api\.github\.com\/repos\/hadhvikcc-ux\/Ksri\/releases\/latest/);
+  assert.match(appJs, /UPDATE_AUTO_CHECK_MS = 6 \* 60 \* 60 \* 1000/);
+  assert.match(appJs, /Check for updates/);
+  assert.match(appJs, /'openUpdateSettings\(\)'/);
+  assert.match(appJs, /onclick="startUpdateDownload\(\)">Download update/);
+  assert.match(appJs, /onclick="openUpdateInstallSettings\(\)">Open install settings/);
+  assert.match(appJs, /getCapacitorPlugin\('KsriUpdater'\)/);
+  assert.match(indexHtml, /id="update-banner"/);
+  assert.match(indexHtml, /onclick="openUpdateSettings\(\)">Update/);
+  assert.match(indexHtml, /onclick="dismissUpdateBanner\(\)">Later/);
+  assert.match(css, /\.update-banner/);
+  assert.match(css, /\.update-progress-bar/);
+});

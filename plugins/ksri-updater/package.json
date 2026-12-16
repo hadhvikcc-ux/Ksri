@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"In-app software updates for Ksri — downloads the newest APK from the rolling GitHub Release and hands it to the system installer","files":["android/src/main/","android/build.gradle","index.js"],"license":"MIT","main":"index.js","name":"ksri-updater","version":"1.0.0"}
