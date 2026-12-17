@@ -143,9 +143,14 @@ ctx.KsriFirebase = {
   },
   listenToMessages: (chatId, cb) => {
     ctx._messagesCb = cb; // tests re-fire this to simulate message echoes
-    cb([{ _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' }]);
+    cb([{ _id: 'm1', senderId: 'u2', text: 'Hey from Friend', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'text' }], null, { hasMoreOlder: false });
     return () => {};
   },
+  loadOlderMessages: (chatId, before, limit) => { calls.push(['loadOlderMessages', chatId, before && before.id, limit]); return Promise.resolve(ctx._olderPage || { docs: [], hasMoreOlder: false }); },
+  loadMessageContext: (chatId, messageId, beforeCount, afterCount) => { calls.push(['loadMessageContext', chatId, messageId, beforeCount, afterCount]); return Promise.resolve(ctx._contextPage || { docs: [], found: false, hasMoreOlder: false, hasMoreNewer: false }); },
+  loadChatMedia: (chatId, kind, before, limit) => { calls.push(['loadChatMedia', chatId, kind, before && before.id, limit]); return Promise.resolve(ctx._mediaPage || { docs: [], hasMore: false, nextBefore: null, scanned: 0 }); },
+  searchChatMessages: (chatId, query, opts) => { calls.push(['searchChatMessages', chatId, query, opts && opts.limit]); return Promise.resolve(ctx._searchPage || { docs: [], scanned: 0, hasMore: false, nextBefore: null }); },
+  markChatDelivered: (chatId) => { calls.push(['markChatDelivered', chatId]); return Promise.resolve(); },
   stopAllListeners: () => {},
   // ---- Real statuses (24h, synced) ----
   postStatus: (text, dataUrl) => { calls.push(['postStatus', text, dataUrl]); return Promise.resolve('st_1'); },
@@ -205,6 +210,7 @@ ctx.KsriFirebase = {
 
 run('www/learning-content.js');
 run('www/learning-course.js');
+run('www/learning-practice.js');
 run('www/app.js');
 
 // Boot waits up to 6s for Auth to restore a session in production;
@@ -875,8 +881,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
       const urls = (this.config.iceServers || []).map((s) => s.urls || '').join(' ');
       const cands = ['candidate:1 1 udp 2122260223 192.168.1.5 5000 typ host generation 0'];
       if (urls.indexOf('stun:') !== -1) cands.push('candidate:2 1 udp 1686052607 203.0.113.9 6000 typ srflx generation 0');
-      if (urls.indexOf('openrelay') !== -1) cands.push('candidate:3 1 udp 41885439 198.51.100.7 7000 typ relay generation 0');
-      if (urls.indexOf('matrix.org') !== -1) cands.push('candidate:4 1 udp 41885439 198.51.100.8 7001 typ relay generation 0');
+      if (urls.indexOf('global.relay.metered.ca') !== -1) cands.push('candidate:3 1 udp 41885439 198.51.100.7 7000 typ relay generation 0');
       const self = this;
       setTimeout(function () {
         if (self.closed) return;
@@ -891,15 +896,14 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.RTCPeerConnection = DiagFakePC;
   const diag = await ctx.runIceDiagnostics();
   check('diagnostics finds the direct path', diag && diag.direct === true);
-  check('diagnostics finds the OpenRelay relay', diag && diag.openrelay === true);
-  check('diagnostics finds the Matrix relay', diag && diag.matrix === true);
+  check('diagnostics has no dead public relay fields', diag && diag.openrelay === undefined && diag.matrix === undefined);
+  check('diagnostics reports Metered state honestly', diag && typeof diag.metered === 'boolean');
   check('diagnostics shows its results on screen', !els['modal']._cls.has('hidden') && (els['modal-card'].innerHTML || '').indexOf('Call connection test') !== -1);
   ctx.closeModal();
   ctx.RTCPeerConnection = SavedPC;
   // ---- Own relay (Metered) ----
   // With the app name + API key configured, the app fetches fresh
-  // TURN credentials and uses them first; without them it falls back
-  // to the public relays.
+  // TURN credentials and uses them first; without them calls use direct STUN only.
   check('metered relay off when unconfigured', ctx.meteredTurnConfig() === null);
   ctx.window.KSRI_METERED_TURN = { app: 'testapp', apiKey: 'key123' };
   check('metered relay on when configured', ctx.meteredTurnConfig() && ctx.meteredTurnConfig().app === 'testapp');
@@ -912,12 +916,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('metered fetch returns the relay servers', meteredServers && meteredServers.length === 3 && meteredServers[0].urls === 'turn:global.relay.metered.ca:443');
   check('metered fetch hits the app subdomain', meteredFetchUrl && meteredFetchUrl.indexOf('testapp.metered.live') !== -1);
   check('calls use the own relay first', ctx.newPeerConnection().config.iceServers.filter((s) => (s.urls || '').indexOf('turn') === 0)[0].urls === 'turn:global.relay.metered.ca:443');
-  // A failed fetch leaves the public relays in place.
+  // A failed fetch leaves direct STUN only; no dead relays return.
   ctx.fetch = () => Promise.resolve({ ok: false, json: () => Promise.resolve([]) });
   ctx.meteredIceServers = null;
   const meteredFail = await ctx.fetchMeteredIceServers();
   check('failed metered fetch resolves null', meteredFail === null);
-  check('calls still work with the public relays', ctx.newPeerConnection().config.iceServers.some((s) => s.urls === 'turn:openrelay.metered.ca:80'));
+  check('failed Metered fetch leaves STUN and no dead relays', ctx.newPeerConnection().config.iceServers.some((s) => s.urls === 'stun:stun.l.google.com:19302') && !ctx.newPeerConnection().config.iceServers.some((s) => /openrelay|matrix/.test(s.urls || '')));
   delete ctx.fetch;
   delete ctx.window.KSRI_METERED_TURN;
   ctx.meteredIceServers = null;
@@ -1083,8 +1087,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // connects and no media flows while signalling works fine.
   const iceServers = (ctx.newPeerConnection().config.iceServers || []);
   check('peer connection keeps the Google STUN servers', iceServers.some((s) => s.urls === 'stun:stun.l.google.com:19302') && iceServers.some((s) => s.urls === 'stun:stun1.l.google.com:19302'));
-  check('peer connection includes an OpenRelay TURN relay', iceServers.some((s) => (s.urls || '').indexOf('turn:openrelay.metered.ca:80') === 0 && s.username === 'openrelayproject' && s.credential === 'openrelayproject'));
-  check('peer connection includes a TLS TURN relay', iceServers.some((s) => (s.urls || '').indexOf('turns:openrelay.metered.ca:443') === 0 && s.username === 'openrelayproject' && s.credential === 'openrelayproject'));
+  check('peer connection excludes dead OpenRelay/Matrix relays', !iceServers.some((s) => /openrelay|matrix/.test(s.urls || '')));
   // Remote media is explicitly played, not just attached: outgoing
   // voice call, answer, then the remote track arrives.
   ctx.KSRI_MEDIA_CONNECT_TIMEOUT_MS = 200;
@@ -1735,7 +1738,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('host offers to the joined member (larger uid offers)', calls.some((c) => c[0] === 'createGroupPair' && c[1] === 'gcall_1' && c[2] === 'pair_u1_u2' && c[3] === 'u2' && c[4] === 'u1' && c[5] === 'offer'));
   check('one peer connection per joined member', !!ctx.realGroupCall.peers['u1'] && Object.keys(ctx.realGroupCall.peers).length === 1);
   const pcU1 = ctx.realGroupCall.peers['u1'].pc;
-  check('group peer connection carries the TURN relay', (pcU1.config.iceServers || []).some((s) => (s.urls || '').indexOf('turn:openrelay.metered.ca:80') === 0));
+  check('group peer connection carries STUN and no dead relays', (pcU1.config.iceServers || []).some((s) => s.urls === 'stun:stun.l.google.com:19302') && !(pcU1.config.iceServers || []).some((s) => /openrelay|matrix/.test(s.urls || '')));
   check('group peer connection carries the local tracks', pcU1.tracks.length >= 1);
   // u1 answers the offer; the pair's ICE candidate arrives too.
   ctx._groupPairsCb([{ _id: 'pair_u1_u2', from: 'u2', to: 'u1', offer: { type: 'offer', sdp: 'fake-offer' }, answer: { type: 'answer', sdp: 'fake-answer' } }]);
@@ -2275,7 +2278,8 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
 
   // ---- Presence ----
   check('online with a fresh heartbeat', ctx.isProfileOnline({ online: true, lastSeen: Date.now() }) === true);
-  check('stale heartbeat is not online', ctx.isProfileOnline({ online: true, lastSeen: Date.now() - 300000 }) === false);
+  check('five-minute heartbeat window is still online', ctx.isProfileOnline({ online: true, lastSeen: Date.now() - 300000 }) === true);
+  check('heartbeat older than six minutes is not online', ctx.isProfileOnline({ online: true, lastSeen: Date.now() - 361000 }) === false);
   check('online:false is not online', ctx.isProfileOnline({ online: false, lastSeen: Date.now() }) === false);
   check('presence text says online', ctx.presenceText({ online: true, lastSeen: Date.now() }) === 'online');
   check('presence text says last seen when stale', ctx.presenceText({ online: true, lastSeen: Date.now() - 3600000 }).indexOf('last seen') === 0);
@@ -4774,6 +4778,121 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.closeDupCleaner();
   delete store.ksri_dup_sensitivity;
   delete ctx.Capacitor;
+
+
+  // ---- Five-feature build: history/search/media/info/polish/share/practice ----
+  {
+    ctx.KsriFirebase.user = { uid: 'u1', email: 'test@example.com' };
+    if (!ctx.state.user) ctx.state.user = { name: 'Test User', bio: '', color: '#25D366', method: 'email', value: 'test@example.com', uid: 'u1' };
+    ctx.realMode = true;
+    const chat = ctx.getChat('dm_u1_u2');
+    ctx.openChat('dm_u1_u2');
+    await sleep(10);
+    // History: live newest page flag renders Load older; older page merges once.
+    ctx.histState('dm_u1_u2').hasMoreOlder = true;
+    ctx.renderMessages();
+    check('history: Load older button rendered', (els['messages'].innerHTML || '').indexOf('Load older messages') !== -1);
+    check('history: truthful Firebase banner', (els['messages'].innerHTML || '').indexOf('secured in transit and stored in Firebase') !== -1);
+    ctx._olderPage = { docs: [{ _id: 'm-history-old', senderId: 'u2', text: 'history needle old', createdAt: { toMillis: () => 1000 }, status: 'read', type: 'text' }], hasMoreOlder: false };
+    await ctx.loadOlderMessages('dm_u1_u2');
+    await ctx.loadOlderMessages('dm_u1_u2');
+    check('history: older page loaded without duplicates', chat.messages.filter((m) => m.id === 'm-history-old').length === 1);
+    check('history: older page exhausted flag', ctx.histState('dm_u1_u2').hasMoreOlder === false);
+    // In-chat search: remote bounded scan, results list, jump + highlight state.
+    ctx._searchPage = { docs: [{ _id: 'm-search-hit', senderId: 'u2', text: 'search needle hit', createdAt: { toMillis: () => 2000 }, status: 'read', type: 'text' }], scanned: 1000, hasMore: true, nextBefore: { id: 'm-search-hit', time: 2000 } };
+    ctx.document.getElementById('in-chat-search-input').value = 'needle';
+    ctx.onInChatSearchInput();
+    await sleep(420);
+    check('search: results list has jump handler', (els['in-chat-search-results'].innerHTML || '').indexOf("jumpToMessage('dm_u1_u2','m-search-hit')") !== -1);
+    check('search: scan cap stated honestly', (els['in-chat-search-results'].innerHTML || '').indexOf('older matches may exist') !== -1);
+    await ctx.jumpToMessage('dm_u1_u2', 'm-search-hit');
+    check('search: jump sets highlight', ctx.histState('dm_u1_u2').highlightId === 'm-search-hit');
+    ctx.closeInChatSearch();
+    // Media gallery + message info.
+    ctx._mediaPage = { docs: [{ _id: 'm-media-photo', senderId: 'u2', text: 'Photo', createdAt: { toMillis: () => 3000 }, status: 'read', type: 'image', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }], hasMore: false, nextBefore: null, scanned: 10 };
+    ctx.openChatMedia('dm_u1_u2', 'photos');
+    await sleep(20);
+    check('media: photo gallery cell jumps to message', (ctx.document.getElementById('chat-media-body').innerHTML || '').indexOf('media-cell') !== -1 && (ctx.document.getElementById('chat-media-body').innerHTML || '').indexOf('m-media-photo') !== -1);
+    const savedParticipants = chat.participants;
+    chat.participants = ['u1', 'u2', 'u3'];
+    chat.messages.push({ id: 'm-info', from: 'me', senderId: 'u1', text: 'info', time: Date.now(), type: 'text', status: 'delivered', deliveredBy: { u2: Date.now() - 1000 }, readBy: { u3: Date.now() } });
+    ctx.currentChatId = 'dm_u1_u2';
+    ctx.openMessageInfo('m-info');
+    check('message info: delivered and seen rows', (els['modal-card'].innerHTML || '').indexOf('Delivered') !== -1 && (els['modal-card'].innerHTML || '').indexOf('Seen') !== -1);
+    chat.participants = savedParticipants;
+    ctx.closeModal();
+    // Drafts, mark-unread, mute expiry, per-chat tone + native sync.
+    chat.draft = 'draft hello';
+    ctx.renderChats();
+    check('polish: draft shown in chat list', (els['chat-list'].innerHTML || '').indexOf('Draft:') !== -1 && (els['chat-list'].innerHTML || '').indexOf('draft hello') !== -1);
+    ctx.markUnread('dm_u1_u2');
+    check('polish: mark unread sets badge state', chat.markedUnread === true && chat.unread >= 1);
+    ctx.openChat('dm_u1_u2');
+    check('polish: opening clears marked unread and restores draft', chat.markedUnread === false && els['msg-input'].value === 'draft hello');
+    chat.draft = ''; els['msg-input'].value = '';
+    ctx.setChatMute('dm_u1_u2', 8 * 3600000);
+    check('polish: 8-hour mute is future-dated', chat.mutedUntil > Date.now() + 7 * 3600000);
+    chat.mutedUntil = Date.now() - 1;
+    check('polish: expired mute notifies again', ctx.isChatMuted(chat) === false && chat.mutedUntil === 0);
+    ctx.setChatMute('dm_u1_u2', -1);
+    const nativePrefs = [];
+    ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriKeepAlive: { setChatNotificationPrefs: (o) => { nativePrefs.push(o); return Promise.resolve({ count: o.chats.length }); } } } };
+    ctx.keepAlivePluginCache = null;
+    ctx.openChatNotifOptions('dm_u1_u2');
+    check('polish: tone modal rendered with save handler', (els['modal-card'].innerHTML || '').indexOf("storeChatNotifOptions('dm_u1_u2')") !== -1);
+    ctx.document.getElementById('chat-notif-tone').value = 'chime';
+    ctx.document.getElementById('chat-notif-vibrate').checked = false;
+    ctx.storeChatNotifOptions('dm_u1_u2');
+    check('polish: tone/vibrate sync to native muted prefs', nativePrefs.length >= 1 && nativePrefs[nativePrefs.length - 1].chats.some((c) => c.id === 'dm_u1_u2' && c.mutedUntil === -1 && c.tone === 'chime' && c.vibrate === false));
+    ctx.setChatMute('dm_u1_u2', 0);
+    delete ctx.Capacitor;
+    ctx.keepAlivePluginCache = null;
+    // Share to Ksri: picker, dedupe, composer landing, cancel clears native.
+    const clearedShares = [];
+    ctx.Capacitor = { isNativePlatform: () => true, Plugins: { KsriShareTarget: { clearShare: (o) => { clearedShares.push(o.id); return Promise.resolve({ cleared: true }); } } } };
+    ctx.handleIncomingShare({ id: 'share-text-1', text: 'shared hello', subject: '', files: [] });
+    check('share: picker rendered with chat handler', (els['modal-card'].innerHTML || '').indexOf('Share to Ksri') !== -1 && (els['modal-card'].innerHTML || '').indexOf("chooseShareChat('dm_u1_u2')") !== -1);
+    ctx.document.getElementById('share-caption').value = 'shared hello';
+    ctx.chooseShareChat('dm_u1_u2');
+    check('share: text lands in composer', els['msg-input'].value === 'shared hello');
+    check('share: text-only share cleared natively', clearedShares.indexOf('share-text-1') !== -1);
+    ctx.handleIncomingShare({ id: 'share-text-1', text: 'shared hello', subject: '', files: [] });
+    check('share: duplicate delivery ignored', ctx.pendingShare === null);
+    ctx.handleIncomingShare({ id: 'share-file-1', text: '', subject: 'Doc', files: [{ name: 'a.pdf', type: 'application/pdf', size: 10, path: '/cache/shared/a.pdf' }] });
+    ctx.cancelPendingShare();
+    check('share: cancel clears native and staged files', clearedShares.indexOf('share-file-1') !== -1 && ctx.pendingSharedFiles.length === 0);
+    delete ctx.Capacitor;
+    els['msg-input'].value = ''; chat.draft = '';
+    // Learning practice UI: home, flashcards, quiz, bookmarks, search.
+    ctx.openLearningHub();
+    ctx.openLearningPractice('home');
+    check('practice: home rendered', (els['learning-screen'].innerHTML || '').indexOf('Flashcards') !== -1 && (els['learning-screen'].innerHTML || '').indexOf('Daily quiz') !== -1);
+    ctx.startPracticeFlashcards();
+    check('practice: flashcard rendered with flip handler', (els['learning-screen'].innerHTML || '').indexOf('flipPracticeCard()') !== -1);
+    ctx.flipPracticeCard();
+    check('practice: grade buttons rendered', (els['learning-screen'].innerHTML || '').indexOf("gradePracticeCard('good')") !== -1);
+    ctx.gradePracticeCard('good');
+    check('practice: grading records practice day', (store.ksri_learning_practice_v1 || '').indexOf('practiceDays') !== -1);
+    ctx.startPracticeQuiz();
+    check('practice: quiz rendered', (els['learning-screen'].innerHTML || '').indexOf('Daily quiz') !== -1 && (els['learning-screen'].innerHTML || '').indexOf('answerPracticeQuiz(0)') !== -1);
+    ctx.answerPracticeQuiz(0);
+    check('practice: quiz feedback rendered', (els['learning-screen'].innerHTML || '').indexOf('Correct') !== -1 || (els['learning-screen'].innerHTML || '').indexOf('Not quite') !== -1);
+    ctx.openLearningPractice('search');
+    ctx.onPracticeSearchInput('hello');
+    check('practice: search renders results or honest empty', (els['learning-screen'].innerHTML || '').indexOf('Search learning') !== -1);
+    // Delete-for-me tombstone: resync suppressed, newer incoming resurrects.
+    ctx.state.deletedChats = [{ id: 'dm_deleted_test', deletedAt: Date.now() - 1000, lastMessageId: 'old1', lastMessageTime: 1 }];
+    const suppressed = ctx.upsertRealChat({ _id: 'dm_deleted_test', participants: ['u1', 'u2'], type: 'dm', name: '', lastMessage: 'old', lastMessageId: 'old1', lastMessageBy: 'u2', updatedAt: { toMillis: () => Date.now() - 500 }, typing: {} });
+    check('delete: tombstoned chat does not resurrect on resync', suppressed === null && !ctx.getChat('dm_deleted_test'));
+    const revived = ctx.upsertRealChat({ _id: 'dm_deleted_test', participants: ['u1', 'u2'], type: 'dm', name: '', lastMessage: 'new', lastMessageId: 'new1', lastMessageBy: (ctx.myUid() === 'u2' ? 'u1' : 'u2'), updatedAt: { toMillis: () => Date.now() + 1000 }, typing: {} });
+    check('delete: genuinely new incoming message revives chat', !!revived && !!ctx.getChat('dm_deleted_test'));
+    ctx.state.chats = ctx.state.chats.filter((c) => c.id !== 'dm_deleted_test');
+    ctx.state.deletedChats = [];
+    // Presence heartbeat write count: one start write, no 45s loop constants.
+    check('presence: five-minute heartbeat constants', ctx.PRESENCE_HEARTBEAT_MS === 300000 && ctx.PRESENCE_FRESH_MS === 360000);
+    check('presence: last-seen Nobody hides presence', ctx.presenceText({ online: true, lastSeen: Date.now(), lastSeenVisibility: 'Nobody' }, 'u2') === '');
+    check('channels: no fake channel state', ctx.state.channels === undefined);
+  }
 
   // ---- In-app software updates ----
   // Fake KsriUpdater bridge + fake GitHub Releases API. The app

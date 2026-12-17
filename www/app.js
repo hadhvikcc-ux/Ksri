@@ -284,7 +284,7 @@ function initials(name) { return name.split(' ').map(function (w) { return w[0];
 function canSeePhoto(uid, p) {
   if (!p || !p.avatarPhoto) return false;
   if (uid && uid === myUid()) return true;
-  var vis = p.photoVisibility || 'Everyone';
+  var vis = normalizeVisibility(p.photoVisibility);
   if (vis === 'Nobody') return false;
   if (vis === 'Everyone') return true;
   return state.chats.some(function (c) { return c.real && !c.isGroup && c.otherUid === uid; });
@@ -305,7 +305,25 @@ function photoForUid(uid) {
 function canSeeStatus(uid, p) {
   if (uid && uid === myUid()) return true;
   if (!p) return true;
-  var vis = p.statusVisibility || 'Everyone';
+  var vis = normalizeVisibility(p.statusVisibility);
+  if (vis === 'Nobody') return false;
+  if (vis === 'Everyone') return true;
+  return state.chats.some(function (c) { return c.real && !c.isGroup && c.otherUid === uid; });
+}
+/* Privacy values are stored in one canonical spelling everywhere.
+   Older builds seeded lowercase 'everyone', while the Privacy UI and
+   profile docs use 'Everyone' — that mismatch made the select lose
+   the saved value on round-trip. Normalize at every boundary. */
+function normalizeVisibility(v) {
+  var x = String(v || 'Everyone').trim().toLowerCase();
+  if (x === 'nobody') return 'Nobody';
+  if (x === 'my contacts' || x === 'contacts') return 'My contacts';
+  return 'Everyone';
+}
+function canSeeLastSeen(uid, p) {
+  if (uid && uid === myUid()) return true;
+  if (!p) return true; /* older profile without the field: previous behaviour */
+  var vis = normalizeVisibility(p.lastSeenVisibility || p.lastSeenPrivacy || 'Everyone');
   if (vis === 'Nobody') return false;
   if (vis === 'Everyone') return true;
   return state.chats.some(function (c) { return c.real && !c.isGroup && c.otherUid === uid; });
@@ -385,7 +403,20 @@ function save() {
     });
   });
   viewOnceMedia.forEach(function (p) { delete p[0].dataUrl; delete p[0].fileUrl; });
+  /* Real-chat history is paged from Firestore; persisting every
+     older page ever loaded would bloat localStorage without bound.
+     Serialize only the newest 200 real messages per chat — the
+     in-memory window (including loaded older pages) is restored
+     untouched below, and older history re-pages on demand. */
+  var trimmedReal = [];
+  state.chats.forEach(function (c) {
+    if (c.real && Array.isArray(c.messages) && c.messages.length > 200) {
+      trimmedReal.push([c, c.messages]);
+      c.messages = c.messages.slice(-200);
+    }
+  });
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('Storage full — some media was not saved'); }
+  trimmedReal.forEach(function (p) { p[0].messages = p[1]; });
   viewOnceMedia.forEach(function (p) { if (p[1]) p[0].dataUrl = p[1]; if (p[2]) p[0].fileUrl = p[2]; });
   pending.forEach(function (p) { p[0].messages.splice(p[2], 0, p[1]); });
 }
@@ -403,7 +434,14 @@ var DEMO_SEED_STATUS_USERS = ['Rahul Sharma', 'Priya Nair', 'Sneha Reddy'];
 function purgeDemoSeed(s) {
   if (!s) return s;
   if (Array.isArray(s.chats)) s.chats = s.chats.filter(function (c) { return DEMO_SEED_CHAT_IDS.indexOf(c.id) === -1; });
-  if (Array.isArray(s.channels)) s.channels = s.channels.filter(function (c) { return DEMO_SEED_CHANNEL_IDS.indexOf(c.id) === -1; });
+  /* Channels were local-only with invented followers/discover data.
+     The tab is removed until a real backend exists; drop the dead
+     state so it cannot resurrect in backups or future renders. */
+  delete s.channels;
+  /* Remove only call rows this app itself marked simulated/seeded.
+     Unmarked historical rows are left alone: deleting a real call
+     would be worse than keeping an ambiguous old row. */
+  if (Array.isArray(s.calls)) s.calls = s.calls.filter(function (c) { return !(c && (c.simulated || c.seeded)); });
   if (Array.isArray(s.statuses)) s.statuses = s.statuses.filter(function (st) { return st.mine || DEMO_SEED_STATUS_USERS.indexOf(st.user) === -1; });
   if (Array.isArray(s.broadcasts)) s.broadcasts = s.broadcasts.filter(function (b) { return !(b.name === 'Weekend Plans' && Array.isArray(b.recipients) && b.recipients.join('|') === 'Rahul Sharma|Priya Nair|Arjun Mehta'); });
   return s;
@@ -444,8 +482,8 @@ function seed() {
       notifMessages: true,
       notifCalls: true,
       readReceipts: true,
-      lastSeen: 'everyone',
-      profilePhoto: 'everyone',
+      lastSeen: 'Everyone',
+      profilePhoto: 'Everyone',
       statusVisibility: 'Everyone',
       statusPrivacy: 'contacts',
       ringtone: true,
@@ -467,7 +505,7 @@ function seed() {
     ],
     statuses: [],
     calls: [],
-    channels: [],
+    deletedChats: [],
     broadcasts: []
   };
 }
@@ -486,12 +524,24 @@ if (!Array.isArray(state.reminders)) state.reminders = [];
 if (!Array.isArray(state.scheduled)) state.scheduled = [];
 if (!Array.isArray(state.statuses)) state.statuses = [];
 if (!Array.isArray(state.calls)) state.calls = [];
-if (!Array.isArray(state.channels)) state.channels = [];
+delete state.channels;
+if (!Array.isArray(state.deletedChats)) state.deletedChats = [];
 if (!Array.isArray(state.broadcasts)) state.broadcasts = [];
 if (!state.settings || typeof state.settings !== 'object') state.settings = seed().settings;
 /* Migration: notes saved before target dates existed get the new fields. */
 state.notes.forEach(function (n) { if (n.targetDate === undefined) n.targetDate = ''; if (n.targetTime === undefined) n.targetTime = '09:00'; });
 if (!state.settings) state.settings = {};
+state.settings.lastSeen = normalizeVisibility(state.settings.lastSeen);
+state.settings.profilePhoto = normalizeVisibility(state.settings.profilePhoto);
+state.settings.statusVisibility = normalizeVisibility(state.settings.statusVisibility);
+state.chats.forEach(function (c) {
+  if (!c || typeof c !== 'object') return;
+  if (typeof c.draft !== 'string') c.draft = '';
+  if (c.markedUnread === undefined) c.markedUnread = false;
+  if (c.mutedUntil === undefined) c.mutedUntil = c.muted ? -1 : 0;
+  if (!c.notifTone) c.notifTone = 'default';
+  if (c.notifVibrate === undefined) c.notifVibrate = true;
+});
 if (state.settings.screenShare === undefined) state.settings.screenShare = true;
 if (state.settings.ringtone === undefined) state.settings.ringtone = true;
 if (state.settings.appLockEnabled === undefined) state.settings.appLockEnabled = false;
@@ -587,6 +637,81 @@ var incomingGroupRingTimeout = null; /* 45s incoming-group-call ringtone-silence
 /* ---------- persistence helpers ---------- */
 function getChat(id) { return state.chats.find(function (c) { return c.id === id; }); }
 function lastMsg(chat) { var ms = (chat.messages || []).filter(function (m) { return !m.deleted; }); return ms[ms.length - 1]; }
+/* ---------- CHAT POLISH: drafts / unread / mute / tone ---------- */
+function isChatMuted(chat, now) {
+  if (!chat) return false;
+  var until = Number(chat.mutedUntil || 0);
+  if (until === -1) return true;
+  if (until > (now || Date.now())) return true;
+  if (until && until !== -1) { chat.mutedUntil = 0; chat.muted = false; }
+  return !!chat.muted && !until;
+}
+function muteLabel(chat) {
+  if (!isChatMuted(chat)) return 'Mute notifications';
+  if (Number(chat.mutedUntil) === -1) return 'Muted always — tap to change';
+  return 'Muted until ' + new Date(chat.mutedUntil).toLocaleString() + ' — tap to change';
+}
+function setChatMute(id, durationMs) {
+  var c = getChat(id); if (!c) return;
+  if (!durationMs) { c.muted = false; c.mutedUntil = 0; }
+  else if (durationMs < 0) { c.muted = true; c.mutedUntil = -1; }
+  else { c.muted = true; c.mutedUntil = Date.now() + durationMs; }
+  save(); closeModal(); renderChats(); syncChatNotifPrefsToNative();
+  toast(durationMs ? 'Notifications muted 🔇' : 'Notifications on 🔔');
+}
+function openMuteOptions(id) {
+  var c = getChat(id); if (!c) return;
+  openModal('<h3>' + ic('bell-off') + ' Mute ' + esc(c.name) + '</h3>' +
+    '<p class="muted small">Muted chats stay silent in Ksri and when the app is closed. Calls still ring.</p>' +
+    '<button class="menu-item" onclick="setChatMute(\'' + id + '\',' + (8 * 3600000) + ')">8 hours</button>' +
+    '<button class="menu-item" onclick="setChatMute(\'' + id + '\',' + (7 * 24 * 3600000) + ')">1 week</button>' +
+    '<button class="menu-item" onclick="setChatMute(\'' + id + '\',-1)">Always</button>' +
+    (isChatMuted(c) ? '<button class="menu-item" onclick="setChatMute(\'' + id + '\',0)">' + ic('bell') + ' Unmute</button>' : '') +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>');
+}
+function markUnread(id) {
+  var c = getChat(id); if (!c) return;
+  c.markedUnread = true; c.unread = Math.max(1, c.unread || 0);
+  save(); closeModal(); renderChats(); toast('Marked as unread');
+}
+function openChatNotifOptions(id) {
+  var c = getChat(id); if (!c) return;
+  var tones = [['default', 'Default'], ['chime', 'Chime'], ['pop', 'Pop'], ['silent', 'Silent']];
+  openModal('<h3>' + ic('bell') + ' Notifications — ' + esc(c.name) + '</h3>' +
+    '<label>Tone</label><select id="chat-notif-tone">' + tones.map(function (t) {
+      return '<option value="' + t[0] + '"' + ((c.notifTone || 'default') === t[0] ? ' selected' : '') + '>' + t[1] + '</option>';
+    }).join('') + '</select>' +
+    '<label style="display:flex;gap:8px;align-items:center"><input id="chat-notif-vibrate" type="checkbox" style="width:auto"' + (c.notifVibrate !== false ? ' checked' : '') + '> Vibrate</label>' +
+    '<p class="muted small">Applies to message notifications for this chat, including when Ksri is closed.</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="storeChatNotifOptions(\'' + id + '\')">Save</button></div>');
+}
+function storeChatNotifOptions(id) {
+  var c = getChat(id); if (!c) return;
+  c.notifTone = ($('chat-notif-tone') && $('chat-notif-tone').value) || 'default';
+  c.notifVibrate = !!($('chat-notif-vibrate') && $('chat-notif-vibrate').checked);
+  save(); closeModal(); syncChatNotifPrefsToNative(); toast('Notification tone saved');
+}
+function syncChatNotifPrefsToNative() {
+  var p = (typeof getKeepAlivePlugin === 'function') ? getKeepAlivePlugin() : null;
+  if (!p || !p.setChatNotificationPrefs) return;
+  var chats = state.chats.filter(function (c) { return c.real; }).map(function (c) {
+    return { id: c.id, mutedUntil: isChatMuted(c) ? Number(c.mutedUntil || -1) : 0, tone: c.notifTone || 'default', vibrate: c.notifVibrate !== false };
+  });
+  try { var r = p.setChatNotificationPrefs({ chats: chats }); if (r && r.catch) r.catch(function () {}); } catch (e) {}
+}
+var draftSaveTimer = null;
+function persistCurrentDraft() {
+  var c = getChat(currentChatId); var input = $('msg-input');
+  if (!c || !input) return;
+  c.draft = input.value || '';
+}
+function scheduleDraftSave() {
+  persistCurrentDraft();
+  if (draftSaveTimer) clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(function () { draftSaveTimer = null; save(); renderChats(); }, 350);
+}
+function clearChatDraft(chat) { if (chat) chat.draft = ''; }
 function applyTheme() { document.body.classList.toggle('dark', state.settings.theme === 'dark'); }
 function applyFontSize() { var s = state.settings.fontSize; document.documentElement.style.fontSize = s === 'small' ? '14px' : s === 'large' ? '18px' : '16px'; }
 
@@ -765,22 +890,30 @@ function logout() {
   confirmModal('Log out? Your chats stay on this device, but you will need to sign in again.', signOutNow);
 }
 /* ---------- ONLINE PRESENCE (heartbeat) ----------
-   While the app is open, the phone writes online:true + a fresh
-   lastSeen every 45 s; going away writes online:false once. The
-   2-minute freshness window in isProfileOnline covers the cases
-   where the "away" write never lands (swiped away, killed). */
+   Presence writes are deliberately sparse for the Spark quota:
+   one write when the app becomes visible, then one every 5 minutes
+   while visible; hiding writes online:false once. Readers use a
+   6-minute freshness window, so a killed/swiped app still ages out
+   honestly without a 45-second write loop. */
+var PRESENCE_HEARTBEAT_MS = 5 * 60 * 1000;
 var presenceTimer = null;
+var presenceWriteCount = 0; /* test/diagnostic counter */
+function writePresence(online) {
+  if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.setPresence) return;
+  presenceWriteCount++;
+  window.KsriFirebase.setPresence(!!online);
+}
 function startPresenceHeartbeat() {
   if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.setPresence) return;
   stopPresenceHeartbeat();
-  window.KsriFirebase.setPresence(true);
+  writePresence(true);
   presenceTimer = setInterval(function () {
-    if (!document.hidden && window.KsriFirebase && window.KsriFirebase.setPresence) window.KsriFirebase.setPresence(true);
-  }, 45000);
+    if (!document.hidden) writePresence(true);
+  }, PRESENCE_HEARTBEAT_MS);
 }
 function stopPresenceHeartbeat() { if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; } }
 function markPresenceOffline() {
-  if (firebaseReady && window.KsriFirebase && window.KsriFirebase.setPresence) window.KsriFirebase.setPresence(false);
+  writePresence(false);
 }
 function enterApp() {
   $('auth-screen').classList.add('hidden');
@@ -811,8 +944,8 @@ function enterApp() {
      notify (see requestNotifPermissionOnEnter). */
   requestNotifPermissionOnEnter();
   /* Fetch fresh TURN credentials for your own relay, if configured
-     in turn-config.js (fire-and-forget — calls fall back to the
-     public relays until the fetch lands). */
+     in turn-config.js (fire-and-forget — calls use direct STUN until
+     the fetch lands). */
   maybeFetchMeteredTurn();
   /* Probe picture-in-picture support (installed app only): the
      pop-out button on a floated call appears once it answers. */
@@ -822,6 +955,8 @@ function enterApp() {
      6 hours. A newer build only shows a banner — downloading
      always waits for a tap. */
   maybeAutoCheckForUpdates();
+  setupShareTarget();
+  if (pendingShare) openSharePicker();
   /* App Lock: the lock overlay goes up over the entered app — the
      funnel is single (every sign-in path ends in enterApp), so the
      lock cannot be skipped by navigating. */
@@ -834,10 +969,9 @@ function switchTab(tab) {
   /* A tab switch brings the chrome back and replays the row stagger. */
   var app = $('app-screen'); if (app) app.classList.remove('chrome-hidden');
   if (tab === 'chats') armChatStagger();
-  ['chats', 'status', 'calls', 'channels', 'calendar', 'tasks', 'settings'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== tab); });
+  ['chats', 'status', 'calls', 'calendar', 'tasks', 'settings'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== tab); });
   if (tab === 'status') renderStatus();
   if (tab === 'calls') renderCalls();
-  if (tab === 'channels') renderChannels();
   if (tab === 'calendar') renderCalendar();
   if (tab === 'tasks') renderTodos();
   if (tab === 'settings') renderSettings();
@@ -862,13 +996,13 @@ var chromeWired = false, chromeLastY = 0, swipeX0 = 0, swipeY0 = 0;
 /* Chrome that disappears: the home header and the pill fade/slide
    away on a downward scroll and return on an upward one — transform
    + opacity only, so the list never jumps. Horizontal swipe between
-   the seven spaces, from a list page only (never from a chat, a
+   the six spaces, from a list page only (never from a chat, a
    call, a modal or a floating window, and never on a mostly-vertical
    drag). Wired once, from enterApp. */
 function wireChromeHideAndSwipe() {
   if (chromeWired) return; chromeWired = true;
   var app = $('app-screen'); if (!app) return;
-  var tabs = ['chats', 'status', 'calls', 'channels', 'calendar', 'tasks', 'settings'];
+  var tabs = ['chats', 'status', 'calls', 'calendar', 'tasks', 'settings'];
   document.querySelectorAll('.tab-page').forEach(function (p) {
     p.addEventListener('scroll', function () {
       var y = p.scrollTop || 0;
@@ -1006,8 +1140,9 @@ function chatRow(c) {
     else if (lm.type === 'poll') preview = ic('chart') + ' ' + esc(lm.poll.question);
     else preview = (c.isGroup && lm.from !== 'me' ? esc(lm.from) + ': ' : '') + esc(lm.text);
   }
+  if (c.draft) { preview = '<span class="draft-label">Draft:</span> ' + esc(c.draft); }
   var ticks = '';
-  if (lm && lm.from === 'me' && !lm.deleted) {
+  if (!c.draft && lm && lm.from === 'me' && !lm.deleted) {
     ticks = lm.ticks >= 2 ? '<span class="ticks">✓✓</span>' : '<span class="ticks" style="color:var(--muted)">✓</span>';
   }
   return '<div class="row" onclick="openChat(\'' + c.id + '\')" oncontextmenu="event.preventDefault();openChatMenuFor(\'' + c.id + '\')">' +
@@ -1016,9 +1151,9 @@ function chatRow(c) {
     '<span class="time">' + (lm ? nowTime(lm.time) : '') + '</span></div>' +
     '<div class="sub">' + ticks + preview + '</div></div>' +
     '<div class="meta">' + (c.unread > 0 ? '<span class="unread-badge">' + c.unread + '</span>' : '') +
-    (c.muted ? '<span class="mute-ico">' + ic('bell-off') + '</span>' : '') + '</div></div>';
+    (isChatMuted(c) ? '<span class="mute-ico">' + ic('bell-off') + '</span>' : '') + '</div></div>';
 }
-function renderAll() { renderChats(); renderStatus(); renderCalls(); renderChannels(); renderCalendar(); renderTodos(); renderSettings(); updateMyAvatar(); updatePlannerBadges(); }
+function renderAll() { renderChats(); renderStatus(); renderCalls(); renderCalendar(); renderTodos(); renderSettings(); updateMyAvatar(); updatePlannerBadges(); }
 function updateMyAvatar() {
   if (!state.user) return;
   ['my-status-avatar', 'settings-avatar'].forEach(function (id) { setAvatarEl($(id), state.user.color, state.user.name, state.user.photo); });
@@ -1033,12 +1168,13 @@ function openChat(id) {
   if (!chat) return;
   if (chat.locked && !state.unlocked) { unlockLockedChats(); return; }
   currentChatId = id;
-  chat.unread = 0;
+  chat.unread = 0; chat.markedUnread = false;
   save();
   /* REAL MODE: mark the other person's messages read, and subscribe to
      this chat's messages live. */
   if (chat.real && firebaseReady && window.KsriFirebase) {
-    window.KsriFirebase.markChatRead(id);
+    if (state.settings.readReceipts !== false) window.KsriFirebase.markChatRead(id);
+    else if (window.KsriFirebase.markChatDelivered) window.KsriFirebase.markChatDelivered(id);
     startRealMessages(id);
   }
   $('app-screen').classList.add('hidden');
@@ -1051,9 +1187,12 @@ function openChat(id) {
   var note = $('chat-wallpaper-note');
   if (chat.wallpaper !== 'default') { note.textContent = 'Wallpaper: ' + wp.label + ' · Disappearing messages: ' + (chat.disappearing === 'off' ? 'off' : chat.disappearing); note.classList.remove('hidden'); }
   else note.classList.add('hidden');
+  var input = $('msg-input'); if (input) input.value = chat.draft || '';
+  onTypingInput();
   renderMessages();
   renderSmartReplies();
   renderChats();
+  renderSharedFilesBar();
 }
 function updateChatStatus(chat) {
   if (chat.restored) { $('chat-status').textContent = 'Restored backup · read-only copy on this phone'; return; }
@@ -1061,10 +1200,11 @@ function updateChatStatus(chat) {
   if (chat.isNotes) { $('chat-status').textContent = 'Your personal space'; return; }
   /* Real 1:1 — live presence from the profile listener (online only
      while the heartbeat is fresh; otherwise last seen). */
-  if (chat.real && !chat.isGroup && chat.otherUid) { $('chat-status').textContent = presenceText(realUserCache[chat.otherUid]); return; }
+  if (chat.real && !chat.isGroup && chat.otherUid) { $('chat-status').textContent = presenceText(realUserCache[chat.otherUid], chat.otherUid); return; }
   $('chat-status').textContent = chat.online ? 'online' : 'last seen ' + nowTime(Date.now() - 3600000);
 }
 function closeChat() {
+  persistCurrentDraft(); save();
   stopRealMessages();
   currentChatId = null;
   $('chat-screen').classList.add('hidden');
@@ -1080,9 +1220,13 @@ var lastMsgShown = -1;
 function renderMessages() {
   var chat = getChat(currentChatId);
   if (!chat) return;
-  var q = ($('in-chat-search-input') ? $('in-chat-search-input').value.trim().toLowerCase() : '');
+  var q = '';
   var box = $('messages');
-  var html = '<div class="day-chip">' + ic('lock') + ' Messages are end-to-end encrypted · ' + todayLabel(Date.now()) + '</div>';
+  var hs = histState(chat.id);
+  var wasNearBottom = !box || (box.scrollHeight - box.scrollTop - box.clientHeight < 160);
+  var prevTop = box ? box.scrollTop : 0;
+  var html = '<div class="day-chip">' + ic('lock') + ' Messages are secured in transit and stored in Firebase · ' + todayLabel(Date.now()) + '</div>' +
+    (chat.real && hs.hasMoreOlder ? '<button class="btn-outline load-older" onclick="loadOlderMessages(\'' + chat.id + '\')">' + (hs.loadingOlder ? 'Loading older…' : 'Load older messages') + '</button>' : '');
   var shown = 0;
   var prevShown = (currentChatId === lastMsgChatId) ? lastMsgShown : -1;
   chat.messages.forEach(function (m) {
@@ -1092,9 +1236,14 @@ function renderMessages() {
     html += messageHtml(chat, m, prevShown >= 0 && shown > prevShown);
   });
   if (chat.typing) html += '<div class="typing"><i></i><i></i><i></i></div>';
-  if (q && shown === 0) html += '<p class="muted center" style="padding:20px">No messages match "' + esc(q) + '"</p>';
   box.innerHTML = html;
-  box.scrollTop = box.scrollHeight;
+  if (hs.highlightId) {
+    var hel = box.querySelector ? box.querySelector('[data-mid="' + hs.highlightId + '"]') : null;
+    if (hel) { hel.classList.add('msg-highlight'); if (hel.scrollIntoView) hel.scrollIntoView({ block: 'center' }); }
+    else box.scrollTop = wasNearBottom ? box.scrollHeight : prevTop;
+  } else {
+    box.scrollTop = (prevShown < 0 || wasNearBottom) ? box.scrollHeight : prevTop;
+  }
   lastMsgChatId = currentChatId;
   lastMsgShown = shown;
   updateChatStatus(chat);
@@ -1197,7 +1346,7 @@ function messageHtml(chat, m, isNew) {
   var keys = Object.keys(m.reactions || {});
   if (keys.length) reacts = '<span class="reactions">' + keys.join(' ') + '</span>';
   var ticks = '';
-  if (out && !m.deleted) ticks = '<span class="ticks">' + (m.ticks >= 2 ? '✓✓' : '✓') + '</span>';
+  if (out && !m.deleted) ticks = '<span class="ticks"' + (m.status === 'delivered' ? ' style="color:var(--muted)" title="Delivered"' : '') + '>' + (m.ticks >= 2 || m.status === 'delivered' ? '✓✓' : '✓') + '</span>';
   var star = m.starred ? '<span class="star">★</span> ' : '';
   return '<div class="' + cls + '" data-mid="' + m.id + '" onclick="onMsgTap(\'' + m.id + '\',event)" oncontextmenu="event.preventDefault();openMessageMenu(\'' + m.id + '\')">' +
     sender + reply + body + reacts +
@@ -1347,6 +1496,7 @@ function renderSmartReplies() {
 }
 function sendSmartReply(text) { $('msg-input').value = text; sendMessage(); }
 function onTypingInput() {
+  scheduleDraftSave();
   var v = $('msg-input').value.trim();
   $('send-btn').style.display = v ? 'block' : 'none';
   $('mic-btn').style.display = v ? 'none' : 'block';
@@ -1383,7 +1533,7 @@ function sendMessage() {
   if (chat.real && firebaseReady && window.KsriFirebase) {
     var extra = {};
     if (replyToId) extra.replyTo = replyToId;
-    input.value = ''; replyToId = null; $('reply-preview').classList.add('hidden');
+    input.value = ''; clearChatDraft(chat); replyToId = null; $('reply-preview').classList.add('hidden');
     onTypingInput();
     realTypingSent = false;
     window.KsriFirebase.sendChatMessage(chat.id, text, extra).catch(function (e) {
@@ -1393,7 +1543,7 @@ function sendMessage() {
   }
   var m = msg('me', text, 0, { ticks: 1, replyTo: replyToId || undefined });
   pushMessage(chat, m);
-  input.value = ''; replyToId = null; $('reply-preview').classList.add('hidden');
+  input.value = ''; clearChatDraft(chat); replyToId = null; $('reply-preview').classList.add('hidden');
   onTypingInput();
   save(); renderMessages();
   setTimeout(function () { m.ticks = 2; save(); if (currentChatId === chat.id) renderMessages(); }, 900);
@@ -1542,21 +1692,21 @@ function attachPhoto(ev) {
   reader.readAsDataURL(file);
   ev.target.value = '';
 }
-function sendPhoto(chat, dataUrl, viewOnce) {
+function sendPhoto(chat, dataUrl, viewOnce, caption) {
   /* REAL MODE: photos go into the Firestore message (compressed above
      so they fit the ~1 MB document limit). */
   if (viewOnce && chat.isGroup) { toastError('View-once photos work in 1:1 chats for now.'); return; }
   var extra = { type: 'image', dataUrl: dataUrl };
   if (viewOnce) { extra.viewOnce = true; extra.viewOnceState = 'unopened'; }
   if (chat.real && firebaseReady && window.KsriFirebase) {
-    window.KsriFirebase.sendChatMessage(chat.id, 'Photo', extra).catch(function (e) {
+    window.KsriFirebase.sendChatMessage(chat.id, caption || 'Photo', extra).catch(function (e) {
       toastError('Could not send photo: ' + plainError(e));
     });
     save(); renderChats();
     toast(viewOnce ? 'View-once photo sent' : 'Photo sent');
     return;
   }
-  pushMessage(chat, msg('me', 'Photo', 0, Object.assign({ ticks: 1 }, extra)));
+  pushMessage(chat, msg('me', caption || 'Photo', 0, Object.assign({ ticks: 1 }, extra)));
   save(); renderMessages(); renderChats();
   toast(viewOnce ? 'View-once photo sent' : 'Photo sent');
 }
@@ -2169,9 +2319,9 @@ function storageSetupMessage(m) {
   if (/storage|bucket|not found|unknown error|set up yet/i.test(m || '')) return 'That file is too big to send inline (over ~675 KB) and file storage is not set up yet.';
   return null;
 }
-function sendFileMessage(chat, meta, dataUrl, fileUrl, p2p, viewOnce) {
+function sendFileMessage(chat, meta, dataUrl, fileUrl, p2p, viewOnce, caption) {
   var isVideo = meta.fileKind === 'video';
-  var label = isVideo ? 'Video' : meta.fileName;
+  var label = caption || (isVideo ? 'Video' : meta.fileName);
   var extra = {
     type: isVideo ? 'video' : 'file',
     fileName: meta.fileName, fileSize: meta.fileSize,
@@ -2315,6 +2465,7 @@ function openMessageMenu(mid) {
   var own = m.from === 'me';
   var html = '<h3>Message options</h3><div style="font-size:26px;display:flex;gap:12px;justify-content:center;padding:8px 0">' +
     REACTIONS.map(function (r) { return '<button onclick="reactToMessage(\'' + mid + '\',\'' + r + '\')">' + r + '</button>'; }).join('') + '</div>' +
+     '<button class="menu-item" onclick="openMessageInfo(\'' + mid + '\')">' + ic('info') + ' Message info</button>' +
     '<button class="menu-item" onclick="setReply(\'' + mid + '\')">↩ Reply</button>' +
     '<button class="menu-item" onclick="copyMessage(\'' + mid + '\')">' + ic('copy') + ' Copy text</button>' +
     (m.type === 'image' && m.dataUrl && !m.viewOnce ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\')">' + ic('download') + ' Save photo</button>' : '') +
@@ -2899,10 +3050,12 @@ function openChatMenuFor(id) {
     '<button class="menu-item" onclick="closeModal();switchTab(\'calendar\')">' + ic('calendar') + ' Open calendar</button>' +
     '<button class="menu-item" onclick="closeModal();switchTab(\'tasks\')">' + ic('check-square') + ' Open to-do list</button>' +
     '<button class="menu-item" onclick="togglePin(\'' + id + '\')">' + ic('bookmark') + ' ' + (chat.pinned ? 'Unpin chat' : 'Pin chat') + '</button>' +
-    '<button class="menu-item" onclick="toggleMute(\'' + id + '\')">' + (chat.muted ? ic('bell') + ' Unmute notifications' : ic('bell-off') + ' Mute notifications') + '</button>' +
+    '<button class="menu-item" onclick="openMuteOptions(\'' + id + '\')">' + ic('bell-off') + ' ' + esc(muteLabel(chat)) + '</button>' +
+    '<button class="menu-item" onclick="openChatNotifOptions(\'' + id + '\')">' + ic('bell') + ' Notification tone &amp; vibrate</button>' +
     '<button class="menu-item" onclick="toggleArchive(\'' + id + '\')">' + (chat.archived ? ic('upload') + ' Unarchive chat' : ic('archive') + ' Archive chat') + '</button>' +
     '<button class="menu-item" onclick="toggleLock(\'' + id + '\')">' + (chat.locked ? ic('unlock') + ' Unlock chat' : ic('lock') + ' Lock chat (PIN)') + '</button>' +
     '<button class="menu-item" onclick="markRead(\'' + id + '\')">✓✓ Mark as read</button>' +
+    '<button class="menu-item" onclick="markUnread(\'' + id + '\')">● Mark as unread</button>' +
     '<button class="menu-item" onclick="openWallpaperPicker(\'' + id + '\')">' + ic('image') + ' Chat wallpaper &amp; theme</button>' +
     '<button class="menu-item" onclick="openDisappearing(\'' + id + '\')">' + ic('hourglass') + ' Disappearing messages: ' + (chat.disappearing === 'off' ? 'Off' : chat.disappearing) + '</button>' +
     '<button class="menu-item" onclick="openChatInfoFor(\'' + id + '\')">' + ic('info') + ' ' + (chat.isGroup ? 'Group info' : 'Contact info') + '</button>' +
@@ -2912,19 +3065,34 @@ function openChatMenuFor(id) {
   openModal(html);
 }
 function togglePin(id) { var c = getChat(id); c.pinned = !c.pinned; save(); closeModal(); renderChats(); toast(c.pinned ? 'Chat pinned 📌' : 'Chat unpinned'); }
-function toggleMute(id) { var c = getChat(id); c.muted = !c.muted; save(); closeModal(); renderChats(); toast(c.muted ? 'Notifications muted 🔇' : 'Notifications on 🔔'); }
+function toggleMute(id) { var c = getChat(id); if (!c) return; if (isChatMuted(c)) setChatMute(id, 0); else openMuteOptions(id); }
 function toggleArchive(id) {
   var c = getChat(id); c.archived = !c.archived; save(); closeModal();
   if (currentChatId === id && c.archived) closeChat();
   renderChats(); toast(c.archived ? 'Chat archived 📦' : 'Chat unarchived');
 }
-function markRead(id) { var c = getChat(id); c.unread = 0; save(); closeModal(); renderChats(); toast('Marked as read'); }
+function markRead(id) { var c = getChat(id); if (!c) return; c.unread = 0; c.markedUnread = false; save(); closeModal(); renderChats(); toast('Marked as read'); }
+function deletedChatTombstone(id) {
+  return (state.deletedChats || []).find(function (d) { return d && d.id === id; }) || null;
+}
 function deleteChat(id) {
-  confirmModal('Delete this chat? This cannot be undone.', function () {
+  var chat = getChat(id); if (!chat) return;
+  var msg = chat.restored
+    ? 'Delete this restored copy from this phone? The original chat is untouched.'
+    : chat.real
+      ? 'Delete this chat for you? It will disappear from this phone and stay deleted when chats sync. Other people keep their copy and messages; if a new message arrives later, the chat will reappear.'
+      : 'Delete this chat from this phone? This cannot be undone.';
+  confirmModal(msg, function () {
+    if (chat.real) {
+      var lm = lastMsg(chat);
+      state.deletedChats = (state.deletedChats || []).filter(function (d) { return d.id !== id; });
+      state.deletedChats.push({ id: id, deletedAt: Date.now(), lastMessageId: chat.lastMessageId || (lm && lm.id) || null, lastMessageTime: lm ? lm.time : 0 });
+    }
     state.chats = state.chats.filter(function (c) { return c.id !== id; });
     save(); closeModal();
     if (currentChatId === id) closeChat();
-    renderChats(); toast('Chat deleted');
+    renderChats(); syncChatNotifPrefsToNative();
+    toast(chat.real ? 'Chat deleted for you' : 'Chat deleted');
   });
 }
 function toggleLock(id) {
@@ -3192,7 +3360,7 @@ function openChatInfoFor(id) {
   var media = chat.messages.filter(function (m) { return m.type === 'image'; }).length;
   var starred = chat.messages.filter(function (m) { return m.starred; }).length;
   var counts = '<div class="muted small">' + ic('image') + ' ' + media + ' photos shared · ' + ic('star') + ' ' + starred + ' starred</div>';
-  var closeBtn = '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
+  var closeBtn = chatMediaButtons(chat) + '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
   /* REAL 1:1 — the other person's LIVE profile (name, bio, phone /
      email) from the profile subscription, so the name shown is the
      name they have right now, not the one from when the chat was
@@ -3219,7 +3387,7 @@ function openChatInfoFor(id) {
     var hasIdentity = !!(p && (p.displayName || p.phone || p.email || p.bio));
     openModal('<h3>' + esc(pname) + '</h3>' +
       '<div style="display:flex;gap:12px;align-items:center;margin:10px 0">' + avatarHtml(pcolor, pname, photoForUid(chat.otherUid), 'lg') +
-      '<div><div class="muted small">' + presenceText(realUserCache[chat.otherUid]) + '</div>' + counts + '</div></div>' +
+      '<div><div class="muted small">' + presenceText(realUserCache[chat.otherUid], chat.otherUid) + '</div>' + counts + '</div></div>' +
       (hasIdentity ?
         (p.bio ? '<div class="settings-row"><div><div class="lbl">' + ic('note') + ' Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
         (p.phone ? '<div class="settings-row"><div><div class="lbl">' + ic('phone') + ' Phone</div><div class="val">' + esc(p.phone) + '</div></div></div>' : '') +
@@ -3242,7 +3410,7 @@ function openChatInfoFor(id) {
       subscribeToProfile(u);
       var mp = realUserCache[u];
       var mname = mp ? (mp.displayName || mp.phone || mp.email || groupPeerName(u)) : groupPeerName(u);
-      return '<div class="settings-row">' + avatarHtml((mp && mp.avatarColor) || realAvatarColor(u), mname, photoForUid(u), '') + '<div style="flex:1;min-width:0"><div class="lbl">' + esc(mname) + '</div><div class="val">' + (u === groupAdminUid(chat) ? ic('crown') + ' Group admin · ' : '') + presenceText(mp) + '</div></div>' +
+      return '<div class="settings-row">' + avatarHtml((mp && mp.avatarColor) || realAvatarColor(u), mname, photoForUid(u), '') + '<div style="flex:1;min-width:0"><div class="lbl">' + esc(mname) + '</div><div class="val">' + (u === groupAdminUid(chat) ? ic('crown') + ' Group admin · ' : '') + presenceText(mp, u) + '</div></div>' +
         (isAdmin ? '<button class="btn-link" style="width:auto;margin:0" onclick="removeGroupMember(\'' + id + '\',\'' + esc(u).replace(/'/g, "\\'") + '\',\'' + esc(mname).replace(/'/g, "\\'") + '\')">Remove</button>' : '') + '</div>';
     }).join('');
     openModal('<h3>' + esc(chat.name) + '</h3>' +
@@ -3333,8 +3501,264 @@ function removeGroupMember(chatId, uid, name) {
     .catch(function (e) { toastError('Could not remove member: ' + plainError(e)); });
   });
 }
-function openInChatSearch() { $('in-chat-search').classList.remove('hidden'); $('in-chat-search-input').focus(); }
-function closeInChatSearch() { $('in-chat-search').classList.add('hidden'); $('in-chat-search-input').value = ''; renderMessages(); }
+/* ---------- MESSAGE HISTORY / SEARCH / MEDIA / INFO ---------- */
+var historyState = {}; /* chatId -> {hasMoreOlder,loadingOlder,highlightId,searchQuery} */
+function histState(chatId) {
+  if (!historyState[chatId]) historyState[chatId] = { hasMoreOlder: false, loadingOlder: false, highlightId: null, searchQuery: '' };
+  return historyState[chatId];
+}
+function mergeChatMessages(chat, incoming) {
+  var byId = {};
+  (chat.messages || []).forEach(function (m) { if (m && m.id && m.id !== 'preview') byId[m.id] = m; });
+  (incoming || []).forEach(function (m) {
+    if (!m || !m.id || m._hiddenForMe) return;
+    var old = byId[m.id];
+    if (old) {
+      /* Preserve local-only flags the Firestore copy cannot know. */
+      ['starred','translated','_autoSaved','pendingUpload','uploadPct','p2pDirection','p2pGroupLabel'].forEach(function (k) {
+        if (old[k] !== undefined) m[k] = old[k];
+      });
+    }
+    byId[m.id] = m;
+  });
+  chat.messages = Object.keys(byId).map(function (id) { return byId[id]; }).sort(function (a, b) {
+    return (a.time - b.time) || String(a.id).localeCompare(String(b.id));
+  });
+  return chat.messages;
+}
+function oldestLoadedMessage(chat) {
+  var ms = (chat.messages || []).filter(function (m) { return m.id !== 'preview' && !m.pendingUpload; });
+  return ms.length ? ms[0] : null;
+}
+function loadOlderMessages(chatId) {
+  var chat = getChat(chatId || currentChatId); if (!chat) return Promise.resolve(false);
+  var hs = histState(chat.id);
+  if (!chat.real || hs.loadingOlder || !hs.hasMoreOlder) return Promise.resolve(false);
+  if (!window.KsriFirebase || !window.KsriFirebase.loadOlderMessages) return Promise.resolve(false);
+  var oldest = oldestLoadedMessage(chat); if (!oldest) return Promise.resolve(false);
+  hs.loadingOlder = true; renderMessages();
+  var box = $('messages'); var prevHeight = box ? box.scrollHeight : 0; var prevTop = box ? box.scrollTop : 0;
+  return window.KsriFirebase.loadOlderMessages(chat.id, { id: oldest.id, time: oldest.time }, 100).then(function (res) {
+    hs.loadingOlder = false;
+    var docs = (res && res.docs) || [];
+    hs.hasMoreOlder = !!(res && res.hasMoreOlder && docs.length);
+    mergeChatMessages(chat, docs.map(mapRealMessage));
+    stampAllP2pProgress(chat);
+    if (currentChatId === chat.id) {
+      renderMessages();
+      var b2 = $('messages');
+      if (b2 && prevHeight) b2.scrollTop = prevTop + (b2.scrollHeight - prevHeight);
+    }
+    save(); renderChats();
+    return docs.length > 0;
+  }).catch(function (e) {
+    hs.loadingOlder = false; renderMessages();
+    toastError('Could not load older messages: ' + plainError(e));
+    return false;
+  });
+}
+function onMessagesScroll() {
+  var box = $('messages'); if (!box || !currentChatId) return;
+  if (box.scrollTop < 80) loadOlderMessages(currentChatId);
+}
+function jumpToMessage(chatId, messageId) {
+  var chat = getChat(chatId); if (!chat || !messageId) return Promise.resolve(false);
+  var finish = function () {
+    histState(chat.id).highlightId = messageId;
+    if (currentChatId !== chat.id) openChat(chat.id);
+    else renderMessages();
+    setTimeout(function () {
+      var el = document.querySelector ? document.querySelector('[data-mid="' + messageId + '"]') : null;
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' });
+    }, 60);
+    return true;
+  };
+  if ((chat.messages || []).some(function (m) { return m.id === messageId; })) return Promise.resolve(finish());
+  if (!chat.real || !window.KsriFirebase || !window.KsriFirebase.loadMessageContext) {
+    toast('That message is not loaded on this phone.');
+    return Promise.resolve(false);
+  }
+  return window.KsriFirebase.loadMessageContext(chat.id, messageId, 40, 40).then(function (res) {
+    if (!res || !res.found) { toast('That message could not be found.'); return false; }
+    histState(chat.id).hasMoreOlder = !!res.hasMoreOlder;
+    mergeChatMessages(chat, (res.docs || []).map(mapRealMessage));
+    stampAllP2pProgress(chat); save();
+    return finish();
+  }).catch(function (e) { toastError('Could not open that message: ' + plainError(e)); return false; });
+}
+var inChatSearchTimer = null;
+var inChatSearchSeq = 0;
+function openInChatSearch() {
+  $('in-chat-search').classList.remove('hidden');
+  var r = $('in-chat-search-results'); if (r) r.classList.remove('hidden');
+  $('in-chat-search-input').focus();
+  onInChatSearchInput();
+}
+function closeInChatSearch() {
+  $('in-chat-search').classList.add('hidden');
+  $('in-chat-search-input').value = '';
+  var r = $('in-chat-search-results'); if (r) { r.innerHTML = ''; r.classList.add('hidden'); }
+  if (currentChatId) histState(currentChatId).searchQuery = '';
+  renderMessages();
+}
+function searchResultRow(chat, m, q) {
+  var who = m.from === 'me' ? 'You' : (m.from || 'Ksri user');
+  var text = m.fileName || m.text || ('[' + (m.type || 'message') + ']');
+  return '<button class="menu-item search-result" onclick="jumpToMessage(\'' + chat.id + '\',\'' + m.id + '\')">' +
+    '<b>' + esc(who) + '</b> <span class="muted tiny">' + esc(todayLabel(m.time)) + ' ' + esc(nowTime(m.time)) + '</span><br>' +
+    '<span>' + esc(String(text).slice(0, 140)) + '</span></button>';
+}
+function onInChatSearchInput() {
+  var chat = getChat(currentChatId); if (!chat) return;
+  var q = ($('in-chat-search-input') ? $('in-chat-search-input').value.trim() : '');
+  histState(chat.id).searchQuery = q.toLowerCase();
+  renderMessages();
+  var box = $('in-chat-search-results'); if (!box) return;
+  box.classList.remove('hidden');
+  if (!q) { box.innerHTML = '<p class="muted small" style="padding:8px 14px">Type to search this chat. Newest matches first.</p>'; return; }
+  var ql = q.toLowerCase();
+  var local = (chat.messages || []).filter(function (m) {
+    return !m._hiddenForMe && ((m.text || '').toLowerCase().indexOf(ql) !== -1 || (m.fileName || '').toLowerCase().indexOf(ql) !== -1);
+  }).slice().reverse();
+  box.innerHTML = '<div class="micro-label" style="padding:8px 14px 0">Searching…</div>' +
+    local.map(function (m) { return searchResultRow(chat, m, q); }).join('');
+  if (!chat.real || !window.KsriFirebase || !window.KsriFirebase.searchChatMessages) {
+    box.innerHTML = local.length ? local.map(function (m) { return searchResultRow(chat, m, q); }).join('')
+      : '<p class="muted small" style="padding:10px 14px">No messages match “' + esc(q) + '”.</p>';
+    return;
+  }
+  var seq = ++inChatSearchSeq;
+  if (inChatSearchTimer) clearTimeout(inChatSearchTimer);
+  inChatSearchTimer = setTimeout(function () {
+    window.KsriFirebase.searchChatMessages(chat.id, q, { limit: 50, scanLimit: 1000 }).then(function (res) {
+      if (seq !== inChatSearchSeq || currentChatId !== chat.id) return;
+      var docs = (res && res.docs) || [];
+      var msgs = docs.map(mapRealMessage).filter(function (m) { return !m._hiddenForMe; });
+      /* Keep found messages available for jump/highlight without
+         pretending the whole intervening history is loaded. */
+      mergeChatMessages(chat, msgs);
+      var note = res && res.hasMore
+        ? 'Searched the newest ' + (res.scanned || 1000) + ' messages — older matches may exist.'
+        : 'Searched ' + (res.scanned || msgs.length) + ' messages.';
+      box.innerHTML = '<p class="muted tiny" style="padding:8px 14px 0">' + esc(note) + '</p>' +
+        (msgs.length ? msgs.map(function (m) { return searchResultRow(chat, m, q); }).join('')
+          : '<p class="muted small" style="padding:10px 14px">No messages match “' + esc(q) + '”.</p>');
+      renderMessages();
+    }).catch(function (e) {
+      if (seq !== inChatSearchSeq) return;
+      box.innerHTML = '<p class="muted small" style="padding:10px 14px">Search failed: ' + esc(plainError(e)) + '</p>' +
+        local.map(function (m) { return searchResultRow(chat, m, q); }).join('');
+    });
+  }, 350);
+}
+var chatMediaState = null; /* {chatId,kind,items,nextBefore,hasMore,loading} */
+function chatMediaButtons(chat) {
+  return '<div class="micro-label">Media, links &amp; docs</div><div class="media-kind-row">' +
+    [['photos','Photos'],['videos','Videos'],['links','Links'],['docs','Docs']].map(function (k) {
+      return '<button class="chip" onclick="openChatMedia(\'' + chat.id + '\',\'' + k[0] + '\')">' + k[1] + '</button>';
+    }).join('') + '</div>';
+}
+function localChatMedia(chat, kind) {
+  return (chat.messages || []).filter(function (m) {
+    if (m.deleted || m.viewOnce || m._hiddenForMe) return false;
+    if (kind === 'photos') return m.type === 'image' || (m.type === 'file' && m.fileKind === 'image');
+    if (kind === 'videos') return m.type === 'video' || (m.type === 'file' && m.fileKind === 'video');
+    if (kind === 'docs') return m.type === 'file';
+    return /(https?:\/\/|www\.)/i.test(m.text || '');
+  }).slice().reverse();
+}
+function openChatMedia(chatId, kind) {
+  var chat = getChat(chatId); if (!chat) return;
+  chatMediaState = { chatId: chatId, kind: kind, items: [], nextBefore: null, hasMore: false, loading: false };
+  openModal('<h3>' + esc(kind.charAt(0).toUpperCase() + kind.slice(1)) + ' — ' + esc(chat.name) + '</h3><div id="chat-media-body"><p class="muted small">Loading…</p></div>' +
+    '<button class="btn-outline" style="width:100%" onclick="openChatInfoFor(\'' + chatId + '\')">Back</button>');
+  loadMoreChatMedia(true);
+}
+function loadMoreChatMedia(first) {
+  var st = chatMediaState; if (!st || st.loading) return Promise.resolve(false);
+  var chat = getChat(st.chatId); if (!chat) return Promise.resolve(false);
+  if (!chat.real || !window.KsriFirebase || !window.KsriFirebase.loadChatMedia) {
+    st.items = localChatMedia(chat, st.kind); st.hasMore = false; renderChatMedia(); return Promise.resolve(true);
+  }
+  st.loading = true; renderChatMedia();
+  return window.KsriFirebase.loadChatMedia(chat.id, st.kind, first ? null : st.nextBefore, 60).then(function (res) {
+    st.loading = false;
+    var msgs = ((res && res.docs) || []).map(mapRealMessage).filter(function (m) { return !m.viewOnce && !m._hiddenForMe; });
+    var seen = {}; st.items.forEach(function (m) { seen[m.id] = true; });
+    msgs.forEach(function (m) { if (!seen[m.id]) st.items.push(m); });
+    st.nextBefore = res && res.nextBefore;
+    st.hasMore = !!(res && res.hasMore);
+    mergeChatMessages(chat, msgs);
+    renderChatMedia();
+    return true;
+  }).catch(function (e) {
+    st.loading = false;
+    var body = $('chat-media-body');
+    if (body) body.innerHTML = '<p class="muted small">Could not load: ' + esc(plainError(e)) + '</p>';
+    return false;
+  });
+}
+function renderChatMedia() {
+  var st = chatMediaState; var body = $('chat-media-body'); if (!st || !body) return;
+  var chat = getChat(st.chatId); if (!chat) return;
+  if (!st.items.length) {
+    body.innerHTML = '<p class="muted small">' + (st.loading ? 'Loading…' : 'Nothing here yet.') + '</p>';
+    return;
+  }
+  var cells = st.items.map(function (m) {
+    var inner = '';
+    if (st.kind === 'photos') {
+      var src = safeMediaSrc(m.dataUrl, 'image') || p2pBlobUrl(m);
+      inner = src ? '<img src="' + src + '" alt="photo">' : ic('image') + '<span>Photo</span>';
+    } else if (st.kind === 'videos') {
+      var vsrc = safeMediaSrc(m.dataUrl, 'video') || safeFileUrl(m.fileUrl) || p2pBlobUrl(m);
+      inner = vsrc ? '<video preload="metadata" src="' + vsrc + '"></video><span>▶ Video</span>' : ic('video') + '<span>Video</span>';
+    } else if (st.kind === 'links') {
+      inner = ic('link') + '<span>' + esc(String(m.text || '').slice(0, 90)) + '</span>';
+    } else {
+      inner = ic('file-text') + '<span>' + esc(m.fileName || 'File') + (m.fileSize ? ' · ' + esc(formatFileSize(m.fileSize)) : '') + '</span>';
+    }
+    return '<button class="media-cell" onclick="closeModal();jumpToMessage(\'' + chat.id + '\',\'' + m.id + '\')">' + inner +
+      '<small>' + esc(todayLabel(m.time)) + '</small></button>';
+  }).join('');
+  body.innerHTML = '<div class="media-grid">' + cells + '</div>' +
+    (st.hasMore ? '<button class="btn-outline" style="width:100%" onclick="loadMoreChatMedia(false)">' + (st.loading ? 'Loading…' : 'Load more') + '</button>' : '');
+}
+function messageInfoRows(chat, m) {
+  var me = myUid();
+  var participants = chat.real ? (chat.participants || []) : [];
+  if (!participants.length && chat.otherUid) participants = [me, chat.otherUid];
+  var others = participants.filter(function (u) { return u && u !== m.senderId; });
+  if (!others.length && m.from === 'me' && chat.otherUid) others = [chat.otherUid];
+  return others.map(function (uid) {
+    var p = realUserCache[uid];
+    var name = uid === me ? 'You' : ((p && (p.displayName || p.phone || p.email)) || groupPeerName(uid));
+    var readAt = m.readBy && m.readBy[uid];
+    var deliveredAt = m.deliveredBy && m.deliveredBy[uid];
+    var stateText, when = 0;
+    if (readAt) { stateText = 'Seen'; when = readAt; }
+    else if (deliveredAt) { stateText = 'Delivered'; when = deliveredAt; }
+    else if (m.status === 'read') stateText = 'Seen (exact time not stored for older messages)';
+    else if (m.status === 'delivered') stateText = 'Delivered (exact time not stored for older messages)';
+    else stateText = 'Sent — not delivered yet';
+    return { uid: uid, name: name, state: stateText, time: when || 0 };
+  });
+}
+function openMessageInfo(mid) {
+  var chat = getChat(currentChatId); if (!chat) return;
+  var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
+  var rows = messageInfoRows(chat, m);
+  var html = '<h3>' + ic('info') + ' Message info</h3>' +
+    '<p class="muted small">Sent ' + esc(todayLabel(m.time)) + ' · ' + esc(nowTime(m.time)) + '</p>';
+  if (!rows.length) html += '<p class="muted small">No recipient receipt data for this message.</p>';
+  else html += rows.map(function (r) {
+    return '<div class="settings-row"><div><div class="lbl">' + esc(r.name) + '</div><div class="val">' + esc(r.state) +
+      (r.time ? ' · ' + esc(todayLabel(r.time)) + ' ' + esc(nowTime(r.time)) : '') + '</div></div></div>';
+  }).join('');
+  html += '<p class="muted tiny">Per-person delivered/seen times are stored from this build onward; older messages may only show the overall status.</p>' +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
+  openModal(html);
+}
 
 /* ---------- NEW CHAT / GROUP / BROADCAST ---------- */
 function openNewChat() {
@@ -3756,7 +4180,7 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
    lessons carry a story instead of a dialogue: the full story text
    with its own Listen button (speakLearningStory), key phrases
    drawn from the story, and a reference to the source. */
-var learningView = { cat: null, convo: null, level: null, stage: null, lesson: null };
+var learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: null };
 var learningSpeaking = false;
 function learningContent() {
   var c = (typeof window !== 'undefined' && window.KSRI_LEARNING_CONTENT) || null;
@@ -3825,12 +4249,12 @@ function continueLearning() {
 }
 function showLearningStage(id) {
   if (!learningStage(id)) return;
-  learningView = { cat: null, convo: null, level: null, stage: id, lesson: null };
+  learningView = { cat: null, convo: null, level: null, stage: id, lesson: null, practice: null };
   renderLearningHub();
 }
 function showLearningLesson(stageId, lessonId) {
   if (!learningLesson(stageId, lessonId)) return;
-  learningView = { cat: null, convo: null, level: null, stage: stageId, lesson: lessonId };
+  learningView = { cat: null, convo: null, level: null, stage: stageId, lesson: lessonId, practice: null };
   renderLearningHub();
 }
 function learningCategory(id) {
@@ -3839,7 +4263,7 @@ function learningCategory(id) {
   return null;
 }
 function openLearningHub() {
-  learningView = { cat: null, convo: null, level: null, stage: null, lesson: null };
+  learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: null };
   var el = $('learning-screen'); if (!el) return;
   el.classList.remove('hidden');
   renderLearningHub();
@@ -3848,9 +4272,10 @@ function closeLearningHub() {
   stopLearningSpeech();
   var el = $('learning-screen'); if (!el) return;
   el.classList.add('hidden'); el.innerHTML = '';
-  learningView = { cat: null, convo: null, level: null, stage: null, lesson: null };
+  learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: null };
 }
 function learningBack() {
+  if (learningView.practice) { learningView.practice = null; renderLearningHub(); return; }
   if (learningView.lesson) { learningView.lesson = null; renderLearningHub(); return; }
   if (learningView.stage) { learningView.stage = null; renderLearningHub(); return; }
   if (learningView.convo) { learningView.convo = null; renderLearningHub(); return; }
@@ -3860,7 +4285,7 @@ function learningBack() {
 }
 function showLearningCategory(id) {
   if (!learningCategory(id)) return;
-  learningView = { cat: id, convo: null, level: null, stage: null, lesson: null };
+  learningView = { cat: id, convo: null, level: null, stage: null, lesson: null, practice: null };
   renderLearningHub();
 }
 function showLearningConversation(id) { learningView.convo = id; renderLearningHub(); }
@@ -3970,6 +4395,7 @@ function learningMergeUpdates(data) {
   });
   if (data && typeof data.version === 'number' && data.version > u.version) u.version = data.version;
   learningSaveUpdates(u);
+  if (added > 0) { practiceItemsCache = null; practiceItemLookup = null; }
   return added;
 }
 // Re-trigger Android build after #116 failed (2026-12-13); no behaviour change.
@@ -4139,6 +4565,177 @@ function speakLearningViaWebView(text) {
     else synth.onvoiceschanged = onVoices;
   } catch (e) { /* the timeout still fires */ }
 }
+
+/* ---------- LEARNING PRACTICE ENGINE UI ---------- */
+var practiceItemsCache = null;
+var practiceItemLookup = null; /* term+meaning -> item, for list bookmark buttons */
+var practiceSession = null; /* {mode,queue,index,flipped,quiz,answers,score} */
+function practiceEngine() { return (typeof window !== 'undefined' && window.KsriLearningPractice) || null; }
+function practiceItems() {
+  var P = practiceEngine(); if (!P) return [];
+  if (!practiceItemsCache) {
+    practiceItemsCache = P.buildItems({ content: learningContent(), course: learningCourse(), extras: learningUpdates() });
+    practiceItemLookup = {};
+    practiceItemsCache.forEach(function (x) { practiceItemLookup[x.term + '\u0000' + x.meaning] = x; });
+  }
+  return practiceItemsCache;
+}
+function practiceItemForEntry(e) {
+  practiceItems();
+  return (practiceItemLookup && practiceItemLookup[e.title + '\u0000' + e.meaning]) || null;
+}
+function practiceState() { var P = practiceEngine(); return P ? P.loadState() : null; }
+function savePracticeState(st) { var P = practiceEngine(); if (P && st) P.saveState(st); }
+function practiceItemById(id) { return practiceItems().find(function (x) { return x.id === id; }) || null; }
+function practiceBookmarkButton(item, st) {
+  if (!item) return '';
+  var P = practiceEngine(); if (!st) st = practiceState();
+  var on = P && st && P.isBookmarked(st, item.id);
+  return '<button class="btn-outline" style="margin:6px 0 0" onclick="togglePracticeBookmark(\'' + item.id + '\')">' + (on ? '★ Bookmarked' : '☆ Bookmark') + '</button>';
+}
+function togglePracticeBookmark(id) {
+  var P = practiceEngine(); if (!P) return;
+  var st = P.toggleBookmark(P.loadState(), id);
+  P.saveState(st); renderLearningHub();
+}
+function openLearningPractice(mode) {
+  learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: mode || 'home' };
+  practiceSession = null;
+  renderLearningHub();
+}
+function practiceHomeHtml(head) {
+  var P = practiceEngine();
+  if (!P) return head('Practice', 'Practice engine unavailable') + '<div class="learn-body"><p class="muted">Update Ksri to use practice.</p></div>';
+  var items = practiceItems(); var st = P.loadState();
+  var stats = P.stats(items, st); var streak = P.streakInfo(st);
+  var row = function (icon, name, sub, onclick) {
+    return '<div class="row" onclick="' + onclick + '"><div class="avatar">' + ic(icon) + '</div><div class="body"><div class="top"><span class="name">' + esc(name) + '</span></div><div class="sub">' + esc(sub) + '</div></div><span>›</span></div>';
+  };
+  return head('Practice', stats.due + ' due · ' + streak.current + '-day streak · ' + stats.bookmarked + ' bookmarked') +
+    '<div class="learn-body">' +
+    '<div class="learn-entry"><div class="t">' + (streak.practicedToday ? '✓ Practised today' : 'Practise today to keep your streak') + '</div>' +
+    '<div class="m">Current streak: ' + streak.current + ' day(s) · Longest: ' + streak.longest + ' · Total practice days: ' + streak.totalDays + '</div>' +
+    '<div class="m">' + stats.due + ' review(s) due · ' + stats.newCount + ' new item(s) · ' + items.length + ' total items</div></div>' +
+    row('refresh', 'Flashcards', stats.due ? stats.due + ' due now, then new cards' : 'New cards with spaced repetition', "startPracticeFlashcards()") +
+    row('check-square', 'Daily quiz', '10 mixed questions · same quiz all day', "startPracticeQuiz()") +
+    row('star', 'Bookmarks', stats.bookmarked + ' saved item(s)', "openLearningPractice('bookmarks')") +
+    row('search', 'Search learning', 'Search phrases, words, ladders and lessons', "openLearningPractice('search')") +
+    '</div>';
+}
+function startPracticeFlashcards() {
+  var P = practiceEngine(); if (!P) return;
+  var items = practiceItems(); var st = P.loadState();
+  var queue = P.dueItems(items, st, Date.now(), 20).concat(P.newItems(items, st, 20));
+  var seen = {}; queue = queue.filter(function (x) { if (seen[x.id]) return false; seen[x.id] = true; return true; }).slice(0, 20);
+  practiceSession = { mode: 'flashcards', queue: queue, index: 0, flipped: false, done: 0 };
+  learningView.practice = 'flashcards'; renderLearningHub();
+}
+function gradePracticeCard(grade) {
+  var P = practiceEngine(); var sess = practiceSession; if (!P || !sess) return;
+  var item = sess.queue[sess.index]; if (!item) return;
+  var st = P.schedule(P.loadState(), item.id, grade);
+  st = P.recordPracticeDay(st); P.saveState(st);
+  sess.index++; sess.flipped = false; sess.done++;
+  renderLearningHub();
+}
+function flipPracticeCard() { if (practiceSession) { practiceSession.flipped = true; renderLearningHub(); } }
+function practiceFlashcardsHtml(head) {
+  var sess = practiceSession;
+  if (!sess || sess.index >= sess.queue.length) {
+    return head('Flashcards', 'Session complete') + '<div class="learn-body"><div class="learn-entry"><div class="t">✓ Done</div><div class="m">You reviewed ' + (sess ? sess.done : 0) + ' card(s). Due cards will return on their spaced-repetition schedule.</div></div>' +
+      '<button class="btn-primary" onclick="openLearningPractice(\'home\')">Back to Practice</button></div>';
+  }
+  var item = sess.queue[sess.index];
+  var P = practiceEngine(); var st = P.loadState();
+  return head('Flashcards', (sess.index + 1) + ' of ' + sess.queue.length + ' · ' + item.kind) +
+    '<div class="learn-body"><div class="learn-entry practice-card"><div class="t">' + esc(item.term) + '</div>' +
+    (sess.flipped
+      ? '<div class="m">' + esc(item.meaning) + '</div>' + (item.example ? '<div class="x">“' + esc(item.example) + '”</div>' : '') +
+        (item.sourceLabel ? '<div class="s">' + esc(item.sourceLabel) + '</div>' : '')
+      : '<div class="m muted">Think of the meaning, then flip.</div>') +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' +
+    '<button class="btn-outline" style="margin:0" onclick="speakLearningText(practiceSpeakText(\'' + item.id + '\'))">' + ic('volume') + ' Listen</button>' +
+    practiceBookmarkButton(item) + '</div></div>' +
+    (!sess.flipped
+      ? '<button class="btn-primary" onclick="flipPracticeCard()">Flip card</button>'
+      : '<div class="practice-grades">' +
+        [['again','Again'],['hard','Hard'],['good','Good'],['easy','Easy']].map(function (g) {
+          return '<button class="btn-outline" onclick="gradePracticeCard(\'' + g[0] + '\')">' + g[1] + '</button>';
+        }).join('') + '</div>') +
+    '</div>';
+}
+function practiceSpeakText(id) { var item = practiceItemById(id); return item ? (item.speakText || item.term) : ''; }
+function startPracticeQuiz() {
+  var P = practiceEngine(); if (!P) return;
+  var quiz = P.dailyQuiz(practiceItems(), P.loadState(), P.dateKey(), 10);
+  practiceSession = { mode: 'quiz', quiz: quiz, index: 0, answers: {}, score: 0 };
+  learningView.practice = 'quiz'; renderLearningHub();
+}
+function answerPracticeQuiz(choice) {
+  var P = practiceEngine(); var sess = practiceSession; if (!P || !sess) return;
+  var q = sess.quiz[sess.index]; if (!q || sess.answers[sess.index] !== undefined) return;
+  sess.answers[sess.index] = choice;
+  if (choice === q.correctIndex) sess.score++;
+  var st = P.recordPracticeDay(P.loadState()); P.saveState(st);
+  renderLearningHub();
+}
+function nextPracticeQuiz() { if (practiceSession) { practiceSession.index++; renderLearningHub(); } }
+function practiceQuizHtml(head) {
+  var sess = practiceSession;
+  if (!sess || sess.index >= sess.quiz.length) {
+    return head('Daily quiz', 'Complete') + '<div class="learn-body"><div class="learn-entry"><div class="t">Score: ' + (sess ? sess.score : 0) + ' / ' + (sess ? sess.quiz.length : 0) + '</div>' +
+      '<div class="m">Come back tomorrow for a new mixed quiz. Today’s questions stay the same if you reopen it.</div></div>' +
+      '<button class="btn-primary" onclick="openLearningPractice(\'home\')">Back to Practice</button></div>';
+  }
+  var q = sess.quiz[sess.index]; var answered = sess.answers[sess.index];
+  return head('Daily quiz', 'Question ' + (sess.index + 1) + ' of ' + sess.quiz.length + ' · Score ' + sess.score) +
+    '<div class="learn-body"><div class="learn-entry"><div class="t">' + esc(q.prompt) + '</div></div>' +
+    q.options.map(function (opt, i) {
+      var cls = 'menu-item';
+      var mark = '';
+      if (answered !== undefined && i === q.correctIndex) { cls += ' quiz-correct'; mark = ' ✓'; }
+      if (answered === i && i !== q.correctIndex) { cls += ' quiz-wrong'; mark = ' ✗'; }
+      return '<button class="' + cls + '" onclick="answerPracticeQuiz(' + i + ')">' + esc(opt) + mark + '</button>';
+    }).join('') +
+    (answered !== undefined
+      ? '<div class="learn-entry"><div class="m">' + (answered === q.correctIndex ? '✓ Correct. ' : '✗ Not quite. ') + esc(q.explanation || '') + '</div></div>' +
+        '<button class="btn-primary" onclick="nextPracticeQuiz()">' + (sess.index + 1 >= sess.quiz.length ? 'See score' : 'Next question') + '</button>'
+      : '') +
+    '</div>';
+}
+function practiceItemHtml(item, st) {
+  return '<div class="learn-entry"><div class="t">' + esc(item.term) + ' <span class="muted tiny">' + esc(item.kind) + '</span></div>' +
+    '<div class="m">' + esc(item.meaning) + '</div>' + (item.example ? '<div class="x">“' + esc(item.example) + '”</div>' : '') +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-outline" style="margin:6px 0 0" onclick="speakLearningText(practiceSpeakText(\'' + item.id + '\'))">' + ic('volume') + ' Listen</button>' +
+    practiceBookmarkButton(item, st) + '</div></div>';
+}
+function practiceBookmarksHtml(head) {
+  var P = practiceEngine(); var st = P ? P.loadState() : null; var items = P ? P.listBookmarks(st, practiceItems()) : [];
+  return head('Bookmarks', items.length + ' saved item(s)') + '<div class="learn-body">' +
+    (items.length ? items.map(function (x) { return practiceItemHtml(x, st); }).join('') : '<p class="muted">No bookmarks yet — tap ☆ Bookmark on a flashcard or search result.</p>') + '</div>';
+}
+var practiceSearchQuery = '';
+function onPracticeSearchInput(v) { practiceSearchQuery = v || ''; renderLearningHub(); var i = $('practice-search'); if (i) { i.focus(); if (i.setSelectionRange) i.setSelectionRange(i.value.length, i.value.length); } }
+function practiceSearchHtml(head) {
+  var P = practiceEngine();
+  var results = P && practiceSearchQuery.trim() ? P.search(practiceItems(), practiceSearchQuery, 30) : [];
+  var st = P ? P.loadState() : null;
+  return head('Search learning', practiceItems().length + ' items') + '<div class="learn-body">' +
+    '<input id="practice-search" type="text" placeholder="Search phrases, words, ladders…" value="' + esc(practiceSearchQuery) + '" oninput="onPracticeSearchInput(this.value)">' +
+    (practiceSearchQuery.trim()
+      ? (results.length ? results.map(function (x) { return practiceItemHtml(x, st); }).join('') : '<p class="muted" style="margin-top:12px">No matches.</p>')
+      : '<p class="muted" style="margin-top:12px">Try a word, phrase, meaning or example.</p>') +
+    '</div>';
+}
+function renderLearningPractice(head) {
+  var mode = learningView.practice;
+  if (mode === 'flashcards') return practiceFlashcardsHtml(head);
+  if (mode === 'quiz') return practiceQuizHtml(head);
+  if (mode === 'bookmarks') return practiceBookmarksHtml(head);
+  if (mode === 'search') return practiceSearchHtml(head);
+  return practiceHomeHtml(head);
+}
+
 function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
   var head = function (title, sub, extra) {
@@ -4150,6 +4747,7 @@ function renderLearningHub() {
       '<div class="body"><div class="top"><span class="name">' + esc(name) + '</span></div>' +
       '<div class="sub">' + esc(sub) + '</div></div><span>›</span></div>';
   };
+  if (learningView.practice) { el.innerHTML = renderLearningPractice(head); return; }
   var cat = learningView.cat ? learningCategory(learningView.cat) : null;
   var stage = learningView.stage ? learningStage(learningView.stage) : null;
   if (learningView.lesson && stage) {
@@ -4204,7 +4802,9 @@ function renderLearningHub() {
     var next = learningNextLesson();
     var pct = total ? Math.round(doneCount / total * 100) : 0;
     var progNow = learningProgress();
-    var courseHtml = '<div class="micro-label">Your course</div>' +
+    var courseHtml = '<div class="micro-label">Practice</div>' +
+      row('refresh', 'Flashcards, quiz & streak', 'Spaced repetition, daily quiz, bookmarks & search', "openLearningPractice('home')") +
+      '<div class="micro-label">Your course</div>' +
       '<div class="learn-entry"><div class="t">C1 & C2 English — end to end</div>' +
       '<div class="m">' + doneCount + ' of ' + total + ' lessons complete</div>' +
       '<div class="learn-progress"><div class="learn-progress-fill" style="width:' + pct + '%"></div></div>' +
@@ -4263,11 +4863,14 @@ function renderLearningHub() {
     return;
   }
   if (cat.kind === 'entries') {
+    var practiceSt = practiceState();
     var entryHtml = function (e) {
+      var pItem = practiceItemForEntry(e);
       return '<div class="learn-entry"><div class="t">' + esc(e.title) + '</div>' +
         '<div class="m">' + esc(e.meaning) + '</div>' +
         '<div class="x">“' + esc(e.example) + '”</div>' +
-        (e.source ? '<div class="s">Source: ' + esc(e.source) + '</div>' : '') + '</div>';
+        (e.source ? '<div class="s">Source: ' + esc(e.source) + '</div>' : '') +
+        (pItem ? practiceBookmarkButton(pItem, practiceSt) : '') + '</div>';
     };
     /* Bundled entries first, untouched and in order; fetched
        extras follow under their own label. */
@@ -4379,7 +4982,7 @@ function replyToStatus(id) {
 
 /* ---------- CALLS ---------- */
 function renderCalls() {
-  $('call-list').innerHTML = state.calls.map(function (c) {
+  $('call-list').innerHTML = state.calls.filter(function (c) { return !(c && (c.simulated || c.seeded)); }).map(function (c) {
     var icon = c.dir === 'missed' ? ic('phone-off') : c.dir === 'incoming' ? '↙' : '↗';
     var col = c.dir === 'missed' ? 'style="color:var(--danger)"' : '';
     return '<div class="row" onclick="startCall(\'' + esc(c.name).replace(/'/g, "\\'") + '\',\'' + c.type + '\')">' +
@@ -4871,6 +5474,7 @@ function syncNotifPrefsToNative() {
   try {
     if (p.setNotifMessages) { var r1 = p.setNotifMessages({ enabled: notifMessagesOn() }); if (r1 && r1.catch) r1.catch(function () { /* ignore */ }); }
     if (p.setNotifCalls) { var r2 = p.setNotifCalls({ enabled: notifCallsOn() }); if (r2 && r2.catch) r2.catch(function () { /* ignore */ }); }
+    syncChatNotifPrefsToNative();
   } catch (e) { /* ignore */ }
 }
 function maybeStartKeepAlive() {
@@ -5506,7 +6110,7 @@ function meteredTurnStaticServers() {
    credentials are time-limited, so they are fetched on app start
    (maybeFetchMeteredTurn) and again before a connection test, and
    cached for the session. A failed or slow fetch resolves null and
-   the app carries on with the public relays. */
+   the app carries on with STUN + static Metered entries. */
 function fetchMeteredIceServers() {
   var cfg = meteredTurnConfig();
   if (!cfg || !cfg.app || !cfg.apiKey || typeof fetch === 'undefined') return Promise.resolve(null);
@@ -5544,49 +6148,24 @@ function iceServerGroups() {
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' }
     ],
-    metered: (meteredIceServers || []).concat(meteredTurnStaticServers()),
-    openrelay: [
-      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
-      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
-      { urls: 'turns:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
-    ],
-    matrix: [
-      { urls: 'turn:turn.matrix.org:3478', username: 'matrix', credential: 'matrix' },
-      { urls: 'turn:turn.matrix.org:3478?transport=tcp', username: 'matrix', credential: 'matrix' }
-    ]
+    metered: (meteredIceServers || []).concat(meteredTurnStaticServers())
   };
 }
 function newPeerConnection() {
   if (!realCallSupported()) return null;
-  /* STUN alone is not enough on mobile networks: behind CGNAT /
-     symmetric NAT (very common on Indian carriers) the direct
-     peer-to-peer path often cannot be established, so ICE never
-     connects and no voice or video flows — while Firestore
-     signalling still works fine and the call sits on "Connected"
-     forever. The free public OpenRelay relay gives the media a path
-     through a relay when the direct path fails. This is a free public
-     demo relay (openrelay.metered.ca, documented demo credentials) —
-     for production, create a free Metered account and swap these
-     entries for your own TURN credentials. NOTE (2026-11-29):
-     Metered's own page now says Open Relay needs a free account +
-     API key to fetch TURN credentials, and no longer documents the
-     openrelayproject static credentials — they may have stopped
-     working, which would explain a call failing while still ringing
-     (ICE 'failed' before anyone picks up). The Matrix.org public
-     relay below is added as a second relay so a call has another
-     path; ICE simply skips any relay that is down or rejects the
-     credentials, so a dead entry is harmless. The solid fix is
-     still your own free Metered account (20 GB/month). */
+  /* Google STUN finds the direct path; the user's Metered TURN relay
+     carries media when carrier NAT blocks direct connection. Dead
+     public relays are intentionally not listed. */
   var g = iceServerGroups();
   /* Your own relay first (when configured) — it is the one that
-     works; the public relays are fallbacks. */
-  return new RTCPeerConnection({ iceServers: g.stun.concat(g.metered, g.openrelay, g.matrix) });
+     works; STUN is the direct path. */
+  return new RTCPeerConnection({ iceServers: g.stun.concat(g.metered) });
 }
 
 /* ---------- CALL CONNECTION TEST ----------
    "Call could not connect" within seconds means the phones never
    found a path to each other — but from the outside nobody can tell
-   whether the direct path, the OpenRelay relay or the Matrix relay
+   whether the direct STUN path or the Metered relay
    is the broken one. This test gathers ICE candidates on THIS phone
    with each relay in turn and reports plainly which paths work, so
    the fix (a working relay of your own, or a network problem) is
@@ -5633,16 +6212,12 @@ function runIceDiagnostics() {
   return fetchMeteredIceServers().then(function () {
     var groups = iceServerGroups();
     return gatherIceOnce(groups.stun, 8000).then(function (stunRes) {
-      return gatherIceOnce(groups.stun.concat(groups.openrelay), 8000).then(function (orRes) {
-        return gatherIceOnce(groups.stun.concat(groups.matrix), 8000).then(function (mxRes) {
-          var res = { host: stunRes.host, direct: stunRes.srflx, openrelay: orRes.relay, matrix: mxRes.relay, metered: false, meteredConfigured: !!meteredTurnConfig() };
-          if (!res.meteredConfigured) { showIceDiagnostics(res); return res; }
-          return gatherIceOnce(groups.stun.concat(groups.metered), 8000).then(function (mtRes) {
-            res.metered = mtRes.relay;
-            showIceDiagnostics(res);
-            return res;
-          });
-        });
+      var res = { host: stunRes.host, direct: stunRes.srflx, metered: false, meteredConfigured: !!meteredTurnConfig() };
+      if (!res.meteredConfigured) { showIceDiagnostics(res); return res; }
+      return gatherIceOnce(groups.stun.concat(groups.metered), 8000).then(function (mtRes) {
+        res.metered = mtRes.relay;
+        showIceDiagnostics(res);
+        return res;
       });
     });
   });
@@ -5652,21 +6227,19 @@ function showIceDiagnostics(res) {
     return '<div style="margin:6px 0"><span style="color:' + (ok ? 'var(--green)' : 'var(--danger)') + '">' + ic(ok ? 'check' : 'x-circle') + '</span> <b>' + label + '</b><br><span style="opacity:.75">' + detail + '</span></div>';
   };
   var verdict;
-  if (res.openrelay || res.matrix || res.metered) {
+  if (res.metered) {
     verdict = 'A relay works, so calls should be able to connect. If a call still fails, the other phone may be closed, or its own connection is the problem — run this test on that phone too.';
   } else if (res.direct) {
-    verdict = 'Direct connection works, but neither relay does. Calls can only connect when both phones can reach each other directly — on mobile data they usually cannot, so calls fail. The fix is your own free relay (a Metered account).';
+    verdict = 'Direct connection works, but the Metered relay does not. Calls can only connect when both phones can reach each other directly — on mobile data they usually cannot.';
   } else {
     verdict = 'This phone cannot reach any call server — not even the direct path. Check the internet connection and try again. If the internet works for everything else, the call servers may be blocked on this network.';
   }
   openModal('<h3>Call connection test</h3>' +
     line(res.host, 'This phone', res.host ? 'Found its own network address.' : 'Could not even find its own network address.') +
-    line(res.direct, 'Direct path', res.direct ? 'This phone can be reached directly (works on the same Wi-Fi, rarely on mobile data).' : 'No direct path — the phones cannot reach each other without a relay.') +
-    line(res.openrelay, 'OpenRelay relay', res.openrelay ? 'Working — calls can go through this relay.' : 'Not working — no relay address from OpenRelay.') +
-    line(res.matrix, 'Matrix relay', res.matrix ? 'Working — calls can go through this relay.' : 'Not working — no relay address from Matrix.') +
+    line(res.direct, 'Direct path', res.direct ? 'This phone can be reached directly (works on the same Wi-Fi, rarely on mobile data).' : 'No direct path — the phones cannot reach each other without a relay.') + + +
     (res.meteredConfigured
       ? line(res.metered, 'Own relay (Metered)', res.metered ? 'Working — calls can go through your own relay.' : 'Not working — Metered gave no relay address. Check the app name and API key in turn-config.js.')
-      : '<div style="margin:6px 0">' + ic('minus') + ' <b>Own relay (Metered)</b><br><span style="opacity:.75">Not set up yet — the public relays above are dead, so this is the fix. Create a free Metered account and add the app name + API key.</span></div>') +
+      : '<div style="margin:6px 0">' + ic('minus') + ' <b>Own relay (Metered)</b><br><span style="opacity:.75">Not set up yet — add your Metered app name + API key in turn-config.js.</span></div>') +
     '<p style="margin-top:10px">' + verdict + '</p>' +
     '<div class="modal-actions"><button class="btn-primary" onclick="closeModal()">Done</button></div>');
 }
@@ -7234,7 +7807,7 @@ function saveP2pBlob(chat, m, blob, meta) {
    - The host's End ends the call for everyone (status 'ended'); a
      member leaving marks themselves 'left', closes their pcs, and the
      rest continue. Max 5 participants including the caller.
-   - The same ICE config as the 1:1 calls (STUN + OpenRelay TURN)
+   - The same ICE config as the 1:1 calls (Google STUN + Metered TURN)
      and the same playRemoteMedia for remote streams — but a
      LONGER media timeout per peer (30s, groupMediaTimeoutMs):
      a group call runs several peer connections at once, and a
@@ -7278,7 +7851,7 @@ function groupAdminUid(chat) {
    its doc says online AND its lastSeen is fresh — a phone swiped
    away cannot write online:false, so a stale heartbeat means gone.
    Demo chats keep their seeded `online` flag instead. */
-var PRESENCE_FRESH_MS = 120000;
+var PRESENCE_FRESH_MS = 6 * 60 * 1000;
 function presenceMillis(v) {
   if (!v) return 0;
   if (typeof v.toMillis === 'function') return v.toMillis();
@@ -7290,14 +7863,16 @@ function isProfileOnline(p) {
   if (!p || p.online !== true) return false;
   return (Date.now() - presenceMillis(p.lastSeen)) < PRESENCE_FRESH_MS;
 }
-function presenceText(p) {
+function presenceText(p, uid) {
+  var ownerUid = uid || (p && (p.uid || p._id)) || null;
+  if (!canSeeLastSeen(ownerUid, p)) return '';
   if (isProfileOnline(p)) return 'online';
   var ms = presenceMillis(p && p.lastSeen);
   return ms ? 'last seen ' + nowTime(ms) : 'last seen recently';
 }
 function chatIsOnline(c) {
   if (!c) return false;
-  if (c.real && !c.isGroup && c.otherUid) return isProfileOnline(realUserCache[c.otherUid]);
+  if (c.real && !c.isGroup && c.otherUid) return canSeeLastSeen(c.otherUid, realUserCache[c.otherUid]) && isProfileOnline(realUserCache[c.otherUid]);
   return !!c.online;
 }
 function resolveGroupPeerNames(uids) {
@@ -7455,7 +8030,7 @@ function maybeCreateGroupPairs() {
 }
 
 /* One peer connection per pair (mesh). Same ICE config as the 1:1
-   calls (STUN + OpenRelay TURN), but the group media timeout
+   calls (Google STUN + Metered TURN), but the group media timeout
    (groupMediaTimeoutMs, 30s) instead of the 1:1 15s. */
 function ensureGroupPeer(peerUid, opts) {
   var call = realGroupCall; if (!call) return null;
@@ -8053,42 +8628,11 @@ function declineCall() {
   stopRingtone();
   stopScreenShare(true);
   $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = '';
-  state.calls.unshift({ id: uid(), name: 'Rahul Sharma', color: '#29B6F6', type: 'voice', dir: 'missed', time: Date.now(), duration: 'Missed' });
+  state.calls.unshift({ id: uid(), name: 'Rahul Sharma', color: '#29B6F6', type: 'voice', dir: 'missed', time: Date.now(), duration: 'Missed', simulated: true });
   save(); renderCalls(); toast('Call declined');
 }
 function acceptCall(name) { stopRingtone(); $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = ''; startCall(name, 'voice'); }
 function startGroupCall(share) { startCall('🚀 Project Team', share ? 'video' : 'voice', { group: true, share: !!share }); toast('Group call started with 5 members 👥' + (share ? ' — screen sharing on' : '')); }
-
-/* ---------- CHANNELS ---------- */
-function renderChannels() {
-  var mine = state.channels.filter(function (c) { return c.followed; });
-  var discover = state.channels.filter(function (c) { return !c.followed; });
-  var row = function (ch) {
-    return '<div class="row"><div class="avatar">' + esc(initials(ch.name)) + '</div>' +
-      '<div class="body"><div class="top"><span class="name">' + esc(ch.name) + '</span><span class="time">' + esc(ch.followers) + ' followers</span></div>' +
-      '<div class="sub">' + esc(ch.posts[0] ? ch.posts[0].text : '') + '</div></div>' +
-      '<button class="btn-outline" style="margin:0;padding:7px 14px" onclick="toggleFollowChannel(\'' + ch.id + '\')">' + (ch.followed ? 'Following ✓' : 'Follow') + '</button></div>';
-  };
-  $('channel-list').innerHTML = mine.map(row).join('') || '<p class="muted center" style="padding:16px">You follow no channels yet</p>';
-  $('channel-discover').innerHTML = discover.map(row).join('') || '<p class="muted center" style="padding:16px">No more channels to discover</p>';
-}
-function toggleFollowChannel(id) {
-  var ch = state.channels.find(function (c) { return c.id === id; }); if (!ch) return;
-  ch.followed = !ch.followed; save(); renderChannels();
-  toast(ch.followed ? 'Following ' + ch.name + ' 📢' : 'Unfollowed ' + ch.name);
-}
-function createChannel() {
-  var html = '<h3>' + ic('megaphone') + ' Create a channel</h3><p class="muted small">Channels broadcast updates to followers. Only admins can post.</p>' +
-    '<label>Channel name</label><input id="channel-name" type="text" placeholder="e.g. My Updates">' +
-    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
-    '<button class="btn-primary" onclick="saveChannel()">Create</button></div>';
-  openModal(html);
-}
-function saveChannel() {
-  var name = $('channel-name').value.trim(); if (!name) { toast('Enter a channel name'); return; }
-  state.channels.unshift({ id: 'ch-' + uid(), name: name, color: AVATAR_COLORS[state.channels.length % AVATAR_COLORS.length], followers: '1', followed: true, posts: [{ text: 'Welcome to ' + name + '! 👋', time: Date.now() }] });
-  save(); closeModal(); renderChannels(); toast('Channel "' + name + '" created 📢');
-}
 
 /* ---------- SOFTWARE UPDATES ----------
    Ksri updates itself from the rolling "latest" GitHub Release of
@@ -8467,6 +9011,13 @@ function openUpdateSettings() {
   }
 }
 
+function openBatterySettings() {
+  var p = getKeepAlivePlugin();
+  if (p && p.promptSystemAccess) {
+    try { var r = p.promptSystemAccess(); if (r && r.catch) r.catch(function () {}); toast('Allow Ksri to run in the background / ignore battery optimization'); return; } catch (e) {}
+  }
+  toast('Open Android Settings → Apps → Ksri → Battery → Unrestricted');
+}
 /* ---------- SETTINGS ---------- */
 function renderSettings() {
   var s = state.settings;
@@ -8478,7 +9029,7 @@ function renderSettings() {
   };
   $('settings-list').innerHTML =
     row(ic('wifi') + ' Connection', 'Connected' + (state.user && state.user.value ? ' · ' + esc(state.user.value) : ''), 'openModeInfo()') +
-    row(ic('phone') + ' Test call connection', 'Checks if this phone can reach the other phone — direct, OpenRelay and Matrix', 'runIceDiagnostics()') +
+    row(ic('phone') + ' Test call connection', 'Checks the direct path and your Metered relay (STUN/TURN)', 'runIceDiagnostics()') +
     row(ic('user') + ' Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
     row(ic('shield') + ' Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
     tog(ic('lock') + ' App Lock', appLockEnabled() ? 'Ksri asks for your PIN on open and after 30 s away' : 'Lock Ksri behind a PIN when you open it', appLockEnabled(), 'toggleAppLock()') +
@@ -8487,7 +9038,7 @@ function renderSettings() {
     row(ic('type') + ' Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
     tog(ic('chat') + ' Message notifications', notifMessagesOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'New messages notify') : 'Message notifications off', notifMessagesOn(), 'toggleNotifMessages()') +
     tog(ic('phone') + ' Call notifications', notifCallsOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'Incoming calls notify') : 'Call notifications off', notifCallsOn(), 'toggleNotifCalls()') +
-    row(ic('zap') + ' Keep Ksri running', 'Ksri stays listening in the background — calls can ring even when the app is closed. On OnePlus, also turn battery optimization off for Ksri (Settings › Battery › Battery optimization), or the service may be killed and calls will not wake the phone', "toast('Ksri keeps listening in the background — turn battery optimization off for Ksri so calls can wake the phone')") +
+    row(ic('zap') + ' Keep Ksri running', 'Ksri stays listening in the background — calls can ring even when the app is closed. On OnePlus, also turn battery optimization off for Ksri (Settings › Battery › Battery optimization), or the service may be killed and calls will not wake the phone', 'openBatterySettings()') +
     tog(ic('bell') + ' Ringtone', ringtoneOn() ? 'Incoming calls ring (with vibration), outgoing calls play a dial tone' : 'Calls are silent — no ringtone, dial tone or vibration', ringtoneOn(), 'toggleRingtone()') +
     tog(ic('download') + ' Auto-save attachments', autoSaveOn() ? 'Photos, videos and files you receive are saved to Documents/Ksri' : 'Attachments are not saved automatically — use Save on each file', autoSaveOn(), 'toggleAutoSaveAttachments()') +
     tog(ic('screen') + ' Screen sharing', s.screenShare ? 'Screen sharing allowed in calls' : 'Screen sharing off — Share button hidden', s.screenShare, 'toggleScreenShareSetting()') +
@@ -8556,8 +9107,9 @@ function saveMyProfile() {
     window.KsriFirebase.upsertUserProfile({
       displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
       avatarPhoto: state.user.photo || null,
-      photoVisibility: state.settings.profilePhoto || 'Everyone',
-      statusVisibility: state.settings.statusVisibility || 'Everyone'
+      photoVisibility: normalizeVisibility(state.settings.profilePhoto),
+      statusVisibility: normalizeVisibility(state.settings.statusVisibility),
+      lastSeenVisibility: normalizeVisibility(state.settings.lastSeen)
     }).catch(function () { /* best effort */ });
   }
 }
@@ -8574,9 +9126,9 @@ function openPrivacy() {
 }
 function toggleReadReceipts() { state.settings.readReceipts = !state.settings.readReceipts; save(); closeModal(); openPrivacy(); renderSettings(); }
 function savePrivacy() {
-  state.settings.lastSeen = $('privacy-lastseen').value;
-  state.settings.profilePhoto = $('privacy-photo').value;
-  state.settings.statusVisibility = $('privacy-status').value;
+  state.settings.lastSeen = normalizeVisibility($('privacy-lastseen').value);
+  state.settings.profilePhoto = normalizeVisibility($('privacy-photo').value);
+  state.settings.statusVisibility = normalizeVisibility($('privacy-status').value);
   save(); closeModal(); renderSettings(); toast('Privacy settings saved 🔒');
   /* The visibility lives on the Firestore profile doc too, so other
      phones enforce the NEW setting — a local-only change would leave
@@ -8585,8 +9137,9 @@ function savePrivacy() {
     window.KsriFirebase.upsertUserProfile({
       displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
       avatarPhoto: state.user.photo || null,
-      photoVisibility: state.settings.profilePhoto || 'Everyone',
-      statusVisibility: state.settings.statusVisibility || 'Everyone'
+      photoVisibility: normalizeVisibility(state.settings.profilePhoto),
+      statusVisibility: normalizeVisibility(state.settings.statusVisibility),
+      lastSeenVisibility: normalizeVisibility(state.settings.lastSeen)
     }).catch(function () { /* best effort */ });
   }
 }
@@ -9881,7 +10434,7 @@ function clearAllData() {
 }
 function openAbout() {
   openModal('<h3>About Ksri</h3><p>Ksri v1.0.0 — a WhatsApp-style messenger. Sign in with your Google account; your chats sync live and keep working offline.</p>' +
-    '<p class="muted small">Beyond WhatsApp: scheduled messages, AI smart replies &amp; assistant, message translation, chat folders, chat lock, polls, notes &amp; reminders, custom themes &amp; wallpapers, voice transcription, broadcast lists and channels.</p>' +
+    '<p class="muted small">Beyond WhatsApp: scheduled messages, keyword smart replies, dictionary translation, chat folders, chat lock, polls, notes &amp; reminders, custom themes &amp; wallpapers, broadcast lists, Learning practice and photo cleanup.</p>' +
     '<p class="muted small">Built with Capacitor 8 · App ID com.hadhvik.ksri</p>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
 }
@@ -13462,7 +14015,7 @@ function openModeInfo() {
     '<p>You are connected to Ksri: messages are stored in Cloud Firestore and reach other signed-in phones live.</p>' +
     '<p class="muted small">Signed in as <b>' + esc(state.user ? state.user.value : '') + '</b> · ' +
     'Chats sync live · Works offline and syncs later · Only chat participants can read a chat (see firestore.rules).</p>' +
-    '<p class="muted small">AI replies, translations and voice transcripts run on this device; status and channels are local. Voice and video calls are real (WebRTC).</p>';
+    '<p class="muted small">Messages are secured in transit and stored in Firebase — they are not end-to-end encrypted. Keyword replies and dictionary translation run on this device. Voice and video calls are real (WebRTC).</p>';
   html += '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
   openModal(html);
 }
@@ -13547,7 +14100,201 @@ function signInWithGoogleFlow() {
   }
 }
 
+
+/* ---------- SHARE TO KSRI (Android share target) ---------- */
+var pendingShare = null; /* {id,text,subject,files:[{name,type,size,path,dataUrl}]} */
+var pendingSharedFiles = []; /* staged in composer for current chat */
+var shareListenerWired = false;
+var handledShareIds = {}; /* share id -> true, dedupes event + pending poll */
+function getShareTargetPlugin() { return getCapacitorPlugin('KsriShareTarget'); }
+function setupShareTarget() {
+  var p = getShareTargetPlugin(); if (!p) return;
+  if (!shareListenerWired && p.addListener) {
+    shareListenerWired = true;
+    try {
+      var r = p.addListener('shareReceived', function (ev) {
+        var share = ev && (ev.share || ev);
+        if (share) handleIncomingShare(share);
+        else checkPendingShare();
+      });
+      if (r && r.catch) r.catch(function () { shareListenerWired = false; });
+    } catch (e) { shareListenerWired = false; }
+  }
+  checkPendingShare();
+}
+function checkPendingShare() {
+  var p = getShareTargetPlugin(); if (!p || !p.getPendingShare) return Promise.resolve(null);
+  return Promise.resolve(p.getPendingShare()).then(function (res) {
+    var share = res && (res.share || res);
+    if (share && (share.text || share.subject || (share.files && share.files.length))) handleIncomingShare(share);
+    return share || null;
+  }).catch(function () { return null; });
+}
+function handleIncomingShare(share) {
+  if (!share) return;
+  if (share.id && handledShareIds[share.id]) return;
+  if (share.id) handledShareIds[share.id] = true;
+  pendingShare = {
+    id: share.id || null,
+    text: share.text || '',
+    subject: share.subject || '',
+    files: Array.isArray(share.files) ? share.files : []
+  };
+  if (!state.user) return; /* picker opens from enterApp after session restore */
+  openSharePicker();
+}
+function shareCaptionDefault() {
+  if (!pendingShare) return '';
+  return [pendingShare.subject, pendingShare.text].filter(Boolean).join('\n');
+}
+function openSharePicker() {
+  if (!pendingShare || !state.user) return;
+  var chats = state.chats.filter(function (c) {
+    return !c.restored && (!realMode || c.real || c.isNotes);
+  });
+  var fileLine = pendingShare.files.length
+    ? '<p class="muted small">' + pendingShare.files.length + ' file(s): ' + esc(pendingShare.files.map(function (f) { return f.name || 'file'; }).join(', ')) + '</p>' : '';
+  openModal('<h3>' + ic('forward') + ' Share to Ksri</h3>' + fileLine +
+    '<label>Caption / message</label><input id="share-caption" type="text" value="' + esc(shareCaptionDefault()) + '" placeholder="Add a caption (optional)">' +
+    '<div class="micro-label">Send to</div>' +
+    (chats.length ? chats.map(function (c) {
+      return '<button class="menu-item" onclick="chooseShareChat(\'' + c.id + '\')">' + esc(c.name) + (c.isGroup ? ' · Group' : '') + '</button>';
+    }).join('') : '<p class="muted small">No chats yet — start a chat first, then share again.</p>') +
+    '<button class="btn-outline" style="width:100%" onclick="cancelPendingShare()">Cancel</button>');
+}
+function cancelPendingShare() {
+  var id = pendingShare && pendingShare.id;
+  pendingShare = null; pendingSharedFiles = [];
+  closeModal(); renderSharedFilesBar();
+  var p = getShareTargetPlugin();
+  if (p && p.clearShare && id) { try { var r = p.clearShare({ id: id }); if (r && r.catch) r.catch(function () {}); } catch (e) {} }
+  toast('Share cancelled');
+}
+function chooseShareChat(chatId) {
+  var chat = getChat(chatId); if (!chat || !pendingShare) return;
+  var caption = ($('share-caption') && $('share-caption').value) || '';
+  pendingSharedFiles = pendingShare.files.slice();
+  var shareId = pendingShare.id;
+  pendingShare = null;
+  closeModal();
+  openChat(chatId);
+  var input = $('msg-input');
+  if (input) { input.value = caption; chat.draft = caption; onTypingInput(); input.focus(); }
+  renderSharedFilesBar();
+  if (!pendingSharedFiles.length) {
+    clearNativeShare(shareId);
+    toast('Shared text is in the composer — tap Send');
+  } else {
+    pendingSharedFiles._shareId = shareId;
+    toast('Shared file(s) ready — check the caption, then tap Send shared');
+  }
+}
+function clearNativeShare(id) {
+  var p = getShareTargetPlugin();
+  if (p && p.clearShare && id) { try { var r = p.clearShare({ id: id }); if (r && r.catch) r.catch(function () {}); } catch (e) {} }
+}
+function renderSharedFilesBar() {
+  var bar = $('shared-files-bar'); if (!bar) return;
+  if (!pendingSharedFiles.length) { bar.innerHTML = ''; bar.classList.add('hidden'); return; }
+  bar.innerHTML = '<span>' + ic('attach') + ' ' + pendingSharedFiles.length + ' shared file(s): ' +
+    esc(pendingSharedFiles.map(function (f) { return f.name || 'file'; }).join(', ')) + '</span>' +
+    '<button class="btn-primary" style="width:auto;margin:0;padding:6px 12px" onclick="sendPendingSharedFiles()">Send shared</button>' +
+    '<button onclick="cancelPendingShare()" title="Cancel share">✕</button>';
+  bar.classList.remove('hidden');
+}
+function sharedFileToFile(f) {
+  if (f && f.dataUrl) {
+    return fetch(f.dataUrl).then(function (r) { return r.blob(); }).then(function (blob) {
+      return new File([blob], f.name || 'shared-file', { type: f.type || blob.type || '' });
+    });
+  }
+  var path = f && (f.path || f.uri || f.url);
+  if (!path) return Promise.reject(new Error('Shared file is missing.'));
+  var url = path;
+  try {
+    if (window.Capacitor && window.Capacitor.convertFileSrc && /^(file:|\/)/.test(path)) url = window.Capacitor.convertFileSrc(path);
+  } catch (e) {}
+  return fetch(url).then(function (r) {
+    if (!r.ok) throw new Error('Could not read the shared file.');
+    return r.blob();
+  }).then(function (blob) {
+    return new File([blob], f.name || 'shared-file', { type: f.type || blob.type || '' });
+  });
+}
+function sendOneSharedFile(chat, file, caption) {
+  var name = file.name || 'shared-file';
+  var kind = fileKindFor(name, file.type);
+  if (file.size > FILE_MAX_BYTES) { toastError(name + ' is over 500 MB — too large to send.'); return Promise.resolve(false); }
+  var meta = { fileName: name, fileSize: file.size, fileType: file.type || '', fileKind: kind };
+  if (kind === 'image') {
+    return new Promise(function (resolve) {
+      readFileAsDataURL(file, function (dataUrl) {
+        if (!dataUrl) { toastError('Could not read ' + name); resolve(false); return; }
+        compressImageDataUrl(dataUrl, function (small) {
+          if (estimateDataUrlBytes(small) > PHOTO_MAX_BYTES) { toastError(name + ' is still too large after compression.'); resolve(false); return; }
+          sendPhoto(chat, small, false, caption);
+          resolve(true);
+        });
+      });
+    });
+  }
+  if (fitsInline(file.size)) {
+    return new Promise(function (resolve) {
+      readFileAsDataURL(file, function (dataUrl) {
+        if (!dataUrl || estimateDataUrlBytes(dataUrl) > PHOTO_MAX_BYTES) {
+          if (caption) sendCaptionText(chat, caption);
+          sendBigFile(chat, meta, file); resolve(true); return;
+        }
+        sendFileMessage(chat, meta, dataUrl, null, null, false, caption);
+        resolve(true);
+      });
+    });
+  }
+  if (caption) sendCaptionText(chat, caption);
+  sendBigFile(chat, meta, file);
+  return Promise.resolve(true);
+}
+function sendCaptionText(chat, caption) {
+  if (chat.real && firebaseReady && window.KsriFirebase) {
+    window.KsriFirebase.sendChatMessage(chat.id, caption, {}).catch(function (e) { toastError('Could not send caption: ' + plainError(e)); });
+  } else {
+    pushMessage(chat, msg('me', caption, 0, { ticks: 1 }));
+  }
+}
+function sendPendingSharedFiles() {
+  var chat = getChat(currentChatId); if (!chat || !pendingSharedFiles.length) return Promise.resolve(false);
+  if (restoredChatGuard(chat)) return Promise.resolve(false);
+  var files = pendingSharedFiles.slice();
+  var shareId = pendingSharedFiles._shareId;
+  var caption = ($('msg-input') && $('msg-input').value.trim()) || '';
+  pendingSharedFiles = []; renderSharedFilesBar();
+  var input = $('msg-input'); if (input) input.value = '';
+  clearChatDraft(chat); onTypingInput();
+  var chain = Promise.resolve(true);
+  files.forEach(function (f, i) {
+    chain = chain.then(function () {
+      return sharedFileToFile(f).then(function (file) {
+        return sendOneSharedFile(chat, file, i === 0 ? caption : '');
+      }).catch(function (e) {
+        toastError('Could not send ' + (f.name || 'shared file') + ': ' + plainError(e));
+        return false;
+      });
+    });
+  });
+  return chain.then(function () {
+    clearNativeShare(shareId);
+    save(); renderMessages(); renderChats();
+    return true;
+  });
+}
+
 /* ---------- REAL CHATS: Firestore -> local chat model ---------- */
+function receiptMapMillis(map) {
+  var out = {};
+  if (!map || typeof map !== 'object') return out;
+  Object.keys(map).forEach(function (uid) { out[uid] = presenceMillis(map[uid]) || map[uid] || 0; });
+  return out;
+}
 function mapRealMessage(d) {
   var me = myUid();
   var t = (d.createdAt && d.createdAt.toMillis) ? d.createdAt.toMillis() : (d.createdAt || Date.now());
@@ -13555,7 +14302,9 @@ function mapRealMessage(d) {
   var m = {
     id: d._id, from: senderName, senderId: d.senderId,
     text: d.deleted ? '' : (d.text || ''), time: t, type: d.type || 'text',
-    ticks: d.status === 'read' ? 2 : 1, starred: false, reactions: {},
+    ticks: d.status === 'read' ? 2 : 1, status: d.status || 'sent',
+    deliveredBy: receiptMapMillis(d.deliveredBy), readBy: receiptMapMillis(d.readBy),
+    starred: false, reactions: {},
     edited: !!d.edited, deleted: !!d.deleted, replyTo: d.replyTo || null,
     dataUrl: d.dataUrl || null, poll: d.poll || null,
     fileName: d.fileName || null, fileSize: d.fileSize || 0,
@@ -13653,6 +14402,16 @@ function unsubscribeStaleProfiles() {
 }
 function upsertRealChat(doc) {
   var me = myUid(); if (!me) return null;
+  var tomb = deletedChatTombstone(doc._id);
+  if (tomb) {
+    var updatedMs = presenceMillis(doc.updatedAt);
+    var isNewer = !!(doc.lastMessageId && tomb.lastMessageId && doc.lastMessageId !== tomb.lastMessageId && doc.lastMessageBy && doc.lastMessageBy !== me && updatedMs > tomb.deletedAt);
+    if (!isNewer) {
+      state.chats = state.chats.filter(function (c) { return c.id !== doc._id; });
+      return null;
+    }
+    state.deletedChats = state.deletedChats.filter(function (d) { return d.id !== doc._id; });
+  }
   var others = (doc.participants || []).filter(function (u) { return u !== me; });
   var otherUid = others[0] || null;
   var chat = getChat(doc._id);
@@ -13675,6 +14434,7 @@ function upsertRealChat(doc) {
   if (chat.isGroup) chat.name = doc.name || 'Group';
   var typingMap = doc.typing || {};
   chat.typing = others.some(function (u) { return typingMap[u]; });
+  if (doc.lastMessageId) chat.lastMessageId = doc.lastMessageId;
   /* Lightweight preview so the list shows the last message before the
      message listener for that chat has loaded. */
   if (doc.lastMessage && !chat.messages.length) {
@@ -13903,7 +14663,7 @@ function maybeNotifyChatMessage(doc) {
   if (!chatMsgBaselineDone) return;
   if (prev === doc.lastMessageId) return;
   if (currentChatId === doc._id) return;
-  var chat = getChat(doc._id); if (!chat || chat.muted) return;
+  var chat = getChat(doc._id); if (!chat || deletedChatTombstone(doc._id) || isChatMuted(chat)) return;
   if (!notifMessagesOn()) return;
   /* Resolve the sender's name from the live profile cache; fall
      back to the chat name for a DM (that IS the peer's name). */
@@ -14019,10 +14779,33 @@ function refreshRealStatuses() {
 function startRealMessages(chatId) {
   stopRealMessages();
   realMsgsChatId = chatId;
-  realMsgsUnsub = window.KsriFirebase.listenToMessages(chatId, function (docs, err) {
+  /* Start from the newest window: the live listener delivers the
+     newest 100, older pages load on scroll. Without this, messages
+     accumulated in local state across sessions would all render at
+     once and history paging would be pointless. Pending uploads
+     are local-only and always kept; a jump target (highlight set)
+     keeps its loaded context. */
+  var _chat0 = getChat(chatId);
+  if (_chat0 && _chat0.real && !histState(chatId).highlightId) {
+    /* Keep only local pending uploads until the listener delivers
+       the newest page; older pages then merge in on scroll. This
+       also drops ghost local copies of messages deleted elsewhere. */
+    _chat0.messages = (_chat0.messages || []).filter(function (m) { return m.pendingUpload; });
+    histState(chatId).hasMoreOlder = false;
+  }
+  realMsgsUnsub = window.KsriFirebase.listenToMessages(chatId, function (docs, err, meta) {
     if (err) { toast('Could not load messages'); return; }
     var chat = getChat(chatId); if (!chat) return;
-    chat.messages = docs.map(mapRealMessage).filter(function (m) { return !m._hiddenForMe; });
+    var hs = histState(chatId);
+    if (meta && typeof meta.hasMoreOlder === 'boolean' && !hs.loadingOlder) {
+      /* Only widen/narrow the flag from the live newest page when no
+         older/context page has already proven more history exists. */
+      if (meta.hasMoreOlder) hs.hasMoreOlder = true;
+      else if ((chat.messages || []).length <= docs.length) hs.hasMoreOlder = false;
+    }
+    mergeChatMessages(chat, docs.map(mapRealMessage));
+    if (window.KsriFirebase.markChatDelivered) window.KsriFirebase.markChatDelivered(chatId);
+    if (currentChatId === chatId && state.settings.readReceipts !== false && window.KsriFirebase.markChatRead) window.KsriFirebase.markChatRead(chatId);
     /* A direct transfer in progress stamps its live % back onto the
        fresh message objects (the snapshot rebuilds them, dropping
        the local progress flags). */
@@ -14376,8 +15159,9 @@ function afterFirebaseAuth() {
         window.KsriFirebase.upsertUserProfile({
           displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
           avatarPhoto: state.user.photo || null,
-          photoVisibility: state.settings.profilePhoto || 'Everyone',
-          statusVisibility: state.settings.statusVisibility || 'Everyone',
+          photoVisibility: normalizeVisibility(state.settings.profilePhoto),
+          statusVisibility: normalizeVisibility(state.settings.statusVisibility),
+          lastSeenVisibility: normalizeVisibility(state.settings.lastSeen),
           phone: v.indexOf('@') === -1 ? v : '',
           email: v.indexOf('@') !== -1 ? v : ''
         }).catch(function () { /* best effort */ });
@@ -14631,7 +15415,6 @@ try {
     compressAvatarDataUrl: compressAvatarDataUrl,
     compressImageDataUrl: compressImageDataUrl,
     createBroadcastFlow: createBroadcastFlow,
-    createChannel: createChannel,
     createGroupFlow: createGroupFlow,
     cycleAvatarColor: cycleAvatarColor,
     declineCall: declineCall,
@@ -14700,6 +15483,12 @@ try {
     lockAppNow: lockAppNow,
     logout: logout,
     markRead: markRead,
+    markUnread: markUnread,
+    openMuteOptions: openMuteOptions,
+    setChatMute: setChatMute,
+    openChatNotifOptions: openChatNotifOptions,
+    storeChatNotifOptions: storeChatNotifOptions,
+    isChatMuted: isChatMuted,
     markViewOnceViewed: markViewOnceViewed,
     maybeFetchMeteredTurn: maybeFetchMeteredTurn,
     mediaDeniedMessage: mediaDeniedMessage,
@@ -14718,6 +15507,7 @@ try {
     openAddGroupMember: openAddGroupMember,
     openAppLockSetup: openAppLockSetup,
     openAppMenu: openAppMenu,
+    openBatterySettings: openBatterySettings,
     openChat: openChat,
     openChatInfo: openChatInfo,
     openChatInfoFor: openChatInfoFor,
@@ -14728,6 +15518,13 @@ try {
     openExternalLink: openExternalLink,
     openInCallChat: openInCallChat,
     openInChatSearch: openInChatSearch,
+    onInChatSearchInput: onInChatSearchInput,
+    onMessagesScroll: onMessagesScroll,
+    loadOlderMessages: loadOlderMessages,
+    jumpToMessage: jumpToMessage,
+    openChatMedia: openChatMedia,
+    loadMoreChatMedia: loadMoreChatMedia,
+    openMessageInfo: openMessageInfo,
     openMediaPreview: openMediaPreview,
     openLiveLocationPicker: openLiveLocationPicker,
     openMessageMenu: openMessageMenu,
@@ -14774,7 +15571,6 @@ try {
     ringtoneOn: ringtoneOn,
     ringtonePattern: ringtonePattern,
     runIceDiagnostics: runIceDiagnostics,
-    saveChannel: saveChannel,
     saveAppLockPin: saveAppLockPin,
     saveEdit: saveEdit,
     saveEvent: saveEvent,
@@ -14803,6 +15599,11 @@ try {
     sendPhoto: sendPhoto,
     uploadBigFile: uploadBigFile,
     sendSmartReply: sendSmartReply,
+    chooseShareChat: chooseShareChat,
+    cancelPendingShare: cancelPendingShare,
+    sendPendingSharedFiles: sendPendingSharedFiles,
+    handleIncomingShare: handleIncomingShare,
+    checkPendingShare: checkPendingShare,
     setDisappearing: setDisappearing,
     setAvatarEl: setAvatarEl,
     setFolder: setFolder,
@@ -14882,7 +15683,6 @@ try {
     toggleGroupCallMute: toggleGroupCallMute,
     toggleGroupCallVideo: toggleGroupCallVideo,
     toggleEmojiPicker: toggleEmojiPicker,
-    toggleFollowChannel: toggleFollowChannel,
     toggleGlobalSearch: toggleGlobalSearch,
     toggleLock: toggleLock,
     toggleMediaPreviewViewOnce: toggleMediaPreviewViewOnce,
@@ -14948,6 +15748,16 @@ try {
     speakLearningStory: speakLearningStory,
     stopLearningSpeech: stopLearningSpeech,
     updateLearningContent: updateLearningContent,
+    openLearningPractice: openLearningPractice,
+    startPracticeFlashcards: startPracticeFlashcards,
+    flipPracticeCard: flipPracticeCard,
+    gradePracticeCard: gradePracticeCard,
+    startPracticeQuiz: startPracticeQuiz,
+    answerPracticeQuiz: answerPracticeQuiz,
+    nextPracticeQuiz: nextPracticeQuiz,
+    togglePracticeBookmark: togglePracticeBookmark,
+    onPracticeSearchInput: onPracticeSearchInput,
+    practiceSpeakText: practiceSpeakText,
     renderSettings: renderSettings,
     openUpdateSettings: openUpdateSettings,
     checkForUpdates: checkForUpdates,

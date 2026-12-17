@@ -37,8 +37,13 @@
  *     so two users always find the same chat.
  *   chats/{chatId}/messages/{id} { senderId, text, type, createdAt
  *                                  (serverTimestamp), status: 'sent' |
- *                                  'delivered' | 'read', replyTo, reactions,
+ *                                  'delivered' | 'read',
+ *                                  deliveredBy: { uid: serverTimestamp },
+ *                                  readBy: { uid: serverTimestamp },
+ *                                  replyTo, reactions,
  *                                  edited, deleted, deletedFor: [uid] }
+ *                                  (deliveredBy/readBy start with the
+ *                                  sender; older messages may lack them)
  *   calls/{callId}               { from, to, type: 'voice'|'video',
  *                                  status: 'ringing'|'connected'|
  *                                  'declined'|'ended', offer, answer }
@@ -473,17 +478,417 @@ window.KsriFirebase = (function () {
     F._unsubs.push(unsub);
     return unsub;
   };
-  F.listenToMessages = function (chatId, cb) {
+  /* ---------- message history: paging, media, search ----------
+     Cursor choice (loadOlderMessages / loadMessageContext / the
+     resume cursors of loadChatMedia + searchChatMessages):
+     whenever the cursor carries a message id, the message document
+     itself is fetched (one extra read) and its SNAPSHOT is used as
+     the query cursor (endBefore/startAfter). A snapshot cursor is
+     a position in the orderBy('createdAt') ordering, so Firestore
+     breaks same-timestamp ties by document id internally — a page
+     boundary inside a cluster of messages sharing one createdAt
+     neither repeats nor skips any of them, and no composite index
+     is needed (single-field orderBy only; deliberately NO
+     where(type)+orderBy anywhere below, for the same reason).
+     Only when the cursor document no longer exists (deleted) or
+     the caller passed a bare time does this fall back to a value
+     cursor endBefore/startAfter(timestamp): that excludes every
+     message sharing the exact cursor timestamp, so same-timestamp
+     neighbours on the far side of a deleted cursor can be skipped
+     — the one unavoidable loss, and only in that fallback.
+     A cursor may be { id, time }, a message doc as returned here
+     ({ _id, createdAt, … }), or a Firestore snapshot. `time` may
+     be epoch ms, a Date, an ISO string, or a Timestamp; the
+     nextBefore cursors returned below carry { id, time: epoch ms,
+     createdAt: the original Timestamp } so full sub-ms precision
+     survives in memory (createdAt wins over time when both are
+     present) while `time` stays a plain number for storage.
+     Every doc returned carries _id plus all stored fields,
+     including deliveredBy/readBy when present. */
+  function clampInt(v, def, min, max) {
+    var n = parseInt(v, 10);
+    if (!isFinite(n)) n = def;
+    if (n < min) n = min;
+    if (n > max) n = max;
+    return n;
+  }
+  function messagesCol(fs, chatId) {
+    return fs.collection(F._db, 'chats', chatId, 'messages');
+  }
+  function snapEntries(snap) {
+    var out = [];
+    if (!snap) return out;
+    var push = function (d) {
+      var data = (d && typeof d.data === 'function') ? d.data() : null;
+      data = data || {};
+      data._id = d.id;
+      out.push({ snap: d, data: data });
+    };
+    if (typeof snap.forEach === 'function') snap.forEach(push);
+    else if (snap.docs) snap.docs.forEach(push);
+    return out;
+  }
+  /* Full-precision timestamp parts { sec, nano } or null. */
+  function tsParts(v) {
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'number') {
+      if (!isFinite(v)) return null;
+      var sec = Math.floor(v / 1000);
+      var nano = Math.round((v - sec * 1000) * 1000000);
+      if (nano >= 1000000000) { sec += 1; nano -= 1000000000; }
+      return { sec: sec, nano: nano };
+    }
+    if (v instanceof Date) return tsParts(v.getTime());
+    if (typeof v.seconds === 'number')
+      return { sec: v.seconds, nano: (typeof v.nanoseconds === 'number') ? v.nanoseconds : 0 };
+    if (typeof v.toMillis === 'function') return tsParts(v.toMillis());
+    if (typeof v === 'string') {
+      var ms = Date.parse(v);
+      return isFinite(ms) ? tsParts(ms) : null;
+    }
+    return null;
+  }
+  function partsMillis(p) { return p.sec * 1000 + Math.floor(p.nano / 1000000); }
+  function compareParts(a, b) {
+    if (a.sec !== b.sec) return a.sec < b.sec ? -1 : 1;
+    if (a.nano !== b.nano) return a.nano < b.nano ? -1 : 1;
+    return 0;
+  }
+  /* Is message `data` strictly older (-1) / newer (1) than the
+     cursor tuple (createdAt, id)? 0 = the cursor message itself,
+     null = cannot tell (pending serverTimestamp). Client-side
+     belt-and-braces on top of the query cursor, so a resumed page
+     can never repeat the cursor message. */
+  function compareToCursor(data, cur) {
+    var p = tsParts(data && data.createdAt);
+    if (!p || !cur || !cur.parts) return null;
+    var c = compareParts(p, cur.parts);
+    if (c !== 0) return c;
+    var id = String((data && data._id) || '');
+    var cid = String(cur.id || '');
+    if (id === cid) return 0;
+    return id < cid ? -1 : 1;
+  }
+  function cursorValue(fs, cur) {
+    if (cur.raw && (typeof cur.raw.toMillis === 'function' || cur.raw instanceof Date)) return cur.raw;
+    if (cur.parts && fs.Timestamp) {
+      try { return new fs.Timestamp(cur.parts.sec, cur.parts.nano); } catch (e) { /* fall through */ }
+      if (fs.Timestamp.fromMillis) {
+        try { return fs.Timestamp.fromMillis(partsMillis(cur.parts)); } catch (e) { /* fall through */ }
+      }
+    }
+    return new Date(cur.parts ? partsMillis(cur.parts) : 0);
+  }
+  function normalizeCursor(before) {
+    if (!before) return null;
+    var data = null;
+    if (typeof before.data === 'function') {
+      try { data = before.data() || {}; } catch (e) { data = {}; }
+    }
+    var raw;
+    if (data && data.createdAt !== undefined) raw = data.createdAt;
+    else if (before.createdAt !== undefined) raw = before.createdAt;
+    else if (before.time !== undefined) raw = before.time;
+    else if (before.timestamp !== undefined) raw = before.timestamp;
+    else if (before.createdAtMs !== undefined) raw = before.createdAtMs;
+    return {
+      id: before.id || before._id || before.messageId || (data && data._id) || null,
+      raw: raw,
+      parts: tsParts(raw),
+      snapshot: (data && before.id) ? before : null
+    };
+  }
+  /* Resolve a caller cursor to { id, parts, raw, snapshot }. The
+     snapshot (when the doc still exists) is what makes the cursor
+     exact at same-timestamp boundaries; see the block comment. */
+  function resolveCursor(fs, chatId, before) {
+    var cur = normalizeCursor(before);
+    if (!cur || (!cur.id && !cur.parts))
+      return Promise.reject(new Error('A message cursor ({ id, time }) is needed to page from.'));
+    if (cur.snapshot && cur.parts) return Promise.resolve(cur);
+    if (!cur.id || typeof fs.getDoc !== 'function') return Promise.resolve(cur);
+    return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'messages', cur.id)).then(function (snap) {
+      var exists = snap && (typeof snap.exists === 'function' ? snap.exists() : !!snap.data);
+      if (exists) {
+        cur.snapshot = snap;
+        var d = (typeof snap.data === 'function') ? snap.data() : null;
+        if (d && d.createdAt !== null && d.createdAt !== undefined) {
+          cur.raw = d.createdAt;
+          cur.parts = tsParts(d.createdAt);
+        }
+      } else if (!cur.parts) {
+        throw new Error('That message no longer exists, so there is no position to page from.');
+      }
+      return cur;
+    }).catch(function (err) {
+      if (cur.parts && !cur.snapshot) return cur; /* bare-time fallback */
+      throw err;
+    });
+  }
+  function cursorForDoc(data) {
+    var p = tsParts(data && data.createdAt);
+    return {
+      id: (data && data._id) || null,
+      time: p ? partsMillis(p) : null,
+      createdAt: (data && data.createdAt !== undefined) ? data.createdAt : null
+    };
+  }
+  function isDeletedForMe(data) {
+    if (!data) return true;
+    if (data.deleted === true) return true;
+    return !!(F.user && Array.isArray(data.deletedFor) &&
+      data.deletedFor.indexOf(F.user.uid) !== -1);
+  }
+
+  /* Live newest page. orderBy asc + limitToLast(pageSize + 1):
+     the extra doc only answers hasMoreOlder and is dropped, so
+     cb receives at most pageSize docs, ascending (oldest of the
+     page first), plus meta { hasMoreOlder } as third argument.
+     cb(docs, null, meta) on success, cb([], err, { hasMoreOlder:
+     false }) on error — existing cb(docs, err) callers keep
+     working unchanged. opts: { pageSize } (or { limit }, or a
+     bare number); default 100, clamped 1–500. As new messages
+     arrive the window slides forward; older history is fetched
+     with loadOlderMessages, not by growing this listener. */
+  F.listenToMessages = function (chatId, cb, opts) {
+    if (!F._fns) {
+      cb([], new Error('Firebase is not ready yet.'), { hasMoreOlder: false });
+      return function () {};
+    }
     var fs = F._fns.fs;
-    var q = fs.query(fs.collection(F._db, 'chats', chatId, 'messages'),
-      fs.orderBy('createdAt', 'asc'), fs.limit(500));
+    var pageSize = clampInt(
+      (typeof opts === 'number') ? opts : (opts && (opts.pageSize !== undefined ? opts.pageSize : opts.limit)),
+      100, 1, 500);
+    var q = fs.query(messagesCol(fs, chatId),
+      fs.orderBy('createdAt', 'asc'), fs.limitToLast(pageSize + 1));
     var unsub = fs.onSnapshot(q, function (snap) {
-      var docs = [];
-      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
-      cb(docs);
-    }, function (err) { cb([], err); });
+      var docs = snapEntries(snap).map(function (e) { return e.data; });
+      var hasMoreOlder = docs.length > pageSize;
+      if (hasMoreOlder) docs = docs.slice(docs.length - pageSize);
+      cb(docs, null, { hasMoreOlder: hasMoreOlder });
+    }, function (err) { cb([], err, { hasMoreOlder: false }); });
     F._unsubs.push(unsub);
     return unsub;
+  };
+
+  /* One page strictly older than `before`, ascending. Fetches
+     limit + 1 so hasMoreOlder is exact, then drops the oldest
+     probe doc. No duplicates: the cursor message itself is
+     excluded by the query and again client-side. */
+  F.loadOlderMessages = function (chatId, before, limit) {
+    if (!F._fns) return notInitialised();
+    if (!chatId) return Promise.reject(new Error('Which chat?'));
+    var fs = F._fns.fs;
+    var pageLimit = clampInt(limit, 100, 1, 500);
+    return resolveCursor(fs, chatId, before).then(function (cur) {
+      var q = fs.query(messagesCol(fs, chatId),
+        fs.orderBy('createdAt', 'asc'),
+        cur.snapshot ? fs.endBefore(cur.snapshot) : fs.endBefore(cursorValue(fs, cur)),
+        fs.limitToLast(pageLimit + 1));
+      return fs.getDocs(q).then(function (snap) {
+        var seen = {};
+        var docs = [];
+        snapEntries(snap).forEach(function (e) {
+          if (seen[e.data._id]) return;
+          if (compareToCursor(e.data, cur) !== -1) return;
+          seen[e.data._id] = true;
+          docs.push(e.data);
+        });
+        var hasMoreOlder = docs.length > pageLimit;
+        if (hasMoreOlder) docs = docs.slice(docs.length - pageLimit);
+        return { docs: docs, hasMoreOlder: hasMoreOlder };
+      });
+    });
+  };
+
+  /* The target message with up to beforeCount older and
+     afterCount newer neighbours, ascending, target included.
+     hasMoreOlder/hasMoreNewer are exact (one probe doc each
+     side, even when a count is 0). found:false (docs empty)
+     when the message does not exist. A target whose
+     serverTimestamp is still pending has no position in the
+     ordering yet, so it is returned alone. */
+  F.loadMessageContext = function (chatId, messageId, beforeCount, afterCount) {
+    if (!F._fns) return notInitialised();
+    if (!chatId || !messageId) return Promise.reject(new Error('Which message?'));
+    var fs = F._fns.fs;
+    var nBefore = clampInt(beforeCount, 40, 0, 200);
+    var nAfter = clampInt(afterCount, 40, 0, 200);
+    return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'messages', messageId)).then(function (snap) {
+      var exists = snap && (typeof snap.exists === 'function' ? snap.exists() : !!snap.data);
+      if (!exists) return { docs: [], found: false, hasMoreOlder: false, hasMoreNewer: false };
+      var target = snapEntries({ forEach: function (fn) { fn(snap); } })[0].data;
+      if (target.createdAt === null || target.createdAt === undefined)
+        return { docs: [target], found: true, hasMoreOlder: false, hasMoreNewer: false };
+      var cur = { id: messageId, parts: tsParts(target.createdAt), raw: target.createdAt, snapshot: snap };
+      var olderQ = fs.query(messagesCol(fs, chatId),
+        fs.orderBy('createdAt', 'asc'), fs.endBefore(snap), fs.limitToLast(nBefore + 1));
+      var newerQ = fs.query(messagesCol(fs, chatId),
+        fs.orderBy('createdAt', 'asc'), fs.startAfter(snap), fs.limit(nAfter + 1));
+      return Promise.all([fs.getDocs(olderQ), fs.getDocs(newerQ)]).then(function (snaps) {
+        var seen = {};
+        seen[target._id] = true;
+        var older = [];
+        snapEntries(snaps[0]).forEach(function (e) {
+          if (seen[e.data._id] || compareToCursor(e.data, cur) !== -1) return;
+          seen[e.data._id] = true;
+          older.push(e.data);
+        });
+        var newer = [];
+        snapEntries(snaps[1]).forEach(function (e) {
+          if (seen[e.data._id] || compareToCursor(e.data, cur) !== 1) return;
+          seen[e.data._id] = true;
+          newer.push(e.data);
+        });
+        var hasMoreOlder = older.length > nBefore;
+        if (hasMoreOlder) older = older.slice(older.length - nBefore);
+        var hasMoreNewer = newer.length > nAfter;
+        if (hasMoreNewer) newer = newer.slice(0, nAfter);
+        return {
+          docs: older.concat([target], newer),
+          found: true,
+          hasMoreOlder: hasMoreOlder,
+          hasMoreNewer: hasMoreNewer
+        };
+      });
+    });
+  };
+
+  /* Shared bounded newest-first scan behind loadChatMedia and
+     searchChatMessages. Pages orderBy('createdAt','desc') in
+     batches of at most 100 (snapshot cursor between batches, so
+     same-timestamp ties are exact), collecting predicate matches
+     until `want` are found or `scanLimit` messages have been
+     examined — never an unbounded walk, and no where+orderBy
+     composite index. Docs come back DESCENDING (newest first).
+     scanned counts messages actually examined; hasMore means a
+     resume cursor is worthwhile (unexamined messages remain, or
+     the last batch was full so more may exist — a resumed call
+     can legitimately return empty with hasMore:false when the
+     scan stopped exactly at the end of the chat). nextBefore
+     resumes strictly after the last returned doc (or after the
+     last scanned doc when the scan budget ran out first), so
+     resuming never repeats or skips a match. Quota: each batch
+     reads up to 100 docs even if the wanted match is early in
+     it, and a resumed call re-reads the unexamined tail of that
+     batch — bounded, but not free on the Spark read quota. */
+  function scanNewest(chatId, before, want, scanLimit, predicate) {
+    var fs = F._fns.fs;
+    var matched = [];
+    var seen = {};
+    var scanned = 0;
+    var startPromise = before ? resolveCursor(fs, chatId, before) : Promise.resolve(null);
+    return startPromise.then(function (startCur) {
+      var batchCursorSnap = null;
+      function nextBatch() {
+        var batchSize = Math.min(100, scanLimit - scanned);
+        var constraints = [fs.orderBy('createdAt', 'desc')];
+        if (batchCursorSnap) constraints.push(fs.startAfter(batchCursorSnap));
+        else if (startCur)
+          constraints.push(fs.startAfter(startCur.snapshot || cursorValue(fs, startCur)));
+        constraints.push(fs.limit(batchSize));
+        var q = fs.query.apply(null, [messagesCol(fs, chatId)].concat(constraints));
+        return fs.getDocs(q).then(function (snap) {
+          var entries = snapEntries(snap);
+          if (!entries.length)
+            return { docs: matched, scanned: scanned, hasMore: false, nextBefore: null };
+          for (var i = 0; i < entries.length; i++) {
+            var data = entries[i].data;
+            scanned++;
+            var isMatch = false;
+            if (!seen[data._id]) {
+              seen[data._id] = true;
+              /* On a resumed scan, never re-include the cursor
+                 message or anything newer than it. */
+              if (!startCur || compareToCursor(data, startCur) === -1)
+                isMatch = !!predicate(data);
+            }
+            if (isMatch) matched.push(data);
+            if (matched.length >= want || scanned >= scanLimit) {
+              var hasMore = (i < entries.length - 1) || (entries.length === batchSize);
+              return {
+                docs: matched,
+                scanned: scanned,
+                hasMore: hasMore,
+                nextBefore: hasMore ? cursorForDoc(data) : null
+              };
+            }
+          }
+          if (entries.length < batchSize)
+            return { docs: matched, scanned: scanned, hasMore: false, nextBefore: null };
+          batchCursorSnap = entries[entries.length - 1].snap;
+          return nextBatch();
+        });
+      }
+      return nextBatch();
+    });
+  }
+
+  /* Chat media gallery page, newest first (descending).
+     kind: 'photos' (type image) | 'videos' (type video) |
+     'docs' (type file — voice notes are type voice and never
+     appear) | 'links' (text containing http://, https:// or
+     www.). Deleted messages and messages deleted-for-me are
+     excluded; view-once media is NOT filtered here (the flag
+     rides on the doc — the UI decides). Filtering is client-side
+     over a bounded scan (see scanNewest): one call examines at
+     most scanLimit messages (default max(300, limit*10), capped
+     1000; opts.scanLimit overrides, clamped 1–5000), so a sparse
+     kind can return fewer than `limit` docs with hasMore:true —
+     call again with nextBefore to continue. `before` is a
+     nextBefore cursor (or any cursor shape above); pass
+     null/undefined for the newest page. */
+  F.loadChatMedia = function (chatId, kind, before, limit, opts) {
+    if (!F._fns) return notInitialised();
+    if (!chatId) return Promise.reject(new Error('Which chat?'));
+    var kinds = { photos: 'photos', photo: 'photos', images: 'photos', videos: 'videos', video: 'videos', docs: 'docs', documents: 'docs', files: 'docs', links: 'links', link: 'links' };
+    var k = kinds[String(kind || '').toLowerCase()];
+    if (!k) return Promise.reject(new Error('Unknown media kind: ' + kind));
+    if (limit && typeof limit === 'object') { opts = limit; limit = opts.limit; }
+    var pageLimit = clampInt(limit, 60, 1, 200);
+    var scanLimit = clampInt(opts && opts.scanLimit,
+      Math.min(1000, Math.max(300, pageLimit * 10)), 1, 5000);
+    var linkRe = /(https?:\/\/|www\.)/i;
+    var predicate = function (m) {
+      if (isDeletedForMe(m)) return false;
+      if (k === 'photos') return m.type === 'image';
+      if (k === 'videos') return m.type === 'video';
+      if (k === 'docs') return m.type === 'file';
+      return linkRe.test(String(m.text || ''));
+    };
+    return scanNewest(chatId, before || null, pageLimit, scanLimit, predicate)
+      .then(function (r) {
+        return { docs: r.docs, hasMore: r.hasMore, nextBefore: r.nextBefore, scanned: r.scanned };
+      });
+  };
+
+  /* In-chat search: case-insensitive SUBSTRING match over text
+     and fileName, newest first (descending). This is a bounded
+     client-side scan, NOT full-text search: one call examines
+     at most scanLimit newest messages (default 1000, clamped
+     1–5000) and returns at most `limit` matches (default 50);
+     resume with nextBefore (opts.before) to search deeper.
+     Deleted / deleted-for-me messages never match. An empty
+     query matches nothing and reads nothing. */
+  F.searchChatMessages = function (chatId, query, opts) {
+    if (!F._fns) return notInitialised();
+    if (!chatId) return Promise.reject(new Error('Which chat?'));
+    var needle = String(query || '').trim().toLowerCase();
+    if (!needle)
+      return Promise.resolve({ docs: [], scanned: 0, hasMore: false, nextBefore: null });
+    if (typeof opts === 'number') opts = { limit: opts };
+    opts = opts || {};
+    var pageLimit = clampInt(opts.limit, 50, 1, 200);
+    var scanLimit = clampInt(opts.scanLimit, 1000, 1, 5000);
+    var predicate = function (m) {
+      if (isDeletedForMe(m)) return false;
+      return String(m.text || '').toLowerCase().indexOf(needle) !== -1 ||
+        String(m.fileName || '').toLowerCase().indexOf(needle) !== -1;
+    };
+    return scanNewest(chatId, opts.before || null, pageLimit, scanLimit, predicate)
+      .then(function (r) {
+        return { docs: r.docs, scanned: r.scanned, hasMore: r.hasMore, nextBefore: r.nextBefore };
+      });
   };
   F.stopAllListeners = function () {
     F._unsubs.forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
@@ -550,13 +955,27 @@ window.KsriFirebase = (function () {
     return (F._storagePromise || Promise.resolve()).then(attempt, attempt);
   };
   F.sendChatMessage = function (chatId, text, extra) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to send a message.'));
     var fs = F._fns.fs;
+    /* Per-user receipts start with the sender: the sender has by
+       definition received and seen their own message. Nested
+       serverTimestamp sentinels inside a map are supported by
+       Firestore; until the write is acknowledged they read as
+       null locally, like createdAt. Other participants stamp
+       their own uid via markChatDelivered / markChatRead. */
+    var deliveredBy = {};
+    deliveredBy[F.user.uid] = fs.serverTimestamp();
+    var readBy = {};
+    readBy[F.user.uid] = fs.serverTimestamp();
     var data = {
       senderId: F.user.uid,
       text: text,
       type: (extra && extra.type) || 'text',
       createdAt: fs.serverTimestamp(),
       status: 'sent',
+      deliveredBy: deliveredBy,
+      readBy: readBy,
       replyTo: (extra && extra.replyTo) || null,
       reactions: {},
       edited: false,
@@ -1148,23 +1567,69 @@ window.KsriFirebase = (function () {
     F._unsubs.push(unsub);
     return unsub;
   };
-  F.markChatRead = function (chatId) {
+  /* Receipts. Both markers examine the newest 50 messages of
+     the chat (one bounded read window — the same window the old
+     status-only markChatRead used) and stamp the INCOMING ones
+     among them, so at most 50 writes in a single batch. Older
+     incoming messages beyond that window keep whatever receipt
+     state they have; ticks/seen-by are driven by the recent
+     messages, and scanning deeper on every chat open would burn
+     Spark read quota for no visible gain. Only missing receipt
+     fields are written, so an original delivered time is never
+     overwritten by a later read. Best effort: resolves the
+     number of messages stamped, 0 on any failure (callers do
+     not await or catch). The existing rules already let a chat
+     participant update messages, so no rules change is needed. */
+  function markReceipts(chatId, mode) {
+    if (!F._fns || !F.user || !chatId) return Promise.resolve(0);
     var fs = F._fns.fs;
-    var q = fs.query(fs.collection(F._db, 'chats', chatId, 'messages'),
+    var me = F.user.uid;
+    var q = fs.query(messagesCol(fs, chatId),
       fs.orderBy('createdAt', 'desc'), fs.limit(50));
     return fs.getDocs(q).then(function (snap) {
-      var batch = fs.writeBatch(F._db);
-      var n = 0;
-      snap.forEach(function (d) {
-        var m = d.data();
-        if (m.senderId !== F.user.uid && m.status !== 'read') {
-          batch.update(d.ref, { status: 'read' });
-          n++;
+      var updates = [];
+      snapEntries(snap).forEach(function (e) {
+        var m = e.data;
+        if (!m.senderId || m.senderId === me) return; /* incoming only */
+        var hasDelivered = !!(m.deliveredBy && m.deliveredBy[me]);
+        var hasRead = !!(m.readBy && m.readBy[me]);
+        var patch = {};
+        if (mode === 'read') {
+          if (hasRead && hasDelivered && m.status === 'read') return;
+          if (!hasDelivered) patch['deliveredBy.' + me] = fs.serverTimestamp();
+          if (!hasRead) patch['readBy.' + me] = fs.serverTimestamp();
+          patch.status = 'read';
+        } else { /* delivered */
+          if (hasDelivered) return;
+          patch['deliveredBy.' + me] = fs.serverTimestamp();
+          /* Only ever move sent -> delivered; never downgrade a
+             message already read (legacy status, or read on
+             another device before this stamp landed). */
+          if (m.status === 'sent') patch.status = 'delivered';
         }
+        updates.push({ ref: e.snap.ref || fs.doc(F._db, 'chats', chatId, 'messages', m._id), patch: patch });
       });
-      return n ? batch.commit() : Promise.resolve();
-    }).catch(function () { /* best effort */ });
-  };
+      if (!updates.length) return 0;
+      if (typeof fs.writeBatch === 'function') {
+        var batch = fs.writeBatch(F._db);
+        updates.forEach(function (u) { batch.update(u.ref, u.patch); });
+        return batch.commit().then(function () { return updates.length; });
+      }
+      return Promise.all(updates.map(function (u) { return fs.updateDoc(u.ref, u.patch); }))
+        .then(function () { return updates.length; });
+    }).catch(function () { return 0; /* best effort */ });
+  }
+  /* Stamp readBy.<me> (and deliveredBy.<me> where still missing)
+     with server timestamps + status 'read' on the incoming
+     messages in the newest-50 window that lack a full read
+     receipt. */
+  F.markChatRead = function (chatId) { return markReceipts(chatId, 'read'); };
+  /* Stamp deliveredBy.<me> with a server timestamp on the
+     incoming messages in the newest-50 window that lack it;
+     status moves sent -> delivered only, never downgrading
+     'read'. Safe to call when a chat list / notification shows
+     the message arrived, before the chat is opened. */
+  F.markChatDelivered = function (chatId) { return markReceipts(chatId, 'delivered'); };
   F.setTyping = function (chatId, typing) {
     if (!F.user || !F._fns) return;
     var fs = F._fns.fs;

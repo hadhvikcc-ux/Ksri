@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Share target: Ksri in the Android share sheet.
+
+             An activity-alias (not a second activity, and not an
+             edit to the app template's MainActivity declaration)
+             pointing at the Capacitor MainActivity, which is
+             singleTask — so a share while Ksri is already open
+             arrives as onNewIntent on the existing activity, and a
+             share while it is closed cold-starts it. Either way
+             KsriShareTargetPlugin captures the intent (load() for
+             the cold start, handleOnNewIntent for the warm one).
+             The merger folds this alias into the app manifest; no
+             workflow change is needed — the workflow already
+             triggers on plugins/**.
+
+             The alias name is ours and distinct
+             (com.hadhvik.ksri.sharetarget.KsriShareTargetAlias) —
+             the manifest merger keys components by android:name,
+             and re-declaring an existing component name with
+             different attributes is what broke Android builds
+             #125-#127 (the plain FileProvider class). No icon is
+             declared: the alias inherits the app icon, and
+             referencing @mipmap/ic_launcher from a library manifest
+             would tie this module's resource linking to a resource
+             only the app module owns.
+
+             MIME types are an explicit list, deliberately NOT */*:
+             */* would put Ksri in the share sheet for every
+             exotic type any app invents (and for shares Ksri
+             cannot do anything useful with). The list covers text,
+             media, PDFs, Office/OpenDocument documents, CSV/vCard,
+             common archives, APKs (hadhvik shares those between
+             phones) and application/octet-stream — the generic
+             type file managers fall back to for documents they do
+             not recognise, without which many real document shares
+             would never offer Ksri. Each <data> mimeType adds to
+             the filter's accepted types (matching is "any of"). -->
+        <activity-alias
+            android:name="com.hadhvik.ksri.sharetarget.KsriShareTargetAlias"
+            android:targetActivity="com.hadhvik.ksri.MainActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:label="Ksri">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="text/x-vcard" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text" />
+                <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet" />
+                <data android:mimeType="application/vnd.oasis.opendocument.presentation" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/vnd.rar" />
+                <data android:mimeType="application/x-rar-compressed" />
+                <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/gzip" />
+                <data android:mimeType="application/x-tar" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

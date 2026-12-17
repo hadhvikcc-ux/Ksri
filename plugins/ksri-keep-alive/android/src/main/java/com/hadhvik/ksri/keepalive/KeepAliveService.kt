@@ -9,7 +9,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -19,6 +21,8 @@ import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Foreground service that keeps Ksri listening while the app is
@@ -85,11 +89,18 @@ import com.google.firebase.firestore.ListenerRegistration
  *       in <name>" notification. Joined, declined and left
  *       members never do.
  *
- * Mute is LOCAL-only: the page stores chat.muted in localStorage
- * (toggleMute in www/app.js), never in the chat doc — so the
- * native listeners cannot see it, and a muted chat still notifies
- * while the app is closed. That is a known gap, not a bug in this
- * file; fixing it needs the mute flag in Firestore.
+ * Per-chat notification prefs (mute duration, tone, vibrate) are
+ * LOCAL-only: the page stores them in localStorage, never in the
+ * chat doc — so the page mirrors them into SharedPreferences via
+ * the plugin's setChatNotificationPrefs (syncChatNotifPrefsToNative
+ * in www/app.js), and the message path below honours them while
+ * the app is closed: a chat muted always (mutedUntil == -1) or
+ * until a future time raises NO closed-app message notification
+ * (an expired mute notifies again), and the tone/vibrate choice
+ * picks the notification channel. Calls are NOT muted by this —
+ * a muted chat's call still rings, matching the page. A chat with
+ * no mirrored pref keeps the original behaviour exactly (the
+ * ksri-messages channel, default sound, no vibration).
  *
  * The service stops only when the page asks (Settings toggle off,
  * or logout) — never on its own, and never when the WebView is
@@ -142,6 +153,10 @@ class KeepAliveService : Service() {
         private const val PREF_NOTIF_CALLS = "notif_calls"
         private const val PREF_CALL_CHANNEL_DND_BYPASS = "call_channel_dnd_bypass"
         private const val PREF_NOTIFIED_CALLS = "notified_call_ids"
+        private const val PREF_CHAT_NOTIF_PREFS = "chat_notif_prefs_json"
+        /** Tone values the page sends (openChatNotifOptions in
+            www/app.js). Anything else normalises to "default". */
+        val CHAT_TONES = setOf("default", "chime", "pop", "silent")
         /** A 1:1 caller rings for 45s then writes 'ended'; a doc
             older than this still saying 'ringing' is a dead call
             (caller app killed mid-ring) and must never notify. */
@@ -246,6 +261,263 @@ class KeepAliveService : Service() {
             } catch (e: Exception) {
                 // Next call re-attempts the recreate; harmless.
             }
+        }
+
+        /** One chat's mirrored notification preference. mutedUntil
+            is epoch milliseconds, 0 = not muted, -1 = muted always
+            (the page's encoding — setChatMute in www/app.js). */
+        data class ChatNotifPref(
+            val id: String,
+            val mutedUntil: Long,
+            val tone: String,
+            val vibrate: Boolean
+        ) {
+            fun isMutedAt(now: Long): Boolean =
+                mutedUntil < 0 || mutedUntil > now
+        }
+
+        /** Validate/normalise the page's chat list: entries with
+            no usable id are dropped, unknown tones become
+            "default", a missing vibrate means true (the page's
+            default), duplicate ids keep the last entry. */
+        fun normalizeChatNotificationPrefs(raw: JSONArray?): List<ChatNotifPref> {
+            if (raw == null) return emptyList()
+            val byId = LinkedHashMap<String, ChatNotifPref>()
+            for (i in 0 until raw.length()) {
+                val entry = raw.optJSONObject(i) ?: continue
+                val id = entry.optString("id").trim()
+                if (id.isEmpty()) continue
+                val tone = entry.optString("tone", "default").lowercase()
+                byId[id] = ChatNotifPref(
+                    id = id,
+                    mutedUntil = entry.optLong("mutedUntil", 0L),
+                    tone = if (tone in CHAT_TONES) tone else "default",
+                    vibrate = entry.optBoolean("vibrate", true)
+                )
+                if (byId.size >= 1000) break
+            }
+            return byId.values.toList()
+        }
+
+        /** Replace the whole mirrored set (the page always sends
+            every real chat, so a chat missing from the list has
+            no pref and keeps the original behaviour). Persisted
+            as JSON in the same SharedPreferences the service
+            already reads its toggles from. */
+        fun setChatNotificationPrefs(context: Context, prefs: List<ChatNotifPref>) {
+            try {
+                val array = JSONArray()
+                for (pref in prefs) {
+                    array.put(
+                        JSONObject()
+                            .put("id", pref.id)
+                            .put("mutedUntil", pref.mutedUntil)
+                            .put("tone", pref.tone)
+                            .put("vibrate", pref.vibrate)
+                    )
+                }
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().putString(PREF_CHAT_NOTIF_PREFS, array.toString()).apply()
+            } catch (e: Exception) {
+                // A lost mirror only affects closed-app notifying;
+                // the page re-syncs on the next change / start.
+            }
+        }
+
+        /** The mirrored pref for one chat, or null if the page
+            never sent one. Parsed on each message notification —
+            infrequent, and always fresh after a re-sync. */
+        fun chatNotificationPref(context: Context, chatId: String): ChatNotifPref? {
+            return try {
+                val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(PREF_CHAT_NOTIF_PREFS, null) ?: return null
+                normalizeChatNotificationPrefs(JSONArray(raw))
+                    .firstOrNull { it.id == chatId }
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        /** True while this chat's closed-app message notification
+            must be suppressed: muted always (mutedUntil == -1, any
+            negative value) or muted until a future time. An
+            expired mute (mutedUntil <= now) notifies again. */
+        fun isChatMuted(context: Context, chatId: String, now: Long = System.currentTimeMillis()): Boolean {
+            return chatNotificationPref(context, chatId)?.isMutedAt(now) == true
+        }
+
+        /** Vibration pattern per tone choice (used only when the
+            chat's vibrate is on). Silent+vibrate gets a longer
+            pattern — vibration is the only alert there. */
+        fun messageVibrationPattern(tone: String): LongArray = when (tone) {
+            "chime" -> longArrayOf(0, 150, 80, 150, 80, 250)
+            "pop" -> longArrayOf(0, 80)
+            "silent" -> longArrayOf(0, 250, 100, 250)
+            else -> longArrayOf(0, 200, 100, 200)
+        }
+
+        /** Cached (chime, pop) system-sound picks for this
+            process; a channel's sound locks at creation anyway,
+            so re-picking mid-process would only make the
+            pre-channel builder fallback disagree with the
+            channel. */
+        @Volatile
+        private var cachedSystemToneUris: Pair<Uri, Uri>? = null
+
+        /**
+         * Sound URI for a tone choice. Default (and any unknown
+         * tone) is the system default notification sound.
+         * Chime/Pop use two distinct BUILT-IN notification
+         * sounds picked from the device's own list — no bundled
+         * audio files, so the exact sounds vary by device/OEM.
+         * Selection prefers titles that sound like the name
+         * (chime/bell/ding… vs pop/click/drop…), then any
+         * built-in that is not the current default; the two
+         * picks are always different from each other when the
+         * device offers at least one non-default sound, and
+         * each falls back to the default notification sound
+         * when nothing suitable exists or the list cannot be
+         * read. Only sounds the device actually lists are ever
+         * returned, so a chosen built-in is present by
+         * construction.
+         */
+        fun messageToneSoundUri(context: Context, tone: String): Uri {
+            val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            if (tone != "chime" && tone != "pop") return defaultUri
+            val picks = cachedSystemToneUris ?: synchronized(this) {
+                cachedSystemToneUris ?: pickSystemToneUris(context, defaultUri)
+                    .also { cachedSystemToneUris = it }
+            }
+            return if (tone == "chime") picks.first else picks.second
+        }
+
+        /** Pick the (chime, pop) pair from the device's built-in
+            notification sounds; see messageToneSoundUri. */
+        private fun pickSystemToneUris(context: Context, defaultUri: Uri): Pair<Uri, Uri> {
+            return try {
+                val actualDefault = try {
+                    RingtoneManager.getActualDefaultRingtoneUri(
+                        context, RingtoneManager.TYPE_NOTIFICATION
+                    )
+                } catch (e: Exception) {
+                    null
+                }
+                val manager = RingtoneManager(context)
+                manager.setType(RingtoneManager.TYPE_NOTIFICATION)
+                val cursor = manager.cursor
+                val sounds = mutableListOf<Pair<String, Uri>>()
+                try {
+                    var position = 0
+                    while (cursor.moveToNext()) {
+                        val uri = manager.getRingtoneUri(position)
+                        val title = try {
+                            cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: ""
+                        } catch (e: Exception) {
+                            ""
+                        }
+                        if (uri != null &&
+                            uri != actualDefault &&
+                            sounds.none { it.second == uri }
+                        ) {
+                            sounds.add(title.lowercase() to uri)
+                        }
+                        position++
+                    }
+                } finally {
+                    cursor.close()
+                }
+                fun firstMatching(keywords: List<String>, exclude: Uri?): Uri? =
+                    sounds.firstOrNull { (title, uri) ->
+                        uri != exclude && keywords.any { title.contains(it) }
+                    }?.second
+                val chime = firstMatching(
+                    listOf("chime", "bell", "ding", "glass", "crystal", "harp", "twinkle"),
+                    null
+                ) ?: sounds.firstOrNull()?.second
+                val pop = firstMatching(
+                    listOf("pop", "click", "drop", "bubble", "knock", "tap", "blip", "tick"),
+                    chime
+                ) ?: sounds.firstOrNull { it.second != chime }?.second
+                (chime ?: defaultUri) to (pop ?: defaultUri)
+            } catch (e: Exception) {
+                defaultUri to defaultUri
+            }
+        }
+
+        /** Channel id for a tone/vibrate combination. A channel's
+            sound and vibration lock once it exists, so each
+            combination needs its own channel — changing a chat's
+            tone simply posts to a different channel. The
+            default/no-vibrate combination keeps the original
+            ksri-messages channel, so chats with no mirrored pref
+            (and any channel settings the user already made) are
+            untouched. */
+        fun messageChannelId(tone: String, vibrate: Boolean): String {
+            return if (tone == "default" && !vibrate) MSG_CHANNEL_ID
+            else "ksri-messages-" + tone + if (vibrate) "-vibrate" else "-novibrate"
+        }
+
+        /** Create (idempotently) the message channel for one
+            tone/vibrate combination and return its id. Silent
+            means no sound but the tray row still posts (default
+            importance: no heads-up peek either); chime/pop play
+            two distinct built-in system notification sounds
+            (see messageToneSoundUri — no bundled audio, exact
+            sounds vary by device); default is the system
+            default notification sound. Channels are created
+            lazily — only combinations actually used ever appear
+            in Android's per-app notification settings — and, as
+            with every channel, settings the user changes there
+            afterwards win over these defaults. */
+        fun ensureMessageChannel(context: Context, tone: String, vibrate: Boolean): String {
+            val channelId = messageChannelId(tone, vibrate)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return channelId
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val name = when (tone) {
+                    "chime" -> "Messages · Chime"
+                    "pop" -> "Messages · Pop"
+                    "silent" -> "Messages · Silent"
+                    else -> "Messages"
+                } + if (vibrate) " (vibrate)" else ""
+                val channel = NotificationChannel(
+                    channelId,
+                    name,
+                    if (tone == "silent") NotificationManager.IMPORTANCE_DEFAULT
+                    else NotificationManager.IMPORTANCE_HIGH
+                )
+                channel.description = "Notifies for new Ksri messages while the app is closed"
+                val audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                try {
+                    when (tone) {
+                        "silent" -> channel.setSound(null, null)
+                        else -> channel.setSound(
+                            messageToneSoundUri(context, tone),
+                            audioAttributes
+                        )
+                    }
+                } catch (e: Exception) {
+                    // Channel keeps its default sound.
+                }
+                channel.enableVibration(vibrate)
+                if (vibrate) channel.vibrationPattern = messageVibrationPattern(tone)
+                nm.createNotificationChannel(channel)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not create the message channel $channelId: " + (e.message ?: "unknown error"))
+            }
+            return channelId
+        }
+
+        /** Create the channels for every combination in a freshly
+            mirrored pref set, so they exist (and are visible in
+            system settings) before the first closed-app message
+            needs one. */
+        fun ensureMessageChannels(context: Context, prefs: List<ChatNotifPref>) {
+            val combos = prefs.map { it.tone to it.vibrate }.toSet()
+            for ((tone, vibrate) in combos) ensureMessageChannel(context, tone, vibrate)
         }
     }
 
@@ -840,9 +1112,11 @@ class KeepAliveService : Service() {
      * Same dedupe rule as the page's maybeNotifyChatMessage: the
      * first snapshot is the baseline (everything in it is old), and
      * later only a NEW lastMessageId from someone else notifies.
-     * Mute is NOT respected here — chat.muted lives only in the
-     * page's localStorage, which the service cannot read (see the
-     * class comment); a muted chat still notifies while closed.
+     * Per-chat mute IS respected: the page mirrors mutedUntil into
+     * SharedPreferences (setChatNotificationPrefs), so a chat
+     * muted always or until a future time raises no closed-app
+     * message notification; the dedupe above has already recorded
+     * the message, so it does not retro-notify after unmuting.
      */
     private fun startChatsListener(uid: String) {
         if (currentListenUid == uid && chatsListener != null) return
@@ -887,6 +1161,11 @@ class KeepAliveService : Service() {
      * never depend on the name lookup succeeding.
      */
     private fun onNewChatMessage(chatId: String, fromUid: String, type: String?, chatName: String?, snippet: String?) {
+        // Muted chat: no closed-app message notification at all
+        // (and no sender-name lookup wasted on one).
+        // showMessageNotification checks again, in case the mute
+        // changed while the lookup ran.
+        if (isChatMuted(this, chatId)) return
         try {
             FirebaseFirestore.getInstance().collection("users").document(fromUid).get()
                 .addOnCompleteListener { task ->
@@ -904,27 +1183,24 @@ class KeepAliveService : Service() {
      * row), tapping it opens the app. Group chats show the chat
      * name with "sender: text"; a DM shows the sender's name as the
      * title. Skipped while the app is in the foreground (the page
-     * owns that case) and when message notifications are off.
+     * owns that case), when message notifications are off, and
+     * while the chat is muted (mutedUntil == -1 or in the future;
+     * an expired mute notifies). The chat's mirrored tone/vibrate
+     * choice picks the channel (see ensureMessageChannel); a chat
+     * with no mirrored pref keeps the original ksri-messages
+     * channel, default sound, no vibration. Silent still posts
+     * the tray row, just with no sound.
      */
     private fun showMessageNotification(chatId: String, type: String?, chatName: String?, senderName: String?, snippet: String?) {
         if (isAppInForeground()) return
         if (!isNotifMessagesEnabled(this)) return
+        val pref = chatNotificationPref(this, chatId)
+        if (pref != null && pref.isMutedAt(System.currentTimeMillis())) return
+        val tone = pref?.tone ?: "default"
+        val vibrate = pref?.vibrate ?: false
         try {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
-                    MSG_CHANNEL_ID,
-                    "Messages",
-                    NotificationManager.IMPORTANCE_HIGH
-                )
-                channel.description = "Notifies for new Ksri messages while the app is closed"
-                try {
-                    channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), null)
-                } catch (e: Exception) {
-                    // Channel keeps its default sound.
-                }
-                nm.createNotificationChannel(channel)
-            }
+            val channelId = ensureMessageChannel(this, tone, vibrate)
             // Same null-guard as the keep-alive notification:
             // getLaunchIntentForPackage() is @Nullable.
             val launch = packageManager.getLaunchIntentForPackage(packageName)
@@ -946,14 +1222,29 @@ class KeepAliveService : Service() {
             } else {
                 text
             }
-            val notification: Notification = NotificationCompat.Builder(this, MSG_CHANNEL_ID)
+            val builder = NotificationCompat.Builder(this, channelId)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(
+                    if (tone == "silent") NotificationCompat.PRIORITY_DEFAULT
+                    else NotificationCompat.PRIORITY_HIGH
+                )
                 .setContentIntent(pi)
                 .setAutoCancel(true)
+            // On Android 8+ the channel governs sound/vibration;
+            // these builder values are the pre-channel fallback
+            // (minSdk is 26, so they are belt-and-braces only).
+            if (vibrate) builder.setVibrate(messageVibrationPattern(tone))
+            if (tone != "silent") {
+                try {
+                    builder.setSound(messageToneSoundUri(this, tone))
+                } catch (e: Exception) {
+                    // Notification keeps its default sound.
+                }
+            }
+            val notification: Notification = builder
                 .build()
             // One tray row per chat, so two chats do not overwrite
             // each other; the id is stable per chat so a newer

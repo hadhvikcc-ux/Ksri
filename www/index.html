@@ -196,7 +196,6 @@
         <button class="btn-primary" onclick="startCallPrompt(false)"><svg class="ic"><use href="#i-phone"/></svg> Voice call</button>
         <button class="btn-primary" onclick="startCallPrompt(true)"><svg class="ic"><use href="#i-video"/></svg> Video call</button>
         <button class="btn-primary" onclick="startScreenShareCallPrompt()"><svg class="ic"><use href="#i-screen"/></svg> Share screen</button>
-        <button class="btn-outline" onclick="simulateIncomingCall()">Simulate incoming call</button>
       </div>
       <h3 class="section-title">Recent</h3>
       <div id="call-list" class="list"></div>
@@ -241,15 +240,6 @@
       <div id="todo-list" class="list" style="margin-top:8px"></div>
     </main>
 
-    <!-- Channels -->
-    <main id="tab-channels" class="tab-page hidden">
-      <h3 class="section-title">Channels you follow</h3>
-      <div id="channel-list" class="list"></div>
-      <h3 class="section-title">Discover channels</h3>
-      <div id="channel-discover" class="list"></div>
-      <button class="btn-outline" onclick="createChannel()"><svg class="ic"><use href="#i-plus"/></svg> Create a channel</button>
-    </main>
-
     <!-- Settings -->
     <main id="tab-settings" class="tab-page hidden">
       <div class="settings-profile" onclick="editMyProfile()">
@@ -271,7 +261,6 @@
       <button class="pill-btn active" data-tab="chats" title="Chats" onclick="switchTab('chats')"><svg class="ic"><use href="#i-chat"/></svg><i class="pill-badge hidden" id="nav-unread"></i></button>
       <button class="pill-btn" data-tab="status" title="Status" onclick="switchTab('status')"><svg class="ic"><use href="#i-status"/></svg></button>
       <button class="pill-btn" data-tab="calls" title="Calls" onclick="switchTab('calls')"><svg class="ic"><use href="#i-phone"/></svg></button>
-      <button class="pill-btn" data-tab="channels" title="Channels" onclick="switchTab('channels')"><svg class="ic"><use href="#i-megaphone"/></svg></button>
       <button class="pill-btn" data-tab="calendar" title="Calendar" onclick="switchTab('calendar')"><svg class="ic"><use href="#i-calendar"/></svg><i class="pill-badge hidden" id="nav-events"></i></button>
       <button class="pill-btn" data-tab="tasks" title="Tasks" onclick="switchTab('tasks')"><svg class="ic"><use href="#i-check-square"/></svg><i class="pill-badge hidden" id="nav-tasks"></i></button>
       <button class="pill-btn" data-tab="settings" title="Settings" onclick="switchTab('settings')"><svg class="ic"><use href="#i-settings"/></svg></button>
@@ -299,11 +288,12 @@
       </div>
     </header>
     <div id="in-chat-search" class="hidden">
-      <input id="in-chat-search-input" type="text" placeholder="Search in this chat…" oninput="renderMessages()">
+      <input id="in-chat-search-input" type="text" placeholder="Search in this chat…" oninput="onInChatSearchInput()">
       <button class="btn-link" onclick="closeInChatSearch()"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
+    <div id="in-chat-search-results" class="hidden"></div>
     <div id="chat-wallpaper-note" class="wallpaper-note hidden"></div>
-    <div id="messages" class="messages"></div>
+    <div id="messages" class="messages" onscroll="onMessagesScroll()"></div>
     <div id="smart-replies" class="smart-replies"></div>
     <div id="emoji-picker" class="emoji-picker hidden"></div>
     <div id="reaction-bar" class="reaction-bar hidden"></div>
@@ -317,6 +307,7 @@
       <button id="send-btn" class="send-btn" onclick="sendMessage()"><svg class="ic"><use href="#i-send"/></svg></button>
       <button id="mic-btn" class="mic-btn" title="Hold to record voice note" onmousedown="startVoiceNote(event)" onmouseup="stopVoiceNote(event)" ontouchstart="startVoiceNote(event)" ontouchend="stopVoiceNote(event)"><svg class="ic"><use href="#i-mic"/></svg></button>
     </footer>
+    <div id="shared-files-bar" class="reply-preview hidden"></div>
     <div id="reply-preview" class="reply-preview hidden"></div>
   </div>
 
@@ -379,6 +370,7 @@
 <script src="video-editor.js"></script>
 <script src="learning-content.js"></script>
 <script src="learning-course.js"></script>
+<script src="learning-practice.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

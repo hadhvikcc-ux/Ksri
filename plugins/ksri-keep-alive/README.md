@@ -84,6 +84,27 @@ service declarations above, so no workflow change is needed.
    the closed-app incoming-call ring and missed-call
    notifications. The mirror also runs when the service starts,
    so a toggle flipped while the service was down still applies.
+8. **Per-chat mute / tone / vibrate** are mirrored the same way:
+   the page sends every real chat's
+   `{ id, mutedUntil, tone, vibrate }` (`syncChatNotifPrefsToNative`
+   → `setChatNotificationPrefs` on the plugin; `mutedUntil` is
+   epoch ms, `0` = not muted, `-1` = muted always; tone is
+   `default` / `chime` / `pop` / `silent`), the plugin persists
+   the set as JSON in SharedPreferences, and the service honours
+   it while closed: a muted chat raises **no** closed-app message
+   notification (an expired mute notifies again; **calls still
+   ring**), and each chat's messages post to the notification
+   channel for its tone/vibrate choice. A channel's sound and
+   vibration lock once it exists, so each combination has its own
+   channel (`ksri-messages` for the original default/no-vibrate,
+   otherwise `ksri-messages-<tone>-<vibrate|novibrate>`), created
+   lazily only for combinations actually used. Chime/pop play two
+   distinct built-in system notification sounds picked from the
+   device's own list (no bundled audio files; the exact sounds
+   vary by device/OEM, falling back to the default notification
+   sound when the device offers nothing suitable); silent posts the tray row
+   with no sound (and no heads-up peek). A chat with no mirrored
+   pref keeps the original behaviour exactly.
 
 ## Stopping (every path releases the service)
 
@@ -120,10 +141,13 @@ service declarations above, so no workflow change is needed.
   survive, and its native listeners are what notify for a call or
   message arriving while closed — tapping the notification
   reopens the app and the page takes over.
-- **Muted chats still notify while the app is closed.** Mute is
-  stored only in the app (localStorage), never in the chat doc,
-  so the service cannot see it. Fixing that needs the mute flag
-  in Firestore — it is a known gap, not a bug in the service.
+- **Per-chat mute/tone/vibrate apply while closed only after the
+  page has mirrored them once** (`setChatNotificationPrefs` runs
+  on every mute/tone change). A chat muted on a build from before
+  this mirror existed notifies while closed until the app is
+  opened once and the mirror runs. Channel settings the user
+  changes in Android's per-app notification settings afterwards
+  win over the tone/vibrate defaults, as with every channel.
 - **No retro-notifications.** Every native listener treats its
   first snapshot as the baseline: a message or call that arrived
   while the service was down (force-stopped, battery-killed, not
@@ -179,6 +203,12 @@ service declarations above, so no workflow change is needed.
    must appear. Turn it back on and repeat — the notification
    must appear. Same for "Call notifications" with a call (no
    ring, no missed-call notification while off).
+8b. **Per-chat mute/tone:** mute chandu's chat (Always), swipe the
+   app away, send a message from chandu's phone — nothing must
+   appear; a call from chandu must still ring. Unmute, set the
+   chat tone to Chime with vibrate on, swipe away, send a message
+   — the chime must play and the phone vibrate. Set tone to
+   Silent — the tray row must appear with no sound.
 9. **Reboot:** restart the phone without opening Ksri, then call
    from chandu's phone — it must still ring (the service
    restarts at boot). This needs "Keep Ksri running" left on and

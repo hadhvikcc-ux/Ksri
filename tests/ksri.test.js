@@ -10,6 +10,7 @@ const root = path.join(__dirname, '..');
 const appJs = fs.readFileSync(path.join(root, 'www', 'app.js'), 'utf8');
 const learningJs = fs.readFileSync(path.join(root, 'www', 'learning-content.js'), 'utf8');
 const courseJs = fs.readFileSync(path.join(root, 'www', 'learning-course.js'), 'utf8');
+const practiceJs = fs.readFileSync(path.join(root, 'www', 'learning-practice.js'), 'utf8');
 const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'www', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'www', 'styles.css'), 'utf8');
@@ -54,7 +55,7 @@ test('core WhatsApp features', () => {
 });
 
 test('beyond-WhatsApp features', () => {
-  for (const s of ['saveScheduled', 'checkScheduled', 'cancelScheduled', 'SMART_REPLIES', 'translateMessage', 'TRANSLATE_DICT', 'setFolder', 'toggleLock', 'unlockLockedChats', 'savePoll', 'votePoll', 'openNotesPanel', 'setReminder', 'setWallpaper', 'toggleTheme', 'createBroadcastFlow', 'renderChannels', 'toggleFollowChannel']) {
+  for (const s of ['saveScheduled', 'checkScheduled', 'cancelScheduled', 'SMART_REPLIES', 'translateMessage', 'TRANSLATE_DICT', 'setFolder', 'toggleLock', 'unlockLockedChats', 'savePoll', 'votePoll', 'openNotesPanel', 'setReminder', 'setWallpaper', 'toggleTheme', 'createBroadcastFlow', 'openLearningPractice', 'startPracticeFlashcards']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
 });
@@ -392,11 +393,10 @@ test('keep-alive: closed-app message + missed-call notifications (native chat wa
   assert.match(serviceKt, /"ksri-messages"/);
   assert.match(serviceKt, /CATEGORY_MESSAGE/);
   assert.match(serviceKt, /MSG_NOTIF_ID_BASE/);
-  // Mute is local-only (chat.muted lives in the page's
-  // localStorage, never in the chat doc) — the service must not
-  // pretend to read it; a muted chat still notifies while closed.
+  // Mute/tone/vibrate are mirrored from the page into
+  // SharedPreferences; closed-app messages honour them.
   assert.doesNotMatch(serviceKt, /getString\("muted"\)/);
-  assert.match(serviceKt, /Mute is NOT respected here/);
+  assert.match(serviceKt, /mutedUntil == -1/);
   // Missed calls: the ringing listener only sees calls while they
   // ring, so a second listener watches outcomes. 'connected' must
   // be in the set, or an answered-then-ended call would look
@@ -672,7 +672,7 @@ test('no demo mode: no fixed code, no demo sign-in, empty seed, old seeds purged
   assert.equal(ctx.state.chats[0].messages.length, 0);
   assert.equal(ctx.state.statuses.length, 0);
   assert.equal(ctx.state.calls.length, 0);
-  assert.equal(ctx.state.channels.length, 0);
+  assert.equal(ctx.state.channels, undefined, 'fake Channels state removed');
   assert.equal(ctx.state.broadcasts.length, 0);
   // A saved state from an old build is purged of its seeded demo
   // content on load — chats, statuses and channels by exact id/name,
@@ -719,7 +719,7 @@ test('no demo mode: no fixed code, no demo sign-in, empty seed, old seeds purged
   vm.runInContext(appJs, pCtx, { filename: 'app.js' });
   assert.equal(pCtx.state.chats.map((c) => c.id).join(','), '', 'seeded chat purged, saved AI chat purged, nothing left');
   assert.equal(pCtx.state.statuses.length, 0, 'seeded status purged');
-  assert.equal(pCtx.state.channels.length, 0, 'seeded channel purged');
+  assert.equal(pCtx.state.channels, undefined, 'channel state purged');
   assert.equal(pCtx.state.broadcasts.length, 0, 'seeded broadcast purged');
   pCtx.renderChats();
   assert.doesNotMatch(pEls['chat-list'].innerHTML, /Rahul Sharma/);
@@ -729,7 +729,7 @@ test('no demo mode: no fixed code, no demo sign-in, empty seed, old seeds purged
   assert.match(appJs, /function purgeAiChat\(s\)/);
   assert.match(appJs, /'c-ai'/);
   assert.match(appJs, /'c-amma', 'c-arjun', 'c-family', 'c-old', 'c-priya', 'c-rahul', 'c-sneha', 'c-team'/);
-  assert.match(appJs, /'ch-tech', 'ch-cricket', 'ch-food', 'ch-news'/);
+  assert.doesNotMatch(appJs, /function renderChannels/); assert.doesNotMatch(indexHtml, /tab-channels/);
   assert.match(appJs, /'Rahul Sharma', 'Priya Nair', 'Sneha Reddy'/);
   assert.match(appJs, /Weekend Plans/);
 });
@@ -1188,6 +1188,7 @@ function loadAppVm() {
   vm.createContext(ctx);
   vm.runInContext(learningJs, ctx, { filename: 'learning-content.js' });
   vm.runInContext(courseJs, ctx, { filename: 'learning-course.js' });
+  vm.runInContext(practiceJs, ctx, { filename: 'learning-practice.js' });
   vm.runInContext(appJs, ctx, { filename: 'app.js' });
   return ctx;
 }
@@ -1356,21 +1357,8 @@ test('real calls: TURN relay in the peer connection, remote media explicitly pla
   assert.ok(servers.some((s) => s.urls === 'stun:stun.l.google.com:19302'));
   assert.ok(servers.some((s) => s.urls === 'stun:stun1.l.google.com:19302'));
   const turn = servers.filter((s) => (s.urls || '').indexOf('turn') === 0);
-  assert.ok(turn.length >= 5, 'turn + turns relays present');
-  const openrelay = turn.filter((s) => (s.urls || '').indexOf('openrelay.metered.ca') !== -1);
-  assert.equal(openrelay.length, 3);
-  assert.ok(openrelay.every((s) => s.username === 'openrelayproject' && s.credential === 'openrelayproject'));
-  assert.ok(servers.some((s) => s.urls === 'turn:openrelay.metered.ca:80'));
-  assert.ok(servers.some((s) => s.urls === 'turn:openrelay.metered.ca:443'));
-  assert.ok(servers.some((s) => s.urls === 'turns:openrelay.metered.ca:443'));
-  // Second relay as a fallback (Metered's own page no longer documents
-  // the openrelayproject static credentials): ICE skips a relay that
-  // is down or rejects its credentials, so a dead entry is harmless.
-  const matrix = turn.filter((s) => (s.urls || '').indexOf('turn.matrix.org') !== -1);
-  assert.equal(matrix.length, 2);
-  assert.ok(matrix.every((s) => s.username === 'matrix' && s.credential === 'matrix'));
-  assert.ok(servers.some((s) => s.urls === 'turn:turn.matrix.org:3478'));
-  assert.ok(servers.some((s) => s.urls === 'turn:turn.matrix.org:3478?transport=tcp'));
+  assert.equal(turn.length, 0, 'no dead public relays without Metered credentials');
+  assert.ok(!servers.some((s) => /openrelay|matrix/.test(s.urls || '')), 'dead relays removed');
   // Without WebRTC support there is no peer connection at all.
   delete ctx.RTCPeerConnection;
   assert.equal(ctx.newPeerConnection(), null);
@@ -1441,7 +1429,7 @@ test('call connection test: ICE diagnostics in Settings, per-relay gathering', (
   const ctx = loadAppVm();
   // "Call could not connect" within seconds means the phones never
   // found a path — this test runs on the phone itself and reports
-  // which path (direct, OpenRelay, Matrix) actually works.
+  // which path (direct STUN, Metered relay) actually works.
   assert.equal(typeof ctx.runIceDiagnostics, 'function');
   assert.equal(typeof ctx.classifyIceCandidate, 'function');
   assert.equal(typeof ctx.gatherIceOnce, 'function');
@@ -1460,8 +1448,9 @@ test('call connection test: ICE diagnostics in Settings, per-relay gathering', (
   // One source of truth: calls and diagnostics share the groups.
   const g = ctx.iceServerGroups();
   assert.ok(g.stun.some((s) => s.urls === 'stun:stun.l.google.com:19302'));
-  assert.ok(g.openrelay.some((s) => s.urls === 'turn:openrelay.metered.ca:80'));
-  assert.ok(g.matrix.some((s) => s.urls === 'turn:turn.matrix.org:3478'));
+  assert.equal(g.openrelay, undefined);
+  assert.equal(g.matrix, undefined);
+  assert.ok(Array.isArray(g.metered));
   // Own relay (Metered): config slot exists and is empty by default;
   // when credentials are cached, calls use them first.
   assert.equal(typeof ctx.fetchMeteredIceServers, 'function');
@@ -1906,7 +1895,7 @@ test('file attachments: picker accepts any file, auto-save toggle exists and def
 test('view-once photos and videos: preview toggle, placeholder, one view, no persistence', () => {
   // Sending: preview modal with the circled-1 toggle, threaded through
   // the photo path, the inline file path and the P2P path.
-  for (const s of ['function openMediaPreview(', 'function toggleMediaPreviewViewOnce(', 'function sendMediaPreview(', 'function openVideoPreview(', 'viewonce-toggle', 'View once', 'function sendPhoto(chat, dataUrl, viewOnce)', 'function sendBigFile(chat, meta, file, viewOnce)', 'function startP2pFileSend(chat, meta, file, viewOnce)']) {
+  for (const s of ['function openMediaPreview(', 'function toggleMediaPreviewViewOnce(', 'function sendMediaPreview(', 'function openVideoPreview(', 'viewonce-toggle', 'View once', 'function sendPhoto(chat, dataUrl, viewOnce, caption)', 'function sendBigFile(chat, meta, file, viewOnce)', 'function startP2pFileSend(chat, meta, file, viewOnce)']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
   // Photos preview before sending; videos preview before sending.
@@ -3138,7 +3127,7 @@ test('real group members, presence and flat lists', () => {
   // App: admin, presence helpers, membership UI, heartbeat, zip errors.
   assert.match(appJs, /function groupAdminUid\(chat\)/);
   assert.match(appJs, /function isProfileOnline\(p\)/);
-  assert.match(appJs, /function presenceText\(p\)/);
+  assert.match(appJs, /function presenceText\(p, uid\)/);
   assert.match(appJs, /function chatIsOnline\(c\)/);
   assert.match(appJs, /function openAddGroupMember\(chatId\)/);
   assert.match(appJs, /function confirmAddGroupMembers\(chatId\)/);
@@ -3588,10 +3577,10 @@ test('profile photo: avatarHtml renders the photo when allowed, initials otherwi
 
 
 test('premium minimal navigation: pill, swipe, disappearing chrome', () => {
-  // The pill is the only navigation: seven spaces + New chat, all
+  // The pill is the only navigation: six spaces + New chat, all
   // calling the same showTab() destinations as the old tab bar.
   assert.match(indexHtml, /<nav id="space-pill" aria-label="Spaces">/);
-  for (const t of ['chats', 'status', 'calls', 'channels', 'calendar', 'tasks', 'settings']) {
+  for (const t of ['chats', 'status', 'calls', 'calendar', 'tasks', 'settings']) {
     assert.ok(indexHtml.includes('data-tab="' + t + '"') && indexHtml.includes("switchTab('" + t + "')"), 'pill has ' + t);
   }
   assert.match(indexHtml, /class="pill-btn pill-new"[^>]*onclick="openNewChat\(\)"/);
@@ -3963,7 +3952,7 @@ test('profile photo: edit-profile modal has the picker, save writes the photo + 
   // Firestore now (live through the profile listener), not only on
   // the next sign-in.
   assert.match(appJs, /avatarPhoto: state\.user\.photo \|\| null/);
-  assert.match(appJs, /photoVisibility: state\.settings\.profilePhoto \|\| 'Everyone'/);
+  assert.match(appJs, /photoVisibility: normalizeVisibility\(state\.settings\.profilePhoto\)/); assert.match(appJs, /lastSeenVisibility: normalizeVisibility\(state\.settings\.lastSeen\)/);
   // The photo flows through the same live listener as the name.
   assert.match(appJs, /c\.photo = canSeePhoto\(uid, p\) \? p\.avatarPhoto : null;/);
   assert.match(appJs, /avatarHtml\(c\.color, c\.name, c\.photo/);
@@ -4652,7 +4641,7 @@ test('video editor: script tag, menu row, handler export, plugin dep', () => {
   // The editor module loads before app.js (app.js calls
   // window.KsriVideoEditor at runtime).
   assert.ok(fs.existsSync(path.join(root, 'www', 'video-editor.js')), 'www/video-editor.js should exist');
-  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="app\.js"><\/script>/);
+  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="learning-practice\.js"><\/script>\s*<script src="app\.js"><\/script>/);
   // Chat ⋮ menu offers the entry point, with the existing video icon.
   assert.match(appJs, /Create video from photos/);
   assert.match(appJs, /closeModal\(\);openVideoEditor\(\\'/);
@@ -5125,4 +5114,129 @@ test('chat backup: versioned export, restore merge/dedupe, corrupt handling', ()
   assert.equal(ctx.backupParseText('not json').code, 'corrupt');
   assert.equal(ctx.backupParseText('{"app":"other"}').ok, false);
   assert.equal(ctx.backupParseText(JSON.stringify({ app: 'ksri-backup', version: 99, encrypted: true })).code, 'newer-version');
+});
+
+
+test('history/search/media/info: newest page, merge dedupe, receipts, truthful copy', () => {
+  const ctx = loadAppVm();
+  assert.match(firebaseJs, /limitToLast\(pageSize \+ 1\)/);
+  assert.doesNotMatch(firebaseJs, /limit\(500\)/);
+  for (const fn of ['loadOlderMessages', 'loadMessageContext', 'loadChatMedia', 'searchChatMessages', 'markChatDelivered']) {
+    assert.ok(firebaseJs.includes('F.' + fn), 'firebase API ' + fn);
+    assert.ok(appJs.includes(fn), 'app uses ' + fn);
+  }
+  const chat = { id: 'dm1', real: true, participants: ['u1', 'u2', 'u3'], messages: [
+    { id: 'm2', from: 'Friend', senderId: 'u2', text: 'newer', time: 2000, starred: true },
+    { id: 'preview', from: 'other', text: 'preview', time: 3000 }
+  ] };
+  ctx.mergeChatMessages(chat, [
+    { id: 'm1', from: 'Friend', senderId: 'u2', text: 'older', time: 1000 },
+    { id: 'm2', from: 'Friend', senderId: 'u2', text: 'newer edited', time: 2000 }
+  ]);
+  assert.equal(chat.messages.map((m) => m.id).join(','), 'm1,m2', 'merge sorts, dedupes, drops preview');
+  assert.equal(chat.messages[1].starred, true, 'local starred flag survives merge');
+  ctx.state.chats = [chat];
+  ctx.realUserCache.u2 = { displayName: 'Friend' };
+  ctx.realUserCache.u3 = { displayName: 'Third' };
+  const rows = ctx.messageInfoRows(chat, { senderId: 'u1', from: 'me', status: 'delivered', deliveredBy: { u2: 5000 }, readBy: { u3: 6000 } });
+  assert.equal(rows.find((r) => r.uid === 'u2').state, 'Delivered');
+  assert.equal(rows.find((r) => r.uid === 'u3').state, 'Seen');
+  const legacy = ctx.messageInfoRows(chat, { senderId: 'u1', from: 'me', status: 'read', deliveredBy: {}, readBy: {} });
+  assert.match(legacy[0].state, /exact time not stored/);
+  assert.match(appJs, /Messages are secured in transit and stored in Firebase/);
+  assert.doesNotMatch(appJs, /Messages are end-to-end encrypted/);
+  assert.ok(appJs.includes("openChatMedia("), 'media buttons rendered');
+  assert.match(appJs, /jumpToMessage/);
+  assert.match(appJs, /msg-highlight/);
+});
+
+test('share target + polish: manifest, drafts, mute expiry, tone sync, mark unread', () => {
+  const manifest = fs.readFileSync(path.join(root, 'plugins/ksri-share-target/android/src/main/AndroidManifest.xml'), 'utf8');
+  assert.match(manifest, /android\.intent\.action\.SEND/);
+  assert.match(manifest, /android\.intent\.action\.SEND_MULTIPLE/);
+  assert.match(manifest, /KsriShareTargetAlias/);
+  assert.doesNotMatch(manifest, /mimeType="\*\/\*"/);
+  assert.equal(pkg.dependencies['ksri-share-target'], 'file:plugins/ksri-share-target');
+  const keepAlive = fs.readFileSync(path.join(root, 'plugins/ksri-keep-alive/android/src/main/java/com/hadhvik/ksri/keepalive/KeepAliveService.kt'), 'utf8');
+  assert.match(keepAlive, /mutedUntil < 0 \|\| mutedUntil > now/);
+  // Chime/Pop are built-in system notification sounds, not
+  // bundled audio: no WAV resources may come back (the push
+  // route is text-only), the picker enumerates the device's
+  // TYPE_NOTIFICATION list, prefers chime/pop-like titles,
+  // keeps the two picks distinct, and falls back to the
+  // default notification sound.
+  assert.doesNotMatch(keepAlive, /ksri_tone/);
+  assert.equal(fs.existsSync(path.join(root, 'plugins/ksri-keep-alive/android/src/main/res/raw/ksri_tone_chime.wav')), false);
+  assert.equal(fs.existsSync(path.join(root, 'plugins/ksri-keep-alive/android/src/main/res/raw/ksri_tone_pop.wav')), false);
+  assert.match(keepAlive, /fun messageToneSoundUri/);
+  assert.match(keepAlive, /manager\.setType\(RingtoneManager\.TYPE_NOTIFICATION\)/);
+  assert.match(keepAlive, /getActualDefaultRingtoneUri/);
+  assert.match(keepAlive, /"chime", "bell", "ding"/);
+  assert.match(keepAlive, /"pop", "click", "drop"/);
+  assert.match(keepAlive, /RingtoneManager\.getDefaultUri\(RingtoneManager\.TYPE_NOTIFICATION\)/);
+  assert.match(keepAlive, /messageToneSoundUri\(context, tone\)/);
+  assert.match(keepAlive, /messageToneSoundUri\(this, tone\)/);
+  const ctx = loadAppVm();
+  const now = Date.now();
+  assert.equal(ctx.isChatMuted({ muted: true, mutedUntil: -1 }, now), true);
+  assert.equal(ctx.isChatMuted({ muted: true, mutedUntil: now + 1000 }, now), true);
+  const expired = { muted: true, mutedUntil: now - 1 };
+  assert.equal(ctx.isChatMuted(expired, now), false, 'expired mute notifies again');
+  assert.equal(expired.mutedUntil, 0);
+  assert.match(appJs, /Draft:<\/span>/);
+  assert.match(appJs, /markUnread/);
+  assert.match(appJs, /setChatNotificationPrefs/);
+  assert.match(appJs, /handledShareIds/);
+});
+
+test('learning practice: scheduling, quiz, streak, bookmarks, search', () => {
+  const ctx = loadAppVm();
+  const P = ctx.KsriLearningPractice;
+  assert.ok(P, 'practice engine loaded');
+  const items = ctx.practiceItems();
+  assert.ok(items.length >= 1799, 'practice items from hub+course, got ' + items.length);
+  let st = P.emptyState();
+  const id = items[0].id;
+  st = P.schedule(st, id, 'good', 1000000000000);
+  assert.equal(P.getCard(st, id).intervalDays, 1);
+  st = P.schedule(st, id, 'good', 1000000000000 + 86400000);
+  assert.equal(P.getCard(st, id).intervalDays, 6);
+  const quiz1 = P.dailyQuiz(items, st, '2026-12-17', 10);
+  const quiz2 = P.dailyQuiz(items.slice().reverse(), P.emptyState(), '2026-12-17', 10);
+  assert.equal(quiz1.length, 10);
+  assert.equal(quiz1.map((q) => q.itemId).join(','), quiz2.map((q) => q.itemId).join(','), 'daily quiz deterministic');
+  assert.ok(quiz1.every((q) => q.options.length === 4 && q.correctIndex >= 0 && q.correctIndex < 4));
+  st = P.recordPracticeDay(st, '2026-12-16');
+  st = P.recordPracticeDay(st, '2026-12-17');
+  assert.equal(P.streakInfo(st, '2026-12-17').current, 2);
+  assert.equal(P.streakInfo(st, '2026-12-19').current, 0, 'streak resets after missed day');
+  st = P.toggleBookmark(st, id);
+  assert.equal(P.isBookmarked(st, id), true);
+  assert.ok(P.search(items, items[0].term, 5).some((x) => x.id === id));
+  assert.match(appJs, /Flashcards, quiz & streak/);
+  assert.match(indexHtml, /learning-practice\.js/);
+});
+
+test('review fixes: no fake channels, last-seen, delete tombstone, heartbeat, stale copy', () => {
+  const ctx = loadAppVm();
+  assert.equal(ctx.state.channels, undefined);
+  assert.doesNotMatch(indexHtml, /tab-channels|switchTab\('channels'\)/);
+  assert.doesNotMatch(appJs, /function renderChannels|toggleFollowChannel|channel\.followers/);
+  assert.equal(ctx.normalizeVisibility('everyone'), 'Everyone');
+  assert.equal(ctx.normalizeVisibility('contacts'), 'My contacts');
+  ctx.state.chats = [{ id: 'dm_u1_u2', real: true, isGroup: false, otherUid: 'u2', messages: [] }];
+  assert.equal(ctx.canSeeLastSeen('u2', { lastSeenVisibility: 'Nobody' }), false);
+  assert.equal(ctx.presenceText({ online: true, lastSeen: Date.now(), lastSeenVisibility: 'Nobody' }, 'u2'), '');
+  assert.equal(ctx.canSeeLastSeen('u2', { lastSeenVisibility: 'My contacts' }), true);
+  assert.equal(ctx.canSeeLastSeen('u9', { lastSeenVisibility: 'My contacts' }), false);
+  assert.match(appJs, /lastSeenVisibility: normalizeVisibility\(state\.settings\.lastSeen\)/);
+  assert.match(appJs, /deletedChats/);
+  assert.match(appJs, /Delete this chat for you/);
+  assert.match(appJs, /PRESENCE_HEARTBEAT_MS = 5 \* 60 \* 1000/);
+  assert.match(appJs, /PRESENCE_FRESH_MS = 6 \* 60 \* 1000/);
+  assert.doesNotMatch(pkg.description, /phone OR email|AI smart replies|channels/i);
+  assert.match(pkg.description, /Google sign-in/);
+  assert.doesNotMatch(appJs, /openrelay|turn\.matrix/i);
+  assert.match(appJs, /openBatterySettings\(\)/);
+  assert.match(appJs, /simulated: true|simulated:true|c\.simulated/);
 });

@@ -58,6 +58,18 @@ import com.getcapacitor.annotation.CapacitorPlugin
  *       while the app is closed — it cannot read the WebView's
  *       localStorage. (www/app.js syncNotifPrefsToNative calls
  *       these from the toggles and when the service starts.)
+ *   setChatNotificationPrefs({ chats }) -> Promise<{ count }>
+ *       Mirror every real chat's notification preference —
+ *       chats: [{ id, mutedUntil, tone, vibrate }] with
+ *       mutedUntil epoch ms (0 = not muted, -1 = muted always),
+ *       tone "default" | "chime" | "pop" | "silent", vibrate
+ *       boolean — into SharedPreferences as JSON, replacing the
+ *       previous set. The service then suppresses closed-app
+ *       message notifications for muted chats (expired mutes
+ *       notify again; calls still ring) and posts each chat's
+ *       messages to the channel for its tone/vibrate choice.
+ *       (www/app.js syncChatNotifPrefsToNative calls this on
+ *       every mute/tone change.)
  *   promptSystemAccess() -> Promise<{ batteryPrompted, dndOpened }>
  *       First launch after install: Android cannot grant the
  *       battery-optimization exemption or Do Not Disturb access
@@ -128,6 +140,24 @@ class KsriKeepAlivePlugin : Plugin() {
     fun setNotifCalls(call: PluginCall) {
         KeepAliveService.setNotifCallsEnabled(context, call.getBoolean("enabled", true) == true)
         call.resolve()
+    }
+
+    @PluginMethod
+    fun setChatNotificationPrefs(call: PluginCall) {
+        // Full-set mirror: the page sends every real chat each
+        // time (syncChatNotifPrefsToNative in www/app.js), so
+        // this replaces the stored set wholesale — a chat absent
+        // from the list has no pref and keeps the original
+        // closed-app behaviour. Entries are validated/normalised
+        // in the service (unknown tone -> "default", missing
+        // vibrate -> true, id-less entries dropped), persisted
+        // as JSON for the closed-app message path, and the
+        // tone/vibrate channels they need are created now so
+        // they exist before the first closed-app message.
+        val prefs = KeepAliveService.normalizeChatNotificationPrefs(call.getArray("chats"))
+        KeepAliveService.setChatNotificationPrefs(context, prefs)
+        KeepAliveService.ensureMessageChannels(context, prefs)
+        call.resolve(JSObject().put("count", prefs.size))
     }
 
     @PluginMethod
