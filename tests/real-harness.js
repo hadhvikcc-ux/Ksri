@@ -190,6 +190,8 @@ ctx.KsriFirebase = {
   // ---- Real group calls (mesh WebRTC signalling) ----
   createGroupCall: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length]); return Promise.resolve('gcall_1'); },
   updateGroupCallMember: (groupCallId, uid, state) => { calls.push(['updateGroupCallMember', groupCallId, uid, state]); if (ctx._groupMemberFailures && ctx._groupMemberFailures > 0) { ctx._groupMemberFailures--; return Promise.reject(new Error('Missing or insufficient permissions')); } return Promise.resolve(); },
+  updateGroupCallSignal: (groupCallId, patch) => { calls.push(['updateGroupCallSignal', groupCallId, patch]); return Promise.resolve(); },
+  addGroupCallParticipant: (groupCallId, participants, uid, replacedUid) => { calls.push(['addGroupCallParticipant', groupCallId, participants.slice(), uid, replacedUid || null]); if (ctx._groupAddDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } return Promise.resolve(); },
   endGroupCall: (groupCallId) => { calls.push(['endGroupCall', groupCallId]); return Promise.resolve(); },
   listenToGroupCall: (groupCallId, cb) => { ctx._groupCallCb = cb; return () => {}; },
   listenForIncomingGroupCalls: (cb) => { ctx._incomingGroupCb = cb; return () => {}; },
@@ -199,6 +201,66 @@ ctx.KsriFirebase = {
   sendGroupPairCandidate: (groupCallId, pairId, candidate) => { calls.push(['sendGroupPairCandidate', groupCallId, pairId]); return Promise.resolve(true); },
   listenToGroupPairCandidates: (groupCallId, pairId, cb) => { ctx._groupPairCandCb = ctx._groupPairCandCb || {}; ctx._groupPairCandCb[pairId] = cb; return () => {}; },
   markChatRead: (chatId) => { calls.push(['markChatRead', chatId]); return Promise.resolve(); },
+  // ---- People & group controls (block/report/invite/roles) ----
+  // Fake semantics mirror firestore.rules: join requests validate
+  // the token against the stored invite; self-join is denied when
+  // approval is on; block sync can be made to fail (old rules).
+  setBlockedUser: (uid, name, blocked) => {
+    calls.push(['setBlockedUser', uid, blocked]);
+    if (ctx._blockSyncFails) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); }
+    return Promise.resolve();
+  },
+  listenBlockedUsers: (cb) => { calls.push(['listenBlockedUsers']); ctx._blockedCb = cb; return () => {}; },
+  addGroupMember: (chatId, uid) => { calls.push(['addGroupMember', chatId, uid]); return Promise.resolve(); },
+  removeGroupMember: (chatId, uid) => { calls.push(['removeGroupMember', chatId, uid]); return Promise.resolve(); },
+  leaveGroup: (chatId) => { calls.push(['leaveGroup', chatId]); return Promise.resolve(); },
+  updateGroupSettings: (chatId, patch) => { calls.push(['updateGroupSettings', chatId, patch]); return Promise.resolve(); },
+  setGroupAdmins: (chatId, admins, ownerUid) => { calls.push(['setGroupAdmins', chatId, admins.slice(), ownerUid]); return Promise.resolve(); },
+  getGroupInvite: (chatId) => {
+    calls.push(['getGroupInvite', chatId]);
+    if (ctx._inviteDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); }
+    return Promise.resolve(ctx._inviteStore && ctx._inviteStore[chatId] ? Object.assign({}, ctx._inviteStore[chatId]) : null);
+  },
+  setGroupInvite: (chatId, invite) => {
+    calls.push(['setGroupInvite', chatId, invite.token, invite.approvalRequired]);
+    if (ctx._inviteDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); }
+    ctx._inviteStore = ctx._inviteStore || {};
+    ctx._inviteStore[chatId] = { token: invite.token, approvalRequired: !!invite.approvalRequired };
+    return Promise.resolve();
+  },
+  requestGroupJoin: (chatId, token, displayName) => {
+    calls.push(['requestGroupJoin', chatId, token]);
+    const invite = ctx._inviteStore && ctx._inviteStore[chatId];
+    if (!invite || !invite.token || invite.token !== token) {
+      const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e);
+    }
+    ctx._joinRequests = ctx._joinRequests || {};
+    ctx._joinRequests[chatId] = ctx._joinRequests[chatId] || [];
+    const me = ctx.KsriFirebase.user.uid;
+    ctx._joinRequests[chatId] = ctx._joinRequests[chatId].filter((r) => r.uid !== me);
+    ctx._joinRequests[chatId].push({ uid: me, token, displayName, status: 'pending' });
+    return Promise.resolve();
+  },
+  joinGroupWithInvite: (chatId) => {
+    calls.push(['joinGroupWithInvite', chatId]);
+    const invite = ctx._inviteStore && ctx._inviteStore[chatId];
+    if (invite && invite.approvalRequired) {
+      const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e);
+    }
+    return Promise.resolve();
+  },
+  listJoinRequests: (chatId) => {
+    calls.push(['listJoinRequests', chatId]);
+    if (ctx._inviteDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); }
+    return Promise.resolve(((ctx._joinRequests || {})[chatId] || []).slice());
+  },
+  deleteJoinRequest: (chatId, uid) => {
+    calls.push(['deleteJoinRequest', chatId, uid]);
+    if (ctx._joinRequests && ctx._joinRequests[chatId]) {
+      ctx._joinRequests[chatId] = ctx._joinRequests[chatId].filter((r) => r.uid !== uid);
+    }
+    return Promise.resolve();
+  },
   setTyping: () => {},
   reactToMessage: () => Promise.resolve(),
   editMessage: () => Promise.resolve(),
@@ -1344,8 +1406,8 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     getContext: () => ({ drawImage: (img, x, y, w, h) => { canvasDraws.push([img, w, h]); } }),
     captureStream: (fps) => { captureStreamFps = fps; return fakeCanvasStream; }
   };
-  const origCreateElement = ctx.document.createElement;
-  ctx.document.createElement = (tag) => (tag === 'canvas' ? fakeCanvas : origCreateElement(tag));
+  const stOrigCreateElement = ctx.document.createElement;
+  ctx.document.createElement = (tag) => (tag === 'canvas' ? fakeCanvas : stOrigCreateElement(tag));
   ctx.Image = function () { this._src = ''; this.onload = null; };
   Object.defineProperty(ctx.Image.prototype, 'src', {
     set(v) { this._src = v; const self = this; setTimeout(() => { if (self.onload) self.onload(); }, 0); },
@@ -1434,7 +1496,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   // Clean up the stubs so later sections see the web as before.
   delete ctx.Capacitor;
   ctx.nativeScreenSharePluginCache = null;
-  ctx.document.createElement = origCreateElement;
+  ctx.document.createElement = stOrigCreateElement;
   delete ctx.Image;
 
   // ---- Photo compression + attach (item 7) ----
@@ -4894,6 +4956,317 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     check('channels: no fake channel state', ctx.state.channels === undefined);
   }
 
+  // ---- People & group controls ----
+  // Block/report, group roles, invite links, only-admins messaging,
+  // description/icon. Rendered handlers are pinned alongside the
+  // behaviour (a past bug shipped because tests called functions
+  // directly without checking the buttons exist).
+  ctx.KsriFirebase.user = { uid: 'u1', email: 'returning@ksri.app' };
+  ctx.state.blockedUsers = [];
+  ctx.state.reports = [];
+  ctx._inviteStore = {};
+  ctx._joinRequests = {};
+  ctx._blockSyncFails = false;
+  ctx._inviteDenied = false;
+  ctx.crypto = require('node:crypto').webcrypto;
+  ctx.upsertRealChat({ _id: 'dm_u1_u2', participants: ['u1', 'u2'], type: 'dm', name: '', lastMessage: 'Hey', updatedAt: { toMillis: () => Date.now() }, typing: {} });
+  ctx.renderSettings();
+  check('people: settings blocked row rendered with handler',
+    els['settings-list'].innerHTML.indexOf('Blocked people') !== -1 &&
+    els['settings-list'].innerHTML.indexOf('onclick="openBlockedPeople()"') !== -1);
+  ctx.openChatInfoFor('dm_u1_u2');
+  check('people: contact info renders Block + Report handlers',
+    els['modal-card'].innerHTML.indexOf("openBlockConfirm('u2'") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("openReportUser('u2'") !== -1 &&
+    els['modal-card'].innerHTML.indexOf('saved on this phone only') !== -1);
+  ctx.openBlockConfirm('u2', 'Friend');
+  check('people: block confirm is honest about shared groups + privacy',
+    els['modal-card'].innerHTML.indexOf('shared groups') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('Privacy settings') !== -1 &&
+    els['modal-card'].innerHTML.indexOf("confirmBlockUser('u2','Friend')") !== -1);
+  await ctx.confirmBlockUser('u2', 'Friend');
+  check('people: block stored locally and synced',
+    ctx.isBlockedUid('u2') === true &&
+    calls.some((c) => c[0] === 'setBlockedUser' && c[1] === 'u2' && c[2] === true));
+  ctx.openChat('dm_u1_u2');
+  check('people: blocked DM composer disabled with notice + Unblock handler',
+    els['msg-input'].disabled === true &&
+    !els['composer-notice']._cls.has('hidden') &&
+    els['composer-notice'].innerHTML.indexOf('You blocked') !== -1 &&
+    els['composer-notice'].innerHTML.indexOf("unblockUser('u2')") !== -1);
+  const sendsBeforeBlock = calls.filter((c) => c[0] === 'sendChatMessage').length;
+  els['msg-input'].value = 'hello?';
+  ctx.sendMessage();
+  check('people: send while blocked is refused locally',
+    calls.filter((c) => c[0] === 'sendChatMessage').length === sendsBeforeBlock &&
+    els['toast'].textContent.indexOf('You blocked') !== -1);
+  const callsBeforeBlock = calls.filter((c) => c[0] === 'createCall').length;
+  ctx.startChatCall(false);
+  await sleep(10);
+  check('people: call while blocked is refused locally',
+    calls.filter((c) => c[0] === 'createCall').length === callsBeforeBlock &&
+    els['toast'].textContent.indexOf('unblock them to call') !== -1);
+  // Incoming call + transfer from the blocked person: silently declined.
+  const declinesBefore = calls.filter((c) => c[0] === 'declineCall' && c[1] === 'call_blocked').length;
+  els['call-screen']._cls.add('hidden');
+  ctx.startIncomingCallListener();
+  ctx._incomingCb([{ _id: 'call_blocked', from: 'u2', to: 'u1', type: 'video', status: 'ringing', createdAt: { toMillis: () => Date.now() } }]);
+  await sleep(10);
+  check('people: incoming blocked call suppressed and declined',
+    calls.filter((c) => c[0] === 'declineCall' && c[1] === 'call_blocked').length === declinesBefore + 1 &&
+    els['call-screen']._cls.has('hidden'));
+  ctx.startIncomingTransferListener();
+  ctx._incomingTransferCb([{ _id: 'tr_blocked', from: 'u2', to: 'u1', status: 'offered', fileName: 'x.pdf', fileSize: 10 }]);
+  await sleep(10);
+  check('people: incoming blocked transfer declined quietly',
+    calls.some((c) => c[0] === 'declineTransfer' && c[1] === 'tr_blocked'));
+  // Settings blocked list renders the person + Unblock handler.
+  ctx.openBlockedPeople();
+  check('people: blocked list renders person with Unblock handler',
+    els['modal-card'].innerHTML.indexOf('Friend') !== -1 &&
+    els['modal-card'].innerHTML.indexOf("unblockUser('u2')") !== -1);
+  await ctx.unblockUser('u2');
+  check('people: unblock clears state and syncs delete',
+    ctx.isBlockedUid('u2') === false &&
+    calls.some((c) => c[0] === 'setBlockedUser' && c[1] === 'u2' && c[2] === false));
+  ctx.openChat('dm_u1_u2');
+  check('people: composer re-enabled after unblock',
+    els['msg-input'].disabled === false && els['composer-notice']._cls.has('hidden'));
+  ctx.closeChat();
+  // Block sync denied (old rules): local block + honest publish hint,
+  // and an unblock tombstone is not resurrected by the server list.
+  ctx._blockSyncFails = true;
+  await ctx.blockUser('u3', 'Third');
+  check('people: denied block sync still blocks locally with rules hint',
+    ctx.isBlockedUid('u3') === true &&
+    els['toast'].textContent.indexOf('on this phone') !== -1 &&
+    els['toast'].textContent.indexOf('Firestore rules published') !== -1);
+  await ctx.unblockUser('u3');
+  ctx.reconcileBlockedUsers([{ uid: 'u3', name: 'Third' }]);
+  check('people: unblock tombstone survives stale server list',
+    ctx.isBlockedUid('u3') === false);
+  ctx._blockSyncFails = false;
+  ctx.reconcileBlockedUsers([]);
+  check('people: tombstone clears once server confirms',
+    !ctx.state.blockedUsers.some((b) => b.uid === 'u3'));
+  // Report: truthful wording, local record, block offered.
+  ctx.openReportUser('u2', 'Friend', 'dm_u1_u2');
+  check('people: report modal says no moderation team, nothing sent',
+    els['modal-card'].innerHTML.indexOf('no moderation team') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('nothing is sent anywhere') !== -1 &&
+    els['modal-card'].innerHTML.indexOf("saveReport('u2','Friend','dm_u1_u2')") !== -1);
+  ctx.document.getElementById('report-reason').value = 'Spam';
+  ctx.document.getElementById('report-note').value = 'repeated ads';
+  const record = ctx.saveReport('u2', 'Friend', 'dm_u1_u2');
+  check('people: report saved locally with reason/note and block offered',
+    record && record.reason === 'Spam' && record.note === 'repeated ads' &&
+    ctx.reportRecords().length === 1 &&
+    els['modal-card'].innerHTML.indexOf('Nothing was sent anywhere') !== -1 &&
+    els['modal-card'].innerHTML.indexOf("openBlockConfirm('u2'") !== -1);
+  ctx.closeModal();
+
+  // Legacy group (creator-only `admin`): roles interpret gracefully.
+  ctx.upsertRealChat({ _id: 'g-people', participants: ['u1', 'u2', 'u3'], type: 'group', name: 'People Group', admin: 'u1', lastMessage: '', updatedAt: { toMillis: () => Date.now() }, typing: {} });
+  const gPeople = ctx.getChat('g-people');
+  check('group: legacy admin is owner, others members',
+    ctx.groupOwnerUid(gPeople) === 'u1' &&
+    ctx.isGroupAdmin(gPeople, 'u1') === true &&
+    ctx.isGroupAdmin(gPeople, 'u2') === false &&
+    ctx.groupRoleLabel(gPeople, 'u1') === 'Group owner');
+  ctx.openChatInfoFor('g-people');
+  check('group: admin info renders edit/invite/requests/only-admins handlers',
+    els['modal-card'].innerHTML.indexOf("openEditGroup('g-people')") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("openGroupInvite('g-people')") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("openJoinRequests('g-people')") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("toggleOnlyAdminsCanMessage('g-people')") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("openGroupMemberActions('g-people','u2'") !== -1);
+  ctx.openGroupMemberActions('g-people', 'u2', 'Friend');
+  check('group: member actions render promote/transfer/report/block',
+    els['modal-card'].innerHTML.indexOf("setGroupRole('g-people','u2',true)") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("transferGroupOwnership('g-people','u2'") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("openReportUser('u2'") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("openBlockConfirm('u2'") !== -1);
+  await ctx.setGroupRole('g-people', 'u2', true);
+  check('group: owner promotes co-admin (admins+owner written)',
+    ctx.isGroupAdmin(gPeople, 'u2') === true &&
+    calls.some((c) => c[0] === 'setGroupAdmins' && c[1] === 'g-people' && c[3] === 'u1' && c[2].indexOf('u2') !== -1));
+  // A co-admin cannot promote/demote/transfer (owner-only).
+  ctx.KsriFirebase.user = { uid: 'u2', email: 'friend@ksri.app' };
+  const roleWritesBefore = calls.filter((c) => c[0] === 'setGroupAdmins').length;
+  await ctx.setGroupRole('g-people', 'u3', true);
+  ctx.transferGroupOwnership('g-people', 'u3', 'Third');
+  check('group: co-admin cannot promote or transfer',
+    calls.filter((c) => c[0] === 'setGroupAdmins').length === roleWritesBefore &&
+    ctx.isGroupAdmin(gPeople, 'u3') === false);
+  ctx.KsriFirebase.user = { uid: 'u1', email: 'returning@ksri.app' };
+  ctx.transferGroupOwnership('g-people', 'u2', 'Friend');
+  check('group: transfer asks first with honest copy',
+    els['modal-card'].innerHTML.indexOf('stay on as an admin') !== -1);
+  ctx.ksriConfirmYes();
+  await sleep(10);
+  check('group: ownership transferred, old owner stays admin',
+    ctx.groupOwnerUid(gPeople) === 'u2' &&
+    ctx.isGroupAdmin(gPeople, 'u1') === true &&
+    gPeople.admin === 'u2');
+  // Restore u1 as owner for the settings checks below.
+  gPeople.ownerUid = 'u1'; gPeople.admin = 'u1'; gPeople.admins = ['u1', 'u2'];
+  // Non-admin view: no management controls, leave offered.
+  ctx.upsertRealChat({ _id: 'g-other', participants: ['u2', 'u1', 'u3'], type: 'group', name: 'Other People', admin: 'u2', admins: ['u2'], ownerUid: 'u2', onlyAdminsCanMessage: true, description: 'Announcements', lastMessage: '', updatedAt: { toMillis: () => Date.now() }, typing: {} });
+  ctx.openChatInfoFor('g-other');
+  check('group: non-admin sees description + only-admins note, no controls',
+    els['modal-card'].innerHTML.indexOf('Announcements') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('Only admins can send messages') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('openEditGroup') === -1 &&
+    els['modal-card'].innerHTML.indexOf('openGroupInvite') === -1 &&
+    els['modal-card'].innerHTML.indexOf("leaveGroup('g-other')") !== -1);
+  ctx.closeModal();
+  ctx.openChat('g-other');
+  check('group: only-admins composer disabled for member with notice',
+    els['msg-input'].disabled === true &&
+    els['composer-notice'].innerHTML.indexOf('Only admins can send messages') !== -1 &&
+    els['composer-notice'].innerHTML.indexOf('react and vote in polls') !== -1);
+  const sendsBeforeOnlyAdmins = calls.filter((c) => c[0] === 'sendChatMessage').length;
+  els['msg-input'].value = 'announcement?';
+  ctx.sendMessage();
+  check('group: only-admins send guard refuses member',
+    calls.filter((c) => c[0] === 'sendChatMessage').length === sendsBeforeOnlyAdmins);
+  // Reactions + poll votes stay open to members (documented choice).
+  const gOther = ctx.getChat('g-other');
+  gOther.messages.push({ id: 'gp1', from: 'Friend', senderId: 'u2', text: '', time: Date.now(), type: 'poll', reactions: {}, poll: { question: 'Lunch?', options: [{ text: 'Yes', votes: 0 }, { text: 'No', votes: 0 }], voted: null } });
+  ctx.reactToMessage('gp1', '👍');
+  ctx.votePoll('gp1', 0);
+  check('group: member can still react and vote in only-admins group',
+    gOther.messages.find((m) => m.id === 'gp1').reactions['👍'] === true &&
+    gOther.messages.find((m) => m.id === 'gp1').poll.options[0].votes === 1);
+  ctx.closeChat();
+  // Toggle only-admins on as admin.
+  await ctx.toggleOnlyAdminsCanMessage('g-people');
+  check('group: admin toggles only-admins messaging',
+    gPeople.onlyAdminsCanMessage === true &&
+    calls.some((c) => c[0] === 'updateGroupSettings' && c[1] === 'g-people' && c[2].onlyAdminsCanMessage === true));
+  await ctx.toggleOnlyAdminsCanMessage('g-people');
+  // Description + icon save (size-capped data URL, monogram fallback).
+  ctx.openEditGroup('g-people');
+  check('group: edit modal renders icon/name/description/save handlers',
+    els['modal-card'].innerHTML.indexOf('chooseGroupIcon()') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('edit-group-description') !== -1 &&
+    els['modal-card'].innerHTML.indexOf("saveGroupSettings('g-people')") !== -1);
+  ctx.document.getElementById('edit-group-name').value = 'People Group';
+  ctx.document.getElementById('edit-group-description').value = 'Family plans';
+  const tinyIcon = 'data:image/jpeg;base64,' + Buffer.from('icon').toString('base64');
+  ctx.pendingGroupIcon = tinyIcon;
+  await ctx.saveGroupSettings('g-people');
+  check('group: description + icon saved and shown in chat row',
+    gPeople.description === 'Family plans' &&
+    gPeople.icon === tinyIcon &&
+    ctx.chatRow(gPeople).indexOf(tinyIcon) !== -1 &&
+    calls.some((c) => c[0] === 'updateGroupSettings' && c[2].description === 'Family plans' && c[2].icon === tinyIcon));
+  check('group: oversized icon rejected by validator',
+    ctx.validGroupIcon('data:image/jpeg;base64,' + 'A'.repeat(200000)) === false &&
+    ctx.validGroupIcon(tinyIcon) === true &&
+    ctx.validGroupIcon('javascript:alert(1)') === false);
+  ctx.openEditGroup('g-people');
+  ctx.document.getElementById('edit-group-name').value = 'People Group';
+  ctx.document.getElementById('edit-group-description').value = 'Family plans';
+  ctx.pendingGroupIcon = 'data:image/jpeg;base64,' + 'A'.repeat(200000);
+  const settingsWritesBefore = calls.filter((c) => c[0] === 'updateGroupSettings').length;
+  await ctx.saveGroupSettings('g-people');
+  check('group: oversized icon never written',
+    calls.filter((c) => c[0] === 'updateGroupSettings').length === settingsWritesBefore);
+  ctx.pendingGroupIcon = undefined;
+  ctx.closeModal();
+
+  // Invite lifecycle: create -> share text -> reset kills old -> revoke.
+  ctx.openGroupInvite('g-people');
+  await sleep(10);
+  check('invite: empty state offers create handler',
+    els['modal-card'].innerHTML.indexOf("createGroupInviteLink('g-people')") !== -1);
+  await ctx.createGroupInviteLink('g-people');
+  const token1 = ctx._inviteStore['g-people'].token;
+  check('invite: token is 128-bit hex and link renders with handlers',
+    /^[0-9a-f]{32}$/.test(token1) &&
+    els['modal-card'].innerHTML.indexOf('ksri://join/g-people/' + token1) !== -1 &&
+    els['modal-card'].innerHTML.indexOf("copyGroupInviteLink('g-people')") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("resetGroupInviteLink('g-people')") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("revokeGroupInviteLink('g-people')") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("toggleInviteApproval('g-people')") !== -1);
+  check('invite: link parses out of share text',
+    (() => { const p = ctx.parseGroupInviteLink('Join us!\nksri://join/g-people/' + token1 + '\npaste it'); return p && p.chatId === 'g-people' && p.token === token1; })());
+  check('invite: garbage does not parse', ctx.parseGroupInviteLink('hello there') === null);
+  // Direct join (approval off) as a non-member group id.
+  ctx._inviteStore['g-join'] = { token: token1, approvalRequired: false };
+  const joined = await ctx.joinGroupWithLink('ksri://join/g-join/' + token1);
+  check('invite: direct join requests then self-adds',
+    joined === true &&
+    calls.some((c) => c[0] === 'requestGroupJoin' && c[1] === 'g-join') &&
+    calls.some((c) => c[0] === 'joinGroupWithInvite' && c[1] === 'g-join'));
+  // Approval on: request queues, admin approves/declines.
+  ctx._inviteStore['g-join'].approvalRequired = true;
+  const queued = await ctx.joinGroupWithLink('ksri://join/g-join/' + token1);
+  check('invite: approval group queues the request with honest copy',
+    queued === false &&
+    els['modal-card'].innerHTML.indexOf('An admin needs to approve') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('cannot notify you') !== -1);
+  ctx.upsertRealChat({ _id: 'g-join', participants: ['u1', 'u2'], type: 'group', name: 'Join Group', admin: 'u1', ownerUid: 'u1', admins: ['u1'], lastMessage: '', updatedAt: { toMillis: () => Date.now() }, typing: {} });
+  ctx._joinRequests['g-join'] = [
+    { uid: 'u3', token: token1, displayName: 'Third', status: 'pending' },
+    { uid: 'u9', token: token1, displayName: 'Ninth', status: 'pending' }
+  ];
+  ctx.openJoinRequests('g-join');
+  await sleep(10);
+  check('invite: join requests render approve/decline handlers',
+    els['modal-card'].innerHTML.indexOf("approveJoinRequest('g-join','u3'") !== -1 &&
+    els['modal-card'].innerHTML.indexOf("declineJoinRequest('g-join','u9')") !== -1 &&
+    els['modal-card'].innerHTML.indexOf('not notified') !== -1);
+  await ctx.approveJoinRequest('g-join', 'u3', 'Third');
+  check('invite: approve adds member and clears request',
+    calls.some((c) => c[0] === 'addGroupMember' && c[1] === 'g-join' && c[2] === 'u3') &&
+    ctx.getChat('g-join').participants.indexOf('u3') !== -1 &&
+    !ctx._joinRequests['g-join'].some((r) => r.uid === 'u3'));
+  await ctx.declineJoinRequest('g-join', 'u9');
+  check('invite: decline deletes the request',
+    !ctx._joinRequests['g-join'].some((r) => r.uid === 'u9'));
+  ctx.closeModal();
+  // Reset kills the old token; revoke kills the link entirely.
+  await ctx.resetGroupInviteLink('g-people');
+  const token2 = ctx._inviteStore['g-people'].token;
+  check('invite: reset mints a new token', token2 && token2 !== token1 && /^[0-9a-f]{32}$/.test(token2));
+  ctx._inviteStore['g-reset'] = { token: token2, approvalRequired: false };
+  const oldLinkJoin = await ctx.joinGroupWithLink('ksri://join/g-reset/' + token1);
+  check('invite: old link no longer works after reset',
+    oldLinkJoin === false &&
+    els['toast'].textContent.indexOf('did not work') !== -1);
+  await ctx.revokeGroupInviteLink('g-people');
+  check('invite: revoke clears the token',
+    ctx._inviteStore['g-people'].token === null &&
+    els['modal-card'].innerHTML.indexOf("createGroupInviteLink('g-people')") !== -1);
+  ctx.closeModal();
+  // Permission-denied (old rules) degrades with the publish hint.
+  ctx._inviteDenied = true;
+  ctx.openGroupInvite('g-people');
+  await sleep(10);
+  check('invite: old-rules denial explains publishing, never silent',
+    els['modal-card'].innerHTML.indexOf('not available yet') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('Firestore') !== -1);
+  ctx._inviteDenied = false;
+  ctx.closeModal();
+  // Paste-to-join entry point rendered in New chat.
+  ctx.openRealNewChat();
+  check('invite: New chat renders paste-to-join handler',
+    els['modal-card'].innerHTML.indexOf('openJoinGroup()') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('Join a group with invite link') !== -1);
+  ctx.openJoinGroup();
+  check('invite: join modal renders input + submit handler',
+    els['modal-card'].innerHTML.indexOf('join-group-link') !== -1 &&
+    els['modal-card'].innerHTML.indexOf('submitJoinGroup()') !== -1);
+  ctx.closeModal();
+  // Leave group (member) + owner cannot leave with members present.
+  ctx.leaveGroup('g-people');
+  check('group: owner with members cannot leave before transfer',
+    els['toast'].textContent.indexOf('Transfer ownership') !== -1);
+  ctx.state.blockedUsers = [];
+  ctx.state.reports = [];
+
   // ---- In-app software updates ----
   // Fake KsriUpdater bridge + fake GitHub Releases API. The app
   // compares the installed build (versionCode = workflow run
@@ -5083,6 +5456,635 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   resetUpdate();
   delete ctx.Capacitor;
   delete ctx.fetch;
+
+
+  // ---- Group-call upgrades (hand / reactions / pin / request-mute /
+  // add participant / scheduled call reminder) ----
+  ctx.KsriFirebase.user = { uid: 'u2', email: 'returning@ksri.app' };
+  if (ctx.state.user) ctx.state.user.name = 'Test User';
+  const famChat = { id: 'gF', name: 'Family', isGroup: true, real: true, participants: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'], color: '#25D366', messages: [] };
+  ctx.state.chats = ctx.state.chats.filter((c) => c.id !== 'gF');
+  ctx.state.chats.push(famChat);
+  ctx.KSRI_GROUP_ADD_TIMEOUT_MS = 40;
+  const famDoc = (members, extra) => Object.assign({
+    status: 'ringing', hostUid: 'u2', groupChatId: 'gF', groupName: 'Family',
+    type: 'voice', participants: ['u2', 'u1', 'u3', 'u4', 'u5'], members
+  }, extra || {});
+  const signals = () => calls.filter((c) => c[0] === 'updateGroupCallSignal');
+  ctx.startRealGroupCall(famChat, 'voice');
+  await sleep(20);
+  check('upgrades: host call starts with first five (mesh cap)', !!ctx.realGroupCall && ctx.realGroupCall.participants.length === 5);
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' }));
+  await sleep(20);
+  const screenHtml = els['call-screen'].innerHTML || '';
+  check('upgrades: rendered Hand/React/People/Add handlers', ['onclick="toggleRaiseHand()"', 'onclick="toggleGroupReactionBar()"', 'onclick="openGroupParticipants()"', 'onclick="openAddGroupParticipant()"'].every((h) => screenHtml.indexOf(h) !== -1));
+  check('upgrades: rendered reaction buttons for the fixed set', ['❤️', '👍', '👏', '😂', '🎉'].every((e) => screenHtml.indexOf('onclick="sendGroupReaction(\'' + e + '\')"') !== -1));
+  check('upgrades: rendered tile Pin and Ask-to-mute handlers (host)', (els['group-tiles'].innerHTML || '').indexOf('onclick="togglePinGroupParticipant(\'u1\')"') !== -1 && (els['group-tiles'].innerHTML || '').indexOf('onclick="requestGroupMute(\'u1\')"') !== -1);
+
+  // Raise hand: mine signals + shows; theirs shows; host lowers.
+  const sigBeforeHand = signals().length;
+  ctx.toggleRaiseHand();
+  await sleep(10);
+  check('hand: toggle writes hands.<me> signal', signals().length === sigBeforeHand + 1 && signals().pop()[2]['hands.u2'] === true);
+  check('hand: my tile shows the raised hand', (els['group-tiles'].innerHTML || '').indexOf('group-hand-badge') !== -1);
+  check('hand: Hand button shows active', els['group-hand-btn']._cls.has('active'));
+  ctx.toggleRaiseHand();
+  await sleep(10);
+  check('hand: toggle again lowers mine', ctx.realGroupCall.hands['u2'] === false && signals().pop()[2]['hands.u2'] === false);
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' }, { hands: { u1: true } }));
+  await sleep(10);
+  check('hand: remote raised hand shows on their tile', ctx.realGroupCall.hands['u1'] === true && (els['group-tiles'].innerHTML || '').indexOf('group-hand-badge') !== -1);
+  check('hand: host tile offers Lower hand handler', (els['group-tiles'].innerHTML || '').indexOf('onclick="lowerGroupHand(\'u1\')"') !== -1);
+  ctx.openGroupParticipants();
+  const peopleHtml = els['modal-card'].innerHTML || '';
+  check('hand: participant list shows hand + Lower/Pin/Ask handlers', peopleHtml.indexOf('hand raised') !== -1 && peopleHtml.indexOf('lowerGroupHand(\'u1\')') !== -1 && peopleHtml.indexOf('togglePinGroupParticipant(\'u1\')') !== -1 && peopleHtml.indexOf('requestGroupMute(\'u1\')') !== -1);
+  ctx.closeModal();
+  ctx.lowerGroupHand('u1');
+  await sleep(10);
+  check('hand: host lower writes hands.<uid>=false', signals().pop()[2]['hands.u1'] === false && ctx.realGroupCall.hands['u1'] === false);
+  // Leave clears a raised hand even if the doc still says true.
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' }, { hands: { u1: true } }));
+  await sleep(5);
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'left', u3: 'joined', u4: 'declined', u5: 'ringing' }, { hands: { u1: true } }));
+  await sleep(10);
+  check('hand: leaving clears the hand', ctx.realGroupCall.hands['u1'] === false);
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' }, { hands: {} }));
+  await sleep(10);
+
+  // Reactions: send + throttle + remote render + dedupe + fixed set.
+  check('reaction: send accepted', ctx.sendGroupReaction('👍') === true);
+  await sleep(10);
+  const reactionPatch = signals().pop()[2];
+  check('reaction: signal carries emoji/at/seq', reactionPatch['reactions.u2'] && reactionPatch['reactions.u2'].emoji === '👍' && reactionPatch['reactions.u2'].seq > 0);
+  check('reaction: own tile bursts', (els['group-tiles'].innerHTML || '').indexOf('group-reaction-fx') !== -1);
+  const sigBeforeThrottle = signals().length;
+  check('reaction: second inside 2s is throttled', ctx.sendGroupReaction('🎉') === false && signals().length === sigBeforeThrottle);
+  check('reaction: emoji outside the fixed set is refused', ctx.sendGroupReaction('🚀') === false);
+  const remoteReaction = { reactions: { u3: { emoji: '🎉', at: Date.now(), seq: Date.now() } } };
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' }, remoteReaction));
+  await sleep(10);
+  check('reaction: remote reaction renders on sender tile', !!(ctx.realGroupCall.reactionFx['u3']) && (els['group-tiles'].innerHTML || '').indexOf('🎉') !== -1);
+  ctx.realGroupCall.reactionFx = {};
+  ctx.renderGroupCallScreen();
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' }, remoteReaction));
+  await sleep(10);
+  check('reaction: same seq is never replayed', !ctx.realGroupCall.reactionFx['u3']);
+
+  // Pin / spotlight: local only, unpin, leave-unpin.
+  const sigBeforePin = signals().length;
+  ctx.togglePinGroupParticipant('u3');
+  await sleep(5);
+  const pinnedHtml = els['group-tiles'].innerHTML || '';
+  check('pin: pinned tile leads in spotlight layout', ctx.realGroupCall.pinnedUid === 'u3' && els['group-tiles']._cls.has('tiles-pinned') && pinnedHtml.indexOf('data-group-uid="u3"') < pinnedHtml.indexOf('data-group-uid="me"') && pinnedHtml.indexOf('group-tile-pinned') !== -1);
+  check('pin: purely local (no signal written)', signals().length === sigBeforePin);
+  check('pin: Unpin handler rendered', pinnedHtml.indexOf('📌 Unpin') !== -1);
+  ctx.togglePinGroupParticipant('u3');
+  await sleep(5);
+  check('pin: unpin returns to the grid', ctx.realGroupCall.pinnedUid === null && !els['group-tiles']._cls.has('tiles-pinned'));
+  ctx.togglePinGroupParticipant('u3');
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'left', u4: 'declined', u5: 'ringing' }));
+  await sleep(10);
+  check('pin: pinned participant leaving unpins gracefully', ctx.realGroupCall.pinnedUid === null);
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' }));
+  await sleep(10);
+
+  // Request-mute, host side: request signal + decline response toast.
+  ctx.requestGroupMute('u1');
+  await sleep(10);
+  const muteReqPatch = signals().pop()[2];
+  check('request-mute: host request signals muteRequests.<uid>', !!(muteReqPatch['muteRequests.u1'] && muteReqPatch['muteRequests.u1'].by === 'u2' && muteReqPatch['muteRequests.u1'].seq > 0));
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' },
+    { muteResponses: { u1: { seq: Date.now() + 1000, status: 'declined', at: Date.now() } } }));
+  await sleep(10);
+  check('request-mute: host told they kept mic on', (els['toast'].textContent || '').indexOf('kept their mic on') !== -1);
+  // Mic state visibility: remote muted icon.
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' },
+    { micStates: { u1: 'muted' } }));
+  await sleep(10);
+  check('mic state: remote muted badge on tile', (els['group-tiles'].innerHTML || '').indexOf('group-mic-badge') !== -1);
+  ctx.requestGroupMute('u1');
+  await sleep(5);
+  check('request-mute: already-muted member is not re-asked', (els['toast'].textContent || '').indexOf('already muted') !== -1);
+
+  // Add participant: blocked exclusion, cap, re-invite + decline,
+  // brand-new add (swap), no-answer, join meshes without restart,
+  // rules-denied degradation.
+  ctx.setBlockedLocal('u6', 'Sixth', true);
+  check('add: blocked group member is never a candidate', !ctx.groupAddCandidates().some((c) => c.uid === 'u6'));
+  check('add: declined member is a re-invite candidate', ctx.groupAddCandidates().some((c) => c.uid === 'u4' && c.kind === 'reinvite'));
+  ctx.addGroupParticipant('u6');
+  await sleep(5);
+  check('add: blocked invite refused plainly', (els['toast'].textContent || '').indexOf('blocked') !== -1);
+  ctx.setBlockedLocal('u6', 'Sixth', false);
+  check('add: unblocked group member becomes a new candidate', ctx.groupAddCandidates().some((c) => c.uid === 'u6' && c.kind === 'new'));
+  ctx.openAddGroupParticipant();
+  const addHtml = els['modal-card'].innerHTML || '';
+  check('add: picker renders Invite handlers', addHtml.indexOf('onclick="addGroupParticipant(\'u6\')"') !== -1 && addHtml.indexOf('onclick="addGroupParticipant(\'u4\')"') !== -1);
+  ctx.closeModal();
+  // Cap: u4 joins -> 5 active; adding u6 must refuse.
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'joined', u5: 'ringing' }));
+  await sleep(10);
+  const addsBeforeCap = calls.filter((c) => c[0] === 'addGroupCallParticipant').length;
+  ctx.addGroupParticipant('u6');
+  await sleep(5);
+  check('add: mesh cap of 5 enforced honestly', (els['toast'].textContent || '').indexOf('already has 5 people') !== -1 && calls.filter((c) => c[0] === 'addGroupCallParticipant').length === addsBeforeCap);
+  ctx.openAddGroupParticipant();
+  check('add: picker says the call is full at cap', (els['modal-card'].innerHTML || '').indexOf('already has 5 people') !== -1);
+  ctx.closeModal();
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' }));
+  await sleep(10);
+  // Re-invite declined u4, then they decline again.
+  ctx.addGroupParticipant('u4');
+  await sleep(10);
+  check('add: re-invite rings the declined member again', signals().some((c) => c[2]['members.u4'] === 'ringing' && c[2].lastInviteAt > 0) && ctx.realGroupCall.members['u4'] === 'ringing');
+  ctx._groupCallCb(famDoc({ u2: 'joined', u1: 'joined', u3: 'joined', u4: 'declined', u5: 'ringing' }));
+  await sleep(10);
+  check('add: mid-call decline reported to host, call carries on', (els['toast'].textContent || '').indexOf('declined the invite') !== -1 && ctx.realGroupCall !== null);
+  // Brand-new u6 swaps out declined u4; no answer, then joins.
+  const peerU1Before = ctx.realGroupCall.peers['u1'];
+  ctx.addGroupParticipant('u6');
+  await sleep(10);
+  const addCall = calls.filter((c) => c[0] === 'addGroupCallParticipant').pop();
+  check('add: new participant appended via swap within cap', !!addCall && addCall[2].indexOf('u6') !== -1 && addCall[2].indexOf('u4') === -1 && addCall[2].length === 5 && addCall[3] === 'u6' && addCall[4] === 'u4');
+  check('add: invitee starts ringing', ctx.realGroupCall.members['u6'] === 'ringing');
+  await sleep(70);
+  check('add: no-answer reported honestly, invite stays open', (els['toast'].textContent || '').indexOf("hasn't answered yet") !== -1 && ctx.realGroupCall.members['u6'] === 'ringing');
+  ctx._groupCallCb({ status: 'ringing', hostUid: 'u2', groupChatId: 'gF', groupName: 'Family', type: 'voice',
+    participants: ['u2', 'u1', 'u3', 'u6', 'u5'],
+    members: { u2: 'joined', u1: 'joined', u3: 'joined', u6: 'joined', u5: 'ringing' } });
+  await sleep(10);
+  check('add: joiner meshes with existing participants', !!ctx.realGroupCall.peers['u6']);
+  check('add: existing peer connections not restarted', ctx.realGroupCall.peers['u1'] === peerU1Before);
+  check('add: host told they joined', (els['toast'].textContent || '').indexOf('joined the call') !== -1);
+  // Rules not yet published: brand-new add denied -> honest message.
+  famChat.participants.push('u7');
+  ctx._groupCallCb({ status: 'ringing', hostUid: 'u2', groupChatId: 'gF', groupName: 'Family', type: 'voice',
+    participants: ['u2', 'u1', 'u3', 'u6', 'u5'],
+    members: { u2: 'joined', u1: 'joined', u3: 'joined', u6: 'joined', u5: 'declined' } });
+  await sleep(10);
+  ctx._groupAddDenied = true;
+  ctx.addGroupParticipant('u7');
+  await sleep(10);
+  check('add: unpublished-rules denial degrades honestly', (els['toast'].textContent || '').indexOf('updated Firestore rules') !== -1 && ctx.realGroupCall.participants.indexOf('u7') === -1);
+  delete ctx._groupAddDenied;
+  famChat.participants = famChat.participants.filter((u) => u !== 'u7');
+  ctx.endGroupCall();
+  await sleep(10);
+  check('upgrades: host end still ends the call', ctx.realGroupCall === null);
+
+  // Member side: request-mute prompt accept/decline; non-host limits.
+  ctx._incomingGroupCb([{ _id: 'gcall_member', hostUid: 'u1', groupChatId: 'gF', groupName: 'Family', type: 'voice', status: 'ringing',
+    createdAt: { toMillis: () => Date.now() - 2 * 60 * 60 * 1000 }, lastInviteAt: Date.now(),
+    participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'ringing', u3: 'joined' },
+    reactions: { u3: { emoji: '👏', at: Date.now() - 60000, seq: Date.now() - 60000 } } }]);
+  await sleep(10);
+  check('member: mid-call invite into a long call still prompts (lastInviteAt freshness)', (els['call-screen'].innerHTML || '').indexOf('Incoming group voice call') !== -1);
+  ctx.acceptGroupCall();
+  await sleep(20);
+  check('member: joined as non-host', !!ctx.realGroupCall && ctx.realGroupCall.role === 'member');
+  check('member: no Add button for non-host', (els['call-screen'].innerHTML || '').indexOf('openAddGroupParticipant') === -1);
+  check('member: pre-join reaction not replayed', !ctx.realGroupCall.reactionFx['u3']);
+  const memberDoc = (extra) => Object.assign({ status: 'ringing', hostUid: 'u1', groupChatId: 'gF', groupName: 'Family', type: 'voice',
+    participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'joined', u3: 'joined' } }, extra || {});
+  const audioTrack = ctx.realGroupCall.localStream.getAudioTracks()[0];
+  audioTrack.enabled = true;
+  ctx._groupCallCb(memberDoc({ muteRequests: { u2: { by: 'u3', at: Date.now(), seq: Date.now() - 1000 } } }));
+  await sleep(10);
+  check('request-mute: prompt only from the host, not any member', !ctx.realGroupCall.mutePrompt);
+  ctx._groupCallCb(memberDoc({ muteRequests: { u2: { by: 'u1', at: Date.now(), seq: Date.now() } } }));
+  await sleep(10);
+  const promptHtml = els['group-mute-prompt'].innerHTML || '';
+  check('request-mute: prompt shown with accept/decline handlers', promptHtml.indexOf('asked you to mute') !== -1 && promptHtml.indexOf('onclick="acceptGroupMuteRequest()"') !== -1 && promptHtml.indexOf('onclick="declineGroupMuteRequest()"') !== -1);
+  check('request-mute: mic untouched before choosing', audioTrack.enabled === true && ctx.realGroupCall.myMuted === false);
+  ctx.declineGroupMuteRequest();
+  await sleep(10);
+  check('request-mute: decline keeps mic on', audioTrack.enabled === true && ctx.realGroupCall.myMuted === false);
+  check('request-mute: decline response signalled', signals().pop()[2]['muteResponses.u2'].status === 'declined');
+  ctx._groupCallCb(memberDoc({ muteRequests: { u2: { by: 'u1', at: Date.now(), seq: Date.now() + 5000 } } }));
+  await sleep(10);
+  ctx.acceptGroupMuteRequest();
+  await sleep(10);
+  check('request-mute: accept mutes the mic', audioTrack.enabled === false && ctx.realGroupCall.myMuted === true);
+  check('request-mute: accept response + mic state signalled', signals().some((c) => c[2]['muteResponses.u2'] && c[2]['muteResponses.u2'].status === 'muted') && signals().some((c) => c[2]['micStates.u2'] === 'muted'));
+  audioTrack.enabled = true;
+  ctx.requestGroupMute('u1');
+  await sleep(5);
+  check('request-mute: non-host cannot request mute', (els['toast'].textContent || '').indexOf('Only the host') !== -1);
+  ctx.addGroupParticipant('u4');
+  await sleep(5);
+  check('add: non-host cannot add participants', (els['toast'].textContent || '').indexOf('Only the host') !== -1);
+  ctx.lowerGroupHand('u1');
+  await sleep(5);
+  check('hand: non-host cannot lower another hand', (els['toast'].textContent || '').indexOf('Only the host') !== -1);
+  // Leaving clears my hand in the same write as members=left.
+  ctx.toggleRaiseHand();
+  await sleep(10);
+  ctx.endGroupCall();
+  await sleep(10);
+  const leavePatch = signals().pop()[2];
+  check('hand: leaving writes left + hand cleared together', leavePatch['members.u2'] === 'left' && leavePatch['hands.u2'] === false);
+  delete ctx.KSRI_GROUP_ADD_TIMEOUT_MS;
+
+  // ---- Scheduled group-call reminders ----
+  const remScheduled = [];
+  const remCancelled = [];
+  let remPerm = 'granted';
+  const fakeRemLN = {
+    checkPermissions: () => Promise.resolve({ display: remPerm === 'granted' ? 'granted' : 'prompt' }),
+    requestPermissions: () => Promise.resolve({ display: remPerm }),
+    schedule: (opts) => { (opts.notifications || []).forEach((n) => remScheduled.push(n)); return Promise.resolve({ notifications: opts.notifications }); },
+    cancel: (opts) => { (opts.notifications || []).forEach((n) => remCancelled.push(n.id)); return Promise.resolve(); },
+    addListener: () => Promise.resolve()
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { LocalNotifications: fakeRemLN } };
+  ctx.state.scheduledCallReminders = [];
+  ctx.renderSettings();
+  check('reminder: Settings row handler rendered', (els['settings-list'].innerHTML || '').indexOf("openScheduledCallReminders()") !== -1);
+  ctx.openScheduledCallReminders('gF');
+  const remHtml = els['modal-card'].innerHTML || '';
+  check('reminder: honest local-only wording + save handler', remHtml.indexOf('on this phone only') !== -1 && remHtml.indexOf('other members are not notified') !== -1 && remHtml.indexOf('onclick="saveScheduledCallReminder()"') !== -1);
+  const futureLocal = (mins) => { const d = new Date(Date.now() + mins * 60000); const pad = (n) => ('0' + n).slice(-2);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  ctx.document.getElementById('call-rem-group').value = 'gF';
+  ctx.document.getElementById('call-rem-type').value = 'video';
+  ctx.document.getElementById('call-rem-time').value = futureLocal(120);
+  ctx.document.getElementById('call-rem-note').value = 'Sunday family call';
+  ctx.saveScheduledCallReminder();
+  await sleep(20);
+  check('reminder: scheduled with local notification', remScheduled.length === 1 && remScheduled[0].extra.kind === 'call-reminder' && remScheduled[0].extra.chatId === 'gF' && remScheduled[0].schedule.at.getTime() > Date.now());
+  check('reminder: persisted in state and storage (survives restart)', ctx.state.scheduledCallReminders.length === 1 && (store['ksri_v1'] || '').indexOf('Sunday family call') !== -1);
+  const remId = ctx.state.scheduledCallReminders[0].id;
+  ctx.openScheduledCallReminders('gF');
+  const remListHtml = els['modal-card'].innerHTML || '';
+  check('reminder: list shows entry with Start/Cancel handlers', remListHtml.indexOf('Sunday family call') !== -1 && remListHtml.indexOf('startScheduledCallReminder(\'' + remId + '\')') !== -1 && remListHtml.indexOf('cancelScheduledCallReminder(\'' + remId + '\')') !== -1);
+  // A second reminder, then cancel it.
+  ctx.document.getElementById('call-rem-group').value = 'gF';
+  ctx.document.getElementById('call-rem-type').value = 'voice';
+  ctx.document.getElementById('call-rem-time').value = futureLocal(180);
+  ctx.document.getElementById('call-rem-note').value = 'Second';
+  ctx.saveScheduledCallReminder();
+  await sleep(20);
+  check('reminder: second reminder scheduled', ctx.state.scheduledCallReminders.length === 2 && remScheduled.length === 2);
+  const secondId = ctx.state.scheduledCallReminders[1].id;
+  const secondNotifId = ctx.state.scheduledCallReminders[1].notifId;
+  ctx.cancelScheduledCallReminder(secondId);
+  await sleep(10);
+  check('reminder: cancel removes entry and notification', ctx.state.scheduledCallReminders.length === 1 && remCancelled.indexOf(secondNotifId) !== -1);
+  ctx.closeModal();
+  // Permission denied: nothing scheduled, nothing stored, said plainly.
+  remPerm = 'denied';
+  ctx.openScheduledCallReminders('gF');
+  ctx.document.getElementById('call-rem-group').value = 'gF';
+  ctx.document.getElementById('call-rem-type').value = 'video';
+  ctx.document.getElementById('call-rem-time').value = futureLocal(240);
+  ctx.document.getElementById('call-rem-note').value = 'Denied one';
+  ctx.saveScheduledCallReminder();
+  await sleep(20);
+  check('reminder: permission denied schedules nothing', remScheduled.length === 2 && ctx.state.scheduledCallReminders.length === 1);
+  check('reminder: permission denied explained in UI', (els['modal-card'].innerHTML || '').indexOf('Notification permission was not granted, so no reminder was set') !== -1);
+  remPerm = 'granted';
+  // Past time: refused.
+  ctx.document.getElementById('call-rem-group').value = 'gF';
+  ctx.document.getElementById('call-rem-time').value = futureLocal(-60);
+  ctx.saveScheduledCallReminder();
+  await sleep(10);
+  check('reminder: past time refused, nothing scheduled', remScheduled.length === 2 && ctx.state.scheduledCallReminders.length === 1);
+  ctx.closeModal();
+  // Notification tap: fires once, clears, opens group, one tap starts.
+  const tapListener = lnListeners['localNotificationActionPerformed'];
+  check('reminder: notification tap listener registered', typeof tapListener === 'function');
+  if (tapListener) tapListener({ notification: { extra: { kind: 'call-reminder', reminderId: remId, chatId: 'gF' } } });
+  await sleep(20);
+  check('reminder: tap clears the fired reminder', ctx.state.scheduledCallReminders.length === 0);
+  check('reminder: cleared reminder notification is cancelled', remCancelled.length >= 2);
+  check('reminder: tap opens the group ready to start', ctx.currentChatId === 'gF' && (els['modal-card'].innerHTML || '').indexOf("startChatGroupCall('gF','video')") !== -1);
+  ctx.closeModal();
+  ctx.startChatGroupCall('gF', 'video');
+  await sleep(20);
+  check('reminder: one tap starts the group call', !!ctx.realGroupCall && ctx.realGroupCall.type === 'video');
+  ctx.endGroupCall();
+  await sleep(10);
+  delete ctx.Capacitor;
+
+  // ---- Daily word notification (Learning hub) ----
+  const dwScheduled = [];
+  const dwCancelled = [];
+  let dwPerm = 'granted';
+  const fakeDwLN = {
+    checkPermissions: () => Promise.resolve({ display: dwPerm === 'granted' ? 'granted' : 'prompt' }),
+    requestPermissions: () => Promise.resolve({ display: dwPerm }),
+    schedule: (opts) => { (opts.notifications || []).forEach((n) => dwScheduled.push(n)); return Promise.resolve({ notifications: opts.notifications }); },
+    cancel: (opts) => { (opts.notifications || []).forEach((n) => dwCancelled.push(n.id)); return Promise.resolve(); },
+    addListener: () => Promise.resolve()
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { LocalNotifications: fakeDwLN } };
+  delete store.ksri_daily_word;
+  ctx.openLearningHub();
+  let dwHtml = els['learning-screen'].innerHTML || '';
+  check('daily word: hub card off by default with toggle + time picker + today preview',
+    dwHtml.indexOf('Daily word: off') !== -1 &&
+    dwHtml.indexOf('onclick="toggleDailyWord()"') !== -1 &&
+    dwHtml.indexOf('id="daily-word-time" type="time" value="08:00"') !== -1 &&
+    dwHtml.indexOf('onchange="setDailyWordTime(this.value)"') !== -1 &&
+    dwHtml.indexOf('Today:') !== -1 &&
+    dwHtml.indexOf('local notification on this phone only') !== -1 &&
+    dwHtml.indexOf('Battery optimisation may delay it a little') !== -1);
+  ctx.toggleDailyWord();
+  await sleep(20);
+  check('daily word: toggle on schedules 14 days, fixed ids, distinct words, persisted',
+    dwScheduled.length === 14 &&
+    dwScheduled.map((n) => n.id).join(',') === Array.from({ length: 14 }, (_, i) => 750000 + i).join(',') &&
+    new Set(dwScheduled.map((n) => n.extra.itemId)).size === 14 &&
+    dwScheduled.every((n) => n.extra.kind === 'daily-word' && n.schedule.at.getTime() > Date.now() - 60000 &&
+      n.schedule.at.getHours() === 8 && n.schedule.at.getMinutes() === 0 && n.title && n.body) &&
+    JSON.parse(store.ksri_daily_word).on === true);
+  dwHtml = els['learning-screen'].innerHTML || '';
+  check('daily word: card shows on after toggle', dwHtml.indexOf('Daily word: on') !== -1);
+  // Time change reschedules the same slots at the new time.
+  ctx.setDailyWordTime('06:45');
+  await sleep(20);
+  const dwSecond = dwScheduled.slice(14);
+  check('daily word: time change reschedules same slots at 06:45, persisted',
+    dwSecond.length === 14 &&
+    dwSecond.every((n) => n.schedule.at.getHours() === 6 && n.schedule.at.getMinutes() === 45) &&
+    JSON.parse(store.ksri_daily_word).time === '06:45' &&
+    dwCancelled.length >= 28);
+  // Warm tap opens the hub on that item.
+  const dwFirst = dwSecond[0];
+  const dwItem = ctx.practiceItemById(dwFirst.extra.itemId);
+  if (tapListener) tapListener({ notification: { extra: dwFirst.extra } });
+  await sleep(20);
+  dwHtml = els['learning-screen'].innerHTML || '';
+  check('daily word: warm tap opens the item view',
+    !!dwItem && dwHtml.indexOf(dwItem.term) !== -1 && dwHtml.indexOf(dwItem.meaning) !== -1 &&
+    dwHtml.indexOf('Practise flashcards') !== -1 &&
+    !els['learning-screen']._cls.has('hidden'));
+  // Toggle off cancels every slot and persists off (time kept).
+  ctx.openLearningHub();
+  const dwCancelBefore = dwCancelled.length;
+  ctx.toggleDailyWord();
+  await sleep(20);
+  check('daily word: toggle off cancels all slots, persists off, keeps time',
+    dwCancelled.length === dwCancelBefore + 14 &&
+    JSON.parse(store.ksri_daily_word).on === false &&
+    JSON.parse(store.ksri_daily_word).time === '06:45');
+  // Permission denied: toggle does not stick, nothing scheduled.
+  dwPerm = 'denied';
+  const dwSchedBefore = dwScheduled.length;
+  ctx.toggleDailyWord();
+  await sleep(20);
+  dwHtml = els['learning-screen'].innerHTML || '';
+  check('daily word: permission denied schedules nothing, toggle stays off, explained',
+    dwScheduled.length === dwSchedBefore &&
+    JSON.parse(store.ksri_daily_word).on === false &&
+    dwHtml.indexOf('Daily word: off') !== -1 &&
+    dwHtml.indexOf('Notification permission was not granted, so the daily word was not turned on') !== -1);
+  dwPerm = 'granted';
+  // Cold-start tap: stashed before sign-in, opened on entry.
+  const dwUser = ctx.state.user;
+  ctx.state.user = null;
+  if (tapListener) tapListener({ notification: { extra: dwFirst.extra } });
+  await sleep(10);
+  check('daily word: cold tap stashed before sign-in',
+    !!ctx.pendingDailyWord && ctx.pendingDailyWord.itemId === dwFirst.extra.itemId);
+  ctx.state.user = dwUser;
+  ctx.consumePendingDailyWord();
+  await sleep(20);
+  dwHtml = els['learning-screen'].innerHTML || '';
+  check('daily word: cold tap opens the item after entry, consumed once',
+    dwHtml.indexOf(dwItem.term) !== -1 && ctx.pendingDailyWord === null);
+  ctx.closeLearningHub();
+  delete store.ksri_daily_word;
+  delete ctx.Capacitor;
+
+  // ---- FEATURE 2: voice-note upgrades in a real chat ----
+  ctx.openChat('dm_u1_u2');
+  await sleep(10);
+  ctx._messagesCb([
+    { _id: 'm-voice1', senderId: 'u2', text: 'Voice message (30s)', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'voice', voiceSecs: 30, voicePeaks: Array(48).fill(50), dataUrl: 'data:audio/webm;base64,AAAA' }
+  ]);
+  await sleep(10);
+  const voiceHtml = els['messages'].innerHTML || '';
+  check('voice: echo renders custom player handlers', voiceHtml.indexOf("toggleVoiceNote('m-voice1')") !== -1 &&
+    voiceHtml.indexOf("cycleVoiceSpeed('m-voice1')") !== -1 && voiceHtml.indexOf("voiceWaveDown('m-voice1',event)") !== -1);
+  check('voice: echo waveform bars from stored peaks', (voiceHtml.match(/vn-bar/g) || []).length === 48 && voiceHtml.indexOf('vn-uniform') === -1);
+  const voiceDmChat = ctx.state.chats.find((c) => c.id === "dm_u1_u2");
+  const voiceMsg = voiceDmChat.messages.find((m) => m.id === 'm-voice1');
+  check('voice: mapRealMessage carries sanitised peaks', !!voiceMsg && voiceMsg.voicePeaks.length === 48 && voiceMsg.voiceSecs === 30);
+  // Playback: one shared element, speed persisted, resume persisted.
+  const fakeAudios = [];
+  ctx.Audio = function () {
+    this.src = ''; this.currentTime = 0; this.duration = 30; this.playbackRate = 1; this.paused = true;
+    this.listeners = {}; fakeAudios.push(this);
+  };
+  ctx.Audio.prototype.addEventListener = function (t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); };
+  ctx.Audio.prototype.play = function () { this.paused = false; return Promise.resolve(); };
+  ctx.Audio.prototype.pause = function () { this.paused = true; };
+  ctx.toggleVoiceNote('m-voice1');
+  check('voice: play starts shared player', fakeAudios.length === 1 && fakeAudios[0].paused === false);
+  check('voice: speed cycle applies + persists', ctx.cycleVoiceSpeed('m-voice1') === 1.5 &&
+    fakeAudios[0].playbackRate === 1.5 && JSON.parse(store['ksri_voice_prefs']).speed === 1.5);
+  fakeAudios[0].currentTime = 11;
+  ctx.toggleVoiceNote('m-voice1');
+  check('voice: pause saves resume position', fakeAudios[0].paused === true &&
+    JSON.parse(store['ksri_voice_prefs']).resume['m-voice1'] === 11);
+  ctx.toggleVoiceNote('m-voice1');
+  check('voice: resume restores position + speed', fakeAudios[0].currentTime === 11 && fakeAudios[0].playbackRate === 1.5);
+  ctx.pauseVoicePlayback();
+  // Recording gestures against the fake Firestore send path.
+  const voiceSends = () => calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'voice');
+  ctx.MediaRecorder = function (stream, opts) {
+    this.stream = stream; this.opts = opts; this.state = 'inactive'; this.mimeType = 'audio/webm;codecs=opus';
+  };
+  ctx.MediaRecorder.prototype.start = function () { this.state = 'recording'; };
+  ctx.MediaRecorder.prototype.stop = function () {
+    this.state = 'inactive';
+    if (this.ondataavailable) this.ondataavailable({ data: { size: 10 } });
+    if (this.onstop) this.onstop();
+  };
+  let voiceGumCalls = 0;
+  ctx.navigator = { mediaDevices: { getUserMedia: () => {
+    voiceGumCalls++;
+    const track = { stopped: false, stop() { this.stopped = true; } };
+    return Promise.resolve({ getTracks: () => [track] });
+  } } };
+  ctx.FileReader = function () {
+    this.readAsDataURL = () => { this.result = 'data:audio/webm;base64,AAAA'; if (this.onload) this.onload(); };
+  };
+  ctx.ringtoneCtx = null; // primeAudio must build the analyser-capable fake below
+  ctx.AudioContext = function () {
+    this.state = 'running'; this.currentTime = 0; this.destination = {};
+    this.resume = () => Promise.resolve();
+    this.createOscillator = () => ({ frequency: {}, connect: () => {}, start: () => {}, stop: () => {} });
+    this.createGain = () => ({ gain: { setValueAtTime: () => {}, linearRampToValueAtTime: () => {} }, connect: () => {} });
+    this.createMediaStreamSource = () => ({ connect: () => {}, disconnect: () => {} });
+    this.createAnalyser = () => ({ fftSize: 512, disconnect: () => {},
+      getByteTimeDomainData: (arr) => { for (let i = 0; i < arr.length; i++) arr[i] = i % 2 ? 192 : 64; } });
+  };
+  const vPress = () => ctx.startVoiceNote({ clientX: 300, clientY: 600, pointerId: 1, preventDefault: () => {} });
+  const vMove = (x, y) => ctx.voiceMicMove({ clientX: x, clientY: y, pointerId: 1, preventDefault: () => {} });
+  const vRelease = () => ctx.stopVoiceNote({ preventDefault: () => {} });
+  els['msg-input'].value = 'keep this draft';
+  const sendsBefore = voiceSends().length;
+  vPress(); await sleep(10);
+  ctx.voiceStart = Date.now() - 5000;
+  vMove(200, 600); // slide left past cancel threshold
+  check('voice: slide-left arms cancel in real chat', ctx.voiceRec.cancelArmed === true);
+  vRelease(); await sleep(10);
+  check('voice: slide-cancel sends nothing to Firestore', voiceSends().length === sendsBefore);
+  vPress(); await sleep(10);
+  vMove(300, 500); // slide up to lock
+  check('voice: slide-up locks recording', ctx.voiceRec.phase === 'locked');
+  vRelease();
+  check('voice: locked recording survives release + draft untouched',
+    ctx.voiceRec.phase === 'locked' && els['msg-input'].value === 'keep this draft');
+  for (let i = 0; i < 20; i++) ctx.sampleVoiceLevel(ctx.voiceRec);
+  ctx.voiceStart = Date.now() - 6000;
+  ctx.sendLockedVoiceNote(); await sleep(10);
+  const voiceSent = voiceSends()[voiceSends().length - 1];
+  check('voice: locked Send writes one Firestore voice message', voiceSends().length === sendsBefore + 1 && !!voiceSent);
+  check('voice: sent extra carries secs + 48 peaks', !!voiceSent && voiceSent[7].voiceSecs === 6 &&
+    Array.isArray(voiceSent[7].voicePeaks) && voiceSent[7].voicePeaks.length === 48);
+  // Only-admins group: the central guard blocks recording entirely.
+  const voiceGChat = ctx.state.chats.find((c) => c.id === 'gF');
+  if (voiceGChat) {
+    voiceGChat.onlyAdminsCanMessage = true; voiceGChat.ownerUid = 'u3'; voiceGChat.admin = 'u3'; voiceGChat.admins = ['u3']; // harness user is u2 here, a plain member
+    if (!voiceGChat.participants) voiceGChat.participants = ['u1', 'u2'];
+    ctx.openChat('gF');
+    await sleep(10);
+    const voiceGumBefore = voiceGumCalls;
+    vPress(); await sleep(10);
+        check('voice: only-admins guard blocks mic', voiceGumCalls === voiceGumBefore && !ctx.voiceRec &&
+      (els['toast'].textContent || '').indexOf('Only admins') !== -1);
+    voiceGChat.onlyAdminsCanMessage = false;
+  }
+
+
+  // ---- FEATURE 4: stickers + photo markup in a real chat ----
+  const stickerUrl = 'data:image/webp;base64,' + 'S'.repeat(800);
+  const stPackRes = ctx.createStickerPack('Real pack');
+  check('sticker: pack created on this phone', stPackRes.ok === true);
+  const stAdd = ctx.addStickerToPack(stPackRes.pack.id, stickerUrl, 'circle');
+  check('sticker: added within size cap', stAdd.ok === true && stickerUrl.length <= 100000);
+  check('sticker: persisted to localStorage', (store['ksri_stickers_v1'] || '').indexOf('Real pack') !== -1);
+  ctx.openChat('dm_u1_u2');
+  await sleep(10);
+  ctx.toggleStickerPicker(true);
+  const pickerHtml = els['sticker-picker'].innerHTML || '';
+  check('sticker: picker renders pack tab + tap-to-send handler',
+    pickerHtml.indexOf("stickerPickerTab('" + stPackRes.pack.id + "')") !== -1 &&
+    pickerHtml.indexOf("sendSticker('" + stPackRes.pack.id + "','" + stAdd.sticker.id + "')") !== -1);
+  const stickerSends = () => calls.filter((c) => c[0] === 'sendChatMessage' && c[7] && c[7].sticker === true);
+  const stBefore = stickerSends().length;
+  check('sticker: tap sends through Firestore as image + sticker flag',
+    ctx.sendSticker(stPackRes.pack.id, stAdd.sticker.id) === true &&
+    stickerSends().length === stBefore + 1 &&
+    stickerSends()[stickerSends().length - 1][3] === 'image' &&
+    stickerSends()[stickerSends().length - 1][2] === 'Sticker');
+  // Echo from Firestore renders bare (transparent, no Save row).
+  ctx._messagesCb([
+    { _id: 'm-sticker1', senderId: 'u2', text: 'Sticker', createdAt: { toMillis: () => Date.now() }, status: 'read', type: 'image', sticker: true, dataUrl: stickerUrl }
+  ]);
+  await sleep(10);
+  const stHtml = els['messages'].innerHTML || '';
+  check('sticker: echo renders msg-sticker without photo chrome',
+    stHtml.indexOf('msg-sticker') !== -1 && stHtml.indexOf('sticker-img') !== -1 && stHtml.indexOf("saveSharedPhoto('m-sticker1')") === -1);
+  const stDm = ctx.state.chats.find((c) => c.id === 'dm_u1_u2');
+  check('sticker: mapRealMessage carries the flag',
+    stDm.messages.some((m) => m.id === 'm-sticker1' && m.sticker === true));
+  // Blocked DM: central guard refuses, nothing reaches Firestore.
+  const stOther = stDm.otherUid;
+  ctx.state.blockedUsers = [{ uid: stOther, name: 'Friend', at: Date.now() }];
+  check('sticker: blocked DM refused by send guard',
+    ctx.sendSticker(stPackRes.pack.id, stAdd.sticker.id) === false && stickerSends().length === stBefore + 1);
+  ctx.state.blockedUsers = [];
+  // Only-admins group as a plain member: refused.
+  const stGroup = ctx.state.chats.find((c) => c.id === 'gF');
+  if (stGroup) {
+    stGroup.onlyAdminsCanMessage = true; stGroup.ownerUid = 'u3'; stGroup.admin = 'u3'; stGroup.admins = ['u3'];
+    if (!stGroup.participants) stGroup.participants = ['u1', 'u2'];
+    ctx.openChat('gF');
+    await sleep(10);
+    check('sticker: only-admins group refused by send guard',
+      ctx.sendSticker(stPackRes.pack.id, stAdd.sticker.id) === false && stickerSends().length === stBefore + 1 &&
+      (els['toast'].textContent || '').indexOf('Only admins') !== -1);
+    stGroup.onlyAdminsCanMessage = false;
+  }
+  // Markup on a staged photo in the real DM: draw, Done replaces the
+  // staged image, Send writes the marked-up JPEG to Firestore.
+  ctx.openChat('dm_u1_u2');
+  await sleep(10);
+  const fakeCtx2d = () => {
+    const c = {};
+    for (const m of ['clearRect', 'drawImage', 'save', 'restore', 'clip', 'beginPath', 'arc', 'arcTo',
+      'moveTo', 'lineTo', 'closePath', 'stroke', 'fill', 'fillRect', 'strokeRect', 'translate', 'fillText', 'setLineDash']) c[m] = () => {};
+    c.getImageData = (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255), width: w, height: h });
+    c.putImageData = () => {};
+    return c;
+  };
+  const mkOrigCreateElement = ctx.document.createElement;
+  ctx.document.createElement = (tag) => tag === 'canvas'
+    ? { width: 0, height: 0, getContext: fakeCtx2d, toDataURL: (f) => 'data:' + (f || 'image/png') + ';base64,' + 'M'.repeat(500) }
+    : mkOrigCreateElement(tag);
+  ctx.Image = function () {
+    Object.defineProperty(this, 'src', {
+      set(v) { this._src = v; this.width = 400; this.height = 300; if (this.onload) this.onload(); },
+      get() { return this._src; }
+    });
+  };
+  const stagedPhoto = 'data:image/jpeg;base64,' + 'P'.repeat(2000);
+  ctx.openMediaPreview(stDm, 'image', stagedPhoto, { dataUrl: stagedPhoto });
+  check('markup: preview offers Markup + Make sticker handlers',
+    (els['modal-card'].innerHTML || '').indexOf('openMarkupFromPreview()') !== -1 &&
+    (els['modal-card'].innerHTML || '').indexOf('makeStickerFromPreview()') !== -1);
+  ctx.openMarkupFromPreview();
+  check('markup: editor opens on staged photo', !!ctx.markupEditor && ctx.markupEditor.returnTo === 'preview');
+  const mkCanvas = els['markup-canvas'];
+  mkCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300 });
+  ctx.markupPointerDown({ clientX: 10, clientY: 10, preventDefault: () => {} });
+  ctx.markupPointerMove({ clientX: 90, clientY: 90, preventDefault: () => {} });
+  ctx.markupPointerUp();
+  check('markup: stroke committed', ctx.markupEditor.state.ops.length === 1);
+  ctx.cancelMarkup();
+  check('markup: cancel keeps original staged photo', ctx.mediaPreview.dataUrl === stagedPhoto);
+  ctx.openMarkupFromPreview();
+  ctx.markupPointerDown({ clientX: 10, clientY: 10, preventDefault: () => {} });
+  ctx.markupPointerMove({ clientX: 90, clientY: 90, preventDefault: () => {} });
+  ctx.markupPointerUp();
+  ctx.finishMarkup();
+  check('markup: Done replaces staged photo with marked-up JPEG',
+    ctx.mediaPreview.dataUrl.indexOf('data:image/jpeg;base64,MMM') === 0);
+  const photoSendsBefore = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image' && !(c[7] && c[7].sticker)).length;
+  ctx.sendMediaPreview();
+  await sleep(10);
+  const photoSends = calls.filter((c) => c[0] === 'sendChatMessage' && c[3] === 'image' && !(c[7] && c[7].sticker));
+  check('markup: marked-up photo sends inline via existing photo path',
+    photoSends.length === photoSendsBefore + 1 &&
+    photoSends[photoSends.length - 1][7].dataUrl.indexOf('data:image/jpeg;base64,MMM') === 0);
+  // Share-target staged image markup.
+  ctx.pendingSharedFiles = [{ name: 'shared.jpg', type: 'image/jpeg', size: 1500, dataUrl: stagedPhoto }];
+  ctx.fetch = () => Promise.resolve({ blob: () => Promise.resolve({ type: 'image/jpeg', size: 1500 }) });
+  ctx.File = function (parts, name, opts) { this.name = name; this.type = (opts && opts.type) || ''; this.size = 1500; };
+  ctx.FileReader = function () {
+    this.readAsDataURL = () => { this.result = stagedPhoto; if (this.onload) this.onload(); };
+  };
+  ctx.renderSharedFilesBar();
+  check('markup: shared bar offers Markup for staged image',
+    (els['shared-files-bar'].innerHTML || '').indexOf('openMarkupShared(0)') !== -1);
+  ctx.openMarkupShared(0);
+  await sleep(10);
+  check('markup: editor opens for shared photo', !!ctx.markupEditor && ctx.markupEditor.returnTo === 'shared');
+  ctx.cancelMarkup();
+  check('markup: shared cancel keeps staged file', ctx.pendingSharedFiles[0].dataUrl === stagedPhoto);
+  ctx.openMarkupShared(0);
+  await sleep(10);
+  ctx.finishMarkup();
+  check('markup: shared Done replaces staged file',
+    ctx.pendingSharedFiles[0].name === 'shared-markup.jpg' &&
+    ctx.pendingSharedFiles[0].dataUrl.indexOf('data:image/jpeg') === 0);
+  ctx.pendingSharedFiles = [];
+  ctx.renderSharedFilesBar();
+  ctx.document.createElement = mkOrigCreateElement;
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

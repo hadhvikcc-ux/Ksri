@@ -406,7 +406,15 @@ window.KsriFirebase = (function () {
       participants: participants,
       type: 'group',
       name: name,
+      /* `admin` is the legacy creator field older builds read;
+         ownerUid + admins carry owner/co-admin roles for new
+         builds. All three are kept in step on every role change. */
       admin: F.user.uid,
+      ownerUid: F.user.uid,
+      admins: [F.user.uid],
+      description: '',
+      icon: null,
+      onlyAdminsCanMessage: false,
       createdAt: fs.serverTimestamp(),
       updatedAt: fs.serverTimestamp(),
       lastMessage: 'Group created 🎉',
@@ -429,10 +437,165 @@ window.KsriFirebase = (function () {
   F.removeGroupMember = function (chatId, uid) {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+    var ref = fs.doc(F._db, 'chats', chatId);
+    /* Also drop them from `admins` in the same write, so a removed
+       co-admin keeps no role. Under the OLD rules (still live until
+       the updated firestore.rules is published) a participants
+       change may touch only participants+updatedAt, so the combined
+       write is denied there — fall back to participants-only. The
+       stale admins entry is harmless: role checks always require
+       current participation too. */
+    return fs.updateDoc(ref, {
       participants: fs.arrayRemove(uid),
+      admins: fs.arrayRemove(uid),
+      updatedAt: fs.serverTimestamp()
+    }).catch(function (err) {
+      if (!/permission/i.test(String((err && (err.code || err.message)) || ''))) throw err;
+      return fs.updateDoc(ref, {
+        participants: fs.arrayRemove(uid),
+        updatedAt: fs.serverTimestamp()
+      });
+    });
+  };
+  /* Leave a group: remove only myself (same old-rules fallback as
+     removeGroupMember for the admins cleanup). */
+  F.leaveGroup = function (chatId) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    var ref = fs.doc(F._db, 'chats', chatId);
+    return fs.updateDoc(ref, {
+      participants: fs.arrayRemove(F.user.uid),
+      admins: fs.arrayRemove(F.user.uid),
+      updatedAt: fs.serverTimestamp()
+    }).catch(function (err) {
+      if (!/permission/i.test(String((err && (err.code || err.message)) || ''))) throw err;
+      return fs.updateDoc(ref, {
+        participants: fs.arrayRemove(F.user.uid),
+        updatedAt: fs.serverTimestamp()
+      });
+    });
+  };
+  /* Group settings an admin edits (name / description / icon /
+     only-admins-can-message). Whitelisted here so no caller can
+     smuggle participants or role fields through this path; the
+     rules enforce admin-only once published (under the old rules
+     any participant could write these — the app only offers the
+     controls to admins). */
+  F.updateGroupSettings = function (chatId, patch) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    var data = { updatedAt: fs.serverTimestamp() };
+    ['name', 'description', 'icon', 'onlyAdminsCanMessage'].forEach(function (k) {
+      if (patch && patch[k] !== undefined) data[k] = patch[k];
+    });
+    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), data);
+  };
+  /* Owner/co-admin roles. `admin` mirrors the owner for older
+     builds that read it as "the group admin". Only the current
+     owner may call this successfully once the new rules are live. */
+  F.setGroupAdmins = function (chatId, admins, ownerUid) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+      admins: admins,
+      ownerUid: ownerUid,
+      admin: ownerUid,
       updatedAt: fs.serverTimestamp()
     });
+  };
+  /* ---------- blocking (private per-user subcollection) ----------
+     users/{me}/blocks/{blockedUid} — readable/writable ONLY by me
+     under the new rules, so the blocked person cannot see the list
+     (a field on the public profile doc would be readable by every
+     signed-in user). The rules consult this doc to refuse DM
+     messages, calls, transfers and group-call invites from the
+     blocked person. Under the OLD rules this subcollection has no
+     match and every write is denied; the app keeps a local copy
+     and retries the sync, so blocking still works on-phone and
+     starts enforcing server-side the moment the rules publish. */
+  F.setBlockedUser = function (uid, name, blocked) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    var ref = fs.doc(F._db, 'users', F.user.uid, 'blocks', uid);
+    if (!blocked) return fs.deleteDoc(ref);
+    return fs.setDoc(ref, {
+      blockedUid: uid,
+      name: String(name || '').slice(0, 100),
+      createdAt: fs.serverTimestamp()
+    });
+  };
+  F.listenBlockedUsers = function (cb) {
+    if (!F._fns || !F.user) { cb([], new Error('Sign in first.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.collection(F._db, 'users', F.user.uid, 'blocks'), function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data.uid = d.id; docs.push(data); });
+      cb(docs);
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  /* ---------- group invite links + join requests ----------
+     The invite token lives in chats/{id}/private/invite, readable
+     and writable only by group admins — never on the chat doc,
+     which every member can read. A joiner proves the token by
+     writing chats/{id}/joinRequests/{myUid} carrying it; the rules
+     compare it against the private doc. Direct join (approval
+     off) is then a participants self-add the rules authorise from
+     that request doc; with approval on, an admin adds the person
+     (or deletes the request to decline). Resetting/revoking the
+     token kills old links because their request docs no longer
+     match. All of this needs the updated rules; under the old
+     rules these subcollections are denied and the app says so. */
+  F.getGroupInvite = function (chatId) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'private', 'invite')).then(function (snap) {
+      return snap.exists() ? snap.data() : null;
+    });
+  };
+  F.setGroupInvite = function (chatId, invite) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return fs.setDoc(fs.doc(F._db, 'chats', chatId, 'private', 'invite'), {
+      token: invite && invite.token ? String(invite.token) : null,
+      approvalRequired: !!(invite && invite.approvalRequired),
+      updatedBy: F.user.uid,
+      updatedAt: fs.serverTimestamp()
+    });
+  };
+  F.requestGroupJoin = function (chatId, token, displayName) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return fs.setDoc(fs.doc(F._db, 'chats', chatId, 'joinRequests', F.user.uid), {
+      uid: F.user.uid,
+      token: String(token || ''),
+      displayName: String(displayName || '').slice(0, 100),
+      status: 'pending',
+      createdAt: fs.serverTimestamp()
+    });
+  };
+  F.joinGroupWithInvite = function (chatId) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+      participants: fs.arrayUnion(F.user.uid),
+      updatedAt: fs.serverTimestamp()
+    });
+  };
+  F.listJoinRequests = function (chatId) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return fs.getDocs(fs.collection(F._db, 'chats', chatId, 'joinRequests')).then(function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      return docs;
+    });
+  };
+  F.deleteJoinRequest = function (chatId, uid) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return fs.deleteDoc(fs.doc(F._db, 'chats', chatId, 'joinRequests', uid));
   };
   /* Online presence: the app writes online:true + a fresh lastSeen
      on a heartbeat while it is open, and online:false when it goes
@@ -995,6 +1158,9 @@ window.KsriFirebase = (function () {
        message so both phones render the placeholder and flip to
        "Viewed once" together (see markViewOnceViewed). */
     if (extra && extra.viewOnce) data.viewOnce = true;
+    /* Sticker: an image message flagged sticker:true. Old builds
+       ignore the flag and render a photo captioned "Sticker". */
+    if (extra && extra.sticker) data.sticker = true;
     if (extra && extra.viewOnceState) data.viewOnceState = extra.viewOnceState;
     /* Direct (P2P) transfer: the message carries the transfer id +
        its live status so both phones can find the message from the
@@ -1012,10 +1178,19 @@ window.KsriFirebase = (function () {
        usable duration — MediaRecorder webm shows 00:00 — so the
        sender stores it and the player shows it). */
     if (extra && extra.voiceSecs) data.voiceSecs = extra.voiceSecs;
+    /* Voice-note waveform peaks captured while recording: 48 ints
+       0-100, under ~200 bytes in the doc. Validated again here so a
+       malformed caller can never bloat a message doc. */
+    if (extra && Array.isArray(extra.voicePeaks) && extra.voicePeaks.length >= 8 && extra.voicePeaks.length <= 64) {
+      data.voicePeaks = extra.voicePeaks.map(function (n) {
+        var v = Number(n);
+        return isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 0;
+      });
+    }
     return fs.addDoc(fs.collection(F._db, 'chats', chatId, 'messages'), data).then(function (ref) {
       var label = text;
       if (data.type === 'poll') label = '📊 Poll';
-      else if (data.type === 'image') label = '📷 Photo';
+      else if (data.type === 'image') label = data.sticker ? 'Sticker' : '📷 Photo';
       else if (data.type === 'video') label = '🎥 Video';
       else if (data.type === 'voice') label = '🎙️ Voice message';
       else if (data.type === 'live-location') label = '📍 Live location';
@@ -1425,6 +1600,11 @@ window.KsriFirebase = (function () {
                                    participants: [uids],
                                    members: { uid: 'ringing'|'joined'|
                                      'declined'|'left' },
+                                   hands: { uid: true|false },
+                                   micStates: { uid: 'muted'|'on' },
+                                   reactions: { uid: { emoji, at, seq } },
+                                   muteRequests: { uid: { by, at, seq } },
+                                   muteResponses: { uid: { seq, status, at } },
                                    createdAt, endedAt }
        groupCalls/{id}/pairs/{pairId}  pairId = 'pair_<a>_<b>' with the
                                    two uids sorted; { from, to,
@@ -1465,6 +1645,52 @@ window.KsriFirebase = (function () {
     var fs = F._fns.fs;
     var patch = {};
     patch['members.' + uid] = state;
+    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch);
+  };
+  /* In-call signals (raise hand, mic state, reactions, request-mute)
+     ride the SAME groupCalls doc as tiny dotted-key patches, e.g.
+     { 'hands.<uid>': true } or { 'reactions.<uid>': { emoji, at,
+     seq } }. The rules already let any participant update the doc
+     while hostUid/groupChatId/participants stay unchanged (true
+     under both the live rules and the prepared ones), so no new
+     collection, listener or rules publish is needed for these, and
+     old clients simply ignore the unknown fields. One small write
+     per signal; app.js throttles reactions and dedupes by seq. */
+  F.updateGroupCallSignal = function (groupCallId, patch) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch || {});
+  };
+  /* Host adds a participant mid-call: participants grows (or swaps
+     out a member who already left/declined, keeping the mesh cap of
+     5 in the array itself) and the new member starts 'ringing', so
+     their phone gets the normal incoming group-call prompt. This is
+     the ONE group-call write that changes `participants`, so it
+     needs the updated firestore.rules (host-only, cap, group
+     membership and blocked checks) — under the older rules it is
+     denied and app.js says so honestly instead of pretending the
+     invite went out. Re-inviting someone already in participants
+     (declined/left) only flips members.<uid> back to 'ringing' via
+     updateGroupCallMember and works under either ruleset. */
+  F.addGroupCallParticipant = function (groupCallId, participants, uid, replacedUid) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    var patch = { participants: participants, lastInviteAt: Date.now() };
+    patch['members.' + uid] = 'ringing';
+    patch['hands.' + uid] = false;
+    if (replacedUid && replacedUid !== uid) {
+      /* The swapped-out member is gone from participants; clear
+         their per-member signal slots so a stale hand/mic entry
+         cannot linger in the doc. */
+      if (fs.deleteField) {
+        patch['members.' + replacedUid] = fs.deleteField();
+        patch['hands.' + replacedUid] = fs.deleteField();
+        patch['micStates.' + replacedUid] = fs.deleteField();
+      } else {
+        patch['members.' + replacedUid] = 'left';
+        patch['hands.' + replacedUid] = false;
+      }
+    }
     return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch);
   };
   F.endGroupCall = function (groupCallId) {

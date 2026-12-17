@@ -284,6 +284,7 @@ function initials(name) { return name.split(' ').map(function (w) { return w[0];
 function canSeePhoto(uid, p) {
   if (!p || !p.avatarPhoto) return false;
   if (uid && uid === myUid()) return true;
+  if (uid && typeof isBlockedUid === 'function' && isBlockedUid(uid)) return false; /* blocked: initials, no photo */
   var vis = normalizeVisibility(p.photoVisibility);
   if (vis === 'Nobody') return false;
   if (vis === 'Everyone') return true;
@@ -497,6 +498,7 @@ function seed() {
     unlocked: false,
     notes: [],
     scheduled: [],
+    scheduledCallReminders: [],
     reminders: [],
     events: [],
     todos: [],
@@ -506,7 +508,9 @@ function seed() {
     statuses: [],
     calls: [],
     deletedChats: [],
-    broadcasts: []
+    broadcasts: [],
+    blockedUsers: [],
+    reports: []
   };
 }
 
@@ -522,11 +526,14 @@ if (!Array.isArray(state.events)) state.events = [];
 if (!Array.isArray(state.todos)) state.todos = [];
 if (!Array.isArray(state.reminders)) state.reminders = [];
 if (!Array.isArray(state.scheduled)) state.scheduled = [];
+if (!Array.isArray(state.scheduledCallReminders)) state.scheduledCallReminders = [];
 if (!Array.isArray(state.statuses)) state.statuses = [];
 if (!Array.isArray(state.calls)) state.calls = [];
 delete state.channels;
 if (!Array.isArray(state.deletedChats)) state.deletedChats = [];
 if (!Array.isArray(state.broadcasts)) state.broadcasts = [];
+if (!Array.isArray(state.blockedUsers)) state.blockedUsers = [];
+if (!Array.isArray(state.reports)) state.reports = [];
 if (!state.settings || typeof state.settings !== 'object') state.settings = seed().settings;
 /* Migration: notes saved before target dates existed get the new fields. */
 state.notes.forEach(function (n) { if (n.targetDate === undefined) n.targetDate = ''; if (n.targetTime === undefined) n.targetTime = '09:00'; });
@@ -862,6 +869,7 @@ function signOutNow() {
   stopIncomingCallListener();
   stopIncomingGroupCallListener();
   stopIncomingTransferListener();
+  stopBlockedSync();
   /* A live location share must not outlive the session: clear the
      watch and delete the doc while still signed in. */
   stopLiveLocation(true);
@@ -939,10 +947,13 @@ function enterApp() {
   /* Keep listening while backgrounded: start the keep-alive
      foreground service (installed app only, setting on). */
   maybeStartKeepAlive();
+  startBlockedSync();
   /* Ask for the notification permission while the app is OPEN, so a
      call or message arriving later while backgrounded can actually
      notify (see requestNotifPermissionOnEnter). */
   requestNotifPermissionOnEnter();
+  /* Daily word: top the scheduled horizon back up on entry. */
+  refreshDailyWordSchedule();
   /* Fetch fresh TURN credentials for your own relay, if configured
      in turn-config.js (fire-and-forget — calls use direct STUN until
      the fetch lands). */
@@ -957,6 +968,9 @@ function enterApp() {
   maybeAutoCheckForUpdates();
   setupShareTarget();
   if (pendingShare) openSharePicker();
+  /* A daily-word tap that cold-started the app opens its item now
+     that the user is in (the app lock, if on, still covers it). */
+  consumePendingDailyWord();
   /* App Lock: the lock overlay goes up over the entered app — the
      funnel is single (every sign-in path ends in enterApp), so the
      lock cannot be skipped by navigating. */
@@ -1135,12 +1149,14 @@ function chatRow(c) {
   var preview = '';
   if (lm) {
     if (lm.deleted) preview = ic('x-circle') + ' This message was deleted';
+    else if (lm.type === 'image' && lm.sticker) preview = ic('sticker') + ' Sticker';
     else if (lm.type === 'image') preview = ic('image') + ' Photo';
     else if (lm.type === 'voice') preview = ic('mic') + ' Voice message';
     else if (lm.type === 'poll') preview = ic('chart') + ' ' + esc(lm.poll.question);
     else preview = (c.isGroup && lm.from !== 'me' ? esc(lm.from) + ': ' : '') + esc(lm.text);
   }
   if (c.draft) { preview = '<span class="draft-label">Draft:</span> ' + esc(c.draft); }
+  if (c.real && !c.isGroup && c.otherUid && isBlockedUid(c.otherUid)) preview = ic('shield') + ' You blocked this person';
   var ticks = '';
   if (!c.draft && lm && lm.from === 'me' && !lm.deleted) {
     ticks = lm.ticks >= 2 ? '<span class="ticks">✓✓</span>' : '<span class="ticks" style="color:var(--muted)">✓</span>';
@@ -1167,14 +1183,20 @@ function openChat(id) {
   var chat = getChat(id);
   if (!chat) return;
   if (chat.locked && !state.unlocked) { unlockLockedChats(); return; }
+  /* Leaving a chat pauses its voice note (position remembered for
+     resume) and cancels any recording started there — the old
+     native player simply died with the re-render. */
+  if (voicePlayer.chatId && voicePlayer.chatId !== id) pauseVoicePlayback();
+  if (voiceRec && voiceRec.chatId !== id) cancelVoiceRecording();
   currentChatId = id;
   chat.unread = 0; chat.markedUnread = false;
   save();
   /* REAL MODE: mark the other person's messages read, and subscribe to
      this chat's messages live. */
   if (chat.real && firebaseReady && window.KsriFirebase) {
-    if (state.settings.readReceipts !== false) window.KsriFirebase.markChatRead(id);
-    else if (window.KsriFirebase.markChatDelivered) window.KsriFirebase.markChatDelivered(id);
+    var blockedDm = !chat.isGroup && chat.otherUid && isBlockedUid(chat.otherUid);
+    if (!blockedDm && state.settings.readReceipts !== false) window.KsriFirebase.markChatRead(id);
+    else if (!blockedDm && window.KsriFirebase.markChatDelivered) window.KsriFirebase.markChatDelivered(id);
     startRealMessages(id);
   }
   $('app-screen').classList.add('hidden');
@@ -1188,6 +1210,7 @@ function openChat(id) {
   if (chat.wallpaper !== 'default') { note.textContent = 'Wallpaper: ' + wp.label + ' · Disappearing messages: ' + (chat.disappearing === 'off' ? 'off' : chat.disappearing); note.classList.remove('hidden'); }
   else note.classList.add('hidden');
   var input = $('msg-input'); if (input) input.value = chat.draft || '';
+  updateComposerForChat(chat);
   onTypingInput();
   renderMessages();
   renderSmartReplies();
@@ -1204,7 +1227,12 @@ function updateChatStatus(chat) {
   $('chat-status').textContent = chat.online ? 'online' : 'last seen ' + nowTime(Date.now() - 3600000);
 }
 function closeChat() {
+  pauseVoicePlayback();
+  cancelVoiceRecording();
+  toggleStickerPicker(false);
+  var ep = $('emoji-picker'); if (ep) ep.classList.add('hidden');
   persistCurrentDraft(); save();
+  updateComposerForChat(null);
   stopRealMessages();
   currentChatId = null;
   $('chat-screen').classList.add('hidden');
@@ -1247,13 +1275,16 @@ function renderMessages() {
   lastMsgChatId = currentChatId;
   lastMsgShown = shown;
   updateChatStatus(chat);
+  /* The shared voice player survives this re-render; repaint its
+     bubble (play/pause, progress) from live player state. */
+  syncVoiceNoteUi();
   /* A floating window showing any chat stays in sync with the main
      screen's renders (its own send path renders it directly). */
   if (floatChatId) renderFloatMessages();
 }
 function messageHtml(chat, m, isNew) {
   var out = m.from === 'me';
-  var cls = 'msg ' + (out ? 'out' : 'in') + (m.deleted ? ' deleted' : '') + (isNew ? ' msg-new' : '');
+  var cls = 'msg ' + (out ? 'out' : 'in') + (m.deleted ? ' deleted' : '') + (isNew ? ' msg-new' : '') + (m.sticker && !m.deleted ? ' msg-sticker' : '');
   var sender = '';
   if (!out && chat.isGroup) sender = '<div class="sender" style="color:' + (chat.color || '#8A7B66') + '">' + esc(m.from) + '</div>';
   var reply = '';
@@ -1264,6 +1295,15 @@ function messageHtml(chat, m, isNew) {
   var body = '';
   if (m.deleted) body = ic('x-circle') + ' This message was deleted';
   else if (m.viewOnce) body = viewOnceHtml(chat, m);
+  else if (m.type === 'image' && m.sticker) {
+    /* Sticker: bare image, no caption box, no Save row, transparent
+       background respected (.msg-sticker). Old builds without the
+       flag render the same message as a photo captioned "Sticker". */
+    var stSrc = safeMediaSrc(m.dataUrl, 'image');
+    body = stSrc
+      ? '<img class="sticker-img" src="' + stSrc + '" alt="sticker">'
+      : ic('sticker') + ' Sticker unavailable';
+  }
   else if (m.type === 'image') {
     var imgSrc = safeMediaSrc(m.dataUrl, 'image');
     body = imgSrc
@@ -1325,16 +1365,10 @@ function messageHtml(chat, m, isNew) {
       (m._autoSaved ? '<span class="tiny muted"> ✓ Saved to Ksri folder</span>' : '') + '</div>' + linkifyHtml(esc(m.text || ''));
   }
   else if (m.type === 'voice') {
-    var audioSrc = safeMediaSrc(m.dataUrl, 'audio');
-    var vSecs = voiceSecsOf(m);
-    body = audioSrc
-      ? '<div class="voice-note">' + ic('mic') + ' <audio controls src="' + audioSrc + '"></audio>' +
-        /* The native player's own duration reads 00:00 for a
-           MediaRecorder webm (no duration metadata) — show the
-           length the sender stored instead, so the note's real
-           duration is visible at a glance. */
-        (vSecs != null ? '<span class="muted tiny" style="margin-left:6px">' + fmtDur(vSecs) + '</span>' : '') + '</div>'
-      : ic('mic') + ' Voice message unavailable';
+    /* Custom player (play/pause, waveform scrub, speed, resume) —
+       the native <audio controls> could do none of those and read
+       00:00 for MediaRecorder webm. See voiceNoteHtml. */
+    body = voiceNoteHtml(chat, m);
   }
   else if (m.type === 'poll') body = pollHtml(chat, m);
   else if (m.type === 'live-location') body = liveLocationHtml(chat, m);
@@ -1488,7 +1522,7 @@ function onMsgTap(mid, ev) {
 function renderSmartReplies() {
   var chat = getChat(currentChatId);
   var bar = $('smart-replies');
-  if (!chat || chat.isNotes) { bar.innerHTML = ''; return; }
+  if (!chat || chat.isNotes || sendBlockedReason(chat)) { bar.innerHTML = ''; return; }
   /* Keyword replies only — the model smart-reply path was removed
      with on-device AI, so these never change after render. */
   bar.innerHTML =
@@ -1525,6 +1559,7 @@ function pushMessage(chat, m) {
 function sendMessage() {
   var chat = getChat(currentChatId); if (!chat) return;
   if (restoredChatGuard(chat)) return;
+  if (!guardCanSend(chat)) return;
   var input = $('msg-input');
   var text = input.value.trim();
   if (!text) return;
@@ -1537,7 +1572,9 @@ function sendMessage() {
     onTypingInput();
     realTypingSent = false;
     window.KsriFirebase.sendChatMessage(chat.id, text, extra).catch(function (e) {
-      toastError('Could not send: ' + plainError(e));
+      if (isPermissionDenied(e) && !chat.isGroup) toastError('Message not sent — this person may have blocked you.');
+      else if (isPermissionDenied(e) && chat.isGroup) toastError('Message not sent — only admins can send messages in this group.');
+      else toastError('Could not send: ' + plainError(e));
     });
     return;
   }
@@ -1562,6 +1599,7 @@ function sendMessage() {
 /* ---------- EMOJI / ATTACH / VOICE ---------- */
 function toggleEmojiPicker() {
   var p = $('emoji-picker');
+  var sp = $('sticker-picker'); if (sp) sp.classList.add('hidden');
   if (p.classList.contains('hidden')) {
     p.innerHTML = EMOJIS.map(function (e) { return '<button onclick="insertEmoji(\'' + e + '\')">' + e + '</button>'; }).join('');
     p.classList.remove('hidden');
@@ -1672,6 +1710,7 @@ function compressAvatarDataUrl(dataUrl, done) {
 function attachPhoto(ev) {
   var chat = getChat(currentChatId); if (!chat) return;
   if (restoredChatGuard(chat)) { ev.target.value = ''; return; }
+  if (!guardCanSend(chat)) { ev.target.value = ''; return; }
   var file = ev.target.files[0]; if (!file) return;
   var reader = new FileReader();
   reader.onload = function () {
@@ -1693,6 +1732,7 @@ function attachPhoto(ev) {
   ev.target.value = '';
 }
 function sendPhoto(chat, dataUrl, viewOnce, caption) {
+  if (!guardCanSend(chat)) return;
   /* REAL MODE: photos go into the Firestore message (compressed above
      so they fit the ~1 MB document limit). */
   if (viewOnce && chat.isGroup) { toastError('View-once photos work in 1:1 chats for now.'); return; }
@@ -1724,11 +1764,25 @@ function openMediaPreview(chat, kind, src, ctx) {
     dataUrl: (ctx && ctx.dataUrl) || null, file: (ctx && ctx.file) || null,
     meta: (ctx && ctx.meta) || null, viewOnce: false
   };
+  renderMediaPreview();
+}
+/* Re-renderable so markup / sticker creation can return to the
+   staged photo (with view-once state intact) instead of closing it.
+   Markup replaces mediaPreview.dataUrl; cancelling markup leaves
+   it exactly as staged. */
+function renderMediaPreview() {
+  if (!mediaPreview) return;
+  var kind = mediaPreview.kind;
+  var src = mediaPreview.previewUrl || mediaPreview.dataUrl;
   var media = kind === 'video'
     ? (src ? '<video class="preview-media" controls preload="metadata" src="' + src + '"></video>' : '<p class="muted">' + esc((mediaPreview.meta && mediaPreview.meta.fileName) || 'Video') + '</p>')
     : '<img class="preview-media" src="' + src + '" alt="photo preview">';
   openModal('<h3>' + (kind === 'video' ? 'Send video?' : 'Send photo?') + '</h3>' + media +
-    '<button id="viewonce-toggle" class="viewonce-toggle" onclick="toggleMediaPreviewViewOnce()"><span class="vo-1">1</span> View once</button>' +
+    (kind === 'image' && mediaPreview.dataUrl
+      ? '<div class="creator-row"><button class="markup-tool" onclick="openMarkupFromPreview()">' + ic('pen') + ' Markup</button>' +
+        '<button class="markup-tool" onclick="makeStickerFromPreview()">' + ic('sticker') + ' Make sticker</button></div>'
+      : '') +
+    '<button id="viewonce-toggle" class="viewonce-toggle' + (mediaPreview.viewOnce ? ' on' : '') + '" onclick="toggleMediaPreviewViewOnce()"><span class="vo-1">1</span> View once</button>' +
     '<p class="muted small">View-once photos and videos disappear after they are viewed once, and are never saved to the phone.</p>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="sendMediaPreview()">Send</button></div>');
@@ -1777,6 +1831,1026 @@ function openVideoPreview(chat, meta, file) {
     return;
   }
   openMediaPreview(chat, 'video', previewUrlFor(file), { file: file, meta: meta });
+}
+
+/* ---------- STICKERS FROM YOUR PHOTOS + PHOTO MARKUP ----------
+   Stickers are made on this phone from the user's own photos:
+   square (rounded corners) or circle crop with transparent corners,
+   an optional white border, zoom/pan, and an optional plain-
+   background erase. The erase is a simple flood fill from the
+   edges — NOT AI background removal (on-device AI was removed and
+   stays removed): it only works on a plain, even background, it is
+   previewed live, and Undo restores the photo untouched. Packs
+   live only on this phone (localStorage ksri_stickers_v1, separate
+   from ksri_v1 like the voice prefs, so saving a sticker never
+   re-serialises every chat). Caps keep the store honest: at most
+   10 packs, 30 stickers a pack, ~1.5M characters total, and every
+   sticker at most 100k characters (256px, WebP where the canvas
+   supports it, else PNG; downscaled further rather than sent big).
+   A sent sticker is an ordinary image message plus sticker:true —
+   old builds render it as a photo with a "Sticker" caption, new
+   builds render it bare with its transparency respected. The
+   Firestore rules put no field list on message creation (sender,
+   block and only-admins checks only), so no rules change is needed.
+   Photo markup draws/types/crops on a working copy of a staged
+   photo (at most 1280px, the same size the photo path sends) and
+   replaces the staged image; cancelling leaves it untouched. */
+var STICKER_STORE_KEY = 'ksri_stickers_v1';
+var STICKER_SIZE = 256;
+var STICKER_MAX_CHARS = 100000;
+var STICKER_MAX_PACKS = 10;
+var STICKER_MAX_PER_PACK = 30;
+var STICKER_STORE_MAX_CHARS = 1500000;
+var STICKER_RECENT_MAX = 24;
+var stickerStoreCache = null;
+var stickerPickerState = { tab: null, manage: false };
+var stickerCreator = null;
+var markupEditor = null;
+var MARKUP_COLORS = ['#ffffff', '#111111', '#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'];
+var MARKUP_BRUSHES = [4, 8, 16, 28];
+var MARKUP_TEXT_SIZES = [28, 44, 64, 96];
+
+function sanitizeStickerStore(raw) {
+  var out = { packs: [], recent: [] };
+  if (!raw || typeof raw !== 'object') return out;
+  var seenPack = {}, seenSticker = {};
+  (Array.isArray(raw.packs) ? raw.packs : []).slice(0, STICKER_MAX_PACKS).forEach(function (p) {
+    if (!p || typeof p !== 'object') return;
+    var id = typeof p.id === 'string' && p.id ? p.id.slice(0, 80) : uid();
+    if (seenPack[id]) return;
+    seenPack[id] = true;
+    var pack = { id: id, name: String(p.name || 'Stickers').slice(0, 40) || 'Stickers', stickers: [] };
+    (Array.isArray(p.stickers) ? p.stickers : []).slice(0, STICKER_MAX_PER_PACK).forEach(function (s) {
+      if (!s || typeof s !== 'object') return;
+      var sid = typeof s.id === 'string' && s.id ? s.id.slice(0, 80) : uid();
+      if (seenSticker[sid]) return;
+      if (!safeMediaSrc(s.dataUrl, 'image')) return;
+      if (estimateDataUrlBytes(s.dataUrl) > STICKER_MAX_CHARS) return;
+      seenSticker[sid] = true;
+      pack.stickers.push({ id: sid, dataUrl: s.dataUrl, shape: s.shape === 'circle' ? 'circle' : 'square', createdAt: Number(s.createdAt) || 0 });
+    });
+    out.packs.push(pack);
+  });
+  (Array.isArray(raw.recent) ? raw.recent : []).forEach(function (id) {
+    if (typeof id === 'string' && seenSticker[id] && out.recent.indexOf(id) === -1 && out.recent.length < STICKER_RECENT_MAX) out.recent.push(id);
+  });
+  return out;
+}
+function loadStickerStore(force) {
+  if (stickerStoreCache && !force) return stickerStoreCache;
+  var raw = null;
+  try { raw = JSON.parse(localStorage.getItem(STICKER_STORE_KEY) || 'null'); } catch (e) { raw = null; }
+  stickerStoreCache = sanitizeStickerStore(raw);
+  return stickerStoreCache;
+}
+/* Commit a mutated copy; if localStorage refuses (quota), the old
+   store stays in force and the caller reports honestly. */
+function commitStickerStore(next) {
+  var clean = sanitizeStickerStore(next);
+  try { localStorage.setItem(STICKER_STORE_KEY, JSON.stringify(clean)); }
+  catch (e) { return false; }
+  stickerStoreCache = clean;
+  return true;
+}
+function stickerStoreCopy() { return JSON.parse(JSON.stringify(loadStickerStore())); }
+function stickerPacks() { return loadStickerStore().packs; }
+function stickerPackById(id) {
+  return stickerPacks().find(function (p) { return p.id === id; }) || null;
+}
+function findSticker(stickerId) {
+  var packs = stickerPacks();
+  for (var i = 0; i < packs.length; i++) {
+    var s = packs[i].stickers.find(function (x) { return x.id === stickerId; });
+    if (s) return { pack: packs[i], sticker: s };
+  }
+  return null;
+}
+function stickerStoreStats(store) {
+  var st = store || loadStickerStore();
+  var stickers = 0, chars = 0;
+  st.packs.forEach(function (p) {
+    stickers += p.stickers.length;
+    p.stickers.forEach(function (s) { chars += estimateDataUrlBytes(s.dataUrl); });
+  });
+  return { packs: st.packs.length, stickers: stickers, chars: chars, kb: Math.round(chars / 1024) };
+}
+function createStickerPack(name) {
+  var clean = String(name || '').trim().slice(0, 40);
+  if (!clean) return { ok: false, error: 'Give the pack a name first.' };
+  var next = stickerStoreCopy();
+  if (next.packs.length >= STICKER_MAX_PACKS) return { ok: false, error: 'You already have ' + STICKER_MAX_PACKS + ' packs — delete one before making another.' };
+  var pack = { id: uid(), name: clean, stickers: [] };
+  next.packs.push(pack);
+  if (!commitStickerStore(next)) return { ok: false, error: 'This phone has no room to save that — free up space and try again.' };
+  return { ok: true, pack: stickerPackById(pack.id) };
+}
+function renameStickerPack(packId, name) {
+  var clean = String(name || '').trim().slice(0, 40);
+  if (!clean) return { ok: false, error: 'Give the pack a name first.' };
+  var next = stickerStoreCopy();
+  var pack = next.packs.find(function (p) { return p.id === packId; });
+  if (!pack) return { ok: false, error: 'That pack is gone.' };
+  pack.name = clean;
+  if (!commitStickerStore(next)) return { ok: false, error: 'Could not save the new name — phone storage is full.' };
+  return { ok: true, pack: stickerPackById(packId) };
+}
+function deleteStickerPack(packId) {
+  var next = stickerStoreCopy();
+  var before = next.packs.length;
+  next.packs = next.packs.filter(function (p) { return p.id !== packId; });
+  if (next.packs.length === before) return { ok: false, error: 'That pack is gone.' };
+  if (!commitStickerStore(next)) return { ok: false, error: 'Could not delete that pack — phone storage error.' };
+  return { ok: true };
+}
+function addStickerToPack(packId, dataUrl, shape) {
+  if (!safeMediaSrc(dataUrl, 'image')) return { ok: false, error: 'That sticker image could not be read.' };
+  if (estimateDataUrlBytes(dataUrl) > STICKER_MAX_CHARS) {
+    return { ok: false, error: 'That sticker is too large (' + Math.round(estimateDataUrlBytes(dataUrl) / 1024) + ' KB, limit ' + Math.round(STICKER_MAX_CHARS / 1024) + ' KB) — try a simpler crop.' };
+  }
+  var next = stickerStoreCopy();
+  var pack = next.packs.find(function (p) { return p.id === packId; });
+  if (!pack) {
+    if (next.packs.length >= STICKER_MAX_PACKS) return { ok: false, error: 'You already have ' + STICKER_MAX_PACKS + ' packs — delete one before adding stickers.' };
+    pack = { id: uid(), name: 'My stickers', stickers: [] };
+    next.packs.push(pack);
+  }
+  if (pack.stickers.length >= STICKER_MAX_PER_PACK) return { ok: false, error: '“' + pack.name + '” already has ' + STICKER_MAX_PER_PACK + ' stickers — delete some or use another pack.' };
+  if (stickerStoreStats(next).chars + estimateDataUrlBytes(dataUrl) > STICKER_STORE_MAX_CHARS) {
+    return { ok: false, error: 'Your sticker store is full (about ' + Math.round(STICKER_STORE_MAX_CHARS / 1024) + ' KB on this phone) — delete some stickers first.' };
+  }
+  var sticker = { id: uid(), dataUrl: dataUrl, shape: shape === 'circle' ? 'circle' : 'square', createdAt: Date.now() };
+  pack.stickers.push(sticker);
+  if (!commitStickerStore(next)) return { ok: false, error: 'This phone has no room to save that sticker — free up space and try again.' };
+  var saved = findSticker(sticker.id);
+  return { ok: true, pack: saved ? saved.pack : pack, sticker: saved ? saved.sticker : sticker };
+}
+function removeSticker(packId, stickerId) {
+  var next = stickerStoreCopy();
+  var pack = next.packs.find(function (p) { return p.id === packId; });
+  if (!pack) return { ok: false, error: 'That pack is gone.' };
+  var before = pack.stickers.length;
+  pack.stickers = pack.stickers.filter(function (s) { return s.id !== stickerId; });
+  if (pack.stickers.length === before) return { ok: false, error: 'That sticker is gone.' };
+  next.recent = next.recent.filter(function (id) { return id !== stickerId; });
+  if (!commitStickerStore(next)) return { ok: false, error: 'Could not delete that sticker — phone storage error.' };
+  return { ok: true };
+}
+function noteStickerUsed(stickerId) {
+  var next = stickerStoreCopy();
+  next.recent = [stickerId].concat(next.recent.filter(function (id) { return id !== stickerId; })).slice(0, STICKER_RECENT_MAX);
+  commitStickerStore(next); /* best effort: recents never block a send */
+}
+function recentStickers() {
+  return loadStickerStore().recent.map(function (id) { return findSticker(id); }).filter(Boolean);
+}
+/* Pack export/import: one JSON file with the sticker data URLs,
+   moved through the same save/share paths as a chat backup. */
+function exportStickerPack(packId) {
+  var pack = stickerPackById(packId);
+  if (!pack) return null;
+  return {
+    fileName: 'ksri-stickers-' + safeFileName(pack.name).replace(/\s+/g, '-').toLowerCase() + '.json',
+    text: JSON.stringify({
+      kind: 'ksri-sticker-pack', version: 1, name: pack.name, exportedAt: new Date().toISOString(),
+      stickers: pack.stickers.map(function (s) { return { dataUrl: s.dataUrl, shape: s.shape }; })
+    }, null, 2)
+  };
+}
+function importStickerPackText(text) {
+  var raw;
+  try { raw = JSON.parse(String(text || '')); } catch (e) { return { ok: false, error: 'That file is not a Ksri sticker pack.' }; }
+  if (!raw || raw.kind !== 'ksri-sticker-pack' || !Array.isArray(raw.stickers)) {
+    return { ok: false, error: 'That file is not a Ksri sticker pack.' };
+  }
+  var next = stickerStoreCopy();
+  if (next.packs.length >= STICKER_MAX_PACKS) return { ok: false, error: 'You already have ' + STICKER_MAX_PACKS + ' packs — delete one before importing.' };
+  var pack = { id: uid(), name: String(raw.name || 'Imported stickers').trim().slice(0, 40) || 'Imported stickers', stickers: [] };
+  var seen = {}, skipped = 0, chars = stickerStoreStats(next).chars;
+  raw.stickers.forEach(function (s) {
+    if (!s || !safeMediaSrc(s.dataUrl, 'image') || estimateDataUrlBytes(s.dataUrl) > STICKER_MAX_CHARS ||
+        seen[s.dataUrl] || pack.stickers.length >= STICKER_MAX_PER_PACK ||
+        chars + estimateDataUrlBytes(s.dataUrl) > STICKER_STORE_MAX_CHARS) { skipped++; return; }
+    seen[s.dataUrl] = true;
+    chars += estimateDataUrlBytes(s.dataUrl);
+    pack.stickers.push({ id: uid(), dataUrl: s.dataUrl, shape: s.shape === 'circle' ? 'circle' : 'square', createdAt: Date.now() });
+  });
+  if (!pack.stickers.length) return { ok: false, error: 'No usable stickers in that file (they may be too large, or your sticker store is full).' };
+  next.packs.push(pack);
+  if (!commitStickerStore(next)) return { ok: false, error: 'This phone has no room to save that pack — free up space and try again.' };
+  return { ok: true, pack: stickerPackById(pack.id), added: pack.stickers.length, skipped: skipped };
+}
+function exportStickerPackUi(packId) {
+  var file = exportStickerPack(packId);
+  if (!file) { toastError('That pack is gone.'); return; }
+  var native = isNativeApp();
+  var Filesystem = native ? getCapacitorPlugin('Filesystem') : null;
+  var Share = native ? getCapacitorPlugin('Share') : null;
+  if (Filesystem && Share) {
+    Filesystem.writeFile({ path: file.fileName, data: file.text, directory: 'CACHE', encoding: 'utf8' })
+      .then(function (res) { return Share.share({ title: 'Ksri sticker pack', files: [res.uri], dialogTitle: 'Save or send this sticker pack' }); })
+      .catch(function () { toastError('Sharing did not finish — the pack was not exported.'); });
+    return;
+  }
+  try {
+    var blob = new Blob([file.text], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = file.fileName;
+    if (document.body && document.body.appendChild) { document.body.appendChild(a); a.click(); document.body.removeChild(a); }
+    else a.click();
+    toast('Sticker pack downloaded');
+  } catch (e) { toastError('Could not export that pack on this device.'); }
+}
+function importStickerPackFile(ev) {
+  var file = ev && ev.target && ev.target.files && ev.target.files[0];
+  if (ev && ev.target) ev.target.value = '';
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    var res = importStickerPackText(String(reader.result || ''));
+    if (!res.ok) { toastError(res.error); return; }
+    toast('Imported ' + res.added + ' sticker' + (res.added === 1 ? '' : 's') + ' into “' + res.pack.name + '”' +
+      (res.skipped ? ' (' + res.skipped + ' skipped)' : ''));
+    stickerPickerState.tab = res.pack.id;
+    openStickerPackManager();
+    renderStickerPicker();
+  };
+  reader.onerror = function () { toastError('Could not read that file.'); };
+  reader.readAsText(file);
+}
+
+/* ----- sticker geometry + plain-background erase (pure) ----- */
+/* Centre square crop of a w×h photo. zoom >= 1 tightens the crop;
+   offX/offY are -0.5..0.5 pans of the crop centre, clamped so the
+   square always stays inside the photo. */
+function stickerSourceRect(w, h, zoom, offX, offY) {
+  w = Math.max(1, Number(w) || 1); h = Math.max(1, Number(h) || 1);
+  var z = Math.max(1, Math.min(4, Number(zoom) || 1));
+  var side = Math.max(1, Math.floor(Math.min(w, h) / z));
+  var cx = w / 2 + (Number(offX) || 0) * w;
+  var cy = h / 2 + (Number(offY) || 0) * h;
+  var sx = Math.round(Math.max(0, Math.min(w - side, cx - side / 2)));
+  var sy = Math.round(Math.max(0, Math.min(h - side, cy - side / 2)));
+  return { sx: sx, sy: sy, side: side };
+}
+/* Flood fill from the edges: pixels reachable from the border whose
+   colour is within `tolerance` (largest channel difference) of the
+   average corner colour become transparent. Returns how many
+   pixels were erased. Plain even backgrounds erase cleanly; busy
+   photos erase little or too much — the creator previews the
+   result and Undo restores it, nothing is silently mangled. */
+function floodFillErase(data, w, h, tolerance) {
+  if (!data || w < 1 || h < 1 || data.length < w * h * 4) return 0;
+  var tol = Math.max(0, Math.min(255, Number(tolerance) || 0));
+  var corners = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + w - 1) * 4];
+  var ref = [0, 0, 0], refN = 0;
+  corners.forEach(function (i) {
+    if (data[i + 3] > 0) { ref[0] += data[i]; ref[1] += data[i + 1]; ref[2] += data[i + 2]; refN++; }
+  });
+  if (!refN) return 0;
+  ref = ref.map(function (v) { return v / refN; });
+  function matches(idx) {
+    var i = idx * 4;
+    if (data[i + 3] === 0) return true;
+    return Math.max(Math.abs(data[i] - ref[0]), Math.abs(data[i + 1] - ref[1]), Math.abs(data[i + 2] - ref[2])) <= tol;
+  }
+  var seen = new Uint8Array(w * h);
+  var stack = [];
+  var x, y, idx;
+  for (x = 0; x < w; x++) { stack.push(x); stack.push((h - 1) * w + x); }
+  for (y = 0; y < h; y++) { stack.push(y * w); stack.push(y * w + w - 1); }
+  var erased = 0;
+  while (stack.length) {
+    idx = stack.pop();
+    if (seen[idx]) continue;
+    seen[idx] = 1;
+    if (!matches(idx)) continue;
+    if (data[idx * 4 + 3] !== 0) { data[idx * 4 + 3] = 0; erased++; }
+    x = idx % w; y = Math.floor(idx / w);
+    if (x > 0) stack.push(idx - 1);
+    if (x < w - 1) stack.push(idx + 1);
+    if (y > 0) stack.push(idx - w);
+    if (y < h - 1) stack.push(idx + w);
+  }
+  return erased;
+}
+/* Try encodings in plan order; the first data URL within the cap
+   wins. encode(step) may return null/throw for unsupported formats. */
+function fitDataUrlEncoding(plan, encode, maxChars) {
+  for (var i = 0; i < plan.length; i++) {
+    var out = null;
+    try { out = encode(plan[i]); } catch (e) { out = null; }
+    if (out && estimateDataUrlBytes(out) <= maxChars) return { dataUrl: out, step: plan[i] };
+  }
+  return null;
+}
+function stickerEncodePlan() {
+  var plan = [];
+  [STICKER_SIZE, 192, 160, 128].forEach(function (size) {
+    [0.85, 0.7, 0.55].forEach(function (q) { plan.push({ size: size, format: 'image/webp', quality: q }); });
+    plan.push({ size: size, format: 'image/png', quality: null });
+  });
+  return plan;
+}
+function loadImageDataUrl(dataUrl, done) {
+  if (typeof Image === 'undefined') { done(null); return; }
+  var img = new Image();
+  img.onload = function () { done(img); };
+  img.onerror = function () { done(null); };
+  img.src = dataUrl;
+}
+function roundedRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r); ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h); ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r); ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+/* Draw the creator's sticker onto ctx at `size`px. Returns the
+   erased fraction (0 when erase is off). */
+function drawStickerOn(ctx, img, opts, size) {
+  ctx.clearRect(0, 0, size, size);
+  var rect = stickerSourceRect(img.width, img.height, opts.zoom, opts.offX, opts.offY);
+  var tmp = document.createElement('canvas');
+  tmp.width = size; tmp.height = size;
+  var tctx = tmp.getContext && tmp.getContext('2d');
+  if (!tctx) return 0;
+  tctx.drawImage(img, rect.sx, rect.sy, rect.side, rect.side, 0, 0, size, size);
+  var erasedFraction = 0;
+  if (opts.erase && tctx.getImageData && tctx.putImageData) {
+    try {
+      var pixels = tctx.getImageData(0, 0, size, size);
+      var erased = floodFillErase(pixels.data, size, size, opts.tolerance);
+      erasedFraction = erased / (size * size);
+      tctx.putImageData(pixels, 0, 0);
+    } catch (e) { erasedFraction = 0; }
+  }
+  ctx.save();
+  if (opts.shape === 'circle') { ctx.beginPath(); ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2); ctx.clip(); }
+  else { roundedRectPath(ctx, 0, 0, size, size, size * 0.08); ctx.clip(); }
+  ctx.drawImage(tmp, 0, 0);
+  ctx.restore();
+  if (opts.border) {
+    var lw = Math.max(3, Math.round(size * 0.03));
+    ctx.save();
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = '#ffffff';
+    if (opts.shape === 'circle') { ctx.beginPath(); ctx.arc(size / 2, size / 2, size / 2 - lw / 2, 0, Math.PI * 2); ctx.stroke(); }
+    else { roundedRectPath(ctx, lw / 2, lw / 2, size - lw, size - lw, size * 0.08); ctx.stroke(); }
+    ctx.restore();
+  }
+  return erasedFraction;
+}
+
+/* ----- sticker creator ----- */
+function openStickerCreator(dataUrl, opts) {
+  opts = opts || {};
+  if (!safeMediaSrc(dataUrl, 'image')) { toastError('That photo could not be read.'); return; }
+  stickerCreator = {
+    dataUrl: dataUrl, img: null, shape: 'square', border: true,
+    zoom: 1, offX: 0, offY: 0, erase: false, tolerance: 32,
+    erasedFraction: 0, packId: opts.packId || (stickerPacks()[0] && stickerPacks()[0].id) || '',
+    returnTo: opts.returnTo || null, drag: null
+  };
+  renderStickerCreator();
+  loadImageDataUrl(dataUrl, function (img) {
+    if (!stickerCreator || stickerCreator.dataUrl !== dataUrl) return;
+    if (!img) { toastError('That photo could not be opened.'); return; }
+    stickerCreator.img = img;
+    drawStickerCreator(true);
+  });
+}
+function renderStickerCreator() {
+  var c = stickerCreator; if (!c) return;
+  var packs = stickerPacks();
+  var packOptions = packs.length
+    ? packs.map(function (p) {
+        return '<option value="' + esc(p.id) + '"' + (p.id === c.packId ? ' selected' : '') + '>' + esc(p.name) + ' (' + p.stickers.length + '/' + STICKER_MAX_PER_PACK + ')</option>';
+      }).join('')
+    : '<option value="">My stickers (new pack)</option>';
+  openModal('<h3>' + ic('sticker') + ' Make a sticker</h3>' +
+    '<div class="sticker-canvas-wrap checkerboard"><canvas id="sticker-canvas" width="256" height="256" ' +
+      'onpointerdown="stickerCreatorPointerDown(event)" onpointermove="stickerCreatorPointerMove(event)" onpointerup="stickerCreatorPointerUp(event)"></canvas></div>' +
+    '<p class="muted small">Drag the photo to position it. The chequered area is transparent.</p>' +
+    '<div class="creator-row">' +
+      '<button class="markup-tool' + (c.shape === 'square' ? ' active' : '') + '" onclick="setStickerShape(\'square\')">Square</button>' +
+      '<button class="markup-tool' + (c.shape === 'circle' ? ' active' : '') + '" onclick="setStickerShape(\'circle\')">Circle</button>' +
+      '<button class="markup-tool' + (c.border ? ' active' : '') + '" onclick="toggleStickerBorder()">White border</button>' +
+    '</div>' +
+    '<div class="creator-row"><label>Zoom</label><input class="creator-range" type="range" min="1" max="3" step="0.05" value="' + c.zoom + '" oninput="setStickerZoom(this.value)"></div>' +
+    '<div class="creator-row">' +
+      '<button class="markup-tool' + (c.erase ? ' active' : '') + '" onclick="toggleStickerErase()">Erase plain background</button>' +
+      (c.erase ? '<button class="markup-tool" onclick="undoStickerErase()">Undo erase</button>' : '') +
+    '</div>' +
+    (c.erase ? '<div class="creator-row"><label>Erase strength</label><input class="creator-range" type="range" min="8" max="90" step="2" value="' + c.tolerance + '" oninput="setStickerTolerance(this.value)"></div>' : '') +
+    '<p class="muted small">Erase is a simple edge flood-fill, not AI: it works best on a plain, even background. Check the preview — Undo erase brings the photo back untouched.</p>' +
+    '<label>Save into pack</label><select id="sticker-pack-select" onchange="setStickerPack(this.value)">' + packOptions + '</select>' +
+    '<p class="muted small" id="sticker-creator-note"></p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="cancelStickerCreator()">Cancel</button>' +
+    '<button class="btn-primary" onclick="saveStickerFromCreator()">Save sticker</button></div>');
+  drawStickerCreator(true);
+}
+function drawStickerCreator(updateNote) {
+  var c = stickerCreator; if (!c) return;
+  var canvas = $('sticker-canvas');
+  if (!canvas || !canvas.getContext || !c.img) return;
+  var ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  c.erasedFraction = drawStickerOn(ctx, c.img, c, STICKER_SIZE);
+  if (updateNote) {
+    var note = $('sticker-creator-note');
+    if (note) {
+      var approx = '';
+      try {
+        var probe = canvas.toDataURL('image/webp', 0.85);
+        if (probe && probe.indexOf('data:image/webp') !== 0) probe = canvas.toDataURL('image/png');
+        approx = 'About ' + Math.max(1, Math.round(estimateDataUrlBytes(probe) / 1024)) + ' KB at 256px (limit ' + Math.round(STICKER_MAX_CHARS / 1024) + ' KB; it shrinks automatically if needed).';
+      } catch (e) { approx = ''; }
+      note.textContent = (c.erase && c.erasedFraction > 0.85
+        ? 'Erase removed almost everything — check the preview, lower the strength, or Undo erase. '
+        : c.erase && c.erasedFraction < 0.01
+          ? 'Erase removed almost nothing — this background is probably not plain enough. '
+          : '') + approx;
+    }
+  }
+}
+function setStickerShape(shape) { if (!stickerCreator) return; stickerCreator.shape = shape === 'circle' ? 'circle' : 'square'; renderStickerCreator(); }
+function toggleStickerBorder() { if (!stickerCreator) return; stickerCreator.border = !stickerCreator.border; renderStickerCreator(); }
+function setStickerZoom(v) { if (!stickerCreator) return; stickerCreator.zoom = Math.max(1, Math.min(3, Number(v) || 1)); drawStickerCreator(false); }
+function toggleStickerErase() { if (!stickerCreator) return; stickerCreator.erase = !stickerCreator.erase; renderStickerCreator(); }
+function undoStickerErase() { if (!stickerCreator) return; stickerCreator.erase = false; renderStickerCreator(); }
+function setStickerTolerance(v) { if (!stickerCreator) return; stickerCreator.tolerance = Math.max(8, Math.min(90, Number(v) || 32)); drawStickerCreator(true); }
+function setStickerPack(id) { if (stickerCreator) stickerCreator.packId = id; }
+function stickerCreatorPointerDown(ev) {
+  if (!stickerCreator || !ev) return;
+  try { if (ev.currentTarget && ev.currentTarget.setPointerCapture) ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+  stickerCreator.drag = { x: ev.clientX, y: ev.clientY, offX: stickerCreator.offX, offY: stickerCreator.offY };
+  if (ev.preventDefault) ev.preventDefault();
+}
+function stickerCreatorPointerMove(ev) {
+  var c = stickerCreator;
+  if (!c || !c.drag || !ev) return;
+  var canvas = $('sticker-canvas');
+  var w = (canvas && canvas.getBoundingClientRect && canvas.getBoundingClientRect().width) || 220;
+  c.offX = Math.max(-0.5, Math.min(0.5, c.drag.offX - (ev.clientX - c.drag.x) / w / c.zoom));
+  c.offY = Math.max(-0.5, Math.min(0.5, c.drag.offY - (ev.clientY - c.drag.y) / w / c.zoom));
+  drawStickerCreator(false);
+}
+function stickerCreatorPointerUp() {
+  if (!stickerCreator) return;
+  stickerCreator.drag = null;
+  drawStickerCreator(true);
+}
+function cancelStickerCreator() {
+  var back = stickerCreator && stickerCreator.returnTo;
+  stickerCreator = null;
+  if (back === 'preview' && mediaPreview) { renderMediaPreview(); return; }
+  closeModal();
+}
+function saveStickerFromCreator() {
+  var c = stickerCreator; if (!c) return;
+  if (!c.img) { toastError('That photo is still loading — try again in a moment.'); return; }
+  var fitted = fitDataUrlEncoding(stickerEncodePlan(), function (step) {
+    var canvas = document.createElement('canvas');
+    canvas.width = step.size; canvas.height = step.size;
+    var ctx = canvas.getContext && canvas.getContext('2d');
+    if (!ctx || !canvas.toDataURL) return null;
+    drawStickerOn(ctx, c.img, c, step.size);
+    return step.quality == null ? canvas.toDataURL(step.format) : canvas.toDataURL(step.format, step.quality);
+  }, STICKER_MAX_CHARS);
+  if (!fitted) { toastError('That sticker is still too large even at 128px — try a simpler crop or erase less.'); return; }
+  var res = addStickerToPack(c.packId, fitted.dataUrl, c.shape);
+  if (!res.ok) { toastError(res.error); return; }
+  var back = c.returnTo;
+  stickerCreator = null;
+  stickerPickerState.tab = res.pack.id;
+  toast('Sticker saved to “' + res.pack.name + '” (' + Math.max(1, Math.round(estimateDataUrlBytes(fitted.dataUrl) / 1024)) + ' KB)');
+  if (back === 'preview' && mediaPreview) renderMediaPreview();
+  else closeModal();
+  renderStickerPicker();
+}
+function pickStickerPhoto(ev) {
+  var file = ev && ev.target && ev.target.files && ev.target.files[0];
+  if (ev && ev.target) ev.target.value = '';
+  if (!file) return;
+  if ((file.type || '').indexOf('image/') !== 0) { toastError('Pick a photo to make a sticker.'); return; }
+  readFileAsDataURL(file, function (dataUrl) {
+    if (!dataUrl) { toastError('Could not read that photo.'); return; }
+    openStickerCreator(dataUrl, { packId: stickerPickerState.tab && stickerPickerState.tab !== 'recent' ? stickerPickerState.tab : null });
+  });
+}
+function makeStickerFromPreview() {
+  if (!mediaPreview || mediaPreview.kind !== 'image' || !mediaPreview.dataUrl) return;
+  openStickerCreator(mediaPreview.dataUrl, { returnTo: 'preview' });
+}
+function makeStickerFromMessage(mid) {
+  var chat = getChat(currentChatId); if (!chat) return;
+  var m = chat.messages.find(function (x) { return x.id === mid; });
+  if (!m || m.type !== 'image' || !m.dataUrl || m.viewOnce) { toastError('That photo cannot be made into a sticker.'); return; }
+  openStickerCreator(m.dataUrl, {});
+}
+
+/* ----- sticker picker + sending ----- */
+function toggleStickerPicker(force) {
+  var p = $('sticker-picker'); if (!p) return;
+  var show = force !== undefined ? !!force : p.classList.contains('hidden');
+  if (show) {
+    var emoji = $('emoji-picker'); if (emoji) emoji.classList.add('hidden');
+    renderStickerPicker();
+    p.classList.remove('hidden');
+  } else p.classList.add('hidden');
+}
+function stickerPickerTab(tab) { stickerPickerState.tab = tab; stickerPickerState.manage = false; renderStickerPicker(); }
+function toggleStickerManage(force) {
+  stickerPickerState.manage = force !== undefined ? !!force : !stickerPickerState.manage;
+  renderStickerPicker();
+}
+function renderStickerPicker() {
+  var p = $('sticker-picker'); if (!p) return;
+  var packs = stickerPacks();
+  var recents = recentStickers();
+  var tab = stickerPickerState.tab;
+  if (tab !== 'recent' && !stickerPackById(tab)) tab = recents.length ? 'recent' : (packs[0] && packs[0].id) || 'recent';
+  stickerPickerState.tab = tab;
+  var stats = stickerStoreStats();
+  var tabs = '<button class="sticker-tab' + (tab === 'recent' ? ' active' : '') + '" onclick="stickerPickerTab(\'recent\')">Recent</button>' +
+    packs.map(function (pack) {
+      return '<button class="sticker-tab' + (tab === pack.id ? ' active' : '') + '" onclick="stickerPickerTab(\'' + esc(pack.id) + '\')">' + esc(pack.name) + '</button>';
+    }).join('') +
+    '<button class="sticker-tab" onclick="openStickerPackManager()">Packs…</button>';
+  var cells = '';
+  if (tab === 'recent') {
+    cells = recents.map(function (r) { return stickerCellHtml(r.pack.id, r.sticker); }).join('');
+    if (!cells) cells = '<p class="muted small" style="grid-column:1/-1">No stickers yet. Make one from your photos below — it stays on this phone until you send it.</p>';
+  } else {
+    var pack = stickerPackById(tab);
+    cells = pack.stickers.map(function (s) { return stickerCellHtml(pack.id, s); }).join('');
+    if (!cells) cells = '<p class="muted small" style="grid-column:1/-1">This pack is empty. Make a sticker from a photo below.</p>';
+  }
+  p.innerHTML = '<div class="sticker-tabs">' + tabs + '</div>' +
+    '<div class="sticker-grid">' + cells + '</div>' +
+    '<div class="sticker-actions">' +
+      '<button class="btn-outline" onclick="document.getElementById(\'sticker-photo-input\').click()">' + ic('image') + ' From photo</button>' +
+      '<button class="btn-outline" onclick="document.getElementById(\'sticker-camera-input\').click()">' + ic('camera') + ' Camera</button>' +
+      '<button class="btn-outline" onclick="toggleStickerManage()">' + (stickerPickerState.manage ? 'Done' : 'Manage') + '</button>' +
+    '</div>' +
+    '<input id="sticker-photo-input" type="file" accept="image/*" class="hidden" onchange="pickStickerPhoto(event)">' +
+    '<input id="sticker-camera-input" type="file" accept="image/*" capture="environment" class="hidden" onchange="pickStickerPhoto(event)">' +
+    '<p class="muted tiny" style="margin-top:8px">' + stats.stickers + ' sticker' + (stats.stickers === 1 ? '' : 's') +
+      ' · about ' + stats.kb + ' KB on this phone · tap a sticker to send it' +
+      (stickerPickerState.manage ? ' · tap ✕ to delete' : '') + '</p>';
+}
+function stickerCellHtml(packId, sticker) {
+  var src = safeMediaSrc(sticker.dataUrl, 'image');
+  if (!src) return '';
+  return '<button class="sticker-cell" onclick="sendSticker(\'' + esc(packId) + '\',\'' + esc(sticker.id) + '\')" ' +
+    'oncontextmenu="event.preventDefault();toggleStickerManage(true)" title="Send sticker">' +
+    '<img src="' + src + '" alt="sticker">' +
+    (stickerPickerState.manage
+      ? '<span class="sticker-del" onclick="event.stopPropagation();deleteStickerFromPicker(\'' + esc(packId) + '\',\'' + esc(sticker.id) + '\')">✕</span>'
+      : '') +
+    '</button>';
+}
+function deleteStickerFromPicker(packId, stickerId) {
+  confirmModal('Delete this sticker from this phone? Stickers you already sent stay in those chats.', function () {
+    var res = removeSticker(packId, stickerId);
+    if (!res.ok) { toastError(res.error); return; }
+    toast('Sticker deleted');
+    renderStickerPicker();
+  });
+}
+function sendSticker(packId, stickerId) {
+  var chat = getChat(currentChatId); if (!chat) return false;
+  if (restoredChatGuard(chat)) return false;
+  if (!guardCanSend(chat)) return false;
+  var found = findSticker(stickerId);
+  if (!found || (packId && found.pack.id !== packId)) { toastError('That sticker is gone.'); renderStickerPicker(); return false; }
+  var dataUrl = found.sticker.dataUrl;
+  if (!safeMediaSrc(dataUrl, 'image') || estimateDataUrlBytes(dataUrl) > STICKER_MAX_CHARS) {
+    toastError('That sticker is too large to send — delete it and make it again.');
+    return false;
+  }
+  var extra = { type: 'image', dataUrl: dataUrl, sticker: true };
+  if (replyToId) extra.replyTo = replyToId;
+  noteStickerUsed(stickerId);
+  if (chat.real && firebaseReady && window.KsriFirebase) {
+    replyToId = null;
+    var rp = $('reply-preview'); if (rp) rp.classList.add('hidden');
+    window.KsriFirebase.sendChatMessage(chat.id, 'Sticker', extra).catch(function (e) {
+      if (isPermissionDenied(e) && !chat.isGroup) toastError('Sticker not sent — this person may have blocked you.');
+      else if (isPermissionDenied(e) && chat.isGroup) toastError('Sticker not sent — only admins can send messages in this group.');
+      else toastError('Could not send sticker: ' + plainError(e));
+    });
+    save(); renderChats(); renderStickerPicker();
+    return true;
+  }
+  pushMessage(chat, msg('me', 'Sticker', 0, Object.assign({ ticks: 1 }, extra)));
+  replyToId = null;
+  var rp2 = $('reply-preview'); if (rp2) rp2.classList.add('hidden');
+  save(); renderMessages(); renderChats(); renderStickerPicker();
+  return true;
+}
+/* ----- pack manager ----- */
+function openStickerPackManager() {
+  var packs = stickerPacks();
+  var stats = stickerStoreStats();
+  var rows = packs.map(function (pack) {
+    return '<div style="border-bottom:1px solid var(--border);padding:10px 0">' +
+      '<div class="creator-row" style="margin:0"><input id="pack-name-' + esc(pack.id) + '" type="text" value="' + esc(pack.name) + '" maxlength="40" style="flex:1">' +
+      '<button class="btn-outline" style="margin:0" onclick="renameStickerPackFromUi(\'' + esc(pack.id) + '\')">Rename</button></div>' +
+      '<p class="muted small">' + pack.stickers.length + '/' + STICKER_MAX_PER_PACK + ' stickers</p>' +
+      '<div class="creator-row">' +
+        '<button class="markup-tool" onclick="exportStickerPackUi(\'' + esc(pack.id) + '\')">' + ic('download') + ' Export pack file</button>' +
+        '<button class="markup-tool" onclick="deleteStickerPackFromUi(\'' + esc(pack.id) + '\')">' + ic('trash') + ' Delete pack</button>' +
+      '</div></div>';
+  }).join('');
+  openModal('<h3>' + ic('sticker') + ' Sticker packs</h3>' +
+    '<p class="muted small">Packs live on this phone only — they are not uploaded anywhere. ' +
+    stats.stickers + ' stickers, about ' + stats.kb + ' KB. Limits: ' + STICKER_MAX_PACKS + ' packs, ' +
+    STICKER_MAX_PER_PACK + ' stickers a pack, about ' + Math.round(STICKER_STORE_MAX_CHARS / 1024) + ' KB total.</p>' +
+    (rows || '<p class="muted small">No packs yet — make a sticker from a photo, or import a pack file.</p>') +
+    '<label>New pack name</label><div class="creator-row"><input id="new-pack-name" type="text" placeholder="e.g. Family" maxlength="40" style="flex:1">' +
+    '<button class="btn-primary" style="width:auto;margin:0" onclick="createStickerPackFromUi()">Create pack</button></div>' +
+    '<label>Import a pack file</label><input id="sticker-import-file" type="file" accept=".json,application/json" onchange="importStickerPackFile(event)">' +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Done</button>');
+}
+function createStickerPackFromUi() {
+  var input = $('new-pack-name');
+  var res = createStickerPack(input && input.value);
+  if (!res.ok) { toastError(res.error); return; }
+  stickerPickerState.tab = res.pack.id;
+  toast('Pack “' + res.pack.name + '” created');
+  openStickerPackManager(); renderStickerPicker();
+}
+function renameStickerPackFromUi(packId) {
+  var input = $('pack-name-' + packId);
+  var res = renameStickerPack(packId, input && input.value);
+  if (!res.ok) { toastError(res.error); return; }
+  toast('Pack renamed to “' + res.pack.name + '”');
+  openStickerPackManager(); renderStickerPicker();
+}
+function deleteStickerPackFromUi(packId) {
+  var pack = stickerPackById(packId); if (!pack) return;
+  confirmModal('Delete the pack “' + pack.name + '” and its ' + pack.stickers.length + ' sticker(s) from this phone? Stickers already sent stay in those chats.', function () {
+    var res = deleteStickerPack(packId);
+    if (!res.ok) { toastError(res.error); return; }
+    if (stickerPickerState.tab === packId) stickerPickerState.tab = 'recent';
+    toast('Pack deleted');
+    openStickerPackManager(); renderStickerPicker();
+  });
+}
+
+/* ----- photo markup (pure state + canvas editor) ----- */
+function markupNewState(w, h) {
+  w = Math.max(1, Math.round(Number(w) || 1)); h = Math.max(1, Math.round(Number(h) || 1));
+  return { baseW: w, baseH: h, crop: { x: 0, y: 0, w: w, h: h }, ops: [], undoStack: [] };
+}
+function markupSnapshot(state) {
+  return JSON.stringify({ crop: state.crop, ops: state.ops });
+}
+function markupPushUndo(state) {
+  state.undoStack.push(markupSnapshot(state));
+  if (state.undoStack.length > 30) state.undoStack.shift();
+}
+function markupUndoState(state) {
+  var snap = state.undoStack.pop();
+  if (!snap) return false;
+  var parsed = JSON.parse(snap);
+  state.crop = parsed.crop; state.ops = parsed.ops;
+  return true;
+}
+function markupResetState(state) {
+  markupPushUndo(state);
+  state.crop = { x: 0, y: 0, w: state.baseW, h: state.baseH };
+  state.ops = [];
+}
+function markupAddStroke(state, stroke) {
+  if (!stroke || !Array.isArray(stroke.points) || !stroke.points.length) return false;
+  markupPushUndo(state);
+  state.ops.push({ kind: 'stroke', color: stroke.color || '#e53935', size: Number(stroke.size) || 8, points: stroke.points.slice() });
+  return true;
+}
+function markupAddText(state, op) {
+  var text = String((op && op.text) || '').trim().slice(0, 80);
+  if (!text) return false;
+  markupPushUndo(state);
+  state.ops.push({ kind: 'text', text: text, x: Number(op.x) || 0, y: Number(op.y) || 0, color: op.color || '#ffffff', size: Number(op.size) || 44 });
+  return true;
+}
+/* Largest centred rect of the given aspect (w/h) inside w×h. */
+function markupCropForAspect(w, h, aspect) {
+  if (!aspect || aspect <= 0) return { x: 0, y: 0, w: w, h: h };
+  var cw = w, ch = Math.round(w / aspect);
+  if (ch > h) { ch = h; cw = Math.round(h * aspect); }
+  return { x: Math.round((w - cw) / 2), y: Math.round((h - ch) / 2), w: cw, h: ch };
+}
+function markupFreeCropRect(x1, y1, x2, y2, w, h) {
+  var x = Math.max(0, Math.min(w, Math.min(x1, x2)));
+  var y = Math.max(0, Math.min(h, Math.min(y1, y2)));
+  var cw = Math.max(0, Math.min(w - x, Math.abs(x2 - x1)));
+  var ch = Math.max(0, Math.min(h - y, Math.abs(y2 - y1)));
+  if (cw < 16 || ch < 16) return null;
+  return { x: Math.round(x), y: Math.round(y), w: Math.round(cw), h: Math.round(ch) };
+}
+function markupApplyCrop(state, rect) {
+  if (!rect || rect.w < 16 || rect.h < 16) return false;
+  markupPushUndo(state);
+  state.crop = {
+    x: Math.max(0, Math.min(state.baseW - 16, Math.round(rect.x))),
+    y: Math.max(0, Math.min(state.baseH - 16, Math.round(rect.y))),
+    w: Math.max(16, Math.min(state.baseW, Math.round(rect.w))),
+    h: Math.max(16, Math.min(state.baseH, Math.round(rect.h)))
+  };
+  if (state.crop.x + state.crop.w > state.baseW) state.crop.w = state.baseW - state.crop.x;
+  if (state.crop.y + state.crop.h > state.baseH) state.crop.h = state.baseH - state.crop.y;
+  return true;
+}
+/* Paint base image + ops, cropped, at `scale` of working size.
+   Op coordinates live in working-image space, so crop/undo never
+   move a stroke. White backing: markup output is JPEG, so any
+   transparency flattens to white rather than black. */
+function markupRender(ctx, state, img, scale) {
+  var s = Number(scale) || 1;
+  var crop = state.crop;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, crop.w * s, crop.h * s);
+  if (img) ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w * s, crop.h * s);
+  ctx.save();
+  ctx.translate(-crop.x * s, -crop.y * s);
+  state.ops.forEach(function (op) {
+    if (op.kind === 'stroke') {
+      ctx.strokeStyle = op.color;
+      ctx.fillStyle = op.color;
+      ctx.lineWidth = Math.max(1, op.size * s);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (op.points.length === 1) {
+        ctx.beginPath(); ctx.arc(op.points[0].x * s, op.points[0].y * s, Math.max(1, op.size * s / 2), 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.beginPath();
+        op.points.forEach(function (pt, i) {
+          if (i === 0) ctx.moveTo(pt.x * s, pt.y * s); else ctx.lineTo(pt.x * s, pt.y * s);
+        });
+        ctx.stroke();
+      }
+    } else if (op.kind === 'text') {
+      ctx.fillStyle = op.color;
+      ctx.font = '700 ' + Math.max(10, Math.round(op.size * s)) + 'px sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = Math.max(2, 4 * s);
+      ctx.fillText(op.text, op.x * s, op.y * s);
+      ctx.shadowBlur = 0;
+    }
+  });
+  ctx.restore();
+}
+function openMarkup(dataUrl, returnTo, info) {
+  if (!safeMediaSrc(dataUrl, 'image')) { toastError('That photo could not be read.'); return; }
+  loadImageDataUrl(dataUrl, function (img) {
+    if (!img) { toastError('That photo could not be opened for markup.'); return; }
+    if (returnTo === 'preview' && !mediaPreview) return;
+    if (returnTo === 'shared' && !pendingSharedFiles[(info && info.index) || 0]) return;
+    var dims = scaledDimensions(img.width, img.height, PHOTO_MAX_DIMENSION);
+    markupEditor = {
+      img: img, originalDataUrl: dataUrl, returnTo: returnTo, info: info || {},
+      state: markupNewState(dims.width, dims.height),
+      downscaled: dims.width !== img.width || dims.height !== img.height,
+      tool: 'draw', color: '#e53935', brush: 8, textSize: 44, textDraft: '',
+      drawing: null, cropDrag: null, pendingCrop: null
+    };
+    renderMarkupEditor();
+  });
+}
+function openMarkupFromPreview() {
+  if (!mediaPreview || mediaPreview.kind !== 'image' || !mediaPreview.dataUrl) return;
+  openMarkup(mediaPreview.dataUrl, 'preview', {});
+}
+function openMarkupShared(index) {
+  var f = pendingSharedFiles[index];
+  if (!f) return;
+  if (fileKindFor(f.name, f.type) !== 'image') { toastError('Markup works on photos.'); return; }
+  sharedFileToFile(f).then(function (file) {
+    readFileAsDataURL(file, function (dataUrl) {
+      if (!dataUrl) { toastError('Could not read that shared photo.'); return; }
+      openMarkup(dataUrl, 'shared', { index: index, name: f.name || 'shared-photo' });
+    });
+  }).catch(function (e) { toastError('Could not read that shared photo: ' + plainError(e)); });
+}
+function renderMarkupEditor() {
+  var ed = markupEditor; if (!ed) return;
+  var prevText = $('markup-text');
+  if (prevText) ed.textDraft = prevText.value || '';
+  var crop = ed.state.crop;
+  var swatches = MARKUP_COLORS.map(function (col) {
+    return '<button class="markup-swatch' + (ed.color === col ? ' active' : '') + '" style="background:' + col + '" title="' + col + '" onclick="setMarkupColor(\'' + col + '\')"></button>';
+  }).join('');
+  var brushes = MARKUP_BRUSHES.map(function (b) {
+    var px = Math.max(8, Math.min(26, b));
+    return '<button class="markup-brush' + (ed.brush === b ? ' active' : '') + '" style="width:' + px + 'px;height:' + px + 'px" title="Brush ' + b + '" onclick="setMarkupBrush(' + b + ')"></button>';
+  }).join('');
+  openModal('<h3>' + ic('pen') + ' Markup photo</h3>' +
+    '<div class="markup-canvas-wrap"><canvas id="markup-canvas" width="' + crop.w + '" height="' + crop.h + '" ' +
+      'onpointerdown="markupPointerDown(event)" onpointermove="markupPointerMove(event)" onpointerup="markupPointerUp(event)"></canvas></div>' +
+    '<div class="markup-tools">' +
+      '<button class="markup-tool' + (ed.tool === 'draw' ? ' active' : '') + '" onclick="setMarkupTool(\'draw\')">Draw</button>' +
+      '<button class="markup-tool' + (ed.tool === 'text' ? ' active' : '') + '" onclick="setMarkupTool(\'text\')">Text</button>' +
+      '<button class="markup-tool' + (ed.tool === 'crop' ? ' active' : '') + '" onclick="setMarkupTool(\'crop\')">Crop</button>' +
+      '<button class="markup-tool" onclick="markupUndo()">Undo</button>' +
+      '<button class="markup-tool" onclick="markupReset()">Reset</button>' +
+    '</div>' +
+    (ed.tool === 'text'
+      ? '<div class="creator-row"><input id="markup-text" type="text" placeholder="Type text, then tap the photo" maxlength="80" style="flex:1" value="' + esc(ed.textDraft || '') + '" oninput="markupEditorText(this.value)">' +
+        '<select id="markup-text-size" onchange="setMarkupTextSize(this.value)">' +
+        MARKUP_TEXT_SIZES.map(function (sz) { return '<option value="' + sz + '"' + (ed.textSize === sz ? ' selected' : '') + '>' + (sz === 28 ? 'Small' : sz === 44 ? 'Medium' : sz === 64 ? 'Large' : 'Huge') + '</option>'; }).join('') +
+        '</select></div>'
+      : '') +
+    (ed.tool === 'crop'
+      ? '<div class="markup-tools">' +
+        [['original', 'Original'], ['1:1', 'Square'], ['4:3', '4:3'], ['3:4', '3:4'], ['16:9', '16:9'], ['9:16', '9:16']].map(function (a) {
+          return '<button class="markup-tool" onclick="markupCropPreset(\'' + a[0] + '\')">' + a[1] + '</button>';
+        }).join('') +
+        (ed.pendingCrop ? '<button class="markup-tool active" onclick="markupApplyPendingCrop()">Apply free crop</button>' : '') +
+        '</div><p class="muted small">Pick a shape, or drag on the photo for a free crop, then Apply.</p>'
+      : '') +
+    '<div class="markup-swatches">' + swatches + brushes + '</div>' +
+    '<p class="muted small">Markup works on a copy up to ' + PHOTO_MAX_DIMENSION + 'px' +
+      (ed.downscaled ? ' — this photo is larger, so the sent copy will be smaller than the original' : '') +
+      '. The result is sent like any photo (compressed to fit). Cancel keeps the original untouched.</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="cancelMarkup()">Cancel</button>' +
+    '<button class="btn-primary" onclick="finishMarkup()">Done</button></div>');
+  drawMarkup();
+}
+function drawMarkup() {
+  var ed = markupEditor; if (!ed) return;
+  var canvas = $('markup-canvas');
+  if (!canvas || !canvas.getContext) return;
+  var crop = ed.state.crop;
+  if (canvas.width !== crop.w) canvas.width = crop.w;
+  if (canvas.height !== crop.h) canvas.height = crop.h;
+  var ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  /* The working copy is the source image scaled to baseW×baseH;
+     draw it through a temp canvas so op coordinates line up. */
+  var tmp = document.createElement('canvas');
+  tmp.width = ed.state.baseW; tmp.height = ed.state.baseH;
+  var tctx = tmp.getContext && tmp.getContext('2d');
+  if (tctx) tctx.drawImage(ed.img, 0, 0, ed.state.baseW, ed.state.baseH);
+  markupRender(ctx, ed.state, tctx ? tmp : ed.img, 1);
+  if (ed.pendingCrop) {
+    ctx.save();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+    ctx.setLineDash && ctx.setLineDash([10, 8]);
+    ctx.strokeRect(ed.pendingCrop.x - crop.x, ed.pendingCrop.y - crop.y, ed.pendingCrop.w, ed.pendingCrop.h);
+    ctx.restore();
+  }
+}
+function markupPoint(ev) {
+  var ed = markupEditor;
+  var canvas = $('markup-canvas');
+  if (!ed || !canvas || !canvas.getBoundingClientRect) return null;
+  var r = canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  return {
+    x: ed.state.crop.x + (ev.clientX - r.left) / r.width * ed.state.crop.w,
+    y: ed.state.crop.y + (ev.clientY - r.top) / r.height * ed.state.crop.h
+  };
+}
+function setMarkupTool(tool) { if (!markupEditor) return; markupEditor.tool = tool; markupEditor.pendingCrop = null; renderMarkupEditor(); }
+function setMarkupColor(col) { if (!markupEditor) return; markupEditor.color = col; renderMarkupEditor(); }
+function setMarkupBrush(b) { if (!markupEditor) return; markupEditor.brush = Number(b) || 8; renderMarkupEditor(); }
+function setMarkupTextSize(v) { if (markupEditor) markupEditor.textSize = Number(v) || 44; }
+function markupEditorText(v) { if (markupEditor) markupEditor.textDraft = String(v || ''); }
+function markupPointerDown(ev) {
+  var ed = markupEditor; if (!ed || !ev) return;
+  try { if (ev.currentTarget && ev.currentTarget.setPointerCapture) ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+  var pt = markupPoint(ev); if (!pt) return;
+  if (ev.preventDefault) ev.preventDefault();
+  if (ed.tool === 'draw') {
+    ed.drawing = { color: ed.color, size: ed.brush, points: [pt] };
+  } else if (ed.tool === 'text') {
+    var input = $('markup-text');
+    var text = input && input.value;
+    if (!String(text || '').trim()) { toast('Type the text first, then tap the photo.'); return; }
+    if (markupAddText(ed.state, { text: text, x: pt.x, y: pt.y, color: ed.color, size: ed.textSize })) drawMarkup();
+  } else if (ed.tool === 'crop') {
+    ed.cropDrag = pt;
+    ed.pendingCrop = null;
+  }
+}
+function markupPointerMove(ev) {
+  var ed = markupEditor; if (!ed || !ev) return;
+  var pt = markupPoint(ev); if (!pt) return;
+  if (ed.drawing) {
+    ed.drawing.points.push(pt);
+    /* Live preview: paint the in-progress stroke without committing. */
+    var canvas = $('markup-canvas');
+    var ctx = canvas && canvas.getContext && canvas.getContext('2d');
+    if (ctx) {
+      var pts = ed.drawing.points;
+      var a = pts[pts.length - 2], b = pts[pts.length - 1];
+      ctx.save();
+      ctx.strokeStyle = ed.drawing.color; ctx.lineWidth = ed.drawing.size;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(a.x - ed.state.crop.x, a.y - ed.state.crop.y);
+      ctx.lineTo(b.x - ed.state.crop.x, b.y - ed.state.crop.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (ed.cropDrag) {
+    ed.pendingCrop = markupFreeCropRect(ed.cropDrag.x, ed.cropDrag.y, pt.x, pt.y, ed.state.baseW, ed.state.baseH);
+    drawMarkup();
+  }
+}
+function markupPointerUp() {
+  var ed = markupEditor; if (!ed) return;
+  if (ed.drawing) {
+    markupAddStroke(ed.state, ed.drawing);
+    ed.drawing = null;
+    drawMarkup();
+  }
+  if (ed.cropDrag) {
+    ed.cropDrag = null;
+    renderMarkupEditor(); /* reveals Apply free crop */
+  }
+}
+function markupCropPreset(name) {
+  var ed = markupEditor; if (!ed) return;
+  var aspects = { '1:1': 1, '4:3': 4 / 3, '3:4': 3 / 4, '16:9': 16 / 9, '9:16': 9 / 16 };
+  var rect = name === 'original'
+    ? { x: 0, y: 0, w: ed.state.baseW, h: ed.state.baseH }
+    : markupCropForAspect(ed.state.baseW, ed.state.baseH, aspects[name]);
+  ed.pendingCrop = null;
+  if (markupApplyCrop(ed.state, rect)) renderMarkupEditor();
+}
+function markupApplyPendingCrop() {
+  var ed = markupEditor; if (!ed || !ed.pendingCrop) return;
+  var rect = ed.pendingCrop;
+  ed.pendingCrop = null;
+  if (markupApplyCrop(ed.state, rect)) renderMarkupEditor();
+}
+function markupUndo() {
+  var ed = markupEditor; if (!ed) return;
+  if (!markupUndoState(ed.state)) { toast('Nothing to undo.'); return; }
+  ed.pendingCrop = null;
+  renderMarkupEditor();
+}
+function markupReset() {
+  var ed = markupEditor; if (!ed) return;
+  markupResetState(ed.state);
+  ed.pendingCrop = null;
+  renderMarkupEditor();
+  toast('Markup cleared — Undo brings it back.');
+}
+function cancelMarkup() {
+  var ed = markupEditor;
+  markupEditor = null;
+  if (ed && ed.returnTo === 'preview' && mediaPreview) { renderMediaPreview(); return; }
+  closeModal();
+  renderSharedFilesBar();
+}
+function finishMarkup() {
+  var ed = markupEditor; if (!ed) return;
+  var plan = [];
+  [1, 0.8, 0.64, 0.5].forEach(function (scale) {
+    [0.9, 0.8, 0.7, 0.6, 0.5, 0.4].forEach(function (q) { plan.push({ scale: scale, quality: q }); });
+  });
+  var tmp = document.createElement('canvas');
+  tmp.width = ed.state.baseW; tmp.height = ed.state.baseH;
+  var tctx = tmp.getContext && tmp.getContext('2d');
+  if (tctx) tctx.drawImage(ed.img, 0, 0, ed.state.baseW, ed.state.baseH);
+  var fitted = fitDataUrlEncoding(plan, function (step) {
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(ed.state.crop.w * step.scale));
+    canvas.height = Math.max(1, Math.round(ed.state.crop.h * step.scale));
+    var ctx = canvas.getContext && canvas.getContext('2d');
+    if (!ctx || !canvas.toDataURL) return null;
+    markupRender(ctx, ed.state, tctx ? tmp : ed.img, step.scale);
+    return canvas.toDataURL('image/jpeg', step.quality);
+  }, PHOTO_MAX_BYTES);
+  if (!fitted) { toastError('That marked-up photo is still too large to send — the original is unchanged.'); return; }
+  var back = ed.returnTo, info = ed.info;
+  markupEditor = null;
+  if (back === 'preview' && mediaPreview) {
+    mediaPreview.dataUrl = fitted.dataUrl;
+    renderMediaPreview();
+    toast('Markup applied — check the preview, then Send.');
+    return;
+  }
+  if (back === 'shared' && pendingSharedFiles[info.index]) {
+    var base = String(info.name || 'shared-photo').replace(/\.[^.]*$/, '');
+    pendingSharedFiles[info.index] = {
+      name: base + '-markup.jpg', type: 'image/jpeg',
+      size: Math.round(estimateDataUrlBytes(fitted.dataUrl) * 3 / 4), dataUrl: fitted.dataUrl
+    };
+    closeModal();
+    renderSharedFilesBar();
+    toast('Markup applied to the shared photo — tap Send shared.');
+    return;
+  }
+  closeModal();
 }
 
 /* ---------- VIDEO EDITOR (auto-edit, not generation) ----------
@@ -2197,6 +3271,7 @@ function readFileAsDataURL(file, done) {
 function attachFile(ev) {
   var chat = getChat(currentChatId); if (!chat) return;
   if (restoredChatGuard(chat)) { ev.target.value = ''; return; }
+  if (!guardCanSend(chat)) { ev.target.value = ''; return; }
   var file = ev.target.files && ev.target.files[0]; if (!file) return;
   /* Images keep the existing photo path (compress → inline). */
   if ((file.type || '').indexOf('image/') === 0) { attachPhoto(ev); return; }
@@ -2227,6 +3302,7 @@ function attachFile(ev) {
    online member (one transfer each) and skip offline members
    plainly; local chats have no real peer. */
 function sendBigFile(chat, meta, file, viewOnce) {
+  if (!guardCanSend(chat)) return;
   if (viewOnce && chat.isGroup) { toastError('View-once videos work in 1:1 chats for now.'); return; }
   if (!chat.real) {
     toastError('That file is too large to send inline — check your connection and try again.');
@@ -2320,6 +3396,7 @@ function storageSetupMessage(m) {
   return null;
 }
 function sendFileMessage(chat, meta, dataUrl, fileUrl, p2p, viewOnce, caption) {
+  if (!guardCanSend(chat)) return;
   var isVideo = meta.fileKind === 'video';
   var label = caption || (isVideo ? 'Video' : meta.fileName);
   var extra = {
@@ -2390,73 +3467,877 @@ function showMediaDenied(kind, friendlyMessage) {
   openModal('<h3>' + ic('mic') + ' ' + title + '</h3><p>' + esc(friendlyMessage) + '</p>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">OK</button>');
 }
+/* ---------- VOICE NOTES: recording, waveform, playback ----------
+   Recording: press-and-hold the mic (pointer events, touch + mouse).
+   Release sends, sliding left past VOICE_CANCEL_PX arms cancel
+   (release discards, sliding back disarms), sliding up past
+   VOICE_LOCK_PX locks hands-free with explicit Delete / Send in the
+   recording bar. A plain tap is too short and is discarded with an
+   honest toast — there is no tap-to-record mode to conflict with.
+   The send itself still goes through restoredChatGuard +
+   guardCanSend (blocked / only-admins), checked at press AND again
+   at send time, because either can change while recording.
+
+   Waveform data, in order of preference:
+   1. Peaks captured while recording (WebAudio analyser RMS samples
+      downsampled to VOICE_PEAK_COUNT values 0-100) travel with the
+      message as voicePeaks — 48 small ints, under ~200 bytes in the
+      Firestore doc next to the inline audio.
+   2. Notes without peaks (older notes, peers on old builds, or a
+      recording where the analyser was unavailable) are decoded
+      with WebAudio on first play/seek and the derived peaks +
+      duration are cached on this phone (ksri_voice_prefs).
+   3. If neither is available (decode unsupported/failed), the
+      bubble shows honest uniform bars as a progress/seek track —
+      never a random fake waveform.
+
+   Playback uses ONE shared detached <audio> element, so only one
+   note can play at a time and re-rendering the message list (new
+   message, reaction, typing) never kills playback — the bubble UI
+   is repainted from player state after every render. Speed
+   (1x/1.5x/2x, global), per-note resume positions and decoded
+   peaks persist in localStorage under ksri_voice_prefs (small,
+   separate from ksri_v1 so saving a resume position never
+   re-serialises every chat). Playback pauses + saves its position
+   on chat switch/close and when a call starts/rings; backgrounding
+   saves the position without pausing (the old native player also
+   kept playing in the background).
+
+   WebView honesty: playbackRate, seeking inside a MediaRecorder
+   webm (no duration metadata) and decodeAudioData of webm/opus all
+   need phone proof. The UI always derives progress from the audio
+   element's real currentTime, so a seek the WebView ignores snaps
+   the highlight back instead of lying. */
+var VOICE_SPEEDS = [1, 1.5, 2];
+var VOICE_PEAK_COUNT = 48;
+var VOICE_CANCEL_PX = 80;   /* slide-left distance that arms cancel */
+var VOICE_LOCK_PX = 80;     /* slide-up distance that locks */
+var VOICE_MIN_MS = 700;     /* shorter than this is an accidental tap */
+var VOICE_MAX_SECS = 120;   /* inline-audio budget cap (see below) */
+var VOICE_PREFS_KEY = 'ksri_voice_prefs';
+var voicePrefs = null;      /* { speed, resume:{mid:secs}, peaks:{mid:[..]}, durations:{mid:secs} } */
+var voicePlayer = { mid: null, chatId: null, audio: null, playing: false, pendingSeek: null, lastSaveAt: 0, errorMid: null, playToken: 0 };
+var voiceRec = null;        /* active recording gesture/session, or null */
+var voiceSeekDrag = null;   /* { mid, pointerId } while scrubbing */
+var voicePeaksTried = {};   /* mid -> decode already attempted this session */
+
 /* Voice-note duration: MediaRecorder's webm has no usable duration
    metadata (a player shows 00:00), so the sender stores the length
-   in seconds and the bubble shows it. voiceSecsOf also reads the
-   "(12s)" the message text has always carried, for older notes. */
+   in seconds (one decimal) and the bubble shows it. voiceSecsOf
+   also reads the "(12s)" the message text has always carried, for
+   older notes. */
 function fmtDur(secs) {
   secs = Math.max(0, Math.round(secs || 0));
   return Math.floor(secs / 60) + ':' + ('0' + (secs % 60)).slice(-2);
 }
 function voiceSecsOf(m) {
-  if (m && typeof m.voiceSecs === 'number') return m.voiceSecs;
+  if (m && typeof m.voiceSecs === 'number' && m.voiceSecs > 0) return m.voiceSecs;
   var mm = m && m.text && String(m.text).match(/\((\d+)s\)/);
   return mm ? Number(mm[1]) : null;
 }
-function startVoiceNote(ev) {
-  ev.preventDefault();
-  if (restoredChatGuard(getChat(currentChatId))) return;
-  requestMedia('audio').then(function (stream) {
-    voiceChunks = [];
-    mediaRecorder = new MediaRecorder(stream);
-    mediaRecorder.ondataavailable = function (e) { voiceChunks.push(e.data); };
-    mediaRecorder.start();
-    voiceStart = Date.now();
-    /* Live duration on the mic button while recording: the timer
-       variable existed but was never wired, so recording showed
-       nothing at all until the message arrived. */
-    clearInterval(voiceTimer);
-    var mb = $('mic-btn');
-    if (mb) mb.innerHTML = '<span style="font-size:13px">● 0:00</span>';
-    voiceTimer = setInterval(function () {
-      var b = $('mic-btn');
-      if (b) b.innerHTML = '<span style="font-size:13px">● ' + fmtDur((Date.now() - voiceStart) / 1000) + '</span>';
-    }, 500);
-    $('mic-btn').classList.add('recording');
-    toast('Recording… release to send');
-  }).catch(function (err) {
-    showMediaDenied('audio', err && err.message ? err.message : 'Microphone unavailable.');
+/* Peaks arriving from another phone / a backup file are untrusted:
+   only a short array of small numbers survives, clamped to 0-100. */
+function sanitizeVoicePeaks(v) {
+  if (!Array.isArray(v) || v.length < 8 || v.length > 64) return null;
+  var out = [];
+  for (var i = 0; i < v.length; i++) {
+    var n = Number(v[i]);
+    if (!isFinite(n)) return null;
+    out.push(Math.max(0, Math.min(100, Math.round(n))));
+  }
+  return out;
+}
+/* Downsample amplitude samples (0..1 floats) to count peaks 0-100.
+   Normalised against the loudest sample, but with a floor so a
+   near-silent note does not get its noise blown up to full height. */
+function peaksFromSamples(samples, count) {
+  count = count || VOICE_PEAK_COUNT;
+  if (!samples || !samples.length) return null;
+  var max = 0;
+  for (var i = 0; i < samples.length; i++) if (samples[i] > max) max = samples[i];
+  var denom = Math.max(max, 0.2);
+  var out = [];
+  for (var b = 0; b < count; b++) {
+    var from = Math.floor(b * samples.length / count);
+    var to = Math.max(from + 1, Math.floor((b + 1) * samples.length / count));
+    var peak = 0;
+    for (var j = from; j < to && j < samples.length; j++) if (samples[j] > peak) peak = samples[j];
+    out.push(Math.max(0, Math.min(100, Math.round(peak / denom * 100))));
+  }
+  return out;
+}
+/* Same, from decoded PCM channel data (values -1..1). */
+function peaksFromChannelData(data, count) {
+  count = count || VOICE_PEAK_COUNT;
+  if (!data || !data.length) return null;
+  var buckets = [];
+  for (var b = 0; b < count; b++) {
+    var from = Math.floor(b * data.length / count);
+    var to = Math.max(from + 1, Math.floor((b + 1) * data.length / count));
+    var peak = 0;
+    for (var j = from; j < to && j < data.length; j++) {
+      var a = Math.abs(data[j]);
+      if (a > peak) peak = a;
+    }
+    buckets.push(peak);
+  }
+  return peaksFromSamples(buckets, count);
+}
+function loadVoicePrefs(force) {
+  if (voicePrefs && !force) return voicePrefs;
+  var p = { speed: 1, resume: {}, peaks: {}, durations: {} };
+  try {
+    var raw = (typeof localStorage !== 'undefined') ? localStorage.getItem(VOICE_PREFS_KEY) : null;
+    var parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === 'object') {
+      if (VOICE_SPEEDS.indexOf(parsed.speed) !== -1) p.speed = parsed.speed;
+      if (parsed.resume && typeof parsed.resume === 'object') {
+        Object.keys(parsed.resume).forEach(function (mid) {
+          var v = Number(parsed.resume[mid]);
+          if (isFinite(v) && v > 0) p.resume[mid] = v;
+        });
+      }
+      if (parsed.peaks && typeof parsed.peaks === 'object') {
+        Object.keys(parsed.peaks).forEach(function (mid) {
+          var pk = sanitizeVoicePeaks(parsed.peaks[mid]);
+          if (pk) p.peaks[mid] = pk;
+        });
+      }
+      if (parsed.durations && typeof parsed.durations === 'object') {
+        Object.keys(parsed.durations).forEach(function (mid) {
+          var d = Number(parsed.durations[mid]);
+          if (isFinite(d) && d > 0) p.durations[mid] = d;
+        });
+      }
+    }
+  } catch (e) { /* corrupt prefs fall back to defaults */ }
+  voicePrefs = p;
+  return voicePrefs;
+}
+function saveVoicePrefs() {
+  var p = loadVoicePrefs();
+  /* Cap the caches so years of voice notes cannot bloat storage:
+     oldest-inserted entries go first. */
+  [['resume', 300], ['peaks', 200], ['durations', 200]].forEach(function (pair) {
+    var keys = Object.keys(p[pair[0]]);
+    while (keys.length > pair[1]) { delete p[pair[0]][keys.shift()]; }
+  });
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(p));
+  } catch (e) { /* storage full: prefs simply do not persist */ }
+}
+function voiceSpeed() { return loadVoicePrefs().speed; }
+function voiceSpeedLabel(speed) { return (speed === 1 ? '1' : String(speed)) + '×'; }
+function voiceResumePos(mid) {
+  var v = loadVoicePrefs().resume[mid];
+  return (typeof v === 'number' && v > 0) ? v : 0;
+}
+/* Remember where a note was left. Positions at the very start or
+   effectively at the end clear the entry (next play starts over). */
+function setVoiceResume(mid, pos, duration) {
+  if (!mid) return;
+  var p = loadVoicePrefs();
+  if (!pos || pos < 0.4 || (duration && pos > duration - 0.4)) delete p.resume[mid];
+  else p.resume[mid] = Math.round(pos * 10) / 10;
+  saveVoicePrefs();
+}
+function findVoiceMessage(mid) {
+  var order = [];
+  if (currentChatId) { var c0 = getChat(currentChatId); if (c0) order.push(c0); }
+  if (typeof floatChatId !== 'undefined' && floatChatId && floatChatId !== currentChatId) {
+    var cf = getChat(floatChatId); if (cf) order.push(cf);
+  }
+  state.chats.forEach(function (c) { if (order.indexOf(c) === -1) order.push(c); });
+  for (var i = 0; i < order.length; i++) {
+    var m = (order[i].messages || []).find(function (x) { return x.id === mid; });
+    if (m) return { chat: order[i], m: m };
+  }
+  return null;
+}
+function voiceDurationOf(m) {
+  var stored = voiceSecsOf(m);
+  if (stored) return stored;
+  var cached = loadVoicePrefs().durations[m.id];
+  if (cached) return cached;
+  if (voicePlayer.mid === m.id && voicePlayer.audio) {
+    var d = voicePlayer.audio.duration;
+    if (typeof d === 'number' && isFinite(d) && d > 0) return d;
+  }
+  return null;
+}
+function voicePosOf(m) {
+  if (voicePlayer.mid === m.id && voicePlayer.audio) {
+    if (voicePlayer.pendingSeek != null) return voicePlayer.pendingSeek;
+    var t = voicePlayer.audio.currentTime;
+    if (typeof t === 'number' && isFinite(t)) return t;
+  }
+  return voiceResumePos(m.id);
+}
+function voiceTimeLabel(pos, duration) {
+  if (!duration) return pos > 0 ? fmtDur(pos) : '';
+  if (!pos || pos < 0.4) return fmtDur(duration);
+  var remaining = Math.max(0, duration - pos);
+  return fmtDur(pos) + ' / ' + fmtDur(duration) + ' (−' + fmtDur(remaining) + ')';
+}
+function voiceWaveBarsHtml(peaks, ratio) {
+  var count = peaks ? peaks.length : VOICE_PEAK_COUNT;
+  var played = Math.round(Math.max(0, Math.min(1, ratio || 0)) * count);
+  var html = '';
+  for (var i = 0; i < count; i++) {
+    /* Uniform fallback bars all share one height on purpose. */
+    var h = peaks ? Math.round(14 + peaks[i] * 0.86) : 38;
+    html += '<i class="vn-bar' + (i < played ? ' played' : '') + '" style="height:' + h + '%"></i>';
+  }
+  return html;
+}
+function voiceNoteHtml(chat, m) {
+  var src = safeMediaSrc(m.dataUrl, 'audio');
+  if (!src) return ic('mic') + ' Voice message unavailable';
+  var peaks = sanitizeVoicePeaks(m.voicePeaks) || loadVoicePrefs().peaks[m.id] || null;
+  var duration = voiceDurationOf(m);
+  var pos = voicePosOf(m);
+  var ratio = duration ? pos / duration : 0;
+  var playing = voicePlayer.mid === m.id && voicePlayer.playing;
+  return '<div class="voice-note" data-vn-mid="' + esc(m.id) + '">' +
+    '<button class="vn-play" data-vn-play aria-label="' + (playing ? 'Pause voice note' : 'Play voice note') +
+      '" onclick="event.stopPropagation();toggleVoiceNote(\'' + m.id + '\')">' + ic(playing ? 'pause' : 'play') + '</button>' +
+    '<div class="vn-main">' +
+      '<div class="vn-wave' + (peaks ? '' : ' vn-uniform') + '" data-vn-wave role="slider" aria-label="Voice note progress — tap or drag to seek"' +
+        ' onpointerdown="voiceWaveDown(\'' + m.id + '\',event)" onpointermove="voiceWaveMove(\'' + m.id + '\',event)"' +
+        ' onpointerup="voiceWaveUp(\'' + m.id + '\',event)" onpointercancel="voiceWaveUp(\'' + m.id + '\',event)"' +
+        ' onclick="event.stopPropagation()">' + voiceWaveBarsHtml(peaks, ratio) + '</div>' +
+      '<div class="vn-meta"><span class="vn-time" data-vn-time>' + esc(voiceTimeLabel(pos, duration)) + '</span>' +
+        '<button class="vn-speed" data-vn-speed aria-label="Playback speed" onclick="event.stopPropagation();cycleVoiceSpeed(\'' + m.id + '\')">' +
+          voiceSpeedLabel(voiceSpeed()) + '</button></div>' +
+    '</div></div>';
+}
+/* Repaint every rendered copy of a bubble (main chat + float
+   window can show the same note) from player/resume state. Called
+   on timeupdate, play/pause/seek, and after each message render. */
+function updateVoiceNoteUi(mid) {
+  if (!mid || typeof document === 'undefined' || !document.querySelectorAll) return;
+  var found = findVoiceMessage(mid);
+  var duration = found ? voiceDurationOf(found.m) : null;
+  var pos = found ? voicePosOf(found.m) : 0;
+  var ratio = duration ? Math.max(0, Math.min(1, pos / duration)) : 0;
+  var playing = voicePlayer.mid === mid && voicePlayer.playing;
+  var nodes = document.querySelectorAll('.voice-note[data-vn-mid]');
+  Array.prototype.forEach.call(nodes, function (node) {
+    if (!node.getAttribute || node.getAttribute('data-vn-mid') !== mid) return;
+    var playBtn = node.querySelector ? node.querySelector('[data-vn-play]') : null;
+    if (playBtn) {
+      playBtn.innerHTML = ic(playing ? 'pause' : 'play');
+      if (playBtn.setAttribute) playBtn.setAttribute('aria-label', playing ? 'Pause voice note' : 'Play voice note');
+    }
+    var timeEl = node.querySelector ? node.querySelector('[data-vn-time]') : null;
+    if (timeEl) timeEl.textContent = voiceTimeLabel(pos, duration);
+    var wave = node.querySelector ? node.querySelector('[data-vn-wave]') : null;
+    if (wave && wave.querySelectorAll) {
+      var bars = wave.querySelectorAll('.vn-bar');
+      var played = Math.round(ratio * bars.length);
+      Array.prototype.forEach.call(bars, function (bar, i) {
+        if (bar.classList) bar.classList.toggle('played', i < played);
+      });
+    }
   });
 }
-function stopVoiceNote(ev) {
-  if (ev) ev.preventDefault();
-  if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
-  clearInterval(voiceTimer); voiceTimer = null;
-  var mb = $('mic-btn'); if (mb) mb.innerHTML = ic('mic');
+function syncVoiceNoteUi() {
+  if (voicePlayer.mid) updateVoiceNoteUi(voicePlayer.mid);
+}
+/* The one shared audio element. Created detached so message-list
+   re-renders never destroy it. */
+function voiceAudioEl() {
+  if (voicePlayer.audio) return voicePlayer.audio;
+  var audio = null;
+  try {
+    if (typeof Audio !== 'undefined') audio = new Audio();
+    else if (typeof document !== 'undefined' && document.createElement) audio = document.createElement('audio');
+  } catch (e) { audio = null; }
+  if (!audio) return null;
+  voicePlayer.audio = audio;
+  if (audio.addEventListener) {
+    audio.addEventListener('timeupdate', function () {
+      if (!voicePlayer.mid) return;
+      updateVoiceNoteUi(voicePlayer.mid);
+      /* Throttled resume save: a kill mid-play loses at most ~2s. */
+      var now = Date.now();
+      if (voicePlayer.playing && now - voicePlayer.lastSaveAt > 2000) {
+        voicePlayer.lastSaveAt = now;
+        var found = findVoiceMessage(voicePlayer.mid);
+        setVoiceResume(voicePlayer.mid, audio.currentTime, found ? voiceDurationOf(found.m) : null);
+      }
+    });
+    audio.addEventListener('loadedmetadata', function () {
+      if (voicePlayer.pendingSeek != null) {
+        try { audio.currentTime = voicePlayer.pendingSeek; } catch (e) { /* WebView may refuse; UI reads back real position */ }
+        voicePlayer.pendingSeek = null;
+      }
+      if (voicePlayer.mid) updateVoiceNoteUi(voicePlayer.mid);
+    });
+    audio.addEventListener('ended', function () {
+      var mid = voicePlayer.mid;
+      voicePlayer.playing = false;
+      voicePlayer.pendingSeek = null;
+      if (mid) setVoiceResume(mid, 0, null); /* finished: next play starts over */
+      try { audio.currentTime = 0; } catch (e) { /* ignore */ }
+      if (mid) updateVoiceNoteUi(mid);
+    });
+    audio.addEventListener('error', function () {
+      if (!voicePlayer.mid || voicePlayer.errorMid === voicePlayer.mid) return;
+      voicePlayer.errorMid = voicePlayer.mid;
+      voicePlayer.playing = false;
+      toastError('This voice note can\'t be played on this device.');
+      updateVoiceNoteUi(voicePlayer.mid);
+    });
+  }
+  return audio;
+}
+function applyVoiceSpeed() {
+  var audio = voicePlayer.audio;
+  if (audio) { try { audio.playbackRate = voiceSpeed(); } catch (e) { /* unsupported: plays at 1x */ } }
+}
+/* Load a note into the shared player (paused), saving the previous
+   note's resume position first. Returns false when unplayable. */
+function loadVoiceNote(mid) {
+  var found = findVoiceMessage(mid);
+  if (!found) return false;
+  var src = safeMediaSrc(found.m.dataUrl, 'audio');
+  if (!src) { toastError('This voice note is unavailable.'); return false; }
+  var audio = voiceAudioEl();
+  if (!audio) { toastError('Audio playback is not available on this device.'); return false; }
+  if (voicePlayer.mid && voicePlayer.mid !== mid) {
+    var prev = findVoiceMessage(voicePlayer.mid);
+    setVoiceResume(voicePlayer.mid, voicePosOf(prev ? prev.m : { id: voicePlayer.mid }),
+      prev ? voiceDurationOf(prev.m) : null);
+    updateVoiceNoteUi(voicePlayer.mid);
+  }
+  try { audio.pause(); } catch (e) { /* ignore */ }
+  voicePlayer.mid = mid;
+  voicePlayer.chatId = found.chat.id;
+  voicePlayer.playing = false;
+  voicePlayer.errorMid = null;
+  audio.src = src;
+  applyVoiceSpeed();
+  var resume = voiceResumePos(mid);
+  voicePlayer.pendingSeek = resume > 0 ? resume : null;
+  if (resume > 0) { try { audio.currentTime = resume; } catch (e) { /* applied on loadedmetadata */ } }
+  ensureVoicePeaks(found.m);
+  return true;
+}
+function playVoiceAudio() {
+  var audio = voicePlayer.audio;
+  if (!audio || !voicePlayer.mid) return;
+  applyVoiceSpeed();
+  voicePlayer.playing = true;
+  var token = ++voicePlayer.playToken;
+  updateVoiceNoteUi(voicePlayer.mid);
+  var result = null;
+  try { result = audio.play(); } catch (e) { result = null; voicePlayer.playing = false; }
+  if (result && result.catch) {
+    result.catch(function () {
+      /* A pause/switch interrupting play() rejects with AbortError:
+         that is our own doing, not an unplayable note. */
+      if (token !== voicePlayer.playToken) return;
+      voicePlayer.playing = false;
+      toastError('This voice note can\'t be played on this device.');
+      if (voicePlayer.mid) updateVoiceNoteUi(voicePlayer.mid);
+    });
+  }
+}
+function toggleVoiceNote(mid) {
+  if (voicePlayer.mid === mid && voicePlayer.audio) {
+    if (voicePlayer.playing) { pauseVoicePlayback(); return; }
+    var found = findVoiceMessage(mid);
+    var duration = found ? voiceDurationOf(found.m) : null;
+    var pos = voicePosOf(found ? found.m : { id: mid });
+    if (duration && pos > duration - 0.4) {
+      /* Left at the end (e.g. seeked there): replay from the start. */
+      voicePlayer.pendingSeek = null;
+      try { voicePlayer.audio.currentTime = 0; } catch (e) { /* ignore */ }
+      setVoiceResume(mid, 0, null);
+    }
+    playVoiceAudio();
+    return;
+  }
+  if (loadVoiceNote(mid)) playVoiceAudio();
+}
+/* Pause whatever is playing and remember the position. Used by the
+   play/pause toggle, chat switch/close, call start/ring and
+   recording start — one note at a time, always resumable. */
+function pauseVoicePlayback() {
+  voicePlayer.playToken++;
+  if (!voicePlayer.mid || !voicePlayer.audio) return;
+  var mid = voicePlayer.mid;
+  var found = findVoiceMessage(mid);
+  var pos = voicePosOf(found ? found.m : { id: mid });
+  try { voicePlayer.audio.pause(); } catch (e) { /* ignore */ }
+  voicePlayer.playing = false;
+  setVoiceResume(mid, pos, found ? voiceDurationOf(found.m) : null);
+  updateVoiceNoteUi(mid);
+}
+/* Tap the speed pill: 1x -> 1.5x -> 2x -> 1x. Global preference,
+   persisted; applies immediately to the playing note and to every
+   note played afterwards. */
+function cycleVoiceSpeed(mid) {
+  var p = loadVoicePrefs();
+  var idx = VOICE_SPEEDS.indexOf(p.speed);
+  p.speed = VOICE_SPEEDS[(idx + 1) % VOICE_SPEEDS.length];
+  saveVoicePrefs();
+  applyVoiceSpeed();
+  if (typeof document !== 'undefined' && document.querySelectorAll) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-vn-speed]'), function (el) {
+      el.textContent = voiceSpeedLabel(p.speed);
+    });
+  }
+  if (mid) updateVoiceNoteUi(mid);
+  return p.speed;
+}
+function voiceSeekRatio(ev) {
+  var el = (ev && (ev.currentTarget || ev.target)) || null;
+  if (el && el.getBoundingClientRect && typeof ev.clientX === 'number') {
+    var rect = el.getBoundingClientRect();
+    if (rect && rect.width > 0) return Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+  }
+  if (el && typeof ev.offsetX === 'number' && el.offsetWidth > 0) {
+    return Math.max(0, Math.min(1, ev.offsetX / el.offsetWidth));
+  }
+  return null;
+}
+/* Seek to a fraction of the note. Works paused or playing, and on
+   a note that is not loaded yet (loads it paused at that spot, so
+   the play button then resumes from there). The highlight is
+   repainted from the element's real currentTime: if this WebView
+   cannot seek inside the recording format, the UI shows where
+   playback actually is instead of pretending. */
+function seekVoiceNote(mid, ratio) {
+  if (typeof ratio !== 'number' || !isFinite(ratio)) return null;
+  ratio = Math.max(0, Math.min(1, ratio));
+  var found = findVoiceMessage(mid);
+  if (!found) return null;
+  var duration = voiceDurationOf(found.m);
+  if (!duration) {
+    ensureVoicePeaks(found.m); /* decode may learn the duration */
+    toast('Length of this voice note is not known yet — play it once, then seek.');
+    return null;
+  }
+  var target = Math.round(ratio * duration * 10) / 10;
+  var wasPlaying = voicePlayer.mid === mid && voicePlayer.playing;
+  if (voicePlayer.mid !== mid) {
+    if (!loadVoiceNote(mid)) return null;
+  }
+  voicePlayer.pendingSeek = target;
+  try { voicePlayer.audio.currentTime = target; } catch (e) { /* applied on loadedmetadata / read back below */ }
+  /* If the element accepted the seek synchronously, trust its real
+     position; otherwise keep pendingSeek for loadedmetadata. */
+  var actual = voicePlayer.audio.currentTime;
+  if (typeof actual === 'number' && Math.abs(actual - target) < 0.35) voicePlayer.pendingSeek = null;
+  setVoiceResume(mid, target, duration);
+  if (wasPlaying && !voicePlayer.playing) playVoiceAudio();
+  updateVoiceNoteUi(mid);
+  return target;
+}
+function voiceWaveDown(mid, ev) {
+  if (ev) {
+    if (ev.stopPropagation) ev.stopPropagation();
+    if (ev.preventDefault) ev.preventDefault();
+    var el = ev.currentTarget || ev.target;
+    if (el && el.setPointerCapture && ev.pointerId != null) {
+      try { el.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    }
+  }
+  voiceSeekDrag = { mid: mid, pointerId: ev ? ev.pointerId : null };
+  var ratio = voiceSeekRatio(ev);
+  if (ratio != null) seekVoiceNote(mid, ratio);
+}
+function voiceWaveMove(mid, ev) {
+  if (!voiceSeekDrag || voiceSeekDrag.mid !== mid) return;
+  if (ev && ev.pointerId != null && voiceSeekDrag.pointerId != null && ev.pointerId !== voiceSeekDrag.pointerId) return;
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  var ratio = voiceSeekRatio(ev);
+  if (ratio != null) seekVoiceNote(mid, ratio);
+}
+function voiceWaveUp(mid, ev) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  if (voiceSeekDrag && voiceSeekDrag.mid === mid &&
+      !(ev && ev.pointerId != null && voiceSeekDrag.pointerId != null && ev.pointerId !== voiceSeekDrag.pointerId)) voiceSeekDrag = null;
+}
+/* Derive peaks + duration for a note that has none, by decoding
+   the inline audio. Cached on this phone; failures keep the honest
+   uniform bars and are not retried until the next app start. */
+function ensureVoicePeaks(m) {
+  if (!m || sanitizeVoicePeaks(m.voicePeaks)) return;
+  var p = loadVoicePrefs();
+  if (p.peaks[m.id] || voicePeaksTried[m.id]) return;
+  var src = safeMediaSrc(m.dataUrl, 'audio');
+  if (!src) return;
+  voicePeaksTried[m.id] = true;
+  decodeVoicePeaks(src, function (peaks, duration) {
+    if (!peaks) return;
+    p.peaks[m.id] = peaks;
+    if (duration) p.durations[m.id] = Math.round(duration * 10) / 10;
+    saveVoicePrefs();
+    if (typeof document !== 'undefined' && document.querySelectorAll) {
+      Array.prototype.forEach.call(document.querySelectorAll('.voice-note[data-vn-mid]'), function (node) {
+        if (!node.getAttribute || node.getAttribute('data-vn-mid') !== m.id) return;
+        var wave = node.querySelector ? node.querySelector('[data-vn-wave]') : null;
+        if (wave) {
+          var dur = voiceDurationOf(m);
+          wave.innerHTML = voiceWaveBarsHtml(peaks, dur ? voicePosOf(m) / dur : 0);
+          if (wave.classList) wave.classList.remove('vn-uniform');
+        }
+      });
+    }
+    updateVoiceNoteUi(m.id);
+  });
+}
+function decodeVoicePeaks(dataUrl, done) {
+  var finished = false;
+  var finish = function (peaks, duration) { if (!finished) { finished = true; done(peaks, duration); } };
+  try {
+    var b64 = String(dataUrl).split(',')[1] || '';
+    if (!b64 || typeof atob === 'undefined') { finish(null); return; }
+    var binary = atob(b64);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    var ctx = null;
+    if (typeof OfflineAudioContext !== 'undefined') ctx = new OfflineAudioContext(1, 1, 44100);
+    else ctx = primeAudio();
+    if (!ctx || !ctx.decodeAudioData) { finish(null); return; }
+    var onOk = function (buffer) {
+      try {
+        var channel = buffer.getChannelData(0);
+        finish(peaksFromChannelData(channel, VOICE_PEAK_COUNT), buffer.duration || null);
+      } catch (e) { finish(null); }
+    };
+    var onErr = function () { finish(null); };
+    var result = ctx.decodeAudioData(bytes.buffer, onOk, onErr);
+    if (result && result.then) result.then(onOk, onErr);
+  } catch (e) { finish(null); }
+}
+
+/* ---------- RECORDING (hold / slide-cancel / slide-lock) ---------- */
+function voiceRecBarEl() { return $('voice-rec-bar'); }
+function showVoiceRecBar(rec) {
+  var bar = voiceRecBarEl();
+  if (!bar) return;
+  bar.classList.remove('hidden');
+  bar.classList.remove('vn-cancel-armed');
+  var locked = rec.phase === 'locked';
+  var hint = $('voice-rec-hint');
+  if (hint) {
+    hint.textContent = locked ? 'Recording locked' : '‹ Slide to cancel';
+    hint.classList.toggle('hidden', false);
+  }
+  var lockHint = $('voice-rec-lock-hint');
+  if (lockHint) {
+    lockHint.classList.toggle('hidden', locked);
+    lockHint.classList.remove('vn-lock-near');
+  }
+  var del = $('voice-rec-delete'); if (del) del.classList.toggle('hidden', !locked);
+  var send = $('voice-rec-send'); if (send) send.classList.toggle('hidden', !locked);
+  var time = $('voice-rec-time'); if (time) time.textContent = '0:00';
+  updateVoiceRecLevel(rec);
+}
+function hideVoiceRecBar() {
+  var bar = voiceRecBarEl();
+  if (bar) { bar.classList.add('hidden'); bar.classList.remove('vn-cancel-armed'); }
+  var mb = $('mic-btn');
+  if (mb) {
+    mb.classList.remove('recording');
+    if (mb.style) mb.style.transform = '';
+    mb.innerHTML = ic('mic');
+  }
+}
+/* Live level: the last few amplitude samples as mini bars. With no
+   analyser the bars stay flat — the timer still tells the truth. */
+function updateVoiceRecLevel(rec) {
+  var level = $('voice-rec-level');
+  if (!level || !level.querySelectorAll) return;
+  var bars = level.querySelectorAll('i');
+  var samples = (rec && rec.samples) || [];
+  Array.prototype.forEach.call(bars, function (bar, i) {
+    var s = samples[samples.length - bars.length + i];
+    var h = (typeof s === 'number') ? Math.max(3, Math.min(26, Math.round(s * 26))) : 3;
+    if (bar.style) bar.style.height = h + 'px';
+  });
+}
+function sampleVoiceLevel(rec) {
+  if (!rec || !rec.analyser || !rec.levelData) return 0;
+  try {
+    rec.analyser.getByteTimeDomainData(rec.levelData);
+    var sum = 0;
+    for (var i = 0; i < rec.levelData.length; i++) {
+      var v = (rec.levelData[i] - 128) / 128;
+      sum += v * v;
+    }
+    var rms = Math.sqrt(sum / rec.levelData.length);
+    /* Speech RMS sits low; scale so normal voice fills the bars
+       and the stored peaks use the same honest relative scale. */
+    var level = Math.min(1, rms * 3);
+    rec.samples.push(level);
+    return level;
+  } catch (e) { return 0; }
+}
+function startVoiceNote(ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  if (voiceRec) return; /* already recording (incl. locked) */
   var chat = getChat(currentChatId);
-  var secs = Math.max(0, Math.round((Date.now() - voiceStart) / 1000));
-  mediaRecorder.onstop = function () {
-    var blob = new Blob(voiceChunks, { type: 'audio/webm' });
+  if (restoredChatGuard(chat)) return;
+  if (!guardCanSend(chat)) return;
+  if (typeof MediaRecorder === 'undefined') {
+    toastError('Voice recording is not available on this device — use the installed app.');
+    return;
+  }
+  pauseVoicePlayback();
+  var rec = {
+    chatId: currentChatId, phase: 'starting', pressed: true,
+    pointerId: (ev && ev.pointerId != null) ? ev.pointerId : null,
+    startX: (ev && typeof ev.clientX === 'number') ? ev.clientX : 0,
+    startY: (ev && typeof ev.clientY === 'number') ? ev.clientY : 0,
+    pressAt: Date.now(), dx: 0, dy: 0, cancelArmed: false,
+    released: false, heldMs: 0, cancelled: false,
+    stream: null, analyser: null, source: null, levelData: null, samples: []
+  };
+  voiceRec = rec;
+  var mb = $('mic-btn');
+  if (mb) {
+    mb.classList.add('recording');
+    if (mb.setPointerCapture && ev && ev.pointerId != null) {
+      try { mb.setPointerCapture(ev.pointerId); } catch (e) { /* moves may stop at the button edge */ }
+    }
+  }
+  showVoiceRecBar(rec);
+  requestMedia('audio').then(function (stream) {
+    if (rec.cancelled || voiceRec !== rec) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      return;
+    }
+    if (rec.released && rec.cancelArmed) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      voiceRec = null; hideVoiceRecBar();
+      toast('Voice note cancelled');
+      return;
+    }
+    if (rec.released && !rec.lockedWanted && rec.heldMs < VOICE_MIN_MS) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      voiceRec = null; hideVoiceRecBar();
+      toast('Hold the mic to record a voice note');
+      return;
+    }
+    beginVoiceRecording(rec, stream);
+    /* Finger already up after a long permission wait (or a lock
+       slide during it): hands-free locked mode, user taps Send. */
+    if (rec.released) lockVoiceNote();
+  }).catch(function (err) {
+    if (voiceRec === rec) voiceRec = null;
+    hideVoiceRecBar();
+    if (!rec.cancelled && !rec.cancelArmed) {
+      showMediaDenied('audio', err && err.message ? err.message : 'Microphone unavailable.');
+    }
+  });
+}
+function beginVoiceRecording(rec, stream) {
+  rec.stream = stream;
+  rec.phase = 'holding';
+  voiceChunks = [];
+  try {
+    /* 32 kbps opus: clear speech, and a 2-minute note still fits
+       the inline Firestore budget. WebViews that reject options
+       fall back to their default bitrate (size guard still runs). */
+    mediaRecorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
+  } catch (e) {
+    mediaRecorder = new MediaRecorder(stream);
+  }
+  mediaRecorder.ondataavailable = function (e) { if (e.data && e.data.size) voiceChunks.push(e.data); };
+  mediaRecorder.onerror = function () {
+    toastError('Recording failed on this device — the voice note was not sent.');
+    finishVoiceNote('cancel', { silent: true });
+  };
+  try { mediaRecorder.start(250); } catch (e) { mediaRecorder.start(); }
+  voiceStart = Date.now();
+  /* Amplitude capture for the waveform + live level. Best effort:
+     no analyser means uniform bars later, never a blocked send. */
+  try {
+    var actx = primeAudio();
+    if (actx && actx.createMediaStreamSource && actx.createAnalyser) {
+      rec.source = actx.createMediaStreamSource(stream);
+      rec.analyser = actx.createAnalyser();
+      rec.analyser.fftSize = 512;
+      rec.levelData = new Uint8Array(rec.analyser.fftSize);
+      rec.source.connect(rec.analyser); /* not to destination: no feedback */
+    }
+  } catch (e) { rec.analyser = null; }
+  clearInterval(voiceTimer);
+  voiceTimer = setInterval(function () {
+    if (voiceRec !== rec) return;
+    sampleVoiceLevel(rec);
+    var elapsed = Date.now() - voiceStart;
+    var time = $('voice-rec-time');
+    if (time) time.textContent = fmtDur(elapsed / 1000);
+    updateVoiceRecLevel(rec);
+    if (elapsed >= VOICE_MAX_SECS * 1000) {
+      toast('Voice note sent — Ksri voice notes are up to ' + fmtDur(VOICE_MAX_SECS) + ' long.');
+      finishVoiceNote('send');
+    }
+  }, 100);
+  showVoiceRecBar(rec);
+}
+function voiceMicMove(ev) {
+  var rec = voiceRec;
+  if (!rec || rec.phase === 'locked' || rec.phase === 'finishing' || !rec.pressed) return;
+  if (ev && ev.pointerId != null && rec.pointerId != null && ev.pointerId !== rec.pointerId) return;
+  if (!ev || typeof ev.clientX !== 'number') return;
+  rec.dx = ev.clientX - rec.startX;
+  rec.dy = (typeof ev.clientY === 'number' ? ev.clientY : rec.startY) - rec.startY;
+  /* Slide up locks immediately (hands-free); the dominant axis
+     decides so a diagonal slide cannot do both. */
+  if (rec.dy <= -VOICE_LOCK_PX && Math.abs(rec.dy) > Math.abs(rec.dx)) {
+    rec.lockedWanted = true;
+    if (rec.phase === 'holding') lockVoiceNote();
+    return;
+  }
+  rec.cancelArmed = rec.dx <= -VOICE_CANCEL_PX && Math.abs(rec.dx) >= Math.abs(rec.dy);
+  var mb = $('mic-btn');
+  if (mb && mb.style) {
+    var tx = Math.max(-96, Math.min(0, rec.dx));
+    var ty = Math.max(-96, Math.min(0, rec.dy));
+    mb.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(1.15)';
+  }
+  var bar = voiceRecBarEl();
+  if (bar) bar.classList.toggle('vn-cancel-armed', rec.cancelArmed);
+  var hint = $('voice-rec-hint');
+  if (hint) hint.textContent = rec.cancelArmed ? 'Release to cancel' : '‹ Slide to cancel';
+  var lockHint = $('voice-rec-lock-hint');
+  if (lockHint) lockHint.classList.toggle('vn-lock-near', rec.dy < -VOICE_LOCK_PX / 2);
+}
+function lockVoiceNote() {
+  var rec = voiceRec;
+  if (!rec || rec.phase === 'locked' || rec.phase === 'finishing') return;
+  rec.phase = 'locked';
+  rec.pressed = false;
+  rec.cancelArmed = false;
+  var mb = $('mic-btn');
+  if (mb && mb.style) mb.style.transform = '';
+  showVoiceRecBar(rec);
+  toast('Recording locked — tap Send when you are done');
+}
+function stopVoiceNote(ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  var rec = voiceRec;
+  if (!rec || rec.phase === 'locked' || rec.phase === 'finishing') return;
+  if (ev && ev.pointerId != null && rec.pointerId != null && ev.pointerId !== rec.pointerId) return;
+  rec.pressed = false;
+  if (rec.phase === 'starting') {
+    /* Mic permission still resolving: remember the gesture; the
+       stream-arrival path decides cancel / too-short / locked. */
+    rec.released = true;
+    rec.heldMs = Date.now() - rec.pressAt;
+    return;
+  }
+  finishVoiceNote(rec.cancelArmed ? 'cancel' : 'send');
+}
+function voiceMicCancel(ev) {
+  var rec = voiceRec;
+  if (!rec || rec.phase === 'locked' || rec.phase === 'finishing') return;
+  if (ev && ev.pointerId != null && rec.pointerId != null && ev.pointerId !== rec.pointerId) return;
+  /* System took the gesture away (call, shade, scroll): discard
+     rather than send something the user did not finish. */
+  if (rec.phase === 'starting') {
+    rec.cancelled = true;
+    voiceRec = null;
+    hideVoiceRecBar();
+    return;
+  }
+  finishVoiceNote('cancel');
+}
+function sendLockedVoiceNote() {
+  if (voiceRec && voiceRec.phase === 'locked') finishVoiceNote('send');
+}
+function deleteLockedVoiceNote() {
+  if (voiceRec && voiceRec.phase === 'locked') finishVoiceNote('cancel', { deleted: true });
+}
+/* Chat switch/close while recording: cancel honestly instead of
+   sending into a chat the user has left. */
+function cancelVoiceRecording() {
+  var rec = voiceRec;
+  if (!rec || rec.phase === 'finishing') return;
+  if (rec.phase === 'starting') {
+    rec.cancelled = true;
+    voiceRec = null;
+    hideVoiceRecBar();
+    return;
+  }
+  finishVoiceNote('cancel', { silent: true });
+  toast('Voice recording cancelled');
+}
+function finishVoiceNote(action, opts) {
+  opts = opts || {};
+  var rec = voiceRec;
+  if (!rec || rec.phase === 'finishing') return;
+  if (rec.phase === 'starting') { cancelVoiceRecording(); return; }
+  rec.phase = 'finishing';
+  clearInterval(voiceTimer); voiceTimer = null;
+  var elapsedMs = Date.now() - voiceStart;
+  var secs = Math.round(elapsedMs / 100) / 10;
+  var peaks = rec.samples.length ? peaksFromSamples(rec.samples, VOICE_PEAK_COUNT) : null;
+  var chat = getChat(rec.chatId);
+  var recorder = mediaRecorder;
+  hideVoiceRecBar();
+  var cleanup = function () {
+    if (voiceRec === rec) voiceRec = null;
+    if (mediaRecorder === recorder) mediaRecorder = null;
+    voiceChunks = [];
+    try { if (rec.source && rec.source.disconnect) rec.source.disconnect(); } catch (e) { /* ignore */ }
+    try { if (rec.analyser && rec.analyser.disconnect) rec.analyser.disconnect(); } catch (e) { /* ignore */ }
+    if (rec.stream) rec.stream.getTracks().forEach(function (t) { t.stop(); });
+  };
+  if (!recorder || recorder.state === 'inactive') { cleanup(); return; }
+  recorder.onstop = function () {
+    if (action === 'cancel') {
+      cleanup();
+      if (!opts.silent) toast(opts.deleted ? 'Voice note deleted' : 'Voice note cancelled');
+      return;
+    }
+    if (elapsedMs < VOICE_MIN_MS) {
+      cleanup();
+      toast('Hold the mic to record a voice note');
+      return;
+    }
+    if (!chat) {
+      cleanup();
+      toastError('That chat is no longer available — voice note not sent.');
+      return;
+    }
+    /* The chat may have become blocked / only-admins (or restored)
+       while recording: the central guard decides at send time. */
+    if (restoredChatGuard(chat) || !guardCanSend(chat)) { cleanup(); return; }
+    var mime = String(recorder.mimeType || 'audio/webm').split(';')[0];
+    if (mime.indexOf('audio/') !== 0) mime = 'audio/webm';
+    var blob = new Blob(voiceChunks, { type: mime });
     var reader = new FileReader();
     reader.onload = function () {
-      if (chat) {
-        /* REAL MODE: voice note as a Firestore message (same ~1 MB guard). */
-        if (chat.real && firebaseReady && window.KsriFirebase) {
-          if (String(reader.result).length > 700000) { toast('Voice note too long for a real chat message. Keep it short.'); return; }
-          window.KsriFirebase.sendChatMessage(chat.id, 'Voice message (' + secs + 's)', { type: 'voice', dataUrl: reader.result, voiceSecs: secs }).catch(function (e) {
-            toastError('Could not send voice note: ' + plainError(e));
-          });
-          save(); renderChats();
-          return;
-        }
-        pushMessage(chat, msg('me', 'Voice message (' + secs + 's)', 0, { type: 'voice', dataUrl: reader.result, voiceSecs: secs, ticks: 1 })); save(); renderMessages(); renderChats();
+      cleanup();
+      /* REAL MODE: voice note as a Firestore message (same ~1 MB guard). */
+      if (chat.real && firebaseReady && window.KsriFirebase) {
+        if (String(reader.result).length > 700000) { toast('Voice note too long for a real chat message. Keep it short.'); return; }
+        var extra = { type: 'voice', dataUrl: reader.result, voiceSecs: secs };
+        if (peaks) extra.voicePeaks = peaks;
+        window.KsriFirebase.sendChatMessage(chat.id, 'Voice message (' + Math.round(secs) + 's)', extra).catch(function (e) {
+          toastError('Could not send voice note: ' + plainError(e));
+        });
+        save(); renderChats();
+        return;
       }
+      pushMessage(chat, msg('me', 'Voice message (' + Math.round(secs) + 's)', 0, { type: 'voice', dataUrl: reader.result, voiceSecs: secs, voicePeaks: peaks, ticks: 1 }));
+      save(); renderMessages(); renderChats();
+    };
+    reader.onerror = function () {
+      cleanup();
+      toastError('Could not read the recording — voice note not sent.');
     };
     reader.readAsDataURL(blob);
-    mediaRecorder.stream.getTracks().forEach(function (t) { t.stop(); });
   };
-  mediaRecorder.stop();
-  $('mic-btn').classList.remove('recording');
+  try { recorder.stop(); } catch (e) { cleanup(); }
 }
 /* ---------- MESSAGE MENU: reply / react / edit / delete / forward / star / copy / translate / remind ---------- */
 function openMessageMenu(mid) {
@@ -2469,12 +4350,13 @@ function openMessageMenu(mid) {
     '<button class="menu-item" onclick="setReply(\'' + mid + '\')">↩ Reply</button>' +
     '<button class="menu-item" onclick="copyMessage(\'' + mid + '\')">' + ic('copy') + ' Copy text</button>' +
     (m.type === 'image' && m.dataUrl && !m.viewOnce ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\')">' + ic('download') + ' Save photo</button>' : '') +
+    (m.type === 'image' && m.dataUrl && !m.viewOnce && !m.deleted ? '<button class="menu-item" onclick="makeStickerFromMessage(\'' + mid + '\')">' + ic('sticker') + ' Make sticker</button>' : '') +
     ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) && !m.viewOnce ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\')">' + ic('download') + ' Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
     '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + ic('star') + ' ' + (m.starred ? 'Unstar message' : 'Star message') + '</button>' +
     '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">' + ic('globe') + ' Translate…</button>' +
     '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">' + ic('bell') + ' Remind me about this</button>' +
     '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\')">' + ic('forward') + ' Forward…</button>' +
-    (own && !m.deleted ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\')">' + ic('edit') + ' Edit message</button>' : '') +
+    (own && !m.deleted && !m.sticker ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\')">' + ic('edit') + ' Edit message</button>' : '') +
     (own && !m.deleted ? '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',true)">' + ic('trash') + ' Delete for everyone</button>' : '') +
     '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',false)">' + ic('trash') + ' Delete for me</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
@@ -2482,6 +4364,7 @@ function openMessageMenu(mid) {
 }
 function reactToMessage(mid, emoji) {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (chat.real && !chat.isGroup && chat.otherUid && isBlockedUid(chat.otherUid)) { toastError('You blocked ' + (chat.name || 'this person') + ' — unblock them to react.'); return; }
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   m.reactions = m.reactions || {};
   if (m.reactions[emoji]) delete m.reactions[emoji]; else m.reactions[emoji] = true;
@@ -2709,6 +4592,7 @@ function attachmentOf(m) {
   /* View-once media is never auto-saved — not to Documents/Ksri,
      not anywhere. It lives only until it is viewed once. */
   if (m.viewOnce) return false;
+  if (m.sticker) return false; /* stickers are not auto-saved as photos */
   if (m.type === 'image' || m.type === 'video' || m.type === 'file') return !!(m.dataUrl || m.fileUrl);
   return false;
 }
@@ -2838,6 +4722,7 @@ function doForward(mid, targetId) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   var target = getChat(targetId); if (!target) return;
+  if (!guardCanSend(target)) return;
   /* REAL MODE: forward into a real chat via Firestore. */
   if (target.real && firebaseReady && window.KsriFirebase) {
     window.KsriFirebase.sendChatMessage(target.id, '↪ Forwarded: ' + (m.text || ''), {}).catch(function (e) {
@@ -2849,6 +4734,7 @@ function doForward(mid, targetId) {
   }
   var copy = JSON.parse(JSON.stringify(m));
   copy.id = uid(); copy.from = 'me'; copy.time = Date.now(); copy.ticks = 1; copy.text = '↪ Forwarded: ' + (copy.text || '');
+  delete copy.sticker; /* forwarded copy shows its caption as a photo */
   target.messages.push(copy);
   save(); closeModal(); toast('Forwarded to ' + target.name);
   renderChats();
@@ -2866,6 +4752,7 @@ function editMessage(mid) {
 }
 function saveEdit(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (!guardCanSend(chat)) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   var v = $('edit-input').value.trim();
   if (!v) return;
@@ -2900,6 +4787,7 @@ function deleteMessage(mid, forEveryone) {
 function openSchedulePicker() {
   var chat = getChat(currentChatId); if (!chat) return;
   if (restoredChatGuard(chat)) return;
+  if (!guardCanSend(chat)) return;
   var html = '<h3>' + ic('clock') + ' Schedule a message</h3><p class="muted small">To ' + esc(chat.name) + ' — it will send automatically at the chosen time, even if you close the app (checked on next open).</p>' +
     '<label>Message</label><input id="sched-text" type="text" placeholder="Type your message…">' +
     '<label>Send at</label><input id="sched-time" type="datetime-local">' +
@@ -2927,6 +4815,7 @@ function quickSchedule(mins) {
 }
 function saveScheduled() {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (!guardCanSend(chat)) return;
   var text = $('sched-text').value.trim();
   var at = new Date($('sched-time').value).getTime();
   if (!text) { toast('Type a message first'); return; }
@@ -2942,8 +4831,10 @@ function cancelScheduled(id) {
 function checkScheduled() {
   var now = Date.now(), due = state.scheduled.filter(function (s) { return s.at <= now; });
   if (!due.length) return;
+  var skipped = 0;
   due.forEach(function (s) {
     var chat = getChat(s.chatId);
+    if (chat && sendBlockedReason(chat)) { skipped++; return; }
     if (chat) {
       /* REAL MODE: scheduled message goes to Firestore. */
       if (chat.real && firebaseReady && window.KsriFirebase) { window.KsriFirebase.sendChatMessage(chat.id, s.text, {}).catch(function () { /* best effort */ }); }
@@ -2954,10 +4845,12 @@ function checkScheduled() {
   save();
   if (currentChatId) renderMessages();
   renderChats();
-  toast('📬 ' + due.length + ' scheduled message' + (due.length > 1 ? 's' : '') + ' sent');
+  if (due.length - skipped > 0) toast('📬 ' + (due.length - skipped) + ' scheduled message' + (due.length - skipped > 1 ? 's' : '') + ' sent');
+  if (skipped) toastError(skipped + ' scheduled message' + (skipped > 1 ? 's were' : ' was') + ' not sent — blocked or only-admins group.');
 }
 function openPollCreator() {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (!guardCanSend(chat)) return;
   var html = '<h3>' + ic('chart') + ' Create a poll</h3><label>Question</label><input id="poll-q" type="text" placeholder="e.g. Where should we meet?">' +
     '<label>Option 1</label><input class="poll-opt-input" type="text" placeholder="Option 1">' +
     '<label>Option 2</label><input class="poll-opt-input" type="text" placeholder="Option 2">' +
@@ -2969,6 +4862,7 @@ function openPollCreator() {
 }
 function savePoll() {
   var chat = getChat(currentChatId); if (!chat) return;
+  if (!guardCanSend(chat)) return;
   if (restoredChatGuard(chat)) return;
   var q = $('poll-q').value.trim();
   var opts = Array.prototype.slice.call(document.querySelectorAll('.poll-opt-input')).map(function (i) { return i.value.trim(); }).filter(Boolean);
@@ -3045,6 +4939,7 @@ function openChatMenuFor(id) {
     '<button class="menu-item" onclick="closeModal();openLiveLocationPicker(\'' + id + '\')">' + ic('pin') + ' ' + (isLiveLocationActive(id) ? 'Sharing live location — tap to stop' : 'Share live location') + '</button>' +
     '<button class="menu-item" onclick="closeModal();openFloatingChat(\'' + id + '\')">' + ic('window') + ' Open as floating window</button>' +
     '<button class="menu-item" onclick="closeModal();openVideoEditor(\'' + id + '\')">' + ic('video') + ' Create video from photos</button>' +
+    (chat.real && chat.isGroup ? '<button class="menu-item" onclick="closeModal();openScheduledCallReminders(\'' + id + '\')">' + ic('bell') + ' Schedule a call reminder</button>' : '') +
     '<button class="menu-item" onclick="closeModal();openEventCreator(\'' + id + '\')">' + ic('calendar') + ' Add calendar event</button>' +
     '<button class="menu-item" onclick="closeModal();openTodoCreator(\'' + id + '\')">' + ic('check-square') + ' Add a task for this chat</button>' +
     '<button class="menu-item" onclick="closeModal();switchTab(\'calendar\')">' + ic('calendar') + ' Open calendar</button>' +
@@ -3397,28 +5292,55 @@ function openChatInfoFor(id) {
            plainly instead of spinning on "Loading profile…" forever.
            The listener fires again the moment they save one. */
         (profileSeen[chat.otherUid] ? '<p class="muted small">This person has not set up their profile yet — their name and details will appear here once they do.</p>' : '<p class="muted small">Loading profile…</p>')) +
+      (isBlockedUid(chat.otherUid)
+        ? '<p class="muted small">' + ic('shield') + ' You blocked this person. Their 1:1 messages and calls are hidden.</p>' +
+          '<button class="btn-outline" style="width:100%" onclick="unblockUser(\'' + esc(chat.otherUid).replace(/'/g, "\\'") + '\');openChatInfoFor(\'' + id + '\')">' + ic('shield') + ' Unblock</button>'
+        : '<button class="btn-outline" style="width:100%" onclick="openBlockConfirm(\'' + esc(chat.otherUid).replace(/'/g, "\\'") + '\',\'' + esc(pname).replace(/'/g, "\\'") + '\')">' + ic('shield') + ' Block</button>') +
+      '<button class="btn-outline" style="width:100%" onclick="openReportUser(\'' + esc(chat.otherUid).replace(/'/g, "\\'") + '\',\'' + esc(pname).replace(/'/g, "\\'") + '\',\'' + id + '\')">' + ic('info') + ' Report (saved on this phone only)</button>' +
       closeBtn);
     return;
   }
   /* REAL GROUP — members are participant uids; show each member's
-     live profile name (never a raw uid) with their online status.
-     The admin (creator) can add members and remove them; the
-     buttons call the real Firestore flow, not the demo names. */
+     live profile name (never a raw uid) with role + presence.
+     Admins manage members/settings/invite; only the owner makes
+     admins or transfers ownership. */
   if (chat.real && chat.isGroup) {
-    var isAdmin = groupAdminUid(chat) === myUid();
+    var me = myUid();
+    var iAmAdmin = isGroupAdmin(chat);
+    var iAmOwner = isGroupOwner(chat);
     var rows = realGroupMembers(chat).map(function (u) {
       subscribeToProfile(u);
       var mp = realUserCache[u];
       var mname = mp ? (mp.displayName || mp.phone || mp.email || groupPeerName(u)) : groupPeerName(u);
-      return '<div class="settings-row">' + avatarHtml((mp && mp.avatarColor) || realAvatarColor(u), mname, photoForUid(u), '') + '<div style="flex:1;min-width:0"><div class="lbl">' + esc(mname) + '</div><div class="val">' + (u === groupAdminUid(chat) ? ic('crown') + ' Group admin · ' : '') + presenceText(mp, u) + '</div></div>' +
-        (isAdmin ? '<button class="btn-link" style="width:auto;margin:0" onclick="removeGroupMember(\'' + id + '\',\'' + esc(u).replace(/'/g, "\\'") + '\',\'' + esc(mname).replace(/'/g, "\\'") + '\')">Remove</button>' : '') + '</div>';
+      var role = groupRoleLabel(chat, u);
+      var canRemove = iAmAdmin && !isGroupOwner(chat, u) && (iAmOwner || !isGroupAdmin(chat, u));
+      return '<div class="settings-row">' + avatarHtml((mp && mp.avatarColor) || realAvatarColor(u), mname, photoForUid(u), '') +
+        '<div style="flex:1;min-width:0"><div class="lbl">' + esc(mname) + (isBlockedUid(u) ? ' · blocked' : '') + '</div>' +
+        '<div class="val">' + (role !== 'Member' ? ic('crown') + ' ' + esc(role) + ' · ' : '') + presenceText(mp, u) + '</div></div>' +
+        '<button class="btn-link" style="width:auto;margin:0" onclick="openGroupMemberActions(\'' + id + '\',\'' + esc(u).replace(/'/g, "\\'") + '\',\'' + esc(mname).replace(/'/g, "\\'") + '\')">Manage</button>' +
+        (canRemove ? '<button class="btn-link" style="width:auto;margin:0" onclick="removeGroupMember(\'' + id + '\',\'' + esc(u).replace(/'/g, "\\'") + '\',\'' + esc(mname).replace(/'/g, "\\'") + '\')">Remove</button>' : '') + '</div>';
     }).join('');
+    var myRole = groupRoleLabel(chat, me);
     openModal('<h3>' + esc(chat.name) + '</h3>' +
-      '<div style="display:flex;gap:12px;align-items:center;margin:10px 0">' + avatarHtml(chat.color, chat.name, null, 'lg') +
+      '<div style="display:flex;gap:12px;align-items:center;margin:10px 0">' + avatarHtml(chat.color, chat.name, groupIconOf(chat), 'lg') +
       '<div><div class="muted small">Group · ' + (chat.participants || []).length + ' members</div>' + counts + '</div></div>' +
+      (chat.description ? '<div class="settings-row"><div><div class="lbl">' + ic('note') + ' Description</div><div class="val">' + esc(chat.description) + '</div></div></div>' : '') +
+      (chat.onlyAdminsCanMessage ? '<p class="muted small">' + ic('shield') + ' Only admins can send messages. Members can still react and vote in polls.</p>' : '') +
+      (iAmAdmin
+        ? '<button class="btn-outline" onclick="openEditGroup(\'' + id + '\')">' + ic('edit') + ' Edit group (name, description, icon)</button>' +
+          '<button class="btn-outline" onclick="openGroupInvite(\'' + id + '\')">' + ic('link') + ' Invite link</button>' +
+          '<button class="btn-outline" onclick="openJoinRequests(\'' + id + '\')">' + ic('users') + ' Join requests</button>' +
+          '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Only admins can message</div>' +
+          '<div class="val">' + (chat.onlyAdminsCanMessage ? 'On — members can react and vote, not send' : 'Off — everyone can send messages') + '</div></div>' +
+          '<div class="toggle' + (chat.onlyAdminsCanMessage ? ' on' : '') + '" onclick="toggleOnlyAdminsCanMessage(\'' + id + '\')"></div></div>'
+        : '<p class="muted small">Only admins can edit this group, manage members and share its invite link.</p>') +
       '<h3 style="margin-top:10px">Members</h3>' + rows +
-      '<div class="settings-row">' + avatarHtml(state.user.color, state.user.name, state.user.photo, '') + '<div style="flex:1;min-width:0"><div class="lbl">You</div><div class="val">' + (isAdmin ? ic('crown') + ' Group admin' : 'Member') + '</div></div></div>' +
-      (isAdmin ? '<button class="btn-outline" onclick="openAddGroupMember(\'' + id + '\')">' + ic('plus') + ' Add member</button>' : '') +
+      '<div class="settings-row">' + avatarHtml(state.user.color, state.user.name, state.user.photo, '') +
+      '<div style="flex:1;min-width:0"><div class="lbl">You</div><div class="val">' + (myRole !== 'Member' ? ic('crown') + ' ' + esc(myRole) : 'Member') + '</div></div></div>' +
+      (iAmAdmin ? '<button class="btn-outline" onclick="openAddGroupMember(\'' + id + '\')">' + ic('plus') + ' Add member</button>' : '') +
+      (iAmOwner && realGroupMembers(chat).length
+        ? '<p class="muted small">You own this group. Transfer ownership from a member\'s Manage menu before leaving.</p>'
+        : '<button class="btn-danger-outline" onclick="leaveGroup(\'' + id + '\')">Leave group</button>') +
       closeBtn);
     return;
   }
@@ -3470,6 +5392,7 @@ function openAddGroupMember(chatId) {
 }
 function confirmAddGroupMembers(chatId) {
   var chat = getChat(chatId); if (!chat || !window.KsriFirebase || !window.KsriFirebase.addGroupMember) return;
+  if (!isGroupAdmin(chat)) { toastError('Only admins can add members.'); return; }
   var boxes = document.querySelectorAll ? document.querySelectorAll('.add-group-member:checked') : [];
   var uids = [];
   for (var i = 0; i < boxes.length; i++) uids.push(boxes[i].value);
@@ -3492,15 +5415,746 @@ function confirmAddGroupMembers(chatId) {
 }
 function removeGroupMember(chatId, uid, name) {
   var chat = getChat(chatId); if (!chat) return;
+  if (!isGroupAdmin(chat)) { toastError('Only admins can remove members.'); return; }
+  if (isGroupOwner(chat, uid)) { toastError('The group owner cannot be removed.'); return; }
   confirmModal('Remove ' + name + ' from ' + chat.name + '?', function () {
     if (!window.KsriFirebase || !window.KsriFirebase.removeGroupMember) return;
     window.KsriFirebase.removeGroupMember(chatId, uid).then(function () {
       chat.participants = (chat.participants || []).filter(function (u) { return u !== uid; });
       return window.KsriFirebase.sendChatMessage(chatId, 'Removed ' + name + ' from the group');
     }).then(function () { toast(name + ' removed'); openChatInfoFor(chatId); })
-    .catch(function (e) { toastError('Could not remove member: ' + plainError(e)); });
+    .catch(function (e) { groupAdminError('remove member', e); });
   });
 }
+/* ---------- PEOPLE & GROUP CONTROLS ----------
+   Blocking, local reports, group roles (owner + co-admins), invite
+   links with optional admin approval, only-admins-can-message, and
+   group description/icon.
+
+   Data shapes (all additive — build 130 ignores the new fields):
+   - users/{me}/blocks/{uid} { blockedUid, name, createdAt } — a
+     private subcollection only I can read, so the blocked person
+     cannot see they are blocked. state.blockedUsers mirrors it on
+     this phone ([{ uid, name, at, deleted? }]; `deleted` entries are
+     unblock tombstones waiting for the server delete to land).
+     Under the OLD Firestore rules the subcollection is denied, so
+     blocking works locally (incoming hidden/declined here) and the
+     sync retries on every app entry — server-side refusal of their
+     messages/calls starts when the updated rules are published.
+   - state.reports [{ id, uid, name, reason, note, at, chatId }] —
+     LOCAL ONLY. Ksri has no moderation backend; the UI says so.
+   - Group chat doc: ownerUid, admins [uids incl. owner],
+     description (<=500 chars), icon (small data URL or null),
+     onlyAdminsCanMessage (bool). Legacy groups carry only `admin`
+     (the creator) or nothing (creator = first participant); the
+     helpers below interpret that shape, and the first role change
+     writes the full new shape. `admin` always mirrors the owner so
+     older builds keep showing the right admin.
+   - chats/{id}/private/invite { token, approvalRequired } — admins
+     only, never on the member-readable chat doc.
+   - chats/{id}/joinRequests/{uid} { uid, token, displayName,
+     status:'pending' } — the joiner's proof of the token; rules
+     compare it with the private invite doc. */
+var GROUP_DESCRIPTION_MAX = 500;
+var GROUP_ICON_MAX_BYTES = 120000; /* stored data-URL chars, well inside the 1 MB doc budget */
+var GROUP_ICON_SIZE = 256;
+var REPORT_REASONS = ['Spam', 'Harassment or bullying', 'Inappropriate content', 'Impersonation', 'Other'];
+var blockedSyncUnsub = null;
+var pendingGroupIcon; /* icon picked in the edit-group modal: undefined=no change, null=remove, string=new */
+var groupInviteState = {}; /* chatId -> { token, approvalRequired } last loaded for the invite modal */
+
+function isPermissionDenied(err) {
+  var s = String((err && (err.code || err.message)) || err || '');
+  return /permission-denied|missing or insufficient permissions/i.test(s);
+}
+/* The one honest explanation for every feature that needs the new
+   rules while the old ones are still live. */
+function rulesPublishHint() {
+  return 'This needs the updated Firestore rules published first (Firebase console → Firestore Database → Rules → paste firestore.rules → Publish).';
+}
+function blockedEntries() {
+  if (!Array.isArray(state.blockedUsers)) state.blockedUsers = [];
+  return state.blockedUsers;
+}
+function blockedEntry(uid) {
+  if (!uid) return null;
+  return blockedEntries().find(function (b) { return b && b.uid === uid && !b.deleted; }) || null;
+}
+function isBlockedUid(uid) { return !!blockedEntry(uid); }
+function blockedUsersList() { return blockedEntries().filter(function (b) { return b && b.uid && !b.deleted; }); }
+function setBlockedLocal(uid, name, blocked) {
+  var list = blockedEntries();
+  var existing = list.find(function (b) { return b && b.uid === uid; });
+  if (blocked) {
+    if (existing) { existing.deleted = false; if (name) existing.name = name; if (!existing.at) existing.at = Date.now(); }
+    else list.push({ uid: uid, name: name || 'Ksri user', at: Date.now() });
+  } else if (existing) {
+    /* Tombstone, not removal: if the server delete is denied (old
+       rules) the next sync snapshot still lists them, and a plain
+       removal would resurrect the block. The tombstone clears once
+       the server confirms they are gone (reconcileBlockedUsers). */
+    existing.deleted = true;
+  }
+  save();
+}
+/* Push one block/unblock to Firestore. Resolves true when the server
+   has it, false when denied/unavailable (local copy still applies). */
+function syncBlockedUser(uid) {
+  var entry = blockedEntries().find(function (b) { return b && b.uid === uid; });
+  if (!entry || !window.KsriFirebase || !window.KsriFirebase.setBlockedUser || !window.KsriFirebase.user) return Promise.resolve(false);
+  return window.KsriFirebase.setBlockedUser(uid, entry.name, !entry.deleted)
+    .then(function () { return true; })
+    .catch(function () { return false; });
+}
+function blockUser(uid, name) {
+  if (!uid || uid === myUid()) return Promise.resolve(false);
+  setBlockedLocal(uid, name, true);
+  renderChats(); renderSettings();
+  if (currentChatId) { renderMessages(); updateComposerForChat(getChat(currentChatId)); }
+  return syncBlockedUser(uid).then(function (synced) {
+    if (synced) toast('Blocked ' + (name || 'this person') + '. They will not be told.');
+    else toastError('Blocked ' + (name || 'this person') + ' on this phone — Ksri will hide their messages and calls here. ' + rulesPublishHint());
+    return synced;
+  });
+}
+function unblockUser(uid, name) {
+  if (!uid) return Promise.resolve(false);
+  var entry = blockedEntries().find(function (b) { return b && b.uid === uid; });
+  var label = name || (entry && entry.name) || 'this person';
+  setBlockedLocal(uid, label, false);
+  state.chats.forEach(function (c) {
+    if (c.real && !c.isGroup && c.otherUid === uid) (c.messages || []).forEach(function (m) { if (m._hiddenForMe && m.senderId === uid) delete m._hiddenForMe; });
+  });
+  renderChats(); renderSettings();
+  if (currentChatId) { renderMessages(); updateComposerForChat(getChat(currentChatId)); }
+  return syncBlockedUser(uid).then(function (synced) {
+    if (synced) {
+      /* Server confirmed: the tombstone has done its job. */
+      state.blockedUsers = blockedEntries().filter(function (b) { return b.uid !== uid; });
+      save();
+    }
+    toast('Unblocked ' + label + '. They can message and call you again.');
+    return synced;
+  });
+}
+function openBlockConfirm(uid, name) {
+  var label = name || 'this person';
+  openModal('<h3>' + ic('shield') + ' Block ' + esc(label) + '?</h3>' +
+    '<p class="small">They will not be able to message or call you in a 1:1 chat, and Ksri will hide their incoming messages and calls. They will not be told.</p>' +
+    '<p class="muted small">Blocking does not hide everything: you may still see each other in shared groups (their group messages stay visible), and they may still see your profile photo, last seen and status according to your Privacy settings.</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="confirmBlockUser(\'' + esc(uid).replace(/'/g, "\\'") + '\',\'' + esc(label).replace(/'/g, "\\'") + '\')">Block</button></div>');
+}
+function confirmBlockUser(uid, name) {
+  closeModal();
+  return blockUser(uid, name);
+}
+/* Merge the server block list with the local one. Union for active
+   blocks (a block made on another phone arrives; a local block made
+   while the old rules denied the write is pushed up), tombstones
+   win over the server list until their delete lands. */
+function reconcileBlockedUsers(serverList) {
+  var server = {};
+  (serverList || []).forEach(function (d) { if (d && d.uid) server[d.uid] = d; });
+  var changed = false;
+  Object.keys(server).forEach(function (uid) {
+    var local = blockedEntries().find(function (b) { return b && b.uid === uid; });
+    if (!local) {
+      blockedEntries().push({ uid: uid, name: server[uid].name || 'Ksri user', at: presenceMillis(server[uid].createdAt) || Date.now() });
+      changed = true;
+    } else if (local.deleted) {
+      syncBlockedUser(uid); /* retry the unblock delete */
+    }
+  });
+  blockedEntries().slice().forEach(function (b) {
+    if (!b || !b.uid || server[b.uid]) return;
+    if (b.deleted) {
+      /* Server no longer lists them: tombstone confirmed, drop it. */
+      state.blockedUsers = blockedEntries().filter(function (x) { return x.uid !== b.uid; });
+      changed = true;
+    } else {
+      syncBlockedUser(b.uid); /* local-only block: push it up */
+    }
+  });
+  if (changed) { save(); renderChats(); renderSettings(); }
+  return blockedUsersList();
+}
+function startBlockedSync() {
+  if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user || !window.KsriFirebase.listenBlockedUsers) return;
+  stopBlockedSync();
+  try {
+    blockedSyncUnsub = window.KsriFirebase.listenBlockedUsers(function (docs, err) {
+      if (err) {
+        /* Old rules deny the subcollection: keep the local list and
+           retry pushing it — after the rules publish, the listener
+           (re-started on next app entry) delivers and reconciles. */
+        blockedUsersList().forEach(function (b) { syncBlockedUser(b.uid); });
+        return;
+      }
+      reconcileBlockedUsers(docs);
+    });
+  } catch (e) { /* local list still applies */ }
+}
+function stopBlockedSync() {
+  if (blockedSyncUnsub) { try { blockedSyncUnsub(); } catch (e) { /* ignore */ } blockedSyncUnsub = null; }
+}
+/* Blocked people + reports on this phone (Settings). */
+function openBlockedPeople() {
+  var list = blockedUsersList();
+  var rows = list.length ? list.map(function (b) {
+    return '<div class="settings-row"><div style="flex:1;min-width:0"><div class="lbl">' + esc(b.name || 'Ksri user') + '</div>' +
+      '<div class="val">Blocked' + (b.at ? ' · ' + esc(todayLabel(b.at)) : '') + '</div></div>' +
+      '<button class="btn-link" style="width:auto;margin:0" onclick="unblockUser(\'' + esc(b.uid).replace(/'/g, "\\'") + '\');openBlockedPeople()">Unblock</button></div>';
+  }).join('') : '<p class="muted small">Nobody is blocked. Block someone from their contact info — they will not be told.</p>';
+  var reports = reportRecords();
+  var reportRows = reports.length ? reports.map(function (r) {
+    return '<div class="settings-row"><div style="flex:1;min-width:0"><div class="lbl">' + esc(r.name || 'Ksri user') + ' · ' + esc(r.reason || 'Other') + '</div>' +
+      '<div class="val">' + esc(todayLabel(r.at)) + (r.note ? ' · ' + esc(r.note) : '') + '</div></div>' +
+      '<button class="btn-link" style="width:auto;margin:0" onclick="deleteReport(\'' + esc(r.id).replace(/'/g, "\\'") + '\')">Delete</button></div>';
+  }).join('') : '<p class="muted small">No reports saved on this phone.</p>';
+  openModal('<h3>' + ic('shield') + ' Blocked people</h3>' + rows +
+    '<p class="muted small">Blocked people cannot message or call you 1:1. You may still see each other in shared groups.</p>' +
+    '<h3 style="margin-top:12px">Reports on this phone</h3>' + reportRows +
+    '<p class="muted small">Reports are records on this phone only — Ksri has no moderation team and nothing is sent anywhere.</p>' +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+}
+/* ---------- REPORT (local record only — no moderation backend) ---------- */
+function reportRecords() {
+  if (!Array.isArray(state.reports)) state.reports = [];
+  return state.reports;
+}
+function openReportUser(uid, name, chatId) {
+  var label = name || 'this person';
+  openModal('<h3>' + ic('info') + ' Report ' + esc(label) + '</h3>' +
+    '<p class="small">Ksri has no moderation team and no report inbox. Saving a report only keeps a record on this phone — <b>nothing is sent anywhere and nobody will review it</b>. To stop this person contacting you, block them.</p>' +
+    '<label>Reason</label><select id="report-reason">' + REPORT_REASONS.map(function (r) { return '<option>' + esc(r) + '</option>'; }).join('') + '</select>' +
+    '<label>Note (optional)</label><input id="report-note" type="text" maxlength="200" placeholder="What happened?">' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="saveReport(\'' + esc(uid).replace(/'/g, "\\'") + '\',\'' + esc(label).replace(/'/g, "\\'") + '\',\'' + esc(chatId || '').replace(/'/g, "\\'") + '\')">Save report on this phone</button></div>');
+}
+function saveReport(uid, name, chatId) {
+  var reason = ($('report-reason') && $('report-reason').value) || 'Other';
+  var note = ($('report-note') && $('report-note').value.trim()) || '';
+  var record = { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), uid: uid, name: name || 'Ksri user', reason: reason, note: note.slice(0, 200), at: Date.now(), chatId: chatId || null };
+  reportRecords().unshift(record);
+  save();
+  var blocked = isBlockedUid(uid);
+  openModal('<h3>Report saved on this phone</h3>' +
+    '<p class="small">Saved locally (' + esc(reason) + '). Nothing was sent anywhere and nobody will review it — Ksri has no moderation team.</p>' +
+    (blocked ? '<p class="muted small">' + esc(name || 'This person') + ' is already blocked.</p>'
+      : '<p class="muted small">Blocking is what actually stops them messaging or calling you.</p>' +
+        '<button class="btn-primary" onclick="openBlockConfirm(\'' + esc(uid).replace(/'/g, "\\'") + '\',\'' + esc(name || 'Ksri user').replace(/'/g, "\\'") + '\')">Block ' + esc(name || 'this person') + '</button>') +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+  return record;
+}
+function deleteReport(id) {
+  state.reports = reportRecords().filter(function (r) { return r.id !== id; });
+  save();
+  openBlockedPeople();
+}
+/* ---------- GROUP ROLES ---------- */
+/* The owner: ownerUid on new groups, `admin` (creator) on legacy
+   groups, else the first participant (the creator was always
+   added first). groupAdminUid keeps its old name/meaning (the
+   creator) for existing callers and tests. */
+function groupOwnerUid(chat) {
+  if (!chat) return null;
+  if (chat.ownerUid) return chat.ownerUid;
+  if (chat.admin) return chat.admin;
+  return (chat.participants || [])[0] || null;
+}
+function groupAdminUid(chat) { return groupOwnerUid(chat); }
+/* Admins = owner + co-admins, filtered to current participants (a
+   removed co-admin may linger in `admins` under the old rules —
+   participation is what counts). Legacy groups: just the owner. */
+function groupAdminUids(chat) {
+  if (!chat) return [];
+  var participants = chat.participants || [];
+  var admins = Array.isArray(chat.admins) && chat.admins.length ? chat.admins.slice() : [];
+  var owner = groupOwnerUid(chat);
+  if (owner && admins.indexOf(owner) === -1) admins.unshift(owner);
+  return admins.filter(function (u, i) {
+    return u && admins.indexOf(u) === i && (participants.indexOf(u) !== -1 || u === owner);
+  });
+}
+function isGroupAdmin(chat, uid) {
+  var who = uid || myUid();
+  return !!(chat && chat.isGroup && who && groupAdminUids(chat).indexOf(who) !== -1 &&
+    (chat.participants || []).indexOf(who) !== -1);
+}
+function isGroupOwner(chat, uid) {
+  var who = uid || myUid();
+  return !!(chat && chat.isGroup && who && groupOwnerUid(chat) === who);
+}
+function groupRoleLabel(chat, uid) {
+  if (isGroupOwner(chat, uid)) return 'Group owner';
+  if (isGroupAdmin(chat, uid)) return 'Admin';
+  return 'Member';
+}
+function groupIconOf(chat) {
+  if (!chat || !chat.icon) return null;
+  if (estimateDataUrlBytes(chat.icon) > GROUP_ICON_MAX_BYTES) return null;
+  return safeMediaSrc(chat.icon, 'image');
+}
+function validGroupIcon(dataUrl) {
+  return !!dataUrl && estimateDataUrlBytes(dataUrl) <= GROUP_ICON_MAX_BYTES && !!safeMediaSrc(dataUrl, 'image');
+}
+/* Why sending in this chat is not allowed right now, or null.
+   One guard for every send path (text, photo, file, voice, poll,
+   forward, scheduled, share, live location). */
+function sendBlockedReason(chat) {
+  if (!chat || chat.isNotes || chat.restored) return null;
+  if (chat.real && !chat.isGroup && chat.otherUid && isBlockedUid(chat.otherUid)) {
+    return 'You blocked ' + (chat.name || 'this person') + ' — unblock them to send messages.';
+  }
+  if (chat.real && chat.isGroup && chat.onlyAdminsCanMessage && !isGroupAdmin(chat)) {
+    return 'Only admins can send messages in this group. You can still react and vote in polls.';
+  }
+  return null;
+}
+function guardCanSend(chat) {
+  var reason = sendBlockedReason(chat);
+  if (reason) { toastError(reason); return false; }
+  return true;
+}
+/* Composer state for the open chat: disabled input + an honest
+   notice bar (with Unblock where that is the fix). */
+function updateComposerForChat(chat) {
+  var notice = $('composer-notice');
+  var input = $('msg-input');
+  if (!notice || !input) return;
+  var reason = chat ? sendBlockedReason(chat) : null;
+  if (!reason) {
+    notice.innerHTML = '';
+    notice.classList.add('hidden');
+    input.disabled = false;
+    input.placeholder = 'Message';
+    return;
+  }
+  input.disabled = true;
+  input.placeholder = chat.isGroup ? 'Only admins can send messages' : 'You blocked this person';
+  notice.innerHTML = '<span>' + ic('shield') + ' ' + esc(reason) + '</span>' +
+    (!chat.isGroup && chat.otherUid
+      ? '<button class="btn-link" style="width:auto;margin:0" onclick="unblockUser(\'' + esc(chat.otherUid).replace(/'/g, "\\'") + '\')">Unblock</button>'
+      : '');
+  notice.classList.remove('hidden');
+}
+/* ---------- GROUP ADMIN ACTIONS ---------- */
+function groupAdminError(action, err) {
+  if (isPermissionDenied(err)) {
+    toastError('Could not ' + action + ' — only the group owner/admins can do that, and ' + rulesPublishHint().charAt(0).toLowerCase() + rulesPublishHint().slice(1));
+  } else {
+    toastError('Could not ' + action + ': ' + plainError(err));
+  }
+}
+function setGroupRole(chatId, uid, makeAdmin) {
+  var chat = getChat(chatId); if (!chat) return Promise.resolve(false);
+  if (!isGroupOwner(chat)) { toastError('Only the group owner can make or remove admins.'); return Promise.resolve(false); }
+  if (uid === groupOwnerUid(chat)) { toastError('The group owner is always an admin. Transfer ownership first.'); return Promise.resolve(false); }
+  var admins = groupAdminUids(chat);
+  if (makeAdmin && admins.indexOf(uid) === -1) admins.push(uid);
+  if (!makeAdmin) admins = admins.filter(function (u) { return u !== uid; });
+  if (!window.KsriFirebase || !window.KsriFirebase.setGroupAdmins) { toastError('Sign in to manage admins.'); return Promise.resolve(false); }
+  return window.KsriFirebase.setGroupAdmins(chatId, admins, groupOwnerUid(chat)).then(function () {
+    chat.admins = admins; chat.ownerUid = groupOwnerUid(chat); chat.admin = chat.ownerUid;
+    save(); toast(makeAdmin ? 'Admin added' : 'Admin removed'); openChatInfoFor(chatId);
+    return true;
+  }).catch(function (err) { groupAdminError(makeAdmin ? 'make admin' : 'remove admin', err); return false; });
+}
+function transferGroupOwnership(chatId, uid, name) {
+  var chat = getChat(chatId); if (!chat) return;
+  if (!isGroupOwner(chat)) { toastError('Only the group owner can transfer ownership.'); return; }
+  confirmModal('Make ' + (name || 'this member') + ' the group owner? You will stay on as an admin, and the new owner can remove your admin role.', function () {
+    var admins = groupAdminUids(chat);
+    if (admins.indexOf(uid) === -1) admins.push(uid);
+    if (!window.KsriFirebase || !window.KsriFirebase.setGroupAdmins) { toastError('Sign in to transfer ownership.'); return; }
+    window.KsriFirebase.setGroupAdmins(chatId, admins, uid).then(function () {
+      chat.admins = admins; chat.ownerUid = uid; chat.admin = uid;
+      save(); toast((name || 'Member') + ' is now the group owner'); openChatInfoFor(chatId);
+    }).catch(function (err) { groupAdminError('transfer ownership', err); });
+  });
+}
+function toggleOnlyAdminsCanMessage(chatId) {
+  var chat = getChat(chatId); if (!chat) return Promise.resolve(false);
+  if (!isGroupAdmin(chat)) { toastError('Only admins can change who can message.'); return Promise.resolve(false); }
+  var next = !chat.onlyAdminsCanMessage;
+  if (!window.KsriFirebase || !window.KsriFirebase.updateGroupSettings) { toastError('Sign in to change group settings.'); return Promise.resolve(false); }
+  return window.KsriFirebase.updateGroupSettings(chatId, { onlyAdminsCanMessage: next }).then(function () {
+    chat.onlyAdminsCanMessage = next;
+    save(); toast(next ? 'Only admins can send messages now. Members can still react and vote in polls.' : 'Everyone in the group can send messages again.');
+    openChatInfoFor(chatId);
+    if (currentChatId === chatId) updateComposerForChat(chat);
+    return true;
+  }).catch(function (err) { groupAdminError('change who can message', err); return false; });
+}
+function leaveGroup(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  var others = realGroupMembers(chat);
+  if (isGroupOwner(chat) && others.length) {
+    toastError('Transfer ownership to another member before leaving — the owner cannot leave the group without one.');
+    return;
+  }
+  confirmModal('Leave ' + chat.name + '? You will stop receiving its messages.', function () {
+    if (!window.KsriFirebase || !window.KsriFirebase.leaveGroup) { toastError('Sign in to leave the group.'); return; }
+    window.KsriFirebase.leaveGroup(chatId).then(function () {
+      state.chats = state.chats.filter(function (c) { return c.id !== chatId; });
+      save(); closeModal();
+      if (currentChatId === chatId) closeChat(); else renderChats();
+      toast('You left ' + chat.name);
+    }).catch(function (err) { groupAdminError('leave the group', err); });
+  });
+}
+/* Member actions: report/block for anyone, role actions per role. */
+function openGroupMemberActions(chatId, uid, name) {
+  var chat = getChat(chatId); if (!chat) return;
+  var label = name || groupPeerName(uid);
+  var mine = isGroupOwner(chat);
+  var admin = isGroupAdmin(chat);
+  var targetAdmin = isGroupAdmin(chat, uid);
+  var targetOwner = isGroupOwner(chat, uid);
+  var html = '<h3>' + esc(label) + '</h3><p class="muted small">' + esc(groupRoleLabel(chat, uid)) + ' · ' + esc(chat.name) + '</p>';
+  if (mine && !targetOwner && !targetAdmin) html += '<button class="menu-item" onclick="setGroupRole(\'' + chatId + '\',\'' + esc(uid).replace(/'/g, "\\'") + '\',true)">' + ic('crown') + ' Make admin</button>';
+  if (mine && !targetOwner && targetAdmin) html += '<button class="menu-item" onclick="setGroupRole(\'' + chatId + '\',\'' + esc(uid).replace(/'/g, "\\'") + '\',false)">' + ic('crown') + ' Remove admin role</button>';
+  if (mine && !targetOwner) html += '<button class="menu-item" onclick="transferGroupOwnership(\'' + chatId + '\',\'' + esc(uid).replace(/'/g, "\\'") + '\',\'' + esc(label).replace(/'/g, "\\'") + '\')">' + ic('crown') + ' Transfer ownership</button>';
+  if (admin && !targetOwner && (mine || !targetAdmin)) html += '<button class="menu-item danger" onclick="removeGroupMember(\'' + chatId + '\',\'' + esc(uid).replace(/'/g, "\\'") + '\',\'' + esc(label).replace(/'/g, "\\'") + '\')">' + ic('trash') + ' Remove from group</button>';
+  html += '<button class="menu-item" onclick="openReportUser(\'' + esc(uid).replace(/'/g, "\\'") + '\',\'' + esc(label).replace(/'/g, "\\'") + '\',\'' + chatId + '\')">' + ic('info') + ' Report (saved on this phone only)</button>';
+  if (isBlockedUid(uid)) {
+    html += '<button class="menu-item" onclick="unblockUser(\'' + esc(uid).replace(/'/g, "\\'") + '\');closeModal()">' + ic('shield') + ' Unblock</button>';
+  } else {
+    html += '<button class="menu-item danger" onclick="openBlockConfirm(\'' + esc(uid).replace(/'/g, "\\'") + '\',\'' + esc(label).replace(/'/g, "\\'") + '\')">' + ic('shield') + ' Block</button>';
+  }
+  html += '<p class="muted small">Blocking stops 1:1 messages and calls. You will still see each other in this group.</p>' +
+    '<button class="btn-outline" style="width:100%" onclick="openChatInfoFor(\'' + chatId + '\')">Back</button>';
+  openModal(html);
+}
+/* ---------- EDIT GROUP (name / description / icon) ---------- */
+function compressGroupIconDataUrl(dataUrl, done) {
+  if (validGroupIcon(dataUrl)) { done(dataUrl); return; }
+  if (typeof document === 'undefined' || typeof Image === 'undefined') { done(dataUrl); return; }
+  var img = new Image();
+  img.onload = function () {
+    try {
+      var canvas = document.createElement('canvas');
+      var ctx2 = canvas.getContext && canvas.getContext('2d');
+      if (!ctx2) { done(dataUrl); return; }
+      var side = Math.min(img.width, img.height);
+      var sx = Math.floor((img.width - side) / 2), sy = Math.floor((img.height - side) / 2);
+      var out = null;
+      var sizes = [GROUP_ICON_SIZE, 192, 128];
+      for (var si = 0; si < sizes.length && !(out && estimateDataUrlBytes(out) <= GROUP_ICON_MAX_BYTES); si++) {
+        canvas.width = sizes[si]; canvas.height = sizes[si];
+        ctx2.drawImage(img, sx, sy, side, side, 0, 0, sizes[si], sizes[si]);
+        var qualities = [0.75, 0.6, 0.5, 0.4];
+        for (var qi = 0; qi < qualities.length; qi++) {
+          try { out = canvas.toDataURL('image/jpeg', qualities[qi]); } catch (e) { break; }
+          if (!out || estimateDataUrlBytes(out) <= GROUP_ICON_MAX_BYTES) break;
+        }
+      }
+      done(out || dataUrl);
+    } catch (e) { done(dataUrl); }
+  };
+  img.onerror = function () { done(dataUrl); };
+  img.src = dataUrl;
+}
+function openEditGroup(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  if (!isGroupAdmin(chat)) { toastError('Only admins can edit the group.'); return; }
+  pendingGroupIcon = undefined;
+  renderEditGroup(chatId);
+}
+function renderEditGroup(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  var icon = pendingGroupIcon !== undefined ? pendingGroupIcon : groupIconOf(chat);
+  openModal('<h3>' + ic('users') + ' Edit group</h3>' +
+    '<label>Group icon</label><div style="display:flex;gap:12px;align-items:center">' + avatarHtml(chat.color, chat.name, icon, 'lg') +
+    '<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start"><button class="btn-outline" style="margin:0" onclick="chooseGroupIcon()">Choose icon</button>' +
+    (icon ? '<button class="btn-outline" style="margin:0" onclick="removeGroupIcon(\'' + chatId + '\')">Remove icon</button>' : '') +
+    '</div></div>' +
+    '<input type="file" id="group-icon-input" accept="image/*" style="display:none" onchange="pickGroupIcon(event,\'' + chatId + '\')">' +
+    '<label>Group name</label><input id="edit-group-name" type="text" maxlength="100" value="' + esc(chat.name) + '">' +
+    '<label>Description</label><textarea id="edit-group-description" maxlength="' + GROUP_DESCRIPTION_MAX + '" rows="3" placeholder="What is this group for?">' + esc(chat.description || '') + '</textarea>' +
+    '<p class="muted small">The icon is stored as a small image inside the group (no file storage needed). Without an icon, Ksri shows the group initials.</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="openChatInfoFor(\'' + chatId + '\')">Cancel</button>' +
+    '<button class="btn-primary" onclick="saveGroupSettings(\'' + chatId + '\')">Save</button></div>');
+}
+function chooseGroupIcon() { var i = $('group-icon-input'); if (i) i.click(); }
+function pickGroupIcon(ev, chatId) {
+  var file = ev.target.files && ev.target.files[0]; if (!file) return;
+  if (!file.type || file.type.indexOf('image/') !== 0) { toastError('Choose an image file.'); return; }
+  var reader = new FileReader();
+  reader.onload = function () {
+    compressGroupIconDataUrl(String(reader.result), function (dataUrl) {
+      if (!validGroupIcon(dataUrl)) { toastError('That icon is still too large after compression — try a smaller image.'); return; }
+      pendingGroupIcon = dataUrl;
+      /* Keep the typed name/description across the re-render. */
+      var chat = getChat(chatId);
+      if (chat) {
+        if ($('edit-group-name')) chat._editName = $('edit-group-name').value;
+        if ($('edit-group-description')) chat._editDescription = $('edit-group-description').value;
+      }
+      renderEditGroup(chatId);
+      if (chat && chat._editName !== undefined && $('edit-group-name')) $('edit-group-name').value = chat._editName;
+      if (chat && chat._editDescription !== undefined && $('edit-group-description')) $('edit-group-description').value = chat._editDescription;
+    });
+  };
+  reader.onerror = function () { toastError('Could not read that image — try another one.'); };
+  reader.readAsDataURL(file);
+  ev.target.value = '';
+}
+function removeGroupIcon(chatId) { pendingGroupIcon = null; renderEditGroup(chatId); }
+function saveGroupSettings(chatId) {
+  var chat = getChat(chatId); if (!chat) return Promise.resolve(false);
+  if (!isGroupAdmin(chat)) { toastError('Only admins can edit the group.'); return Promise.resolve(false); }
+  var name = ($('edit-group-name') && $('edit-group-name').value.trim()) || '';
+  var description = ($('edit-group-description') && $('edit-group-description').value.trim()) || '';
+  if (!name) { toast('Group name cannot be empty'); return Promise.resolve(false); }
+  if (description.length > GROUP_DESCRIPTION_MAX) { toastError('Description is too long — ' + GROUP_DESCRIPTION_MAX + ' characters at most.'); return Promise.resolve(false); }
+  var patch = { name: name, description: description };
+  if (pendingGroupIcon !== undefined) {
+    if (pendingGroupIcon && !validGroupIcon(pendingGroupIcon)) { toastError('That icon is too large — choose a smaller image.'); return Promise.resolve(false); }
+    patch.icon = pendingGroupIcon;
+  }
+  if (!window.KsriFirebase || !window.KsriFirebase.updateGroupSettings) { toastError('Sign in to edit the group.'); return Promise.resolve(false); }
+  return window.KsriFirebase.updateGroupSettings(chatId, patch).then(function () {
+    chat.name = name; chat.description = description;
+    if (patch.icon !== undefined) { chat.icon = patch.icon; chat.photo = groupIconOf(chat); }
+    pendingGroupIcon = undefined;
+    delete chat._editName; delete chat._editDescription;
+    save(); renderChats();
+    if (currentChatId === chatId) { $('chat-name').textContent = chat.name; setAvatarEl($('chat-avatar'), chat.color, chat.name, chat.photo); }
+    toast('Group updated');
+    openChatInfoFor(chatId);
+    return true;
+  }).catch(function (err) { groupAdminError('edit the group', err); return false; });
+}
+/* ---------- GROUP INVITE LINKS ---------- */
+/* 128-bit random token, hex. crypto.getRandomValues or nothing —
+   a Math.random token would be guessable, so refuse plainly. */
+function generateInviteToken() {
+  var c = (typeof crypto !== 'undefined' && crypto) || (typeof window !== 'undefined' && window.crypto);
+  if (!c || !c.getRandomValues) return null;
+  var bytes = new Uint8Array(16);
+  c.getRandomValues(bytes);
+  var out = '';
+  for (var i = 0; i < bytes.length; i++) out += ('0' + bytes[i].toString(16)).slice(-2);
+  return out;
+}
+function groupInviteLink(chatId, token) {
+  return 'ksri://join/' + encodeURIComponent(chatId) + '/' + encodeURIComponent(token);
+}
+/* Parse an invite link out of pasted text (the share message wraps
+   it in instructions). Accepts ksri://join/<chatId>/<token> and the
+   same path on an https link, in case one is ever hosted. */
+function parseGroupInviteLink(text) {
+  var m = String(text || '').match(/(?:ksri:\/\/join\/|https?:\/\/[^\s]*?\/join\/)([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]{16,128})/i);
+  if (!m) return null;
+  try {
+    return { chatId: decodeURIComponent(m[1]), token: decodeURIComponent(m[2]) };
+  } catch (e) {
+    return { chatId: m[1], token: m[2] };
+  }
+}
+function openGroupInvite(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  if (!isGroupAdmin(chat)) { toastError('Only admins can manage the invite link.'); return; }
+  openModal('<h3>' + ic('link') + ' Invite link — ' + esc(chat.name) + '</h3><p class="muted small">Loading…</p>');
+  if (!window.KsriFirebase || !window.KsriFirebase.getGroupInvite) { toastError('Sign in to manage the invite link.'); return; }
+  window.KsriFirebase.getGroupInvite(chatId).then(function (invite) {
+    groupInviteState[chatId] = invite || { token: null, approvalRequired: false };
+    renderGroupInvite(chatId);
+  }).catch(function (err) {
+    openModal('<h3>' + ic('link') + ' Invite link — ' + esc(chat.name) + '</h3>' +
+      '<p class="error">' + (isPermissionDenied(err)
+        ? 'Invite links are not available yet. ' + esc(rulesPublishHint())
+        : 'Could not load the invite link: ' + esc(plainError(err))) + '</p>' +
+      '<button class="btn-outline" style="width:100%" onclick="openChatInfoFor(\'' + chatId + '\')">Back</button>');
+  });
+}
+function renderGroupInvite(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  var invite = groupInviteState[chatId] || { token: null, approvalRequired: false };
+  var link = invite.token ? groupInviteLink(chatId, invite.token) : null;
+  openModal('<h3>' + ic('link') + ' Invite link — ' + esc(chat.name) + '</h3>' +
+    (link
+      ? '<p class="small">Anyone with this link can ask to join. They paste it in Ksri under New chat → Join a group with invite link.</p>' +
+        '<p class="small" style="word-break:break-all"><b>' + esc(link) + '</b></p>' +
+        '<button class="btn-primary" onclick="copyGroupInviteLink(\'' + chatId + '\')">Copy invite link</button>' +
+        '<button class="btn-outline" style="width:100%" onclick="shareGroupInviteLink(\'' + chatId + '\')">Share invite link</button>'
+      : '<p class="muted small">No invite link yet. Create one to let people join without you adding them one by one.</p>' +
+        '<button class="btn-primary" onclick="createGroupInviteLink(\'' + chatId + '\')">Create invite link</button>') +
+    '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Admin approval</div>' +
+    '<div class="val">' + (invite.approvalRequired ? 'Admins approve each join request' : 'Anyone with the link joins straight away') + '</div></div>' +
+    '<div class="toggle' + (invite.approvalRequired ? ' on' : '') + '" onclick="toggleInviteApproval(\'' + chatId + '\')"></div></div>' +
+    (link
+      ? '<button class="btn-outline" style="width:100%" onclick="resetGroupInviteLink(\'' + chatId + '\')">Reset link (old link stops working)</button>' +
+        '<button class="btn-danger-outline" onclick="revokeGroupInviteLink(\'' + chatId + '\')">Revoke link</button>'
+      : '') +
+    '<p class="muted small">Resetting or revoking also clears pending join requests made with the old link.</p>' +
+    '<button class="btn-outline" style="width:100%" onclick="openChatInfoFor(\'' + chatId + '\')">Back</button>');
+}
+function inviteShareText(chatId) {
+  var chat = getChat(chatId);
+  var invite = groupInviteState[chatId] || {};
+  if (!invite.token) return '';
+  return 'Join my Ksri group "' + (chat ? chat.name : 'Group') + '": open Ksri → New chat → Join a group with invite link, and paste this link:\n' + groupInviteLink(chatId, invite.token);
+}
+function copyGroupInviteLink(chatId) {
+  var text = inviteShareText(chatId);
+  if (!text) { toast('Create an invite link first'); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () { toast('Invite link copied'); }).catch(function () { toast('Invite link: ' + text); });
+  } else toast('Invite link: ' + text);
+}
+function shareGroupInviteLink(chatId) {
+  var text = inviteShareText(chatId);
+  if (!text) { toast('Create an invite link first'); return; }
+  if (navigator.share) {
+    navigator.share({ text: text }).catch(function () { /* user cancelled */ });
+  } else copyGroupInviteLink(chatId);
+}
+function saveGroupInvite(chatId, invite, doneMessage) {
+  if (!window.KsriFirebase || !window.KsriFirebase.setGroupInvite) { toastError('Sign in to manage the invite link.'); return Promise.resolve(false); }
+  return window.KsriFirebase.setGroupInvite(chatId, invite).then(function () {
+    groupInviteState[chatId] = { token: invite.token || null, approvalRequired: !!invite.approvalRequired };
+    if (doneMessage) toast(doneMessage);
+    renderGroupInvite(chatId);
+    return true;
+  }).catch(function (err) {
+    if (isPermissionDenied(err)) toastError('Invite links are not available yet. ' + rulesPublishHint());
+    else toastError('Could not save the invite link: ' + plainError(err));
+    return false;
+  });
+}
+function createGroupInviteLink(chatId) {
+  var token = generateInviteToken();
+  if (!token) { toastError('This device cannot create a secure invite link.'); return Promise.resolve(false); }
+  var cur = groupInviteState[chatId] || {};
+  return saveGroupInvite(chatId, { token: token, approvalRequired: !!cur.approvalRequired }, 'Invite link created');
+}
+function clearPendingJoinRequests(chatId) {
+  if (!window.KsriFirebase || !window.KsriFirebase.listJoinRequests) return Promise.resolve();
+  return window.KsriFirebase.listJoinRequests(chatId).then(function (reqs) {
+    return Promise.all((reqs || []).map(function (r) {
+      return window.KsriFirebase.deleteJoinRequest(chatId, r.uid || r._id).catch(function () { /* best effort */ });
+    }));
+  }).catch(function () { /* best effort */ });
+}
+function resetGroupInviteLink(chatId) {
+  var token = generateInviteToken();
+  if (!token) { toastError('This device cannot create a secure invite link.'); return Promise.resolve(false); }
+  var cur = groupInviteState[chatId] || {};
+  return saveGroupInvite(chatId, { token: token, approvalRequired: !!cur.approvalRequired }, 'Invite link reset — the old link no longer works')
+    .then(function (ok) { if (ok) clearPendingJoinRequests(chatId); return ok; });
+}
+function revokeGroupInviteLink(chatId) {
+  var cur = groupInviteState[chatId] || {};
+  return saveGroupInvite(chatId, { token: null, approvalRequired: !!cur.approvalRequired }, 'Invite link revoked')
+    .then(function (ok) { if (ok) clearPendingJoinRequests(chatId); return ok; });
+}
+function toggleInviteApproval(chatId) {
+  var cur = groupInviteState[chatId] || { token: null, approvalRequired: false };
+  return saveGroupInvite(chatId, { token: cur.token || null, approvalRequired: !cur.approvalRequired },
+    !cur.approvalRequired ? 'Admins will approve join requests' : 'Anyone with the link can join straight away');
+}
+/* Join requests for admins: approve adds the person, decline
+   deletes the request (they are not notified — no push exists for
+   it, and the modal copy does not pretend otherwise). */
+function openJoinRequests(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  if (!isGroupAdmin(chat)) { toastError('Only admins can see join requests.'); return; }
+  openModal('<h3>' + ic('users') + ' Join requests — ' + esc(chat.name) + '</h3><p class="muted small">Loading…</p>');
+  if (!window.KsriFirebase || !window.KsriFirebase.listJoinRequests) { toastError('Sign in to see join requests.'); return; }
+  window.KsriFirebase.listJoinRequests(chatId).then(function (reqs) {
+    var pending = (reqs || []).filter(function (r) {
+      return r && r.uid && (chat.participants || []).indexOf(r.uid) === -1;
+    });
+    var rows = pending.length ? pending.map(function (r) {
+      var nm = r.displayName || 'Ksri user';
+      return '<div class="settings-row"><div style="flex:1;min-width:0"><div class="lbl">' + esc(nm) + '</div>' +
+        '<div class="val">Asked to join via invite link</div></div>' +
+        '<button class="btn-link" style="width:auto;margin:0" onclick="approveJoinRequest(\'' + chatId + '\',\'' + esc(r.uid).replace(/'/g, "\\'") + '\',\'' + esc(nm).replace(/'/g, "\\'") + '\')">Approve</button>' +
+        '<button class="btn-link" style="width:auto;margin:0" onclick="declineJoinRequest(\'' + chatId + '\',\'' + esc(r.uid).replace(/'/g, "\\'") + '\')">Decline</button></div>';
+    }).join('') : '<p class="muted small">No pending join requests.</p>';
+    openModal('<h3>' + ic('users') + ' Join requests — ' + esc(chat.name) + '</h3>' + rows +
+      '<p class="muted small">Declining removes the request. The person is not notified; they can ask again with a valid link.</p>' +
+      '<button class="btn-outline" style="width:100%" onclick="openChatInfoFor(\'' + chatId + '\')">Back</button>');
+  }).catch(function (err) {
+    openModal('<h3>' + ic('users') + ' Join requests</h3><p class="error">' +
+      (isPermissionDenied(err) ? 'Join requests are not available yet. ' + esc(rulesPublishHint()) : 'Could not load join requests: ' + esc(plainError(err))) +
+      '</p><button class="btn-outline" style="width:100%" onclick="openChatInfoFor(\'' + chatId + '\')">Back</button>');
+  });
+}
+function approveJoinRequest(chatId, uid, name) {
+  var chat = getChat(chatId); if (!chat) return Promise.resolve(false);
+  if (!isGroupAdmin(chat)) { toastError('Only admins can approve join requests.'); return Promise.resolve(false); }
+  return window.KsriFirebase.addGroupMember(chatId, uid).then(function () {
+    if ((chat.participants || []).indexOf(uid) === -1) chat.participants.push(uid);
+    return window.KsriFirebase.deleteJoinRequest(chatId, uid).catch(function () { /* member already added */ });
+  }).then(function () {
+    save(); toast((name || 'Member') + ' joined the group'); openJoinRequests(chatId);
+    return true;
+  }).catch(function (err) { groupAdminError('approve the join request', err); return false; });
+}
+function declineJoinRequest(chatId, uid) {
+  var chat = getChat(chatId); if (!chat) return Promise.resolve(false);
+  if (!isGroupAdmin(chat)) { toastError('Only admins can decline join requests.'); return Promise.resolve(false); }
+  return window.KsriFirebase.deleteJoinRequest(chatId, uid).then(function () {
+    toast('Join request declined'); openJoinRequests(chatId);
+    return true;
+  }).catch(function (err) { groupAdminError('decline the join request', err); return false; });
+}
+/* Paste-to-join: no deep-link handling exists in the app, so the
+   link is pasted here. The request doc proves the token; the
+   self-add then succeeds only when approval is off. */
+function openJoinGroup() {
+  openModal('<h3>' + ic('link') + ' Join a group with invite link</h3>' +
+    '<p class="muted small">Paste the invite link an admin shared with you. If the group needs admin approval, your request waits for an admin.</p>' +
+    '<label>Invite link</label><input id="join-group-link" type="text" placeholder="ksri://join/…">' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="submitJoinGroup()">Join group</button></div>');
+}
+function submitJoinGroup() {
+  var text = ($('join-group-link') && $('join-group-link').value) || '';
+  return joinGroupWithLink(text);
+}
+function joinGroupWithLink(text) {
+  var parsed = parseGroupInviteLink(text);
+  if (!parsed) { toastError('That does not look like a Ksri invite link. Paste the whole ksri://join/… link.'); return Promise.resolve(false); }
+  var existing = getChat(parsed.chatId);
+  if (existing && existing.isGroup && (existing.participants || []).indexOf(myUid()) !== -1) {
+    closeModal(); openChat(parsed.chatId); toast('You are already in this group');
+    return Promise.resolve(true);
+  }
+  if (!window.KsriFirebase || !window.KsriFirebase.requestGroupJoin) { toastError('Sign in to join a group.'); return Promise.resolve(false); }
+  var myName = state.user ? state.user.name : '';
+  return window.KsriFirebase.requestGroupJoin(parsed.chatId, parsed.token, myName).then(function () {
+    return window.KsriFirebase.joinGroupWithInvite(parsed.chatId).then(function () {
+      closeModal();
+      toast('You joined the group');
+      /* The chat listener delivers the group; open it when it lands. */
+      setTimeout(function () { if (getChat(parsed.chatId)) openChat(parsed.chatId); }, 600);
+      return true;
+    }).catch(function (err) {
+      if (isPermissionDenied(err)) {
+        /* The request was accepted (token valid), so a denied
+           self-add means admin approval is on. */
+        openModal('<h3>Request sent</h3><p class="small">An admin needs to approve you before you can join this group. You will see the group in your chats once approved — Ksri cannot notify you about the decision.</p>' +
+          '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+        return false;
+      }
+      toastError('Could not join: ' + plainError(err));
+      return false;
+    });
+  }).catch(function (err) {
+    if (isPermissionDenied(err)) {
+      toastError('That invite link did not work. It may have been reset or revoked, or the updated Firestore rules may not be published yet.');
+    } else {
+      toastError('Could not join: ' + plainError(err));
+    }
+    return false;
+  });
+}
+
 /* ---------- MESSAGE HISTORY / SEARCH / MEDIA / INFO ---------- */
 var historyState = {}; /* chatId -> {hasMoreOlder,loadingOlder,highlightId,searchQuery} */
 function histState(chatId) {
@@ -3661,7 +6315,7 @@ function chatMediaButtons(chat) {
 function localChatMedia(chat, kind) {
   return (chat.messages || []).filter(function (m) {
     if (m.deleted || m.viewOnce || m._hiddenForMe) return false;
-    if (kind === 'photos') return m.type === 'image' || (m.type === 'file' && m.fileKind === 'image');
+    if (kind === 'photos') return (m.type === 'image' && !m.sticker) || (m.type === 'file' && m.fileKind === 'image');
     if (kind === 'videos') return m.type === 'video' || (m.type === 'file' && m.fileKind === 'video');
     if (kind === 'docs') return m.type === 'file';
     return /(https?:\/\/|www\.)/i.test(m.text || '');
@@ -3683,7 +6337,7 @@ function loadMoreChatMedia(first) {
   st.loading = true; renderChatMedia();
   return window.KsriFirebase.loadChatMedia(chat.id, st.kind, first ? null : st.nextBefore, 60).then(function (res) {
     st.loading = false;
-    var msgs = ((res && res.docs) || []).map(mapRealMessage).filter(function (m) { return !m.viewOnce && !m._hiddenForMe; });
+    var msgs = ((res && res.docs) || []).map(mapRealMessage).filter(function (m) { return !m.viewOnce && !m._hiddenForMe && !(st.kind === 'photos' && m.sticker); });
     var seen = {}; st.items.forEach(function (m) { seen[m.id] = true; });
     msgs.forEach(function (m) { if (!seen[m.id]) st.items.push(m); });
     st.nextBefore = res && res.nextBefore;
@@ -3819,7 +6473,7 @@ function saveGroup() {
     if (!rname) { toast('Give the group a name'); return; }
     if (!rmembers.length) { toast('Pick at least one member'); return; }
     window.KsriFirebase.createGroup(rname, rmembers).then(function (chatId) {
-      var doc = { _id: chatId, participants: [myUid()].concat(rmembers), type: 'group', name: rname, lastMessage: 'Group created 🎉', typing: {} };
+      var doc = { _id: chatId, participants: [myUid()].concat(rmembers), type: 'group', name: rname, admin: myUid(), ownerUid: myUid(), admins: [myUid()], description: '', icon: null, onlyAdminsCanMessage: false, lastMessage: 'Group created 🎉', typing: {} };
       upsertRealChat(doc);
       save(); closeModal(); renderChats(); openChat(chatId);
       toast('Group "' + rname + '" created 👥');
@@ -4415,6 +7069,8 @@ function updateLearningContent() {
   }).then(function (data) {
     learningUpdating = false;
     var added = learningMergeUpdates(data);
+    /* New items join the daily-word rotation straight away. */
+    if (added > 0) refreshDailyWordSchedule();
     renderLearningHub();
     if (added > 0) toast('Added ' + added + ' new item' + (added === 1 ? '' : 's') + ' to your lists.');
     else toast('Already up to date — no new items.');
@@ -4733,7 +7389,313 @@ function renderLearningPractice(head) {
   if (mode === 'quiz') return practiceQuizHtml(head);
   if (mode === 'bookmarks') return practiceBookmarksHtml(head);
   if (mode === 'search') return practiceSearchHtml(head);
+  if (mode === 'daily-word') return dailyWordItemHtml(head);
   return practiceHomeHtml(head);
+}
+
+/* ----- Daily word notification -----
+   Optional, off by default. One local notification a day at a
+   user-chosen time: a word/phrase/idiom/expression or Vocabulary
+   Upgrade ladder from the practice pool (bundled lists + fetched
+   extras + ladders), picked deterministically per date by the
+   practice engine, so the same day always shows the same item and
+   no item repeats until the whole pool has rotated through.
+
+   Scheduling shape: the plugin's repeating options (every: 'day',
+   on: {hour, minute}) repeat the SAME title/body forever, which
+   would send the same word every day. So Ksri schedules the next
+   DAILY_WORD_DAYS days as individual one-shot notifications, each
+   carrying its own day's word, under fixed slot ids (750000+slot,
+   clear of the cleanup reminder's 730001 and the call reminders'
+   740000 range). Every (re)schedule cancels all slots first, so
+   there are never duplicates. The horizon is topped up whenever
+   the app is entered, the toggle/time changes, new content is
+   fetched, or a daily-word notification is tapped — so it keeps
+   firing for DAILY_WORD_DAYS days without the app being opened,
+   and the hub card says exactly that. Local only: no FCM, no
+   server, nothing leaves the phone. Permission denied means the
+   toggle does not stick and nothing is scheduled, said plainly in
+   the card, like the cleanup and call reminders. Tapping opens
+   the Learning hub on that item (extra.kind = 'daily-word');
+   a cold-start tap before sign-in finishes is stashed and opened
+   from enterApp. */
+var DAILY_WORD_ID_BASE = 750000;
+var DAILY_WORD_DAYS = 14;
+var DAILY_WORD_DEFAULT_TIME = '08:00';
+var dailyWordError = '';
+var dailyWordItemId = null;
+var pendingDailyWord = null;
+var dailyWordRefreshInFlight = null;
+function dailyWordSettings() {
+  var s = { on: false, time: DAILY_WORD_DEFAULT_TIME };
+  try {
+    var raw = (typeof localStorage !== 'undefined') ? localStorage.getItem('ksri_daily_word') : null;
+    var u = raw ? JSON.parse(raw) : null;
+    if (u && typeof u === 'object') {
+      s.on = !!u.on;
+      if (typeof u.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(u.time)) s.time = u.time;
+    }
+  } catch (e) { /* defaults */ }
+  return s;
+}
+function saveDailyWordSettings(s) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('ksri_daily_word', JSON.stringify({ on: !!s.on, time: s.time }));
+    }
+  } catch (e) { /* ignore */ }
+}
+function dailyWordForDate(date) {
+  var P = practiceEngine();
+  if (!P || !P.dailyWord) return null;
+  return P.dailyWord(practiceItems(), P.dateKey(date));
+}
+function dailyWordKindLabel(kind) {
+  return { word: 'Daily word', phrase: 'Daily phrase', idiom: 'Daily idiom',
+    expression: 'Daily expression', ladder: 'Daily vocabulary upgrade' }[kind] || 'Daily word';
+}
+function dailyWordTimeLabel(time) {
+  var p = String(time || DAILY_WORD_DEFAULT_TIME).split(':');
+  var h = parseInt(p[0], 10) || 0;
+  var suffix = h >= 12 ? 'PM' : 'AM';
+  var h12 = h % 12 === 0 ? 12 : h % 12;
+  return h12 + ':' + (p[1] || '00') + ' ' + suffix;
+}
+/* The next DAILY_WORD_DAYS notifications from `now` at `time`
+   (today included only if that time is still ahead). Pure apart
+   from reading the content pool, so tests can pin the plan. */
+function dailyWordPlan(now, time) {
+  var p = String(time || dailyWordSettings().time).split(':');
+  var hour = parseInt(p[0], 10) || 0;
+  var minute = parseInt(p[1], 10) || 0;
+  var start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0, 0);
+  if (start.getTime() <= now.getTime()) {
+    start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, hour, minute, 0, 0);
+  }
+  var plan = [];
+  for (var i = 0; i < DAILY_WORD_DAYS; i++) {
+    var at = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, hour, minute, 0, 0);
+    var item = dailyWordForDate(at);
+    if (!item) continue;
+    var pad = function (n) { return ('0' + n).slice(-2); };
+    plan.push({
+      id: DAILY_WORD_ID_BASE + i,
+      title: dailyWordKindLabel(item.kind) + ': ' + item.term,
+      body: item.meaning,
+      largeBody: item.meaning + (item.example ? '\nExample: ' + item.example : ''),
+      schedule: { at: at, allowWhileIdle: true },
+      isExactNotification: false,
+      extra: { kind: 'daily-word', itemId: item.id,
+        date: at.getFullYear() + '-' + pad(at.getMonth() + 1) + '-' + pad(at.getDate()) }
+    });
+  }
+  return plan;
+}
+function cancelDailyWordNotifications(plugin) {
+  if (!plugin || !plugin.cancel) return Promise.resolve();
+  var ids = [];
+  for (var i = 0; i < DAILY_WORD_DAYS; i++) ids.push({ id: DAILY_WORD_ID_BASE + i });
+  return Promise.resolve(plugin.cancel({ notifications: ids }));
+}
+/* Cancel every slot, then schedule the fresh plan — fixed ids
+   plus cancel-first is what keeps this duplicate-free. */
+function scheduleDailyWordNotifications(plugin, time) {
+  var plan = dailyWordPlan(new Date(), time);
+  if (!plan.length) return Promise.reject(new Error('no daily-word content'));
+  return cancelDailyWordNotifications(plugin).then(function () {
+    return plugin.schedule({ notifications: plan });
+  });
+}
+function dailyWordPermission(plugin, ask) {
+  var check = plugin.checkPermissions
+    ? plugin.checkPermissions() : Promise.resolve({ display: 'prompt' });
+  return Promise.resolve(check).then(function (res) {
+    if (res && res.display === 'granted') return true;
+    if (!ask) return false;
+    return Promise.resolve(plugin.requestPermissions()).then(function (r2) {
+      return !!(r2 && r2.display === 'granted');
+    });
+  });
+}
+function renderDailyWordCard() {
+  var el = $('learning-screen');
+  if (el && el.classList && !el.classList.contains('hidden')) renderLearningHub();
+}
+/* Top the horizon back up (app entry, content update, tap).
+   Check-only permission: entering the app never pops a dialog for
+   this; a revoked permission cancels the stale slots and the hub
+   card explains. Never rejects. */
+function refreshDailyWordSchedule() {
+  if (dailyWordRefreshInFlight) return dailyWordRefreshInFlight;
+  var s = dailyWordSettings();
+  var plugin = notifPlugin();
+  if (!s.on || !plugin) return Promise.resolve(false);
+  registerNotifTapListener();
+  dailyWordRefreshInFlight = dailyWordPermission(plugin, false).then(function (granted) {
+    if (!granted) {
+      dailyWordError = 'Notification permission is off for Ksri, so the daily word cannot arrive. ' +
+        'Allow notifications in Android Settings, then open Ksri again.';
+      return cancelDailyWordNotifications(plugin).then(function () { return false; });
+    }
+    return scheduleDailyWordNotifications(plugin, s.time).then(function () {
+      dailyWordError = '';
+      return true;
+    });
+  }).catch(function () {
+    dailyWordError = 'Could not schedule the daily word — please try turning it off and on again.';
+    return false;
+  }).then(function (ok) {
+    dailyWordRefreshInFlight = null;
+    renderDailyWordCard();
+    return ok;
+  });
+  return dailyWordRefreshInFlight;
+}
+function toggleDailyWord() {
+  var s = dailyWordSettings();
+  var plugin = notifPlugin();
+  if (s.on) {
+    var cancel = plugin ? cancelDailyWordNotifications(plugin) : Promise.resolve();
+    Promise.resolve(cancel).then(function () {
+      saveDailyWordSettings({ on: false, time: s.time });
+      dailyWordError = '';
+      renderLearningHub();
+      toast('Daily word off');
+    }).catch(function () {
+      dailyWordError = 'Could not cancel the daily word — please try again.';
+      renderLearningHub();
+    });
+    return;
+  }
+  if (!plugin) {
+    dailyWordError = 'Daily word notifications need the installed Android app.';
+    renderLearningHub();
+    return;
+  }
+  registerNotifTapListener();
+  dailyWordPermission(plugin, true).then(function (granted) {
+    if (!granted) {
+      /* Denied: the toggle does not stick, nothing is scheduled. */
+      dailyWordError = 'Notification permission was not granted, so the daily word was not turned on. ' +
+        'Allow notifications for Ksri in Android Settings, then turn this on again.';
+      renderLearningHub();
+      return null;
+    }
+    return scheduleDailyWordNotifications(plugin, s.time).then(function () {
+      saveDailyWordSettings({ on: true, time: s.time });
+      dailyWordError = '';
+      renderLearningHub();
+      toast('Daily word on — every day at ' + dailyWordTimeLabel(s.time) + ' 📚');
+    });
+  }).catch(function () {
+    dailyWordError = 'Could not schedule the daily word — nothing was turned on. Please try again.';
+    renderLearningHub();
+  });
+}
+function setDailyWordTime(value) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ''))) {
+    dailyWordError = 'Pick a valid time for the daily word.';
+    renderLearningHub();
+    return;
+  }
+  var s = dailyWordSettings();
+  if (value === s.time) return;
+  if (!s.on) {
+    saveDailyWordSettings({ on: false, time: value });
+    dailyWordError = '';
+    renderLearningHub();
+    return;
+  }
+  var plugin = notifPlugin();
+  if (!plugin) {
+    dailyWordError = 'Daily word notifications need the installed Android app — the time was not changed.';
+    renderLearningHub();
+    return;
+  }
+  registerNotifTapListener();
+  dailyWordPermission(plugin, true).then(function (granted) {
+    if (!granted) {
+      dailyWordError = 'Notification permission was not granted, so the daily word time was not changed. ' +
+        'Allow notifications for Ksri in Android Settings, then try again.';
+      renderLearningHub();
+      return null;
+    }
+    return scheduleDailyWordNotifications(plugin, value).then(function () {
+      saveDailyWordSettings({ on: true, time: value });
+      dailyWordError = '';
+      renderLearningHub();
+      toast('Daily word now arrives at ' + dailyWordTimeLabel(value) + ' 📚');
+    }).catch(function (err) {
+      /* The cancel-first schedule may have cleared the old slots;
+         put the old time's plan back before reporting failure. */
+      return scheduleDailyWordNotifications(plugin, s.time).catch(function () { /* best effort */ })
+        .then(function () { throw err; });
+    });
+  }).catch(function () {
+    dailyWordError = 'Could not reschedule the daily word — the time was not changed. Please try again.';
+    renderLearningHub();
+  });
+}
+function dailyWordCardHtml() {
+  var s = dailyWordSettings();
+  var plugin = notifPlugin();
+  var today = dailyWordForDate(new Date());
+  return '<div class="learn-entry"><div class="t">Daily word: ' + (s.on ? 'on' : 'off') + '</div>' +
+    '<div class="m">One word or phrase with its meaning, as a local notification on this phone only, ' +
+    'at the time you choose. ' + (plugin
+      ? 'Ksri schedules the next ' + DAILY_WORD_DAYS + ' days ahead and tops them up whenever you open ' +
+        'the app, so it keeps arriving even if you do not open Ksri for a while. ' +
+        'Battery optimisation may delay it a little.'
+      : 'Daily word notifications need the installed Android app.') + '</div>' +
+    (today ? '<div class="m">Today: <b>' + esc(today.term) + '</b> — ' + esc(today.meaning) + '</div>' : '') +
+    (dailyWordError ? '<div class="m"><b>' + esc(dailyWordError) + '</b></div>' : '') +
+    '<div class="daily-word-controls">' +
+    (plugin ? '<button class="btn-outline" style="margin:0" onclick="toggleDailyWord()">' +
+      (s.on ? 'Turn off daily word' : 'Turn on daily word') + '</button>' : '') +
+    '<label class="daily-word-time">Time ' +
+    '<input id="daily-word-time" type="time" value="' + s.time + '" onchange="setDailyWordTime(this.value)">' +
+    '</label></div></div>';
+}
+/* The tapped item, as its own hub screen: term, meaning, example,
+   Listen and Bookmark, with a way into flashcards. Falls back to
+   today's word if the item is no longer in the pool. */
+function dailyWordItemHtml(head) {
+  var item = dailyWordItemId ? practiceItemById(dailyWordItemId) : null;
+  if (!item) item = dailyWordForDate(new Date());
+  if (!item) {
+    return head('Daily word', '') + '<div class="learn-body">' +
+      '<p class="muted">No daily word is available right now.</p></div>';
+  }
+  return head(dailyWordKindLabel(item.kind), item.sourceLabel || '') +
+    '<div class="learn-body">' +
+    '<div class="learn-entry practice-card"><div class="t">' + esc(item.term) + '</div>' +
+    '<div class="m">' + esc(item.meaning) + '</div>' +
+    (item.example ? '<div class="x">“' + esc(item.example) + '”</div>' : '') +
+    (item.sourceLabel ? '<div class="s">' + esc(item.sourceLabel) + '</div>' : '') +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' +
+    '<button class="btn-outline" style="margin:0" onclick="speakLearningText(practiceSpeakText(\'' + item.id + '\'))">' + ic('volume') + ' Listen</button>' +
+    practiceBookmarkButton(item) + '</div></div>' +
+    '<button class="btn-primary" onclick="startPracticeFlashcards()">Practise flashcards</button>' +
+    '<button class="btn-outline" style="width:100%" onclick="openLearningPractice(\'home\')">More practice</button>' +
+    '</div>';
+}
+/* Notification tap: open the hub on that day's item. On a cold
+   start the tap can arrive before sign-in finishes, so stash it
+   and let enterApp open it once the user is in. */
+function openDailyWord(extra) {
+  if (!state.user) { pendingDailyWord = extra || {}; return; }
+  dailyWordItemId = (extra && extra.itemId) || null;
+  learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: 'daily-word' };
+  var el = $('learning-screen');
+  if (el) el.classList.remove('hidden');
+  renderLearningHub();
+  refreshDailyWordSchedule();
+}
+function consumePendingDailyWord() {
+  if (!pendingDailyWord || !state.user) return;
+  var extra = pendingDailyWord;
+  pendingDailyWord = null;
+  openDailyWord(extra);
 }
 
 function renderLearningHub() {
@@ -4804,6 +7766,7 @@ function renderLearningHub() {
     var progNow = learningProgress();
     var courseHtml = '<div class="micro-label">Practice</div>' +
       row('refresh', 'Flashcards, quiz & streak', 'Spaced repetition, daily quiz, bookmarks & search', "openLearningPractice('home')") +
+      dailyWordCardHtml() +
       '<div class="micro-label">Your course</div>' +
       '<div class="learn-entry"><div class="t">C1 & C2 English — end to end</div>' +
       '<div class="m">' + doneCount + ' of ' + total + ' lessons complete</div>' +
@@ -4949,6 +7912,7 @@ function replyToStatus(id) {
      found by the status owner's uid (otherUid), never by display
      name: names are not unique and the local chat list may not even
      have a chat with that name. */
+  if (s.real && isBlockedUid(s.userId)) { toastError('You blocked ' + (s.user || 'this person') + ' — unblock them to reply.'); return; }
   if (s.real && firebaseReady && window.KsriFirebase && window.KsriFirebase.sendChatMessage) {
     var ownerUid = s.userId;
     if (!ownerUid) { toastError('Could not send: that status has no owner.'); return; }
@@ -5085,6 +8049,7 @@ function ringtoneTick() {
   ringtoneTimers.push(setTimeout(ringtoneTick, next));
 }
 function startRingtone(kind) {
+  pauseVoicePlayback(); cancelVoiceRecording(); /* a ringing call wins over a voice note */
   stopRingtone();
   if (!ringtoneOn()) return;
   ringtoneKind = kind === 'ringback' ? 'ringback' : 'incoming';
@@ -5164,6 +8129,7 @@ function startChatScreenShare() {
   startCall(chat.name, 'video', { share: true, chatId: chat.id });
 }
 function startCall(name, type, opts) {
+  pauseVoicePlayback(); cancelVoiceRecording();
   opts = opts || {};
   /* Resolve by chat id when the caller knows it (the chat-header
      buttons do) — two chats can share a name, and a name lookup can
@@ -5174,6 +8140,10 @@ function startCall(name, type, opts) {
   var chat = (opts.chatId && getChat(opts.chatId)) ||
     state.chats.find(function (c) { return c.name === name && c.real; }) ||
     state.chats.find(function (c) { return c.name === name; });
+  if (chat && chat.real && !chat.isGroup && chat.otherUid && isBlockedUid(chat.otherUid)) {
+    toastError('You blocked ' + (chat.name || name) + ' — unblock them to call.');
+    return;
+  }
   /* Screen share was requested but this device cannot capture the
      screen: say so BEFORE the call starts (unless this IS the demo
      preview, which never needs real capture). */
@@ -5633,10 +8603,12 @@ function renderFloatMessages() {
   chat.messages.forEach(function (m) { if (m._hiddenForMe) return; html += messageHtml(chat, m, false); });
   if (chat.typing) html += '<div class="typing"><i></i><i></i><i></i></div>';
   box.innerHTML = html; box.scrollTop = box.scrollHeight;
+  syncVoiceNoteUi();
 }
 function sendFloatMessage() {
   var chat = getChat(floatChatId); if (!chat) return;
   if (restoredChatGuard(chat)) return;
+  if (!guardCanSend(chat)) return;
   var input = $('float-input'); var text = (input.value || '').trim(); if (!text) return;
   if (chat.real && firebaseReady && window.KsriFirebase) {
     input.value = '';
@@ -6244,6 +9216,7 @@ function showIceDiagnostics(res) {
     '<div class="modal-actions"><button class="btn-primary" onclick="closeModal()">Done</button></div>');
 }
 function startRealCall(chat, type, opts) {
+  pauseVoicePlayback(); cancelVoiceRecording();
   opts = opts || {};
   if (!realCallSupported()) {
     toastError('Calling is not supported in this WebView — use the installed app.');
@@ -6294,7 +9267,9 @@ function startRealCall(chat, type, opts) {
         addRemoteCandidates(call, docs);
       }));
     }).catch(function (e) {
-      endRealCall('Could not start the call: ' + plainError(e));
+      endRealCall(isPermissionDenied(e)
+        ? 'Call not started — this person may have blocked you.'
+        : 'Could not start the call: ' + plainError(e));
     });
   }).catch(function (err) {
     showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
@@ -6785,11 +9760,17 @@ var RINGING_CALL_FRESH_MS = 90000;
 var RINGING_GROUP_CALL_FRESH_MS = 30 * 60 * 1000;
 function ringingDocFresh(doc, maxAgeMs) {
   if (!doc) return false;
-  var v = doc.createdAt;
-  var ms = 0;
-  if (v && typeof v.toMillis === 'function') ms = v.toMillis();
-  else if (v && typeof v.seconds === 'number') ms = v.seconds * 1000;
-  else if (typeof v === 'number') ms = v;
+  var toMs = function (v) {
+    if (v && typeof v.toMillis === 'function') return v.toMillis();
+    if (v && typeof v.seconds === 'number') return v.seconds * 1000;
+    if (typeof v === 'number') return v;
+    return 0;
+  };
+  /* A mid-call invite into a long-running group call is fresh even
+     though the doc was created long ago: lastInviteAt (stamped on
+     every mid-call add / re-invite) counts alongside createdAt. A
+     dead host's doc has neither fresh, so the phantom guard holds. */
+  var ms = Math.max(toMs(doc.createdAt), toMs(doc.lastInviteAt));
   if (!ms) return true;
   return Date.now() - ms <= maxAgeMs;
 }
@@ -6831,6 +9812,14 @@ function startIncomingCallListener() {
       }
       docs.forEach(function (doc) {
         if (!doc || doc._id === incomingCallShown) return;
+        if (doc.from && isBlockedUid(doc.from)) {
+          /* Blocked caller (their call doc exists only while the old
+             rules are live): decline quietly — no prompt, no ring,
+             no missed-call entry, no notification. */
+          incomingCallDismissed[doc._id] = true;
+          if (window.KsriFirebase.declineCall) window.KsriFirebase.declineCall(doc._id).catch(function () { /* best effort */ });
+          return;
+        }
         if (incomingCallDismissed[doc._id]) return; /* already timed out unanswered */
         if (!ringingDocFresh(doc, RINGING_CALL_FRESH_MS)) return; /* dead call, doc stuck ringing */
         if (realCall || realGroupCall) return; /* already in a call — the caller keeps ringing */
@@ -7520,6 +10509,10 @@ function startIncomingTransferListener() {
           incomingTransferDoc = doc;
           return;
         }
+        if (doc.from && isBlockedUid(doc.from)) {
+          if (window.KsriFirebase.declineTransfer) window.KsriFirebase.declineTransfer(doc._id).catch(function () { /* best effort */ });
+          return;
+        }
         /* No "already handling" skip here: this query only returns
            transfers addressed TO me, and I am never the sender of
            one of those — the sender's own entry lives on their
@@ -7840,13 +10833,9 @@ function groupPeerName(uid) {
   if (p && p.displayName) return p.displayName;
   return uid.length > 10 ? uid.slice(0, 10) : uid;
 }
-/* The group admin is the creator: new groups store `admin`, older
-   ones do not, and the creator is always the first participant. */
-function groupAdminUid(chat) {
-  if (!chat) return null;
-  if (chat.admin) return chat.admin;
-  return (chat.participants || [])[0] || null;
-}
+/* groupAdminUid / groupOwnerUid / groupAdminUids live with the
+   people & group controls above: owner = ownerUid, else legacy
+   `admin` (creator), else first participant. */
 /* Online presence (real mode): a profile counts as online only when
    its doc says online AND its lastSeen is fresh — a phone swiped
    away cannot write online:false, so a stale heartbeat means gone.
@@ -7865,6 +10854,7 @@ function isProfileOnline(p) {
 }
 function presenceText(p, uid) {
   var ownerUid = uid || (p && (p.uid || p._id)) || null;
+  if (ownerUid && ownerUid !== myUid() && isBlockedUid(ownerUid)) return ''; /* blocked: no presence */
   if (!canSeeLastSeen(ownerUid, p)) return '';
   if (isProfileOnline(p)) return 'online';
   var ms = presenceMillis(p && p.lastSeen);
@@ -7895,9 +10885,492 @@ function logGroupCallHistory(name, type, dir, durSeconds) {
   save(); renderCalls();
 }
 
+/* ---------- GROUP CALL UPGRADES (hand / reactions / pin / mute
+   request / add participant) ----------
+   Signalling design: every in-call signal rides the existing
+   groupCalls doc as a tiny dotted-key patch (hands.<uid>,
+   micStates.<uid>, reactions.<uid>, muteRequests.<uid>,
+   muteResponses.<uid>) via updateGroupCallSignal. Why not a signals
+   subcollection? The doc is already listened to by every
+   participant, the rules already let participants update it while
+   hostUid/groupChatId/participants stay pinned — under BOTH the
+   live rules and the prepared ones — so these features need no new
+   listener, no new collection and no rules publish, and old clients
+   ignore the unknown fields. Write cost is one small doc write per
+   signal (hand toggles coalesce while a write is in flight,
+   reactions throttle to one per 2s per user), fanned out to at
+   most 5 phones. Pin/spotlight is purely local. The only write
+   that changes `participants` is the host adding a brand-new
+   person mid-call; that needs the updated rules and degrades
+   honestly until they are published (re-inviting someone who
+   declined/left only flips members.<uid> and works either way). */
+var GROUP_REACTION_EMOJIS = ['❤️', '👍', '👏', '😂', '🎉'];
+function groupReactionThrottleMs() {
+  return (typeof window !== 'undefined' && window.KSRI_GROUP_REACTION_MS) || 2000;
+}
+function groupAddInviteTimeoutMs() {
+  return (typeof window !== 'undefined' && window.KSRI_GROUP_ADD_TIMEOUT_MS) || 45000;
+}
+/* Per-call upgrade state, seeded from the doc a joiner accepted so
+   a reaction or mute request from before they joined is never
+   replayed at them. */
+function initGroupCallExtras(call, doc) {
+  if (!call) return call;
+  call.hands = {};
+  call.micStates = {};
+  if (doc && doc.hands) Object.keys(doc.hands).forEach(function (u) { call.hands[u] = !!doc.hands[u]; });
+  if (doc && doc.micStates) Object.keys(doc.micStates).forEach(function (u) { call.micStates[u] = doc.micStates[u]; });
+  call.pinnedUid = null;      /* local only: 'me' or a participant uid */
+  call.myMuted = false;
+  call.reactionFx = {};       /* uid -> { emoji, until } currently floating */
+  call.reactionTimers = {};
+  call.seenReactions = {};    /* uid -> last seq shown */
+  call.seenMuteRequests = {};
+  call.seenMuteResponses = {};
+  if (doc && doc.reactions) Object.keys(doc.reactions).forEach(function (u) {
+    if (doc.reactions[u]) call.seenReactions[u] = doc.reactions[u].seq || 0;
+  });
+  if (doc && doc.muteRequests) Object.keys(doc.muteRequests).forEach(function (u) {
+    if (doc.muteRequests[u]) call.seenMuteRequests[u] = doc.muteRequests[u].seq || 0;
+  });
+  if (doc && doc.muteResponses) Object.keys(doc.muteResponses).forEach(function (u) {
+    if (doc.muteResponses[u]) call.seenMuteResponses[u] = doc.muteResponses[u].seq || 0;
+  });
+  call.mutePrompt = null;     /* { by, seq } while the prompt is up */
+  call.addTimers = {};        /* uid -> no-answer timer for a mid-call invite */
+  call.pendingInvites = {};   /* uid -> true until a mid-call invite joins/declines */
+  call.lastReactionAt = 0;
+  call.handWritePending = false;
+  call.handWriteQueued = null;
+  return call;
+}
+function writeGroupSignal(patch) {
+  var call = realGroupCall;
+  if (!call || !window.KsriFirebase || !window.KsriFirebase.updateGroupCallSignal) {
+    return Promise.reject(new Error('Group call signalling is not available.'));
+  }
+  return window.KsriFirebase.updateGroupCallSignal(call.groupCallId, patch);
+}
+function groupCallIsHost() { return !!(realGroupCall && realGroupCall.role === 'host'); }
+/* Joined + ringing members are the mesh load; declined/left are not. */
+function groupCallActiveCount(call) {
+  call = call || realGroupCall; if (!call) return 0;
+  return (call.participants || []).filter(function (u) {
+    return call.members[u] === 'joined' || call.members[u] === 'ringing';
+  }).length;
+}
+
+/* ----- Raise hand ----- */
+function toggleRaiseHand() {
+  var call = realGroupCall; if (!call) return;
+  var me = myUid(); if (!me) return;
+  if (!call.hands) initGroupCallExtras(call, null);
+  var raised = !call.hands[me];
+  call.hands[me] = raised; /* optimistic: my tile updates at once */
+  renderGroupCallScreen();
+  /* Coalesce rapid toggles: while a write is in flight only the
+     latest desired state is queued, so frantic tapping cannot
+     stampede Firestore with a write per tap. */
+  if (call.handWritePending) { call.handWriteQueued = raised; return; }
+  sendGroupHand(raised);
+}
+function sendGroupHand(raised) {
+  var call = realGroupCall; if (!call) return;
+  var me = myUid(); if (!me) return;
+  call.handWritePending = true;
+  var patch = {}; patch['hands.' + me] = raised;
+  writeGroupSignal(patch).then(function () {
+    call.handWritePending = false;
+    if (realGroupCall !== call) return;
+    if (call.handWriteQueued !== null && call.handWriteQueued !== raised) {
+      var next = call.handWriteQueued; call.handWriteQueued = null;
+      sendGroupHand(next);
+    } else call.handWriteQueued = null;
+  }).catch(function (err) {
+    call.handWritePending = false;
+    call.handWriteQueued = null;
+    if (realGroupCall !== call) return;
+    call.hands[me] = !raised; /* revert: nobody else saw it */
+    renderGroupCallScreen();
+    toastError('Your hand could not be ' + (raised ? 'raised' : 'lowered') + ': ' + plainError(err));
+  });
+}
+/* Host lowers anyone's hand (their tile + list update everywhere). */
+function lowerGroupHand(uid) {
+  var call = realGroupCall; if (!call || !uid) return;
+  if (!groupCallIsHost()) { toast('Only the host can lower someone else\'s hand.'); return; }
+  if (!call.hands || !call.hands[uid]) return;
+  call.hands[uid] = false;
+  renderGroupCallScreen();
+  var patch = {}; patch['hands.' + uid] = false;
+  writeGroupSignal(patch).catch(function (err) {
+    if (realGroupCall !== call) return;
+    call.hands[uid] = true;
+    renderGroupCallScreen();
+    toastError('Could not lower ' + groupPeerName(uid) + '\'s hand: ' + plainError(err));
+  });
+}
+
+/* ----- In-call reactions ----- */
+function toggleGroupReactionBar() {
+  var bar = $('group-reaction-bar'); if (!bar) return;
+  bar.classList.toggle('hidden');
+}
+function sendGroupReaction(emoji) {
+  var call = realGroupCall; if (!call) return false;
+  if (GROUP_REACTION_EMOJIS.indexOf(emoji) === -1) return false;
+  var now = Date.now();
+  if (now - (call.lastReactionAt || 0) < groupReactionThrottleMs()) {
+    toast('One reaction at a time — wait a moment.');
+    return false;
+  }
+  call.lastReactionAt = now;
+  var me = myUid(); if (!me) return false;
+  showGroupReaction(me, emoji); /* my own tile bursts at once */
+  var bar = $('group-reaction-bar'); if (bar) bar.classList.add('hidden');
+  var patch = {};
+  /* seq is the send time in ms: monotonic across rejoins, so other
+     phones can dedupe and never replay an old reaction. */
+  patch['reactions.' + me] = { emoji: emoji, at: now, seq: now };
+  writeGroupSignal(patch).catch(function () {
+    toastError('Your reaction did not reach the group.');
+  });
+  return true;
+}
+/* Floating emoji on the sender's tile for a few seconds. Purely
+   visual: nothing about it is kept after it fades. */
+function showGroupReaction(uid, emoji) {
+  var call = realGroupCall; if (!call || !uid) return;
+  if (!call.reactionFx) initGroupCallExtras(call, null);
+  call.reactionFx[uid] = { emoji: emoji, until: Date.now() + 3000 };
+  if (call.reactionTimers[uid]) clearTimeout(call.reactionTimers[uid]);
+  call.reactionTimers[uid] = setTimeout(function () {
+    if (realGroupCall !== call) return;
+    delete call.reactionFx[uid];
+    delete call.reactionTimers[uid];
+    renderGroupCallScreen();
+  }, 3000);
+  renderGroupCallScreen();
+}
+
+/* ----- Pin / spotlight (local only, no signalling) ----- */
+function togglePinGroupParticipant(uid) {
+  var call = realGroupCall; if (!call || !uid) return;
+  var key = (uid === myUid()) ? 'me' : uid;
+  call.pinnedUid = (call.pinnedUid === key) ? null : key;
+  renderGroupCallScreen();
+  toast(call.pinnedUid ? 'Pinned — tap Pin again to unpin. Only you see this.' : 'Unpinned — back to the grid.');
+}
+
+/* ----- Mic state + request-mute (consent prompt, never forced) ----- */
+function setGroupMicMuted(muted, btn) {
+  var call = realGroupCall; if (!call || !call.localStream) return;
+  call.localStream.getAudioTracks().forEach(function (t) { t.enabled = !muted; });
+  call.myMuted = !!muted;
+  var me = myUid();
+  if (!call.micStates) call.micStates = {};
+  if (me) call.micStates[me] = muted ? 'muted' : 'on';
+  var b = btn || $('group-mute-btn');
+  if (b && b.classList) b.classList.toggle('active', !!muted);
+  renderGroupCallScreen();
+  if (me) {
+    var patch = {}; patch['micStates.' + me] = muted ? 'muted' : 'on';
+    writeGroupSignal(patch).catch(function () {
+      /* The mic really is muted on this phone either way; only the
+         icon on other screens may be stale, and we say so. */
+      toast('You are ' + (muted ? 'muted' : 'unmuted') + ' on this phone, but the group may not see the mic icon update.');
+    });
+  }
+}
+/* Host-only by design: one clear person who can ask, and the
+   participant always chooses. Nobody is ever force-muted. */
+function requestGroupMute(uid) {
+  var call = realGroupCall; if (!call || !uid) return;
+  if (!groupCallIsHost()) { toast('Only the host can ask someone to mute.'); return; }
+  if (uid === myUid()) return;
+  if (call.members[uid] !== 'joined') { toast(groupPeerName(uid) + ' is not in the call yet.'); return; }
+  if (call.micStates && call.micStates[uid] === 'muted') { toast(groupPeerName(uid) + ' is already muted.'); return; }
+  var now = Date.now();
+  var patch = {};
+  patch['muteRequests.' + uid] = { by: myUid(), at: now, seq: now };
+  writeGroupSignal(patch).then(function () {
+    toast('Asked ' + groupPeerName(uid) + ' to mute — they choose whether to.');
+  }).catch(function (err) {
+    toastError('Could not send the mute request: ' + plainError(err));
+  });
+}
+function renderGroupMutePrompt() {
+  var el = $('group-mute-prompt'); if (!el) return;
+  var call = realGroupCall;
+  if (!call || !call.mutePrompt) { el.innerHTML = ''; el.classList.add('hidden'); return; }
+  el.innerHTML = '<span>' + ic('mic-off') + ' ' + esc(groupPeerName(call.mutePrompt.by)) +
+    ' asked you to mute your mic. Your choice — nothing changes unless you tap Mute.</span>' +
+    '<button class="btn-primary" onclick="acceptGroupMuteRequest()">Mute</button>' +
+    '<button class="btn-outline" onclick="declineGroupMuteRequest()">Keep mic on</button>';
+  el.classList.remove('hidden');
+}
+function answerGroupMuteRequest(accepted) {
+  var call = realGroupCall; if (!call || !call.mutePrompt) return;
+  var seq = call.mutePrompt.seq;
+  call.mutePrompt = null;
+  renderGroupMutePrompt();
+  if (accepted) setGroupMicMuted(true);
+  var me = myUid(); if (!me) return;
+  var patch = {};
+  patch['muteResponses.' + me] = { seq: seq, status: accepted ? 'muted' : 'declined', at: Date.now() };
+  writeGroupSignal(patch).catch(function () { /* the host still sees the mic icon */ });
+  toast(accepted ? 'You are muted 🔇' : 'Mic stays on 🎙️');
+}
+function acceptGroupMuteRequest() { answerGroupMuteRequest(true); }
+function declineGroupMuteRequest() { answerGroupMuteRequest(false); }
+
+/* ----- Participants list (hand / mic / pin / host actions) ----- */
+function openGroupParticipants() {
+  var call = realGroupCall; if (!call) return;
+  var me = myUid();
+  var rows = (call.participants || []).map(function (uid) {
+    var st = call.members[uid] || 'ringing';
+    var isMe = uid === me;
+    var name = isMe ? (state.user ? state.user.name : 'You') : groupPeerName(uid);
+    var hand = !!(call.hands && call.hands[uid]);
+    var muted = isMe ? !!call.myMuted : !!(call.micStates && call.micStates[uid] === 'muted');
+    var pinKey = isMe ? 'me' : uid;
+    var actions = '';
+    if (st === 'joined') {
+      actions += '<button class="btn-link" style="width:auto;margin:0" onclick="togglePinGroupParticipant(\'' + esc(uid) + '\');openGroupParticipants()">' +
+        (call.pinnedUid === pinKey ? 'Unpin' : 'Pin') + '</button>';
+    }
+    if (groupCallIsHost() && !isMe && hand) {
+      actions += '<button class="btn-link" style="width:auto;margin:0" onclick="lowerGroupHand(\'' + esc(uid) + '\');openGroupParticipants()">Lower hand</button>';
+    }
+    if (groupCallIsHost() && !isMe && st === 'joined' && !muted) {
+      actions += '<button class="btn-link" style="width:auto;margin:0" onclick="requestGroupMute(\'' + esc(uid) + '\');closeModal()">Ask to mute</button>';
+    }
+    return '<div class="settings-row"><div><div class="lbl">' + esc(name) + (isMe ? ' (you)' : '') +
+      (uid === call.hostUid ? ' · host' : '') + (hand ? ' ✋' : '') + (muted ? ' 🔇' : '') + '</div>' +
+      '<div class="val">' + esc(st) + (hand ? ' · hand raised' : '') + (muted ? ' · muted' : '') + '</div></div>' +
+      '<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">' + actions + '</div></div>';
+  }).join('');
+  openModal('<h3>' + ic('users') + ' In this call</h3>' + rows +
+    (groupCallIsHost()
+      ? '<button class="btn-outline" style="width:100%" onclick="openAddGroupParticipant()">' + ic('plus') + ' Add someone</button>'
+      : '<p class="muted small">Only the host can add people or ask someone to mute. Pinning only changes your own screen.</p>') +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+  $('modal').classList.add('modal-above-call');
+}
+
+/* ----- Add a participant mid-call (host only) -----
+   Candidates are group members who are not in the call: people who
+   declined/left earlier (re-invite flips them back to 'ringing' —
+   works under either ruleset) and group members who were never in
+   participants (the host appends them — needs the updated rules).
+   Contacts outside the group are not offered: the rules require
+   every invitee to belong to the group chat, and ringing a stranger
+   into a family call from a contact list would be a surprise.
+   Blocked people are never offered or invited. Existing peer
+   connections are untouched; the joiner meshes with everyone via
+   the normal pair flow once they accept. */
+function groupAddCandidates() {
+  var call = realGroupCall; if (!call) return [];
+  var me = myUid();
+  var chat = call.chatId ? getChat(call.chatId) : null;
+  var groupUids = (chat && chat.participants) || [];
+  var out = [];
+  (call.participants || []).forEach(function (uid) {
+    if (uid === me || isBlockedUid(uid)) return;
+    var st = call.members[uid];
+    if (st === 'declined' || st === 'left') out.push({ uid: uid, kind: 'reinvite' });
+  });
+  groupUids.forEach(function (uid) {
+    if (!uid || uid === me || isBlockedUid(uid)) return;
+    if ((call.participants || []).indexOf(uid) !== -1) return;
+    out.push({ uid: uid, kind: 'new' });
+  });
+  return out;
+}
+function openAddGroupParticipant() {
+  var call = realGroupCall; if (!call) return;
+  if (!groupCallIsHost()) { toast('Only the host can add people to this call.'); return; }
+  var full = groupCallActiveCount(call) >= GROUP_CALL_MAX;
+  var candidates = groupAddCandidates();
+  var rows = candidates.map(function (c) {
+    return '<div class="settings-row"><div><div class="lbl">' + esc(groupPeerName(c.uid)) + '</div>' +
+      '<div class="val">' + (c.kind === 'reinvite' ? 'Declined or left earlier — invite again' : 'In this group, not in the call') + '</div></div>' +
+      '<button class="btn-link" style="width:auto;margin:0" ' + (full ? 'disabled ' : '') +
+      'onclick="addGroupParticipant(\'' + esc(c.uid) + '\')">Invite</button></div>';
+  }).join('');
+  openModal('<h3>' + ic('plus') + ' Add to this call</h3>' +
+    (full
+      ? '<p class="muted small">This call already has ' + GROUP_CALL_MAX + ' people ringing or joined — the most a Ksri group call can hold. Someone has to leave before anyone else can be added.</p>'
+      : '<p class="muted small">They get the normal incoming group-call prompt and choose whether to join. The call carries on while they decide.</p>') +
+    (rows || '<p class="muted small">Nobody to add — everyone in this group is already in the call, or blocked.</p>') +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+  $('modal').classList.add('modal-above-call');
+  resolveGroupPeerNames(candidates.map(function (c) { return c.uid; }));
+}
+function armGroupAddTimeout(uid) {
+  var call = realGroupCall; if (!call) return;
+  if (!call.addTimers) call.addTimers = {};
+  if (!call.pendingInvites) call.pendingInvites = {};
+  call.pendingInvites[uid] = true;
+  if (call.addTimers[uid]) clearTimeout(call.addTimers[uid]);
+  call.addTimers[uid] = setTimeout(function () {
+    delete call.addTimers[uid];
+    if (realGroupCall !== call) return;
+    if (call.members[uid] === 'ringing') {
+      toast(groupPeerName(uid) + ' hasn\'t answered yet — the invite stays open and they can still join.');
+    }
+  }, groupAddInviteTimeoutMs());
+}
+function addGroupParticipant(uid) {
+  var call = realGroupCall; if (!call || !uid) return;
+  if (!groupCallIsHost()) { toast('Only the host can add people to this call.'); return; }
+  if (uid === myUid()) return;
+  if (isBlockedUid(uid)) { toastError('You blocked ' + groupPeerName(uid) + ' — unblock them before inviting them to a call.'); return; }
+  if (groupCallActiveCount(call) >= GROUP_CALL_MAX) {
+    toastError('This call already has ' + GROUP_CALL_MAX + ' people — the most a Ksri group call can hold.');
+    return;
+  }
+  var st = call.members[uid];
+  if ((call.participants || []).indexOf(uid) !== -1 && (st === 'joined' || st === 'ringing')) {
+    toast(groupPeerName(uid) + ' is already in this call.');
+    return;
+  }
+  closeModal();
+  if ((call.participants || []).indexOf(uid) !== -1) {
+    /* Re-invite: already a participant, just ring them again.
+       lastInviteAt keeps the invite fresh for the phantom guard
+       even when the call itself has been running a long time. */
+    var reinvitePatch = {};
+    reinvitePatch['members.' + uid] = 'ringing';
+    reinvitePatch['hands.' + uid] = false;
+    reinvitePatch.lastInviteAt = Date.now();
+    writeGroupSignal(reinvitePatch).then(function () {
+      if (realGroupCall !== call) return;
+      call.members[uid] = 'ringing';
+      if (call.hands) call.hands[uid] = false;
+      armGroupAddTimeout(uid);
+      renderGroupCallScreen();
+      toast('Inviting ' + groupPeerName(uid) + ' again…');
+    }).catch(function (err) {
+      toastError('Could not invite ' + groupPeerName(uid) + ': ' + plainError(err));
+    });
+    return;
+  }
+  /* Brand-new participant: append, or swap out someone who already
+     left/declined so the array itself never exceeds the mesh cap. */
+  var replacedUid = null;
+  var nextParticipants;
+  if ((call.participants || []).length >= GROUP_CALL_MAX) {
+    replacedUid = (call.participants || []).filter(function (u) {
+      return u !== myUid() && (call.members[u] === 'left' || call.members[u] === 'declined');
+    })[0] || null;
+    if (!replacedUid) {
+      toastError('This call already has ' + GROUP_CALL_MAX + ' people — the most a Ksri group call can hold.');
+      return;
+    }
+    nextParticipants = call.participants.map(function (u) { return u === replacedUid ? uid : u; });
+  } else {
+    nextParticipants = (call.participants || []).concat([uid]);
+  }
+  window.KsriFirebase.addGroupCallParticipant(call.groupCallId, nextParticipants, uid, replacedUid).then(function () {
+    if (realGroupCall !== call) return;
+    call.participants = nextParticipants;
+    if (replacedUid) { delete call.members[replacedUid]; closeGroupPeer(replacedUid, call); }
+    call.members[uid] = 'ringing';
+    if (call.hands) call.hands[uid] = false;
+    armGroupAddTimeout(uid);
+    resolveGroupPeerNames([uid]);
+    renderGroupCallScreen();
+    toast('Inviting ' + groupPeerName(uid) + '…');
+  }).catch(function (err) {
+    if (isPermissionDenied(err)) {
+      toastError('Could not add ' + groupPeerName(uid) + ' mid-call. ' + rulesPublishHint() +
+        ' Until then, re-inviting someone who declined or left still works.');
+    } else {
+      toastError('Could not add ' + groupPeerName(uid) + ': ' + plainError(err));
+    }
+  });
+}
+
+/* ----- Applying signals from a groupCalls snapshot -----
+   Returns true when anything visible changed. Unknown/absent
+   fields (old clients, older docs) are simply ignored. */
+function handleGroupCallSignals(data) {
+  var call = realGroupCall; if (!call || !data) return false;
+  if (!call.hands) initGroupCallExtras(call, data);
+  var changed = false;
+  var me = myUid();
+  if (Array.isArray(data.participants) && data.participants.length) {
+    var joinedList = data.participants.join(',');
+    if (joinedList !== (call.participants || []).join(',')) {
+      call.participants = data.participants.slice();
+      resolveGroupPeerNames(call.participants);
+      changed = true;
+    }
+  }
+  if (data.hostUid && call.hostUid !== data.hostUid) { call.hostUid = data.hostUid; changed = true; }
+  if (data.hands) {
+    Object.keys(data.hands).forEach(function (uid) {
+      var v = !!data.hands[uid];
+      /* A member who left never keeps a raised hand on screen. */
+      if (call.members[uid] === 'left' || call.members[uid] === 'declined') v = false;
+      if (call.hands[uid] !== v) { call.hands[uid] = v; changed = true; }
+    });
+  }
+  if (data.micStates) {
+    Object.keys(data.micStates).forEach(function (uid) {
+      if (uid === me) return; /* my own mic state is local truth */
+      if (call.micStates[uid] !== data.micStates[uid]) { call.micStates[uid] = data.micStates[uid]; changed = true; }
+    });
+  }
+  if (data.reactions) {
+    Object.keys(data.reactions).forEach(function (uid) {
+      var r = data.reactions[uid];
+      if (!r || !r.seq || (call.seenReactions[uid] || 0) >= r.seq) return;
+      call.seenReactions[uid] = r.seq;
+      if (uid === me) return; /* shown locally at send time */
+      if (GROUP_REACTION_EMOJIS.indexOf(r.emoji) === -1) return;
+      if (r.at && Date.now() - r.at > 15000) return; /* stale: never replay */
+      showGroupReaction(uid, r.emoji);
+      changed = true;
+    });
+  }
+  if (data.muteRequests && me && data.muteRequests[me]) {
+    var req = data.muteRequests[me];
+    if (req.seq && (call.seenMuteRequests[me] || 0) < req.seq) {
+      call.seenMuteRequests[me] = req.seq;
+      if (req.by && req.by !== me && (!call.hostUid || req.by === call.hostUid) &&
+          (!req.at || Date.now() - req.at <= 60000)) {
+        call.mutePrompt = { by: req.by, seq: req.seq };
+        renderGroupMutePrompt();
+        changed = true;
+      }
+    }
+  }
+  if (data.muteResponses) {
+    Object.keys(data.muteResponses).forEach(function (uid) {
+      var resp = data.muteResponses[uid];
+      if (!resp || !resp.seq || (call.seenMuteResponses[uid] || 0) >= resp.seq) return;
+      call.seenMuteResponses[uid] = resp.seq;
+      if (uid === me || !groupCallIsHost()) return;
+      toast(resp.status === 'muted'
+        ? groupPeerName(uid) + ' muted their mic 🔇'
+        : groupPeerName(uid) + ' kept their mic on 🎙️');
+    });
+  }
+  return changed;
+}
+
 function startRealGroupCall(chat, type) {
+  pauseVoicePlayback(); cancelVoiceRecording();
   if (!chat || !chat.real || !chat.isGroup) return;
-  var others = realGroupMembers(chat);
+  var allOthers = realGroupMembers(chat);
+  /* People I blocked are not invited to a group call I start
+     (shared-group messages still show — calls are 1:1 contact). */
+  var others = allOthers.filter(function (u) { return !isBlockedUid(u); });
+  if (allOthers.length && !others.length) { toastError('Everyone else in this group is blocked — unblock someone to start a group call.'); return; }
+  if (others.length < allOthers.length) toast('Blocked members were not invited to this call.');
   if (!others.length) { startCall(chat.name, type, { group: true }); return; }
   if (realGroupCall || realCall) { toast('You are already in a call.'); return; }
   if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
@@ -7917,10 +11390,11 @@ function startRealGroupCall(chat, type) {
       realGroupCall = {
         groupCallId: groupCallId, chatId: chat.id, groupName: chat.name,
         type: type, participants: participants, members: members,
-        peers: {}, localStream: stream, unsubs: [], role: 'host',
+        peers: {}, localStream: stream, unsubs: [], role: 'host', hostUid: me,
         connected: false, ended: false, remoteEnded: false,
         ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
       };
+      initGroupCallExtras(realGroupCall, null);
       resolveGroupPeerNames(participants);
       showGroupCallScreen();
       startRingtone('ringback');
@@ -7928,7 +11402,9 @@ function startRealGroupCall(chat, type) {
       attachGroupCallListeners();
     }).catch(function (e) {
       stream.getTracks().forEach(function (t) { t.stop(); });
-      toast('Could not start the group call. ' + plainError(e));
+      toast(isPermissionDenied(e)
+        ? 'Group call not started — someone in the group may have blocked you.'
+        : 'Could not start the group call. ' + plainError(e));
     });
   }).catch(function (err) {
     showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
@@ -7961,13 +11437,35 @@ function attachGroupCallListeners() {
     if (err) { endGroupCallLocal('failed'); toast('Group call failed: ' + plainError(err)); return; }
     if (!data) return;
     if (data.status === 'ended') { endGroupCallLocal('remote-ended'); return; }
+    /* Participants first (a mid-call add must be in the list before
+       pair creation runs), then hands/mic/reactions/mute signals. */
+    var sigChanged = handleGroupCallSignals(data);
     if (data.members) {
-      var changed = false;
+      var changed = sigChanged;
       Object.keys(data.members).forEach(function (uid) {
         var prev = realGroupCall.members[uid];
         realGroupCall.members[uid] = data.members[uid];
         if (data.members[uid] !== prev) changed = true;
         if (data.members[uid] === 'left' && prev !== 'left') closeGroupPeer(uid);
+        if ((data.members[uid] === 'left' || data.members[uid] === 'declined') && prev !== data.members[uid]) {
+          /* Hand clears on leave/decline, and a pinned tile that
+             leaves unpins back to the grid. */
+          if (realGroupCall.hands) realGroupCall.hands[uid] = false;
+          if (realGroupCall.pinnedUid === uid) realGroupCall.pinnedUid = null;
+          if (realGroupCall.reactionFx) delete realGroupCall.reactionFx[uid];
+        }
+        /* Mid-call invite outcome, told plainly to the host. */
+        if (realGroupCall.pendingInvites && realGroupCall.pendingInvites[uid] && prev === 'ringing') {
+          if (data.members[uid] === 'declined') {
+            delete realGroupCall.pendingInvites[uid];
+            if (realGroupCall.addTimers[uid]) { clearTimeout(realGroupCall.addTimers[uid]); delete realGroupCall.addTimers[uid]; }
+            toast(groupPeerName(uid) + ' declined the invite — the call carries on.');
+          } else if (data.members[uid] === 'joined') {
+            delete realGroupCall.pendingInvites[uid];
+            if (realGroupCall.addTimers[uid]) { clearTimeout(realGroupCall.addTimers[uid]); delete realGroupCall.addTimers[uid]; }
+            toast(groupPeerName(uid) + ' joined the call 🎉');
+          }
+        }
       });
       /* The 45s ringback-silence timer is NOT cleared when someone
          joins: if their media never connects, the ringback would
@@ -8279,10 +11777,19 @@ function showGroupCallScreen() {
     '<div class="call-timer" id="call-timer">Ringing…</div>' +
     '<div id="group-call-count" class="muted" style="color:#F2D3B8"></div>' +
     '<div class="group-tiles" id="group-tiles"></div>' +
-    '<div class="call-controls">' +
+    '<div id="group-mute-prompt" class="group-mute-prompt hidden"></div>' +
+    '<div id="group-reaction-bar" class="group-reaction-bar hidden">' +
+    GROUP_REACTION_EMOJIS.map(function (e) {
+      return '<button class="group-reaction-btn" onclick="sendGroupReaction(\'' + e + '\')" aria-label="React ' + e + '">' + e + '</button>';
+    }).join('') + '</div>' +
+    '<div class="call-controls group-controls">' +
     '<button class="call-ctrl" id="group-mute-btn" onclick="toggleGroupCallMute(this)">' + ic('mic-off') + '<small>Mute</small></button>' +
     (isVideo ? '<button class="call-ctrl" id="group-video-btn" onclick="toggleGroupCallVideo(this)">' + ic('video') + '<small>Video</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="group-flip-btn" onclick="flipGroupCallCamera()">' + ic('flip') + '<small>Flip</small></button>' : '') +
+    '<button class="call-ctrl" id="group-hand-btn" onclick="toggleRaiseHand()">✋<small>Hand</small></button>' +
+    '<button class="call-ctrl" id="group-react-btn" onclick="toggleGroupReactionBar()">😊<small>React</small></button>' +
+    '<button class="call-ctrl" id="group-people-btn" onclick="openGroupParticipants()">' + ic('users') + '<small>People</small></button>' +
+    (call.role === 'host' ? '<button class="call-ctrl" id="group-add-btn" onclick="openAddGroupParticipant()">' + ic('plus') + '<small>Add</small></button>' : '') +
     '<button class="call-ctrl" id="group-chat-btn" onclick="openInCallChat()">' + ic('chat') + '<small>Chat</small></button>' +
     '<button class="call-ctrl end" onclick="endGroupCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   cs.classList.remove('video-on');
@@ -8314,11 +11821,35 @@ function groupTileHtml(uid, name, isVideo, memberState, isLocal) {
   var showAvatar = !(isVideo && memberState === 'joined');
   var tilePhoto = isLocal ? (state.user && state.user.photo) : photoForUid(uid);
   var tileColor = isLocal ? '#BC6C4A' : '#29B6F6';
-  return '<div class="participant-tile' + (memberState === 'declined' ? ' group-tile-dim' : '') + '">' +
+  var me = myUid();
+  var handUid = isLocal ? me : uid;
+  var handUp = !!(call && call.hands && handUid && call.hands[handUid]) && memberState === 'joined';
+  var muted = isLocal ? !!(call && call.myMuted)
+    : !!(call && call.micStates && call.micStates[uid] === 'muted');
+  var fx = (call && call.reactionFx && handUid) ? call.reactionFx[handUid] : null;
+  var pinKey = isLocal ? 'me' : uid;
+  var pinned = !!(call && call.pinnedUid === pinKey);
+  var actions = '';
+  if (memberState === 'joined') {
+    actions += '<button class="group-tile-action" onclick="togglePinGroupParticipant(\'' + esc(uid) + '\')">' +
+      (pinned ? '📌 Unpin' : '📌 Pin') + '</button>';
+  }
+  if (call && call.role === 'host' && !isLocal && handUp) {
+    actions += '<button class="group-tile-action" onclick="lowerGroupHand(\'' + esc(uid) + '\')">Lower hand</button>';
+  }
+  if (call && call.role === 'host' && !isLocal && memberState === 'joined' && !muted) {
+    actions += '<button class="group-tile-action" onclick="requestGroupMute(\'' + esc(uid) + '\')">Ask to mute</button>';
+  }
+  return '<div class="participant-tile' + (memberState === 'declined' ? ' group-tile-dim' : '') +
+    (pinned ? ' group-tile-pinned' : '') + '" data-group-uid="' + esc(uid) + '">' +
     (showAvatar ? avatarHtml(tileColor, name, tilePhoto, '') : '') +
     media +
-    '<div class="group-tile-name">' + esc(name) + (isLocal ? ' (you)' : '') + '</div>' +
+    (fx ? '<div class="group-reaction-fx">' + esc(fx.emoji) + '</div>' : '') +
+    '<div class="group-tile-name">' + esc(name) + (isLocal ? ' (you)' : '') +
+    (handUp ? ' <span class="group-hand-badge" title="Hand raised">✋</span>' : '') +
+    (muted && memberState === 'joined' ? ' <span class="group-mic-badge" title="Muted">🔇</span>' : '') + '</div>' +
     (stateText ? '<div class="group-tile-state">' + esc(stateText) + '</div>' : '') +
+    (actions ? '<div class="group-tile-actions">' + actions + '</div>' : '') +
     '</div>';
 }
 function renderGroupCallScreen() {
@@ -8337,19 +11868,44 @@ function renderGroupCallScreen() {
   var count = $('group-call-count');
   if (count) count.textContent = joined + ' of ' + call.participants.length + ' in the call';
   if (!call.connected) setCallTimerText(joined > 1 ? 'Connected' : 'Ringing…');
-  var html = groupTileHtml('me', state.user ? state.user.name : 'You', isVideo, 'joined', true);
+  /* A pinned participant who left/declined unpins gracefully. */
+  if (call.pinnedUid && call.pinnedUid !== 'me' &&
+      (call.members[call.pinnedUid] === 'left' || call.members[call.pinnedUid] === 'declined' ||
+       (call.participants || []).indexOf(call.pinnedUid) === -1)) {
+    call.pinnedUid = null;
+  }
+  var localTile = groupTileHtml('me', state.user ? state.user.name : 'You', isVideo, 'joined', true);
+  var remoteTiles = [];
   var n = 1; /* local preview tile counts as one member */
   call.participants.forEach(function (uid) {
     if (uid === me) return;
     var st = call.members[uid] || 'ringing';
     if (st === 'left') return; /* their tile disappears when they leave */
-    html += groupTileHtml(uid, groupPeerName(uid), isVideo, st, false);
+    remoteTiles.push({ uid: uid, html: groupTileHtml(uid, groupPeerName(uid), isVideo, st, false) });
     n++;
   });
+  /* Spotlight: the pinned tile leads and spans the top row; the
+     rest keep the equal-share grid below it. Local only. */
+  var html;
+  if (call.pinnedUid === 'me') {
+    html = localTile + remoteTiles.map(function (t) { return t.html; }).join('');
+  } else if (call.pinnedUid) {
+    var pinnedTile = remoteTiles.filter(function (t) { return t.uid === call.pinnedUid; })[0];
+    html = (pinnedTile ? pinnedTile.html : '') + localTile +
+      remoteTiles.filter(function (t) { return t.uid !== call.pinnedUid; })
+        .map(function (t) { return t.html; }).join('');
+  } else {
+    html = localTile + remoteTiles.map(function (t) { return t.html; }).join('');
+  }
   tiles.innerHTML = html;
   /* Equal-share layout, re-applied on every re-render so joining or
      leaving mid-call reflows the grid (see layoutGroupTiles). */
-  layoutGroupTiles(tiles, n);
+  layoutGroupTiles(tiles, n, !!call.pinnedUid && n > 1);
+  var handBtn = $('group-hand-btn');
+  if (handBtn && handBtn.classList) handBtn.classList.toggle('active', !!(call.hands && me && call.hands[me]));
+  var muteBtn = $('group-mute-btn');
+  if (muteBtn && muteBtn.classList) muteBtn.classList.toggle('active', !!call.myMuted);
+  renderGroupMutePrompt();
   /* Rebuilding the tiles destroys the old video/audio elements, so
      every live stream is re-attached (with an explicit play — see
      playRemoteMedia). */
@@ -8370,17 +11926,15 @@ function renderGroupCallScreen() {
    member's window takes the same share of the call screen instead of
    a fixed 96px box. 1 fills the screen, 2 is two equal halves, 3-4
    is a 2x2 grid, 5 is a 2x3 grid of equal cells. */
-function layoutGroupTiles(el, n) {
+function layoutGroupTiles(el, n, pinned) {
   if (!el || !el.classList) return;
   var count = Math.max(1, Math.min(n || 1, 5));
-  ['tiles-1', 'tiles-2', 'tiles-3', 'tiles-4', 'tiles-5'].forEach(function (c) { el.classList.remove(c); });
-  el.classList.add('tiles-' + count);
+  ['tiles-1', 'tiles-2', 'tiles-3', 'tiles-4', 'tiles-5', 'tiles-pinned'].forEach(function (c) { el.classList.remove(c); });
+  el.classList.add(pinned ? 'tiles-pinned' : 'tiles-' + count);
 }
 function toggleGroupCallMute(btn) {
   var call = realGroupCall; if (!call || !call.localStream) return;
-  var muted = false;
-  call.localStream.getAudioTracks().forEach(function (t) { t.enabled = !t.enabled; muted = !t.enabled; });
-  if (btn) btn.classList.toggle('active', muted);
+  setGroupMicMuted(!call.myMuted, btn);
 }
 function toggleGroupCallVideo(btn) {
   var call = realGroupCall; if (!call || !call.localStream) return;
@@ -8437,9 +11991,19 @@ function endGroupCall() {
   var call = realGroupCall; if (!call) return;
   stopRingtone();
   if (call.role === 'host' && window.KsriFirebase) {
+    /* Status 'ended' ends it for everyone — hands and reactions die
+       with the call; there is nothing left to clear per member. */
     window.KsriFirebase.endGroupCall(call.groupCallId).catch(function () { /* best effort */ });
   } else if (window.KsriFirebase) {
-    window.KsriFirebase.updateGroupCallMember(call.groupCallId, myUid(), 'left').catch(function () { /* best effort */ });
+    /* Leaving clears my hand in the same write that marks me left. */
+    var patch = {};
+    patch['members.' + myUid()] = 'left';
+    patch['hands.' + myUid()] = false;
+    if (window.KsriFirebase.updateGroupCallSignal) {
+      window.KsriFirebase.updateGroupCallSignal(call.groupCallId, patch).catch(function () { /* best effort */ });
+    } else {
+      window.KsriFirebase.updateGroupCallMember(call.groupCallId, myUid(), 'left').catch(function () { /* best effort */ });
+    }
   }
   endGroupCallLocal('ended');
 }
@@ -8452,6 +12016,9 @@ function endGroupCallLocal(reason) {
   exitPipMode();
   clearInterval(callTimerInt);
   (call.unsubs || []).forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
+  Object.keys(call.addTimers || {}).forEach(function (u) { try { clearTimeout(call.addTimers[u]); } catch (e) { /* ignore */ } });
+  Object.keys(call.reactionTimers || {}).forEach(function (u) { try { clearTimeout(call.reactionTimers[u]); } catch (e) { /* ignore */ } });
+  call.pinnedUid = null; call.mutePrompt = null; call.reactionFx = {};
   Object.keys(call.peers || {}).forEach(function (uid) { closeGroupPeer(uid, call); });
   if (call.localStream) { try { call.localStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
   var cs = $('call-screen');
@@ -8480,6 +12047,11 @@ function startIncomingGroupCallListener() {
       docs.forEach(function (doc) {
         if (!doc || doc._id === incomingGroupCallShown) return;
         if (doc.hostUid === me) return; /* my own call, echoed back */
+        if (doc.hostUid && isBlockedUid(doc.hostUid)) {
+          /* Blocked host: decline quietly, no prompt or ring. */
+          window.KsriFirebase.updateGroupCallMember(doc._id, me, 'declined').catch(function () { /* best effort */ });
+          return;
+        }
         if (!doc.members || doc.members[me] !== 'ringing') return;
         if (!ringingDocFresh(doc, RINGING_GROUP_CALL_FRESH_MS)) return; /* dead host, doc stuck ringing */
         if (realGroupCall || realCall) {
@@ -8582,6 +12154,7 @@ function writeGroupMemberWithRetry(groupCallId, uid, state, triesLeft) {
   });
 }
 function joinGroupCall(doc) {
+  pauseVoicePlayback(); cancelVoiceRecording();
   if (!doc) return;
   if (realGroupCall || realCall) { toast('You are already in a call.'); return; }
   if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
@@ -8597,10 +12170,17 @@ function joinGroupCall(doc) {
         groupCallId: doc._id, chatId: doc.groupChatId || null, groupName: doc.groupName || 'Group',
         type: doc.type || 'voice', participants: doc.participants || [me],
         members: doc.members || {}, peers: {}, localStream: stream, unsubs: [],
-        role: 'member', connected: false, ended: false, remoteEnded: false,
+        role: 'member', hostUid: doc.hostUid || null, connected: false, ended: false, remoteEnded: false,
         ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
       };
+      initGroupCallExtras(realGroupCall, doc);
       realGroupCall.members[me] = 'joined';
+      /* A rejoin after leaving with a hand up must not resurrect it,
+         and the mic starts on: publish both, best effort. */
+      var joinPatch = {};
+      joinPatch['hands.' + me] = false;
+      joinPatch['micStates.' + me] = 'on';
+      writeGroupSignal(joinPatch).catch(function () { /* icons only */ });
       resolveGroupPeerNames(realGroupCall.participants);
       showGroupCallScreen();
       attachGroupCallListeners();
@@ -9032,6 +12612,7 @@ function renderSettings() {
     row(ic('phone') + ' Test call connection', 'Checks the direct path and your Metered relay (STUN/TURN)', 'runIceDiagnostics()') +
     row(ic('user') + ' Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
     row(ic('shield') + ' Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
+    row(ic('shield') + ' Blocked people', blockedUsersList().length + ' blocked · ' + reportRecords().length + ' report' + (reportRecords().length === 1 ? '' : 's') + ' on this phone', 'openBlockedPeople()') +
     tog(ic('lock') + ' App Lock', appLockEnabled() ? 'Ksri asks for your PIN on open and after 30 s away' : 'Lock Ksri behind a PIN when you open it', appLockEnabled(), 'toggleAppLock()') +
     (s.appLockPin ? tog(ic('shield') + ' Fingerprint unlock', appLockBiometricOn() ? 'Your fingerprint unlocks Ksri' : 'Fingerprint unlock is off', appLockBiometricOn(), 'toggleAppLockBiometric()') : '') +
     tog(ic('moon') + ' Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
@@ -9047,6 +12628,7 @@ function renderSettings() {
     row(ic('note') + ' Notes & reminders', state.notes.filter(function (n) { return !n.done; }).length + ' open notes · ' + state.reminders.length + ' reminders', 'openNotesPanel()') +
     row(ic('book') + ' English learning', 'Phrases, idioms, words, conversations & meeting skills', 'openLearningHub()') +
     row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
+    row(ic('bell') + ' Scheduled call reminders', scheduledCallReminders().length + ' scheduled · this phone only', 'openScheduledCallReminders()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Chat backup', 'Back up or restore chats, notes & tasks', 'openBackup()') +
     row(ic('image') + ' Clean up photos', 'Duplicates, chat media, blurry & dark photos, screenshots, biggest files & more', 'openPhotoCleanup()') +
@@ -9119,6 +12701,7 @@ function openPrivacy() {
     '<label>Last seen</label><select id="privacy-lastseen"><option' + (s.lastSeen === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.lastSeen === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.lastSeen === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
     '<label>Profile photo</label><select id="privacy-photo"><option' + (s.profilePhoto === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.profilePhoto === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.profilePhoto === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
     '<label>Status</label><select id="privacy-status"><option' + ((s.statusVisibility || 'Everyone') === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.statusVisibility === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.statusVisibility === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
+    '<button class="btn-outline" style="width:100%" onclick="openBlockedPeople()">' + ic('shield') + ' Blocked people (' + blockedUsersList().length + ')</button>' +
     '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Read receipts</div><div class="val">Show blue ticks when you read messages</div></div><div class="toggle' + (s.readReceipts ? ' on' : '') + '" onclick="toggleReadReceipts()"></div></div>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="savePrivacy()">Save</button></div>';
@@ -9298,6 +12881,18 @@ function backupSafeFileUrl(s, bucket) {
   if (/[<>"'`\s\\]/.test(v) || v.length > 4000) return null;
   return v;
 }
+/* Voice-note waveform peaks in a backup: same untrusted-input rule
+   as sanitizeVoicePeaks, self-contained for the pure section. */
+function backupSanitizeVoicePeaks(v) {
+  if (!Array.isArray(v) || v.length < 8 || v.length > 64) return null;
+  var out = [];
+  for (var i = 0; i < v.length; i++) {
+    var n = Number(v[i]);
+    if (!isFinite(n)) return null;
+    out.push(Math.max(0, Math.min(100, Math.round(n))));
+  }
+  return out;
+}
 function backupSanitizePoll(p) {
   if (!p || typeof p !== 'object' || !Array.isArray(p.options)) return null;
   var options = [];
@@ -9367,7 +12962,10 @@ function backupNormalizeMessage(raw, ctx) {
   if (typeof raw.fileSize === 'number' && raw.fileSize > 0) m.fileSize = Math.floor(raw.fileSize);
   if (raw.fileType) m.fileType = backupStr(raw.fileType, 200);
   if (raw.fileKind) m.fileKind = backupStr(raw.fileKind, 50);
-  if (typeof raw.voiceSecs === 'number' && raw.voiceSecs > 0) m.voiceSecs = Math.round(raw.voiceSecs);
+  if (raw.sticker && type === 'image') m.sticker = true;
+  if (typeof raw.voiceSecs === 'number' && raw.voiceSecs > 0) m.voiceSecs = Math.round(raw.voiceSecs * 10) / 10;
+  var rawPeaks = backupSanitizeVoicePeaks(raw.voicePeaks);
+  if (rawPeaks) m.voicePeaks = rawPeaks;
   if (type === 'live-location') {
     if (raw.liveLocationUid) m.liveLocationUid = backupStr(raw.liveLocationUid, 200);
     if (typeof raw.liveLocationUntil === 'number') m.liveLocationUntil = raw.liveLocationUntil;
@@ -9646,7 +13244,9 @@ function backupLocalMessage(bm, includeMedia) {
   if (bm.fileSize) m.fileSize = bm.fileSize;
   if (bm.fileType) m.fileType = bm.fileType;
   if (bm.fileKind) m.fileKind = bm.fileKind;
+  if (bm.sticker) m.sticker = true;
   if (bm.voiceSecs) m.voiceSecs = bm.voiceSecs;
+  if (bm.voicePeaks) m.voicePeaks = bm.voicePeaks;
   if (bm.liveLocationUid) m.liveLocationUid = bm.liveLocationUid;
   if (bm.liveLocationUntil) m.liveLocationUntil = bm.liveLocationUntil;
   if (bm.viewOnce) {
@@ -13544,6 +17144,175 @@ function toggleCleanupReminder() {
   });
 }
 
+/* ----- Scheduled group-call reminders -----
+   A local notification on THIS phone only (no FCM, no server):
+   pick a real group, a date/time and an optional note, and Ksri
+   reminds you then; tapping opens the group with a one-tap Start
+   call button. The other members are NOT notified by the reminder
+   — they only get the normal incoming prompt once you actually
+   start the call — and the UI says exactly that. Entries persist
+   in state.scheduledCallReminders (survive restart; the plugin
+   keeps the alarm), fire once, and clear when tapped, started or
+   cancelled. Permission denied (or no plugin, e.g. web) means
+   nothing is scheduled and nothing is stored — never a silent
+   in-app-only fake. */
+var CALL_REMINDER_ID_BASE = 740000;
+function scheduledCallReminders() {
+  if (!Array.isArray(state.scheduledCallReminders)) state.scheduledCallReminders = [];
+  return state.scheduledCallReminders;
+}
+function callReminderNotifId(entry) {
+  if (entry && entry.notifId) return entry.notifId;
+  var h = 0, s = String((entry && entry.id) || '');
+  for (var i = 0; i < s.length; i++) h = ((h * 31) + s.charCodeAt(i)) % 90000;
+  var id = CALL_REMINDER_ID_BASE + h;
+  var taken = scheduledCallReminders().map(function (r) { return r.notifId; });
+  while (taken.indexOf(id) !== -1) id++;
+  return id;
+}
+function scheduledCallRemindersHtml() {
+  var list = scheduledCallReminders().slice().sort(function (a, b) { return a.at - b.at; });
+  if (!list.length) return '<p class="muted small">No call reminders scheduled.</p>';
+  return list.map(function (r) {
+    var c = getChat(r.chatId);
+    var due = r.at <= Date.now();
+    return '<div class="settings-row"><div><div class="lbl">' + ic('users') + ' ' + esc(c ? c.name : r.groupName || 'Group') +
+      ' · ' + (r.type === 'video' ? 'video' : 'voice') + ' call</div>' +
+      '<div class="val">' + (due ? 'Due — ' : '') + new Date(r.at).toLocaleString() +
+      (r.note ? ' · ' + esc(r.note) : '') + '</div></div>' +
+      '<div style="display:flex;gap:4px">' +
+      (c ? '<button class="btn-link" style="width:auto;margin:0" onclick="startScheduledCallReminder(\'' + r.id + '\')">Start now</button>' : '') +
+      '<button class="btn-link" style="width:auto;margin:0" onclick="cancelScheduledCallReminder(\'' + r.id + '\')">Cancel</button></div></div>';
+  }).join('');
+}
+function openScheduledCallReminders(chatId, errorText) {
+  var groups = state.chats.filter(function (c) { return c.real && c.isGroup; });
+  var plugin = notifPlugin();
+  var options = groups.map(function (g) {
+    return '<option value="' + esc(g.id) + '"' + (g.id === chatId ? ' selected' : '') + '>' + esc(g.name) + '</option>';
+  }).join('');
+  openModal('<h3>' + ic('bell') + ' Scheduled call reminders</h3>' +
+    '<p class="muted small">Ksri reminds <b>you, on this phone only</b> at the chosen time — the other members are not notified by the reminder. ' +
+    'Tap the notification to open the group, then one tap starts the call and rings everyone as usual. ' +
+    'Battery optimisation may delay the reminder a little.</p>' +
+    (errorText ? '<p class="small"><b>' + esc(errorText) + '</b></p>' : '') +
+    (groups.length
+      ? '<label>Group</label><select id="call-rem-group">' + options + '</select>' +
+        '<label>Call type</label><select id="call-rem-type"><option value="video">Video call</option><option value="voice">Voice call</option></select>' +
+        '<label>Remind me at</label><input id="call-rem-time" type="datetime-local">' +
+        '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+        '<button class="chip" onclick="quickCallReminder(60)">+1 hour</button>' +
+        '<button class="chip" onclick="quickCallReminder(1440)">Tomorrow this time</button></div>' +
+        '<label>Note (optional)</label><input id="call-rem-note" type="text" placeholder="e.g. Sunday family call">' +
+        (plugin
+          ? '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Close</button>' +
+            '<button class="btn-primary" onclick="saveScheduledCallReminder()">Schedule reminder</button></div>'
+          : '<p class="muted small">Call reminders need the installed Android app — nothing can be scheduled here.</p>' +
+            '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>')
+      : '<p class="muted small">Join or create a real group first — reminders are for group calls.</p>' +
+        '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>') +
+    '<h3 style="margin-top:18px">Your reminders</h3><div id="call-rem-list">' + scheduledCallRemindersHtml() + '</div>');
+}
+function quickCallReminder(mins) {
+  var d = new Date(Date.now() + mins * 60000);
+  var pad = function (n) { return ('0' + n).slice(-2); };
+  var el = $('call-rem-time');
+  if (el) el.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function saveScheduledCallReminder() {
+  var plugin = notifPlugin();
+  var chatId = $('call-rem-group') ? $('call-rem-group').value : '';
+  var chat = getChat(chatId);
+  var at = new Date($('call-rem-time') ? $('call-rem-time').value : '').getTime();
+  var note = ($('call-rem-note') ? $('call-rem-note').value : '').trim().slice(0, 120);
+  var type = ($('call-rem-type') && $('call-rem-type').value === 'voice') ? 'voice' : 'video';
+  if (!chat || !chat.real || !chat.isGroup) { openScheduledCallReminders(chatId, 'Pick a real group for the call reminder.'); return; }
+  if (!at || at <= Date.now()) { openScheduledCallReminders(chatId, 'Pick a future date and time — nothing was scheduled.'); return; }
+  if (!plugin) { openScheduledCallReminders(chatId, 'Call reminders need the installed Android app — nothing was scheduled.'); return; }
+  registerNotifTapListener();
+  var entry = { id: uid(), chatId: chat.id, groupName: chat.name, type: type, at: at, note: note, notifId: 0 };
+  entry.notifId = callReminderNotifId(entry);
+  var check = plugin.checkPermissions
+    ? plugin.checkPermissions() : Promise.resolve({ display: 'prompt' });
+  Promise.resolve(check).then(function (res) {
+    if (res && res.display === 'granted') return res;
+    return plugin.requestPermissions();
+  }).then(function (res) {
+    if (!res || res.display !== 'granted') {
+      /* Denied: nothing scheduled, nothing stored, said plainly. */
+      openScheduledCallReminders(chatId,
+        'Notification permission was not granted, so no reminder was set. Allow notifications for Ksri in Android Settings, then schedule again.');
+      return null;
+    }
+    return plugin.schedule({ notifications: [{
+      id: entry.notifId,
+      title: 'Group call: ' + chat.name,
+      body: (note ? note + ' — ' : '') + 'Time for your scheduled ' + type + ' call. Tap to open the group and start it.',
+      schedule: { at: new Date(at), allowWhileIdle: true },
+      isExactNotification: false,
+      extra: { kind: 'call-reminder', reminderId: entry.id, chatId: chat.id }
+    }] });
+  }).then(function (scheduled) {
+    if (!scheduled) return;
+    scheduledCallReminders().push(entry);
+    save();
+    closeModal();
+    toast('Call reminder set for ' + new Date(at).toLocaleString() + ' — on this phone only 🔔');
+  }).catch(function () {
+    openScheduledCallReminders(chatId, 'Could not set the reminder — nothing was scheduled. Please try again.');
+  });
+}
+function cancelScheduledCallReminder(id) {
+  var entry = scheduledCallReminders().find(function (r) { return r.id === id; });
+  state.scheduledCallReminders = scheduledCallReminders().filter(function (r) { return r.id !== id; });
+  save();
+  var plugin = notifPlugin();
+  if (entry && plugin && plugin.cancel) {
+    try {
+      var r = plugin.cancel({ notifications: [{ id: entry.notifId }] });
+      if (r && r.catch) r.catch(function () { /* already gone */ });
+    } catch (e) { /* ignore */ }
+  }
+  openScheduledCallReminders(entry ? entry.chatId : null);
+  toast('Call reminder cancelled');
+}
+/* Notification tap (or Start now): the reminder has fired, so it
+   clears; the group opens with one tap to start the call. */
+function openScheduledCallReminder(extra) {
+  if (!extra) return;
+  var entry = scheduledCallReminders().find(function (r) { return r.id === extra.reminderId; }) || null;
+  var chatId = (entry && entry.chatId) || extra.chatId;
+  var chat = chatId ? getChat(chatId) : null;
+  if (entry) {
+    state.scheduledCallReminders = scheduledCallReminders().filter(function (r) { return r.id !== entry.id; });
+    save();
+    /* Started early (or tapped): the pending notification must not
+       fire again later for a reminder that already cleared. */
+    var plugin = notifPlugin();
+    if (plugin && plugin.cancel && entry.notifId) {
+      try {
+        var r = plugin.cancel({ notifications: [{ id: entry.notifId }] });
+        if (r && r.catch) r.catch(function () { /* already fired/gone */ });
+      } catch (e) { /* ignore */ }
+    }
+  }
+  if (!chat) { toast('That group is no longer on this phone — reminder cleared.'); return; }
+  if (realGroupCall || realCall) { toast('You are already in a call — start the ' + chat.name + ' call when you are done.'); return; }
+  openChat(chat.id);
+  var type = entry ? entry.type : 'video';
+  openModal('<h3>' + ic('users') + ' ' + esc(chat.name) + '</h3>' +
+    '<p class="muted small">' + (entry && entry.note ? esc(entry.note) + '<br>' : '') +
+    'Your scheduled ' + type + ' call. One tap starts it and rings the group — the reminder itself only reached this phone.</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Not now</button>' +
+    '<button class="btn-primary" onclick="closeModal();startChatGroupCall(\'' + esc(chat.id).replace(/'/g, "\\'") + '\',\'' + type + '\')">Start ' + type + ' call</button></div>');
+}
+function startScheduledCallReminder(id) {
+  var entry = scheduledCallReminders().find(function (r) { return r.id === id; });
+  if (!entry) return;
+  closeModal();
+  openScheduledCallReminder({ reminderId: entry.id, chatId: entry.chatId });
+}
+
 function renderDupCleaner() {
   var el = $('dupclean-screen'); if (!el || !dupClean) return;
   if (dupClean.tool === 'hub') { el.innerHTML = renderCleanupHub(); return; }
@@ -14198,6 +17967,11 @@ function renderSharedFilesBar() {
   if (!pendingSharedFiles.length) { bar.innerHTML = ''; bar.classList.add('hidden'); return; }
   bar.innerHTML = '<span>' + ic('attach') + ' ' + pendingSharedFiles.length + ' shared file(s): ' +
     esc(pendingSharedFiles.map(function (f) { return f.name || 'file'; }).join(', ')) + '</span>' +
+    pendingSharedFiles.map(function (f, i) {
+      return fileKindFor(f.name, f.type) === 'image'
+        ? '<button class="btn-outline" style="width:auto;margin:0;padding:6px 10px" onclick="openMarkupShared(' + i + ')">' + ic('pen') + ' Markup</button>'
+        : '';
+    }).join('') +
     '<button class="btn-primary" style="width:auto;margin:0;padding:6px 12px" onclick="sendPendingSharedFiles()">Send shared</button>' +
     '<button onclick="cancelPendingShare()" title="Cancel share">✕</button>';
   bar.classList.remove('hidden');
@@ -14264,6 +18038,7 @@ function sendCaptionText(chat, caption) {
 function sendPendingSharedFiles() {
   var chat = getChat(currentChatId); if (!chat || !pendingSharedFiles.length) return Promise.resolve(false);
   if (restoredChatGuard(chat)) return Promise.resolve(false);
+  if (!guardCanSend(chat)) return Promise.resolve(false);
   var files = pendingSharedFiles.slice();
   var shareId = pendingSharedFiles._shareId;
   var caption = ($('msg-input') && $('msg-input').value.trim()) || '';
@@ -14310,9 +18085,11 @@ function mapRealMessage(d) {
     fileName: d.fileName || null, fileSize: d.fileSize || 0,
     fileType: d.fileType || '', fileKind: d.fileKind || null,
     fileUrl: d.fileUrl || null, voiceSecs: d.voiceSecs || null,
+    voicePeaks: sanitizeVoicePeaks(d.voicePeaks),
     p2pTransferId: d.p2pTransferId || null, p2pStatus: d.p2pStatus || null,
     p2pGroupId: d.p2pGroupId || null,
     viewOnce: !!d.viewOnce, viewOnceState: d.viewOnceState || null,
+    sticker: !!d.sticker,
     liveLocationUid: d.liveLocationUid || null, liveLocationUntil: d.liveLocationUntil || 0
   };
   if (d.reactions) Object.keys(d.reactions).forEach(function (k) { if (d.reactions[k]) m.reactions[k] = true; });
@@ -14430,8 +18207,16 @@ function upsertRealChat(doc) {
   chat.participants = doc.participants || [];
   chat.isGroup = doc.type === 'group';
   chat.admin = doc.admin || (doc.participants || [])[0] || null;
+  /* People & group controls fields (absent on legacy groups —
+     helpers interpret the old shape). The icon rides chat.photo so
+     list/header/info show it with monogram fallback. */
+  chat.ownerUid = doc.ownerUid || null;
+  chat.admins = Array.isArray(doc.admins) ? doc.admins.slice() : null;
+  chat.description = typeof doc.description === 'string' ? doc.description.slice(0, GROUP_DESCRIPTION_MAX) : '';
+  chat.icon = (typeof doc.icon === 'string' && validGroupIcon(doc.icon)) ? doc.icon : null;
+  chat.onlyAdminsCanMessage = doc.onlyAdminsCanMessage === true;
   chat.folder = chat.isGroup ? 'groups' : 'personal';
-  if (chat.isGroup) chat.name = doc.name || 'Group';
+  if (chat.isGroup) { chat.name = doc.name || 'Group'; chat.photo = groupIconOf(chat); }
   var typingMap = doc.typing || {};
   chat.typing = others.some(function (u) { return typingMap[u]; });
   if (doc.lastMessageId) chat.lastMessageId = doc.lastMessageId;
@@ -14520,7 +18305,7 @@ function markNotifDenied() {
    arrives. Native plugin only: on the web the lazy prompt stays. */
 function requestNotifPermissionOnEnter() {
   registerNotifTapListener();
-  if (!notificationsOn() && !cleanupReminderStored()) return;
+  if (!notificationsOn() && !cleanupReminderStored() && !scheduledCallReminders().length && !dailyWordSettings().on) return;
   if (!notifPlugin()) return;
   ensureNotifPermission(function () { /* granted or not — decided in the foreground */ });
 }
@@ -14600,6 +18385,8 @@ function registerNotifTapListener() {
     plugin.addListener('localNotificationActionPerformed', function (e) {
       var x = e && e.notification && e.notification.extra;
       if (x && x.kind === 'cleanup' && state.user) openPhotoCleanup();
+      else if (x && x.kind === 'call-reminder' && state.user) openScheduledCallReminder(x);
+      else if (x && x.kind === 'daily-word') openDailyWord(x);
       else if (x && x.chatId && state.user) openChat(x.chatId);
     });
   } catch (e) { notifTapListenerOn = false; }
@@ -14664,6 +18451,7 @@ function maybeNotifyChatMessage(doc) {
   if (prev === doc.lastMessageId) return;
   if (currentChatId === doc._id) return;
   var chat = getChat(doc._id); if (!chat || deletedChatTombstone(doc._id) || isChatMuted(chat)) return;
+  if (!chat.isGroup && doc.lastMessageBy && isBlockedUid(doc.lastMessageBy)) return; /* blocked DM: silent */
   if (!notifMessagesOn()) return;
   /* Resolve the sender's name from the live profile cache; fall
      back to the chat name for a DM (that IS the peer's name). */
@@ -14737,6 +18525,7 @@ function startRealStatuses() {
          but an offline-cached snapshot can still carry one — drop
          it here so it never flashes back in. */
       if (d.expiresAt && presenceMillis(d.expiresAt) <= now) return false;
+      if (d.userId !== mine && isBlockedUid(d.userId)) return false;
       return canSeeStatus(d.userId, realUserCache[d.userId]);
     }).map(function (d) {
       var p = realUserCache[d.userId];
@@ -14772,7 +18561,7 @@ function refreshRealStatuses() {
   if (!state.statuses.some(function (s) { return s.real; })) return;
   var before = state.statuses.length;
   state.statuses = state.statuses.filter(function (s) {
-    return !s.real || canSeeStatus(s.userId, realUserCache[s.userId]);
+    return !s.real || (!isBlockedUid(s.userId) && canSeeStatus(s.userId, realUserCache[s.userId]));
   });
   if (state.statuses.length !== before) { save(); renderStatus(); }
 }
@@ -14803,9 +18592,19 @@ function startRealMessages(chatId) {
       if (meta.hasMoreOlder) hs.hasMoreOlder = true;
       else if ((chat.messages || []).length <= docs.length) hs.hasMoreOlder = false;
     }
-    mergeChatMessages(chat, docs.map(mapRealMessage));
-    if (window.KsriFirebase.markChatDelivered) window.KsriFirebase.markChatDelivered(chatId);
-    if (currentChatId === chatId && state.settings.readReceipts !== false && window.KsriFirebase.markChatRead) window.KsriFirebase.markChatRead(chatId);
+    var mapped = docs.map(mapRealMessage);
+    var blockEntry = (!chat.isGroup && chat.otherUid) ? blockedEntry(chat.otherUid) : null;
+    if (blockEntry) {
+      /* Messages that arrived while blocked stay hidden (they only
+         exist at all while the old rules are live). History from
+         before the block remains visible. */
+      mapped.forEach(function (m) {
+        if (m.senderId === chat.otherUid && m.time >= (blockEntry.at || 0)) m._hiddenForMe = true;
+      });
+    }
+    mergeChatMessages(chat, mapped);
+    if (!blockEntry && window.KsriFirebase.markChatDelivered) window.KsriFirebase.markChatDelivered(chatId);
+    if (!blockEntry && currentChatId === chatId && state.settings.readReceipts !== false && window.KsriFirebase.markChatRead) window.KsriFirebase.markChatRead(chatId);
     /* A direct transfer in progress stamps its live % back onto the
        fresh message objects (the snapshot rebuilds them, dropping
        the local progress flags). */
@@ -14898,6 +18697,7 @@ function openLiveLocationPicker(chatId) {
 }
 function requestLiveLocation(chatId, durationMs) {
   var chat = getChat(chatId); if (!chat) return;
+  if (!guardCanSend(chat)) return;
   if (!chat.real || !firebaseReady || !window.KsriFirebase || !window.KsriFirebase.startLiveLocation) {
     toast('Live location needs a real chat — sign in to share it live.');
     return;
@@ -15077,6 +18877,7 @@ function openRealNewChat() {
     '<button class="btn-primary" onclick="searchRealUser()">Search</button></div>' +
     '<div id="real-search-results"></div>' +
     '<button class="menu-item" onclick="closeModal();createGroupFlow()">' + ic('users') + ' New group</button>' +
+    '<button class="menu-item" onclick="openJoinGroup()">' + ic('link') + ' Join a group with invite link</button>' +
     '<button class="menu-item" onclick="closeModal();openNotesChat()">' + ic('note') + ' Notes to Self</button>';
   openModal(html);
 }
@@ -15102,6 +18903,7 @@ function searchRealUser() {
   });
 }
 function startRealChatWith(uid, name) {
+  if (isBlockedUid(uid)) { toastError('You blocked ' + (name || 'this person') + ' — unblock them in Settings → Blocked people to chat.'); return; }
   window.KsriFirebase.ensureDM(uid).then(function (chatId) {
     var doc = { _id: chatId, participants: [myUid(), uid], type: 'dm', name: '', lastMessage: '', typing: {} };
     var chat = upsertRealChat(doc);
@@ -15269,6 +19071,11 @@ function retryBoot() {
   setTimeout(function () { decide(!!(window.KsriFirebase && window.KsriFirebase.ready)); }, 6000);
 }
 document.addEventListener('DOMContentLoaded', function () {
+  /* Register the notification-tap listener as early as possible,
+     so a tap that cold-starts the app is caught (a daily-word tap
+     is stashed until enterApp). No-op without the plugin; the
+     enterApp path registers it again if this was too early. */
+  registerNotifTapListener();
   applyTheme(); applyFontSize();
   setupBackButton();
   setupAppStateListener();
@@ -15300,7 +19107,7 @@ document.addEventListener('DOMContentLoaded', function () {
      lock rides the same signal: backgrounding starts the 30 s grace
      clock, returning after it re-locks. */
   if (document.addEventListener) document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { markPresenceOffline(); appLockWentBackground(); }
+    if (document.hidden) { markPresenceOffline(); appLockWentBackground(); if (voicePlayer.mid && voicePlayer.audio) { var vf = findVoiceMessage(voicePlayer.mid); setVoiceResume(voicePlayer.mid, voicePosOf(vf ? vf.m : { id: voicePlayer.mid }), vf ? voiceDurationOf(vf.m) : null); } }
     else { startPresenceHeartbeat(); appLockCameForeground(); maybeResumeUpdateInstall(); }
   });
   onTypingInput();
@@ -15371,8 +19178,60 @@ try {
   var KSRI_HANDLERS = {
     acceptCall: acceptCall,
     acceptGroupCall: acceptGroupCall,
+    acceptGroupMuteRequest: acceptGroupMuteRequest,
+    addGroupParticipant: addGroupParticipant,
     acceptRealCall: acceptRealCall,
     acceptTransfer: acceptTransfer,
+    approveJoinRequest: approveJoinRequest,
+    blockUser: blockUser,
+    chooseGroupIcon: chooseGroupIcon,
+    confirmBlockUser: confirmBlockUser,
+    copyGroupInviteLink: copyGroupInviteLink,
+    createGroupInviteLink: createGroupInviteLink,
+    declineJoinRequest: declineJoinRequest,
+    deleteReport: deleteReport,
+    generateInviteToken: generateInviteToken,
+    groupAdminUids: groupAdminUids,
+    groupIconOf: groupIconOf,
+    groupInviteLink: groupInviteLink,
+    groupOwnerUid: groupOwnerUid,
+    groupRoleLabel: groupRoleLabel,
+    guardCanSend: guardCanSend,
+    isBlockedUid: isBlockedUid,
+    isGroupAdmin: isGroupAdmin,
+    isGroupOwner: isGroupOwner,
+    isPermissionDenied: isPermissionDenied,
+    joinGroupWithLink: joinGroupWithLink,
+    leaveGroup: leaveGroup,
+    openBlockedPeople: openBlockedPeople,
+    openBlockConfirm: openBlockConfirm,
+    openEditGroup: openEditGroup,
+    openGroupInvite: openGroupInvite,
+    openGroupMemberActions: openGroupMemberActions,
+    openJoinGroup: openJoinGroup,
+    openJoinRequests: openJoinRequests,
+    openReportUser: openReportUser,
+    parseGroupInviteLink: parseGroupInviteLink,
+    pickGroupIcon: pickGroupIcon,
+    reconcileBlockedUsers: reconcileBlockedUsers,
+    removeGroupIcon: removeGroupIcon,
+    renderGroupInvite: renderGroupInvite,
+    reportRecords: reportRecords,
+    resetGroupInviteLink: resetGroupInviteLink,
+    revokeGroupInviteLink: revokeGroupInviteLink,
+    saveGroupSettings: saveGroupSettings,
+    saveReport: saveReport,
+    sendBlockedReason: sendBlockedReason,
+    setGroupRole: setGroupRole,
+    shareGroupInviteLink: shareGroupInviteLink,
+    submitJoinGroup: submitJoinGroup,
+    toggleInviteApproval: toggleInviteApproval,
+    toggleOnlyAdminsCanMessage: toggleOnlyAdminsCanMessage,
+    transferGroupOwnership: transferGroupOwnership,
+    unblockUser: unblockUser,
+    updateComposerForChat: updateComposerForChat,
+    validGroupIcon: validGroupIcon,
+    blockedUsersList: blockedUsersList,
     addMember: addMember,
     addNote: addNote,
     appLockBiometricOn: appLockBiometricOn,
@@ -15392,6 +19251,7 @@ try {
     buildVideoEditorStory: buildVideoEditorStory,
     cancelReply: cancelReply,
     cancelScheduled: cancelScheduled,
+    cancelScheduledCallReminder: cancelScheduledCallReminder,
     cancelMyProfile: cancelMyProfile,
     changeCalMonth: changeCalMonth,
     changeNoteCalMonth: changeNoteCalMonth,
@@ -15419,6 +19279,7 @@ try {
     cycleAvatarColor: cycleAvatarColor,
     declineCall: declineCall,
     declineGroupCall: declineGroupCall,
+    declineGroupMuteRequest: declineGroupMuteRequest,
     declineRealCall: declineRealCall,
     declineTransfer: declineTransfer,
     deleteChat: deleteChat,
@@ -15662,6 +19523,106 @@ try {
     startRingtone: startRingtone,
     startScreenShareCallPrompt: startScreenShareCallPrompt,
     startVoiceNote: startVoiceNote,
+    voiceMicMove: voiceMicMove,
+    voiceMicCancel: voiceMicCancel,
+    sendLockedVoiceNote: sendLockedVoiceNote,
+    deleteLockedVoiceNote: deleteLockedVoiceNote,
+    cancelVoiceRecording: cancelVoiceRecording,
+    lockVoiceNote: lockVoiceNote,
+    toggleVoiceNote: toggleVoiceNote,
+    cycleVoiceSpeed: cycleVoiceSpeed,
+    voiceWaveDown: voiceWaveDown,
+    voiceWaveMove: voiceWaveMove,
+    voiceWaveUp: voiceWaveUp,
+    seekVoiceNote: seekVoiceNote,
+    pauseVoicePlayback: pauseVoicePlayback,
+    voiceNoteHtml: voiceNoteHtml,
+    voiceSpeed: voiceSpeed,
+    voiceSpeedLabel: voiceSpeedLabel,
+    voiceResumePos: voiceResumePos,
+    setVoiceResume: setVoiceResume,
+    loadVoicePrefs: loadVoicePrefs,
+    sanitizeVoicePeaks: sanitizeVoicePeaks,
+    peaksFromSamples: peaksFromSamples,
+    peaksFromChannelData: peaksFromChannelData,
+    voiceDurationOf: voiceDurationOf,
+    voiceTimeLabel: voiceTimeLabel,
+    sampleVoiceLevel: sampleVoiceLevel,
+    ensureVoicePeaks: ensureVoicePeaks,
+    toggleStickerPicker: toggleStickerPicker,
+    renderStickerPicker: renderStickerPicker,
+    stickerPickerTab: stickerPickerTab,
+    toggleStickerManage: toggleStickerManage,
+    sendSticker: sendSticker,
+    deleteStickerFromPicker: deleteStickerFromPicker,
+    openStickerPackManager: openStickerPackManager,
+    createStickerPackFromUi: createStickerPackFromUi,
+    renameStickerPackFromUi: renameStickerPackFromUi,
+    deleteStickerPackFromUi: deleteStickerPackFromUi,
+    exportStickerPackUi: exportStickerPackUi,
+    importStickerPackFile: importStickerPackFile,
+    pickStickerPhoto: pickStickerPhoto,
+    openStickerCreator: openStickerCreator,
+    setStickerShape: setStickerShape,
+    toggleStickerBorder: toggleStickerBorder,
+    setStickerZoom: setStickerZoom,
+    toggleStickerErase: toggleStickerErase,
+    undoStickerErase: undoStickerErase,
+    setStickerTolerance: setStickerTolerance,
+    setStickerPack: setStickerPack,
+    stickerCreatorPointerDown: stickerCreatorPointerDown,
+    stickerCreatorPointerMove: stickerCreatorPointerMove,
+    stickerCreatorPointerUp: stickerCreatorPointerUp,
+    cancelStickerCreator: cancelStickerCreator,
+    saveStickerFromCreator: saveStickerFromCreator,
+    makeStickerFromPreview: makeStickerFromPreview,
+    makeStickerFromMessage: makeStickerFromMessage,
+    openMarkup: openMarkup,
+    openMarkupFromPreview: openMarkupFromPreview,
+    openMarkupShared: openMarkupShared,
+    setMarkupTool: setMarkupTool,
+    setMarkupColor: setMarkupColor,
+    setMarkupBrush: setMarkupBrush,
+    markupEditorText: markupEditorText,
+    setMarkupTextSize: setMarkupTextSize,
+    markupPointerDown: markupPointerDown,
+    markupPointerMove: markupPointerMove,
+    markupPointerUp: markupPointerUp,
+    markupCropPreset: markupCropPreset,
+    markupApplyPendingCrop: markupApplyPendingCrop,
+    markupUndo: markupUndo,
+    markupReset: markupReset,
+    cancelMarkup: cancelMarkup,
+    finishMarkup: finishMarkup,
+    renderMediaPreview: renderMediaPreview,
+    createStickerPack: createStickerPack,
+    renameStickerPack: renameStickerPack,
+    deleteStickerPack: deleteStickerPack,
+    addStickerToPack: addStickerToPack,
+    removeSticker: removeSticker,
+    stickerPacks: stickerPacks,
+    stickerPackById: stickerPackById,
+    findSticker: findSticker,
+    recentStickers: recentStickers,
+    stickerStoreStats: stickerStoreStats,
+    exportStickerPack: exportStickerPack,
+    importStickerPackText: importStickerPackText,
+    stickerSourceRect: stickerSourceRect,
+    floodFillErase: floodFillErase,
+    fitDataUrlEncoding: fitDataUrlEncoding,
+    stickerEncodePlan: stickerEncodePlan,
+    markupNewState: markupNewState,
+    markupAddStroke: markupAddStroke,
+    markupAddText: markupAddText,
+    markupCropForAspect: markupCropForAspect,
+    markupFreeCropRect: markupFreeCropRect,
+    markupApplyCrop: markupApplyCrop,
+    markupUndoState: markupUndoState,
+    markupResetState: markupResetState,
+    markupRender: markupRender,
+    loadStickerStore: loadStickerStore,
+    sanitizeStickerStore: sanitizeStickerStore,
+    updateVoiceNoteUi: updateVoiceNoteUi,
     stopScreenShare: stopScreenShare,
     stopIncomingGroupCallListener: stopIncomingGroupCallListener,
     stopIncomingTransferListener: stopIncomingTransferListener,
@@ -15681,6 +19642,25 @@ try {
     toggleCallMute: toggleCallMute,
     toggleCallVideo: toggleCallVideo,
     toggleGroupCallMute: toggleGroupCallMute,
+    toggleRaiseHand: toggleRaiseHand,
+    toggleGroupReactionBar: toggleGroupReactionBar,
+    togglePinGroupParticipant: togglePinGroupParticipant,
+    sendGroupReaction: sendGroupReaction,
+    lowerGroupHand: lowerGroupHand,
+    requestGroupMute: requestGroupMute,
+    openGroupParticipants: openGroupParticipants,
+    openAddGroupParticipant: openAddGroupParticipant,
+    openScheduledCallReminders: openScheduledCallReminders,
+    openScheduledCallReminder: openScheduledCallReminder,
+    saveScheduledCallReminder: saveScheduledCallReminder,
+    quickCallReminder: quickCallReminder,
+    startScheduledCallReminder: startScheduledCallReminder,
+    scheduledCallReminders: scheduledCallReminders,
+    groupAddCandidates: groupAddCandidates,
+    groupCallActiveCount: groupCallActiveCount,
+    handleGroupCallSignals: handleGroupCallSignals,
+    initGroupCallExtras: initGroupCallExtras,
+    setGroupMicMuted: setGroupMicMuted,
     toggleGroupCallVideo: toggleGroupCallVideo,
     toggleEmojiPicker: toggleEmojiPicker,
     toggleGlobalSearch: toggleGlobalSearch,
@@ -15756,6 +19736,9 @@ try {
     answerPracticeQuiz: answerPracticeQuiz,
     nextPracticeQuiz: nextPracticeQuiz,
     togglePracticeBookmark: togglePracticeBookmark,
+    toggleDailyWord: toggleDailyWord,
+    setDailyWordTime: setDailyWordTime,
+    openDailyWord: openDailyWord,
     onPracticeSearchInput: onPracticeSearchInput,
     practiceSpeakText: practiceSpeakText,
     renderSettings: renderSettings,

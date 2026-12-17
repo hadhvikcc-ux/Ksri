@@ -736,6 +736,63 @@
     return questions;
   }
 
+  /* ---------------- daily word ---------------- */
+
+  /* The daily-word pool: English words, phrases, idioms and
+     expressions (bundled lists + fetched extras) plus Vocabulary
+     Upgrade ladders. Course items and Telugu/Hindi letters are
+     practice material, not a "word of the day", so they are left
+     out. Sorted by id so input order cannot change the pick. */
+  var DAILY_WORD_KINDS = { phrase: true, idiom: true, word: true, expression: true, ladder: true };
+
+  /* Cached per items-array identity: callers pass a fresh array
+     when content changes (app.js rebuilds its practice cache after
+     an update), and scheduling 14 days reuses one pool build. */
+  var dailyWordPoolCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+
+  function dailyWordPool(items) {
+    if (dailyWordPoolCache && Array.isArray(items) && dailyWordPoolCache.has(items)) {
+      return dailyWordPoolCache.get(items);
+    }
+    var seen = {}, pool = [];
+    asArray(items).forEach(function (raw) {
+      var it = normalizeItem(raw);
+      if (!it || !DAILY_WORD_KINDS[it.kind] || seen[it.id]) return;
+      seen[it.id] = true;
+      pool.push(it);
+    });
+    pool.sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
+    if (dailyWordPoolCache && Array.isArray(items)) dailyWordPoolCache.set(items, pool);
+    return pool;
+  }
+
+  function gcd(a, b) { while (b) { var t = a % b; a = b; b = t; } return a; }
+
+  /* dailyWord(items, dateKey?) -> item | null
+     Deterministic per local date: the same pool on the same day
+     always gives the same item, on every phone and after reloads.
+     The pick walks the id-sorted pool in steps of a stride that is
+     coprime with the pool size, so consecutive days never repeat
+     and every item appears exactly once before any repeat (a full
+     cycle of pool-size days). The stride/offset derive only from
+     the pool size, so fetching new extras (a bigger pool) starts a
+     fresh rotation — already-scheduled notifications keep the word
+     they were scheduled with. */
+  function dailyWord(items, day) {
+    var pool = dailyWordPool(items);
+    if (!pool.length) return null;
+    if (pool.length === 1) return pool[0];
+    var key = dateKey(day == null ? undefined : day);
+    var p = key.split('-');
+    var epochDay = Math.floor(Date.UTC(+p[0], +p[1] - 1, +p[2]) / DAY_MS);
+    var n = pool.length;
+    var stride = 1 + (parseInt(hash('ksri-daily-word-stride:' + n), 36) % (n - 1));
+    while (gcd(stride, n) !== 1) stride = stride % (n - 1) + 1;
+    var offset = parseInt(hash('ksri-daily-word-offset:' + n), 36) % n;
+    var index = ((offset + epochDay * stride) % n + n) % n;
+    return pool[index];
+  }
+
   /* ---------------- streak ---------------- */
 
   /* recordPracticeDay(state, dateKey?) -> NEW state with that local
@@ -866,6 +923,8 @@
     newItems: newItems,
     stats: stats,
     dailyQuiz: dailyQuiz,
+    dailyWord: dailyWord,
+    dailyWordPool: dailyWordPool,
     recordPracticeDay: recordPracticeDay,
     streakInfo: streakInfo,
     toggleBookmark: toggleBookmark,

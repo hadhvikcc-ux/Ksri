@@ -110,6 +110,66 @@
         "example": "Will the new design succeed? Time will tell.",
         "meaning": "We will only know the result or truth in the future.",
         "title": "Time will tell."
+      },
+      {
+        "example": "“The plan is too risky.” — “I beg to differ; the data supports it.”",
+        "meaning": "A polite but firm way of disagreeing with someone.",
+        "title": "I beg to differ."
+      },
+      {
+        "example": "Correct me if I’m wrong, but the meeting was moved to Thursday.",
+        "meaning": "Introducing a point while inviting the other person to correct you.",
+        "title": "Correct me if I’m wrong, but…"
+      },
+      {
+        "example": "With all due respect, sir, the figures tell a different story.",
+        "meaning": "Introducing disagreement politely, especially to a senior person.",
+        "title": "With all due respect…"
+      },
+      {
+        "example": "Needless to say, we were delighted with the result.",
+        "meaning": "Introducing something so obvious it hardly needs mentioning.",
+        "title": "Needless to say…"
+      },
+      {
+        "example": "Strictly speaking, the shop closes at nine, but they let us in at five past.",
+        "meaning": "Giving the precise or literal truth about something.",
+        "title": "Strictly speaking…"
+      },
+      {
+        "example": "All things considered, the move to the new office was a success.",
+        "meaning": "After weighing everything, this is the overall judgement.",
+        "title": "All things considered…"
+      },
+      {
+        "example": "For what it’s worth, I think the second design is stronger.",
+        "meaning": "Offering an opinion while admitting it may not be valuable.",
+        "title": "For what it’s worth…"
+      },
+      {
+        "example": "As far as I’m concerned, quality matters more than speed.",
+        "meaning": "Stating your personal opinion on a matter.",
+        "title": "As far as I’m concerned…"
+      },
+      {
+        "example": "“I saw Ravi yesterday.” — “Speaking of which, has he replied to your email?”",
+        "meaning": "Introducing something related to what was just mentioned.",
+        "title": "Speaking of which…"
+      },
+      {
+        "example": "Come to think of it, I left my charger at the office.",
+        "meaning": "Remembering or realising something while you are speaking.",
+        "title": "Come to think of it…"
+      },
+      {
+        "example": "Fingers crossed, the results will be out tomorrow.",
+        "meaning": "Hoping that something will turn out well.",
+        "title": "Fingers crossed."
+      },
+      {
+        "example": "Take an umbrella — better safe than sorry.",
+        "meaning": "It is wiser to be careful than to risk regret later.",
+        "title": "Better safe than sorry."
       }
     ],
     "idioms": [
@@ -222,6 +282,66 @@
         "example": "We have ten minutes, so let me cut to the chase.",
         "meaning": "To stop wasting time and get to the main point.",
         "title": "To cut to the chase"
+      },
+      {
+        "example": "The new manager's open style was a breath of fresh air for the team.",
+        "meaning": "Someone or something new and refreshing after a dull or difficult period.",
+        "title": "To be a breath of fresh air"
+      },
+      {
+        "example": "Hearing that the client had approved the budget was music to my ears.",
+        "meaning": "News or words that are very pleasant and welcome to hear.",
+        "title": "To be music to my ears"
+      },
+      {
+        "example": "She was over the moon when she heard she had passed the exam.",
+        "meaning": "To be extremely happy about something.",
+        "title": "To be over the moon"
+      },
+      {
+        "example": "Despite his success, he remains friendly and completely down to earth.",
+        "meaning": "Practical, sensible and without pretension.",
+        "title": "To be down to earth"
+      },
+      {
+        "example": "Stop having your head in the clouds and check the figures before the meeting.",
+        "meaning": "To be out of touch with reality; daydreaming instead of paying attention.",
+        "title": "To have your head in the clouds"
+      },
+      {
+        "example": "After two missed deadlines, he knew he was on thin ice with his manager.",
+        "meaning": "To be in a risky position where one more mistake could cause serious trouble.",
+        "title": "To be on thin ice"
+      },
+      {
+        "example": "It was only a ten-minute delay — do not make a mountain out of a molehill.",
+        "meaning": "To treat a small problem as if it were a huge one.",
+        "title": "To make a mountain out of a molehill"
+      },
+      {
+        "example": "The file is lost, but there is no use crying over spilt milk; let us rewrite it.",
+        "meaning": "To waste time worrying about a past mistake that cannot be undone.",
+        "title": "To cry over spilt milk"
+      },
+      {
+        "example": "To add insult to injury, the airline charged us for the cancelled flight.",
+        "meaning": "To make a bad situation even worse with an additional offence or loss.",
+        "title": "To add insult to injury"
+      },
+      {
+        "example": "Working from home is a double-edged sword — flexible, but sometimes lonely.",
+        "meaning": "Something that has both advantages and disadvantages.",
+        "title": "To be a double-edged sword"
+      },
+      {
+        "example": "These complaints are only the tip of the iceberg; the real issue is staffing.",
+        "meaning": "A small visible part of a much larger hidden problem.",
+        "title": "To be the tip of the iceberg"
+      },
+      {
+        "example": "He got cold feet the night before the presentation and asked me to present instead.",
+        "meaning": "To suddenly become too nervous to do something you had planned.",
+        "title": "To get cold feet"
       }
     ],
     "phrases": [
@@ -334,6 +454,66 @@
         "example": "Bear in mind that the train journey takes four hours.",
         "meaning": "To remember and consider something when you decide.",
         "title": "To bear something in mind"
+      },
+      {
+        "example": "At the end of the quarter, we took stock of our progress and reset our priorities.",
+        "meaning": "To pause and assess a situation before deciding what to do next.",
+        "title": "To take stock of something"
+      },
+      {
+        "example": "After weeks of delays, the team is finally making headway on the migration.",
+        "meaning": "To make progress towards a goal, especially after slow or difficult work.",
+        "title": "To make headway"
+      },
+      {
+        "example": "The figures are not final, so let us err on the side of caution and order extra stock.",
+        "meaning": "To choose the safer option when you are unsure.",
+        "title": "To err on the side of caution"
+      },
+      {
+        "example": "His email sounded polite, but reading between the lines, he was clearly unhappy.",
+        "meaning": "To understand the hidden meaning behind what someone says or writes.",
+        "title": "To read between the lines"
+      },
+      {
+        "example": "Before we finalise the design, I would like the support team to weigh in on it.",
+        "meaning": "To give your opinion in a discussion or debate.",
+        "title": "To weigh in on something"
+      },
+      {
+        "example": "Her presentation raised the bar for the whole department.",
+        "meaning": "To set a higher standard for quality or performance.",
+        "title": "To raise the bar"
+      },
+      {
+        "example": "We agreed on the deadline in March — please do not move the goalposts now.",
+        "meaning": "To change the rules or targets unfairly while something is already in progress.",
+        "title": "To move the goalposts"
+      },
+      {
+        "example": "I accepted the job offer, but now I am having second thoughts about relocating.",
+        "meaning": "To start doubting a decision you have already made.",
+        "title": "To have second thoughts"
+      },
+      {
+        "example": "Do not reply in anger; think it through and answer tomorrow.",
+        "meaning": "To consider all the consequences of a plan carefully before acting.",
+        "title": "To think something through"
+      },
+      {
+        "example": "He was late again, but let us give him the benefit of the doubt — the traffic was terrible.",
+        "meaning": "To believe someone's good intentions when the facts are not fully clear.",
+        "title": "To give someone the benefit of the doubt"
+      },
+      {
+        "example": "I was on leave last week, so please bring me up to speed on the project.",
+        "meaning": "To give someone the latest information so they understand the current situation.",
+        "title": "To bring someone up to speed"
+      },
+      {
+        "example": "We are short on time, so let us circle back to the budget at the end.",
+        "meaning": "To return to a topic later in a discussion.",
+        "title": "To circle back to something"
       }
     ],
     "words": [
@@ -446,6 +626,66 @@
         "example": "We have a tentative date for the wedding in June.",
         "meaning": "Not certain or fixed; provisional.",
         "title": "Tentative"
+      },
+      {
+        "example": "She was circumspect about sharing the figures before they were verified.",
+        "meaning": "Careful and unwilling to take risks; thinking before acting.",
+        "title": "Circumspect"
+      },
+      {
+        "example": "A fastidious editor, he checked every comma in the report.",
+        "meaning": "Very attentive to detail and difficult to please.",
+        "title": "Fastidious"
+      },
+      {
+        "example": "His belligerent tone turned a simple discussion into an argument.",
+        "meaning": "Hostile and eager to argue or fight.",
+        "title": "Belligerent"
+      },
+      {
+        "example": "Capricious weather ruined our plans three weekends in a row.",
+        "meaning": "Changing mood or behaviour suddenly and without a clear reason.",
+        "title": "Capricious"
+      },
+      {
+        "example": "There is a dearth of affordable housing near the city centre.",
+        "meaning": "A lack or shortage of something.",
+        "title": "Dearth"
+      },
+      {
+        "example": "Her ebullient welcome put every new joiner at ease.",
+        "meaning": "Cheerful and full of energy.",
+        "title": "Ebullient"
+      },
+      {
+        "example": "He made a facetious remark about the deadline, and nobody laughed.",
+        "meaning": "Treating a serious subject with deliberately inappropriate humour.",
+        "title": "Facetious"
+      },
+      {
+        "example": "Dark clouds are often a harbinger of heavy rain.",
+        "meaning": "A sign that something is coming in the future.",
+        "title": "Harbinger"
+      },
+      {
+        "example": "The union remained implacable in its demand for higher wages.",
+        "meaning": "Impossible to calm, satisfy or change.",
+        "title": "Implacable"
+      },
+      {
+        "example": "His ostentatious car drew stares wherever he parked it.",
+        "meaning": "Showing wealth or success in a way meant to impress others.",
+        "title": "Ostentatious"
+      },
+      {
+        "example": "The taciturn engineer spoke only when he had something important to add.",
+        "meaning": "Saying very little; reserved in speech.",
+        "title": "Taciturn"
+      },
+      {
+        "example": "Our unflappable team lead handled the outage without raising her voice.",
+        "meaning": "Calm and unworried even in a crisis.",
+        "title": "Unflappable"
       }
     ]
   },
@@ -659,6 +899,111 @@
       "letter": "कहानी",
       "name": "Practice word",
       "roman": "kahānī"
+    },
+    {
+      "example": "चं + द्र + मा = चंद्रमा",
+      "hint": "Moon.",
+      "letter": "चंद्रमा",
+      "name": "Practice word",
+      "roman": "candramā"
+    },
+    {
+      "example": "ता + रा = तारा",
+      "hint": "Star.",
+      "letter": "तारा",
+      "name": "Practice word",
+      "roman": "tārā"
+    },
+    {
+      "example": "आ + का + श = आकाश",
+      "hint": "Sky.",
+      "letter": "आकाश",
+      "name": "Practice word",
+      "roman": "ākāś"
+    },
+    {
+      "example": "ह + वा = हवा",
+      "hint": "Wind; air.",
+      "letter": "हवा",
+      "name": "Practice word",
+      "roman": "havā"
+    },
+    {
+      "example": "आ + ग = आग",
+      "hint": "Fire.",
+      "letter": "आग",
+      "name": "Practice word",
+      "roman": "āg"
+    },
+    {
+      "example": "झी + ल = झील",
+      "hint": "Lake.",
+      "letter": "झील",
+      "name": "Practice word",
+      "roman": "jhīl"
+    },
+    {
+      "example": "प + क्षी = पक्षी",
+      "hint": "Bird.",
+      "letter": "पक्षी",
+      "name": "Practice word",
+      "roman": "pakṣī"
+    },
+    {
+      "example": "म + छ + ली = मछली",
+      "hint": "Fish.",
+      "letter": "मछली",
+      "name": "Practice word",
+      "roman": "machhalī"
+    },
+    {
+      "example": "गा + य = गाय",
+      "hint": "Cow.",
+      "letter": "गाय",
+      "name": "Practice word",
+      "roman": "gāy"
+    },
+    {
+      "example": "हा + थी = हाथी",
+      "hint": "Elephant.",
+      "letter": "हाथी",
+      "name": "Practice word",
+      "roman": "hāthī"
+    },
+    {
+      "example": "आ + म = आम",
+      "hint": "Mango.",
+      "letter": "आम",
+      "name": "Practice word",
+      "roman": "ām"
+    },
+    {
+      "example": "के + ला = केला",
+      "hint": "Banana.",
+      "letter": "केला",
+      "name": "Practice word",
+      "roman": "kelā"
+    },
+    {
+      "example": "ब + गी + चा = बगीचा",
+      "hint": "Garden.",
+      "letter": "बगीचा",
+      "name": "Practice word",
+      "roman": "bagīcā"
+    },
+    {
+      "example": "बा + ज़ा + र = बाज़ार",
+      "hint": "Market.",
+      "letter": "बाज़ार",
+      "name": "Practice word",
+      "roman": "bāzār"
+    },
+    {
+      "example": "दु + का + न = दुकान",
+      "hint": "Shop.",
+      "letter": "दुकान",
+      "name": "Practice word",
+      "roman": "dukān"
     }
   ],
   "note": "Extra Learning hub content for Ksri. The app fetches this file from GitHub when the user taps Update in the Learning hub and merges new items into the lists on the phone. To grow the lists further, add items here and raise the version number. English entries carry title + meaning + example. Telugu and Hindi entries are reading-practice words in the same shape as the Level 5 entries in www/learning-content.js (letter + name + roman + hint + example). Items already in the app are skipped automatically, so nothing is ever duplicated.",
@@ -872,8 +1217,113 @@
       "letter": "కథ",
       "name": "Practice word",
       "roman": "katha"
+    },
+    {
+      "example": "చం + ద్రు + డు = చంద్రుడు",
+      "hint": "Moon.",
+      "letter": "చంద్రుడు",
+      "name": "Practice word",
+      "roman": "candruḍu"
+    },
+    {
+      "example": "న + క్ష + త్రం = నక్షత్రం",
+      "hint": "Star.",
+      "letter": "నక్షత్రం",
+      "name": "Practice word",
+      "roman": "nakṣatraṁ"
+    },
+    {
+      "example": "ఆ + కా + శం = ఆకాశం",
+      "hint": "Sky.",
+      "letter": "ఆకాశం",
+      "name": "Practice word",
+      "roman": "ākāśaṁ"
+    },
+    {
+      "example": "గా + లి = గాలి",
+      "hint": "Wind; air.",
+      "letter": "గాలి",
+      "name": "Practice word",
+      "roman": "gāli"
+    },
+    {
+      "example": "అ + గ్ని = అగ్ని",
+      "hint": "Fire.",
+      "letter": "అగ్ని",
+      "name": "Practice word",
+      "roman": "agni"
+    },
+    {
+      "example": "చె + రు + వు = చెరువు",
+      "hint": "Lake; pond.",
+      "letter": "చెరువు",
+      "name": "Practice word",
+      "roman": "ceruvu"
+    },
+    {
+      "example": "ప + క్షి = పక్షి",
+      "hint": "Bird.",
+      "letter": "పక్షి",
+      "name": "Practice word",
+      "roman": "pakṣi"
+    },
+    {
+      "example": "చే + ప = చేప",
+      "hint": "Fish.",
+      "letter": "చేప",
+      "name": "Practice word",
+      "roman": "cēpa"
+    },
+    {
+      "example": "ఆ + వు = ఆవు",
+      "hint": "Cow.",
+      "letter": "ఆవు",
+      "name": "Practice word",
+      "roman": "āvu"
+    },
+    {
+      "example": "ఏ + ను + గు = ఏనుగు",
+      "hint": "Elephant.",
+      "letter": "ఏనుగు",
+      "name": "Practice word",
+      "roman": "ēnugu"
+    },
+    {
+      "example": "మా + మి + డి = మామిడి",
+      "hint": "Mango.",
+      "letter": "మామిడి",
+      "name": "Practice word",
+      "roman": "māmiḍi"
+    },
+    {
+      "example": "అ + ర + టి = అరటి",
+      "hint": "Banana.",
+      "letter": "అరటి",
+      "name": "Practice word",
+      "roman": "araṭi"
+    },
+    {
+      "example": "తో + ట = తోట",
+      "hint": "Garden.",
+      "letter": "తోట",
+      "name": "Practice word",
+      "roman": "tōṭa"
+    },
+    {
+      "example": "మా + ర్కె + ట్ = మార్కెట్",
+      "hint": "Market.",
+      "letter": "మార్కెట్",
+      "name": "Practice word",
+      "roman": "mārkeṭ"
+    },
+    {
+      "example": "దు + కా + ణం = దుకాణం",
+      "hint": "Shop.",
+      "letter": "దుకాణం",
+      "name": "Practice word",
+      "roman": "dukāṇaṁ"
     }
   ],
-  "updated": "2026-12-16",
-  "version": 2
+  "updated": "2026-12-17",
+  "version": 3
 }

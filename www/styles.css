@@ -257,7 +257,7 @@ body.dark .row:hover{background:rgba(255,255,255,.05)}
 body.dark .smart-replies button{color:var(--green)}
 #composer{display:flex; gap:4px; align-items:center; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--glass); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border-top:1px solid var(--glass-border)}
 #composer .icon-btn{color:var(--muted)}
-#msg-input{flex:1; border-radius:24px; background:var(--glass); border:1px solid var(--glass-border)}
+#msg-input{flex:1;min-width:0; border-radius:24px; background:var(--glass); border:1px solid var(--glass-border)}
 .send-btn,.mic-btn{width:44px; height:44px; border-radius:50%; background:var(--green); color:#fff; font-size:17px; flex-shrink:0}
 .send-btn:hover,.mic-btn:hover{transform:scale(1.06)}
 .send-btn:active,.mic-btn:active{transform:scale(.9)}
@@ -266,15 +266,53 @@ body.dark .smart-replies button{color:var(--green)}
    the animation). */
 .send-btn{animation:sendPop .45s var(--spring)}
 @keyframes sendPop{0%{transform:scale(.4)} 100%{transform:scale(1)}}
-.mic-btn.recording{background:var(--danger); animation:pulse 1s infinite}
+.mic-btn{touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none}
+/* While recording the mic follows the finger (inline transform from
+   voiceMicMove), so no pulse animation may fight the transform. */
+.mic-btn.recording{background:var(--danger)}
 @keyframes pulse{50%{transform:scale(1.1)}}
+/* Voice-note recording bar (above the composer, hidden unless
+   recording). Cancel-armed turns it red; locked swaps the slide
+   hints for Delete / Send. */
+.voice-rec-bar{display:flex; align-items:center; gap:10px; padding:10px 14px; background:var(--glass); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border-top:1px solid var(--glass-border); font-size:14px}
+.voice-rec-bar.vn-cancel-armed{background:rgba(188,60,40,.16); color:var(--danger)}
+.vn-rec-dot{width:11px; height:11px; border-radius:50%; background:var(--danger); flex-shrink:0; animation:pulse 1s infinite}
+.vn-rec-time{font-weight:700; min-width:38px; font-variant-numeric:tabular-nums}
+.vn-rec-level{display:flex; align-items:center; gap:2px; height:26px; flex-shrink:0}
+.vn-rec-level i{display:block; width:3px; height:4px; border-radius:2px; background:var(--green)}
+.voice-rec-bar.vn-cancel-armed .vn-rec-level i{background:var(--danger)}
+.vn-rec-hint{color:var(--muted); white-space:nowrap}
+.voice-rec-bar.vn-cancel-armed .vn-rec-hint{color:var(--danger); font-weight:700}
+.vn-rec-lock-hint{margin-left:auto; color:var(--muted); white-space:nowrap; display:flex; align-items:center; gap:4px}
+.vn-rec-lock-hint .ic{width:15px; height:15px}
+.vn-rec-lock-hint.vn-lock-near{color:var(--green-dark); font-weight:700}
+body.dark .vn-rec-lock-hint.vn-lock-near{color:var(--green)}
+.vn-rec-btn{display:flex; align-items:center; gap:6px; padding:9px 16px; border-radius:20px; font-size:14px; font-weight:700}
+.vn-rec-btn .ic{width:16px; height:16px}
+.vn-rec-delete{color:var(--danger); margin-left:auto}
+.vn-rec-send{background:var(--green); color:#fff}
 .emoji-picker{display:flex; flex-wrap:wrap; gap:4px; padding:10px; background:var(--glass); border-top:1px solid var(--glass-border); max-height:150px; overflow-y:auto}
 .emoji-picker button{font-size:24px; padding:4px}
 .reaction-bar{position:absolute; bottom:90px; left:50%; transform:translateX(-50%); background:var(--glass-hi); backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); border:1px solid var(--glass-border); border-radius:24px; padding:8px 12px; display:flex; gap:10px; font-size:28px; box-shadow:var(--shadow); z-index:20}
 .reply-preview{background:linear-gradient(180deg, rgba(255,255,255,.5), transparent 45%), rgba(255,248,214,.9); color:#664d03; padding:8px 12px; font-size:13px; display:flex; justify-content:space-between; align-items:center; border-top:1px solid rgba(230,167,0,.3)}
 body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
-.voice-note{display:flex; align-items:center; gap:8px}
-.voice-note audio{max-width:170px; height:32px}
+/* Voice-note bubble: play/pause, waveform (tap/drag to seek,
+   played bars highlighted), elapsed/total time and the 1x/1.5x/2x
+   speed pill. Uniform bars (vn-uniform) mean no real waveform data
+   is available yet — they are a progress track, not a fake shape. */
+.voice-note{display:flex; align-items:center; gap:9px; min-width:230px}
+.vn-play{width:40px; height:40px; border-radius:50%; background:var(--green); color:#fff; flex-shrink:0; display:flex; align-items:center; justify-content:center}
+.vn-play .ic{width:19px; height:19px}
+.vn-main{flex:1; min-width:0}
+.vn-wave{display:flex; align-items:center; gap:2px; height:34px; cursor:pointer; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none}
+.vn-bar{display:block; width:3px; border-radius:2px; background:var(--muted); opacity:.45; flex-shrink:0}
+.vn-bar.played{background:var(--green); opacity:1}
+.vn-wave.vn-uniform .vn-bar{opacity:.3}
+.vn-wave.vn-uniform .vn-bar.played{opacity:1}
+.vn-meta{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:1px}
+.vn-time{font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap}
+.vn-speed{font-size:12px; font-weight:700; color:var(--green-dark); border:1px solid var(--green); border-radius:12px; padding:2px 9px; min-width:44px}
+body.dark .vn-speed{color:var(--green)}
 
 /* Modal / overlays */
 .modal{position:absolute; inset:0; background:rgba(0,0,0,.5); display:flex; align-items:flex-end; justify-content:center; z-index:50}
@@ -360,6 +398,9 @@ body.dark .reply-preview{background:#3a2f00; color:#ffe08a}
 .learn-entry .m{color:var(--muted); font-size:14px; margin-top:2px; line-height:1.45}
 .learn-entry .x{font-size:14px; margin-top:4px; font-style:italic; line-height:1.45}
 .learn-entry .s{color:var(--muted); font-size:12px; margin-top:4px}
+.daily-word-controls{display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:10px}
+.daily-word-time{display:flex; align-items:center; gap:8px; margin:0; font-size:14px; color:var(--muted)}
+.daily-word-time input{width:auto; padding:8px 10px}
 .learn-letter{font-size:34px; line-height:1.2}
 .learn-line{padding:10px 0; border-bottom:1px solid var(--border)}
 .learn-line:last-child{border-bottom:none}
@@ -466,6 +507,21 @@ body.dark .share-demo-tag{color:var(--green)}
 .group-tile-state{font-size:12px; color:#E8DCC8; text-align:center; flex-shrink:0; background:rgba(0,0,0,.4); padding:2px 8px; border-radius:999px; border:1px solid rgba(255,255,255,.12); box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
 .group-tile-dim{opacity:.55}
 .call-ctrl.active{background:var(--green)}
+/* Group-call upgrades: hand/mic badges, floating reactions, pin
+   spotlight, mute-request prompt, wrapping control dock. */
+.participant-tile{position:relative}
+.group-tiles.tiles-pinned{grid-template-columns:1fr 1fr; grid-template-rows:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}
+.group-tile-pinned{grid-column:1 / -1; outline:2px solid var(--green)}
+.group-hand-badge,.group-mic-badge{font-size:13px}
+.group-reaction-fx{position:absolute; top:8px; right:10px; font-size:34px; z-index:2; pointer-events:none; animation:groupReactionFloat .55s ease-out}
+@keyframes groupReactionFloat{0%{transform:translateY(14px) scale(.6); opacity:0}60%{transform:translateY(-4px) scale(1.15); opacity:1}100%{transform:translateY(-8px) scale(1); opacity:1}}
+.group-tile-actions{display:flex; gap:4px; flex-wrap:wrap; justify-content:center; flex-shrink:0}
+.group-tile-action{background:rgba(0,0,0,.45); color:#fff; border:1px solid rgba(255,255,255,.25); border-radius:999px; padding:2px 8px; font-size:11px; cursor:pointer}
+.group-controls{flex-wrap:wrap; justify-content:center; max-width:96vw}
+.group-reaction-bar{display:flex; gap:8px; margin-top:10px; background:rgba(0,0,0,.4); border:1px solid rgba(255,255,255,.16); border-radius:999px; padding:6px 10px; position:relative; z-index:3}
+.group-reaction-btn{background:transparent; border:none; font-size:26px; cursor:pointer; padding:2px}
+.group-mute-prompt{display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center; margin-top:10px; max-width:420px; background:rgba(0,0,0,.55); color:#fff; border:1px solid rgba(255,255,255,.25); border-radius:14px; padding:10px 12px; font-size:13px; position:relative; z-index:3}
+.group-mute-prompt.hidden,.group-reaction-bar.hidden{display:none}
 /* Calendar + Tasks planner */
 .planner-head{display:flex; justify-content:space-between; align-items:center; padding:14px 14px 0; gap:8px}
 .planner-head .btn-outline{flex-shrink:0}
@@ -734,3 +790,47 @@ body.dark .update-banner{background:rgba(27,67,50,.9); color:#d8f3dc}
 .practice-grades{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
 .quiz-correct{outline:2px solid #4c956c}
 .quiz-wrong{outline:2px solid var(--danger)}
+
+/* People & group controls: composer notice (blocked / only-admins) */
+.composer-notice{display:flex;align-items:center;gap:10px;padding:8px 14px;font-size:13px;background:var(--card);border-top:1px solid var(--border,#e9edef)}
+.composer-notice span{flex:1;min-width:0}
+#msg-input:disabled{opacity:.55}
+
+/* ===== Stickers + photo markup =====
+   Sticker bubbles have no photo chrome: transparent background,
+   no caption/Save row — just the sticker and its time/ticks.
+   The picker sits above the composer like the emoji picker. */
+.msg.msg-sticker{background:transparent!important;box-shadow:none;padding:2px 4px;max-width:190px}
+.msg.msg-sticker .sender{margin-bottom:2px}
+.msg img.sticker-img{width:160px;height:160px;object-fit:contain;display:block;background:transparent}
+.msg.msg-sticker .meta{float:none;display:block;text-align:right;margin:2px 2px 0}
+.sticker-picker{background:var(--glass);backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2);border-top:1px solid var(--glass-border);padding:10px;max-height:320px;overflow-y:auto}
+.sticker-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.sticker-tab{border:1px solid var(--border);border-radius:16px;padding:6px 12px;font-size:13px;font-weight:600;background:transparent;color:var(--text)}
+.sticker-tab.active{border-color:var(--green);color:var(--green-dark)}
+body.dark .sticker-tab.active{color:var(--green)}
+.sticker-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.sticker-cell{position:relative;border:1px solid transparent;border-radius:12px;padding:4px;background:transparent;cursor:pointer}
+.sticker-cell img{width:100%;aspect-ratio:1;object-fit:contain;display:block;background:transparent}
+.sticker-cell:active{transform:scale(.94)}
+.sticker-cell .sticker-del{position:absolute;top:0;right:0;width:24px;height:24px;border-radius:50%;background:var(--danger);color:#fff;font-size:14px;line-height:1;display:flex;align-items:center;justify-content:center}
+.sticker-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sticker-actions .btn-outline,.sticker-actions .btn-primary{flex:1;min-width:130px;margin:0}
+.checkerboard{background:repeating-conic-gradient(#d8d8d8 0% 25%,#fff 0% 50%) 0 0/20px 20px;border-radius:12px}
+body.dark .checkerboard{background:repeating-conic-gradient(#3a3a3a 0% 25%,#222 0% 50%) 0 0/20px 20px}
+.sticker-canvas-wrap{display:flex;justify-content:center;padding:10px}
+#sticker-canvas{width:220px;height:220px;touch-action:none;cursor:grab}
+.markup-canvas-wrap{display:flex;justify-content:center;background:#000;border-radius:12px;overflow:hidden}
+#markup-canvas{max-width:100%;max-height:46vh;touch-action:none;cursor:crosshair}
+.markup-tools{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 6px}
+.markup-tool{border:1px solid var(--border);border-radius:16px;padding:7px 13px;font-size:13px;font-weight:600;background:transparent;color:var(--text)}
+.markup-tool.active{border-color:var(--green);color:var(--green-dark)}
+body.dark .markup-tool.active{color:var(--green)}
+.markup-swatches{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.markup-swatch{width:30px;height:30px;border-radius:50%;border:2px solid var(--border);padding:0;cursor:pointer}
+.markup-swatch.active{border-color:var(--green);transform:scale(1.15)}
+.markup-brush{border:1px solid var(--border);border-radius:50%;background:var(--text);padding:0;cursor:pointer;flex:none}
+.markup-brush.active{outline:2px solid var(--green);outline-offset:2px}
+.creator-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.creator-row label{margin:0}
+input[type=range].creator-range{flex:1;min-width:120px}

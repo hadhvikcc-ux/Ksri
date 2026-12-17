@@ -3045,8 +3045,8 @@ test('group conference tiles auto-adjust: equal-share grid per member count', ()
   assert.match(css, /\.group-tile-video\{width:100%; flex:1 1 0; min-height:0;/);
   assert.match(css, /object-fit:cover/);
   // The class is set from the tile count on every re-render.
-  assert.match(appJs, /function layoutGroupTiles\(el, n\)/);
-  assert.match(appJs, /layoutGroupTiles\(tiles, n\)/);
+  assert.match(appJs, /function layoutGroupTiles\(el, n, pinned\)/);
+  assert.match(appJs, /layoutGroupTiles\(tiles, n, !!call\.pinnedUid && n > 1\)/);
   assert.match(appJs, /layoutGroupTiles\(gt, /);
   // Simulated group call (5 simulated members) starts on the 5-tile grid.
   assert.match(appJs, /id="group-tiles" class="group-tiles tiles-5"/);
@@ -3116,7 +3116,9 @@ test('real group members, presence and flat lists', () => {
   // Rules: a current participant may change ONLY the participants
   // list of a GROUP chat; outsiders and 1:1 chats stay locked.
   assert.match(rules, /resource\.data\.type == 'group'/);
-  assert.match(rules, /affectedKeys\(\)\.hasOnly\(\['participants', 'updatedAt'\]\)/);
+  // Membership changes may also prune `admins` (removed co-admins);
+  // role changes themselves are owner-only (see people-controls test).
+  assert.match(rules, /affected\(\)\.hasOnly\(\['participants', 'admins', 'updatedAt'\]\)/);
   // Firebase: membership + presence writes.
   assert.match(firebaseJs, /F\.addGroupMember = function \(chatId, uid\)/);
   assert.match(firebaseJs, /participants: fs\.arrayUnion\(uid\)/);
@@ -3185,7 +3187,9 @@ test('screen-share disconnect, relogin, profile sync, voice duration', () => {
   assert.match(appJs, /voiceSecs: secs/);
   assert.match(firebaseJs, /data\.voiceSecs = extra\.voiceSecs/);
   assert.match(appJs, /voiceSecs: d\.voiceSecs \|\| null/);
-  assert.match(appJs, /fmtDur\(vSecs\)/);
+  // The custom player shows the stored length (elapsed/total) via
+  // voiceTimeLabel instead of the old native-player caption.
+  assert.match(appJs, /voiceTimeLabel\(pos, duration\)/);
 });
 
 test('android back button: modal, chat, call, double-press exit', () => {
@@ -3880,8 +3884,11 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   const seedPath = path.join(root, 'content', 'learning-updates.json');
   assert.ok(fs.existsSync(seedPath), 'content/learning-updates.json exists');
   const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
-  assert.ok(typeof seed.version === 'number' && seed.version >= 1, 'seed carries a version');
-  const seedCounts = { phrases: 22, idioms: 22, words: 22, expressions: 22 };
+  // Batch 3 (2026-12-17): version 3, 226 items total — 34 in each
+  // English list (22 through batch 2, +12) and 45 Telugu / 45
+  // Hindi practice words (30 through batch 2, +15).
+  assert.equal(seed.version, 3, 'seed is batch 3 (version 3)');
+  const seedCounts = { phrases: 34, idioms: 34, words: 34, expressions: 34 };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
     assert.ok(Array.isArray(seed.english[id]), 'seed has english.' + id);
     assert.equal(seed.english[id].length, seedCounts[id], 'seed ' + id + ' has ' + seedCounts[id] + ' items');
@@ -3892,7 +3899,7 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   }
   for (const lang of ['telugu', 'hindi']) {
     assert.ok(Array.isArray(seed[lang]), 'seed has ' + lang);
-    assert.equal(seed[lang].length, 30, 'seed ' + lang + ' has 30 practice words');
+    assert.equal(seed[lang].length, 45, 'seed ' + lang + ' has 45 practice words');
     for (const e of seed[lang]) {
       assert.ok(e.letter && e.name && e.roman && e.hint && e.example, 'seed ' + lang + ' entries carry letter + name + roman + hint + example: ' + JSON.stringify(e));
     }
@@ -3928,6 +3935,40 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
       seen.add(e.letter);
     }
   }
+  const seedTotal = ['phrases', 'idioms', 'words', 'expressions']
+    .reduce((n, id) => n + seed.english[id].length, 0) + seed.telugu.length + seed.hindi.length;
+  assert.equal(seedTotal, 226, 'seed carries 226 items in total');
+  // Simulated merges against the real seed file, through the real
+  // merge code and a working localStorage.
+  const mergeStore = {};
+  ctx.localStorage = {
+    getItem: (k) => (k in mergeStore ? mergeStore[k] : null),
+    setItem: (k, v) => { mergeStore[k] = String(v); },
+    removeItem: (k) => { delete mergeStore[k]; }
+  };
+  // A phone that already fetched batches 1-2 (148 items: 22 per
+  // English list, 30 Telugu, 30 Hindi, version 2) gains exactly
+  // the 78 batch-3 items, then nothing on a repeat tap.
+  const batches12 = { version: 2, english: {}, telugu: seed.telugu.slice(0, 30), hindi: seed.hindi.slice(0, 30) };
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    batches12.english[id] = seed.english[id].slice(0, 22);
+  }
+  mergeStore.ksri_learning_updates = JSON.stringify(batches12);
+  assert.equal(ctx.learningMergeUpdates(seed), 78, 'batches 1-2 phone gains the 78 batch-3 items');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 3, 'stored version rises to 3');
+  assert.equal(ctx.learningMergeUpdates(seed), 0, 'repeat merge adds nothing');
+  // A fresh phone gains all 226, then nothing on a repeat tap.
+  delete mergeStore.ksri_learning_updates;
+  assert.equal(ctx.learningMergeUpdates(seed), 226, 'fresh phone gains all 226 items');
+  assert.equal(ctx.learningMergeUpdates(seed), 0, 'fresh phone repeat merge adds nothing');
+  const stored = JSON.parse(mergeStore.ksri_learning_updates);
+  assert.equal(stored.version, 3, 'fresh phone stores version 3');
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    assert.equal(stored.english[id].length, 34, 'stored extras hold 34 ' + id);
+  }
+  assert.equal(stored.telugu.length, 45, 'stored extras hold 45 Telugu words');
+  assert.equal(stored.hindi.length, 45, 'stored extras hold 45 Hindi words');
+  delete mergeStore.ksri_learning_updates;
   // The Update button renders on the hub home, the English list
   // screens and the Telugu / Hindi screens.
   ctx.openLearningHub();
@@ -5217,6 +5258,182 @@ test('learning practice: scheduling, quiz, streak, bookmarks, search', () => {
   assert.match(indexHtml, /learning-practice\.js/);
 });
 
+test('daily word: deterministic selection, rotation, no immediate repeats', () => {
+  const ctx = loadAppVm();
+  const P = ctx.KsriLearningPractice;
+  const items = ctx.practiceItems();
+  const pool = P.dailyWordPool(items);
+  // Pool = bundled English lists + Vocabulary Upgrade ladders
+  // (171 phrases + 136 idioms + 281 words + 40 expressions + 515
+  // ladders); course items and Telugu/Hindi letters are excluded.
+  assert.equal(pool.length, 1143, 'daily-word pool size, got ' + pool.length);
+  assert.ok(pool.every((x) => ['phrase', 'idiom', 'word', 'expression', 'ladder'].includes(x.kind)),
+    'pool holds only word/phrase/idiom/expression/ladder items');
+  // Same day, same word — regardless of input order or reload.
+  const a = P.dailyWord(items, '2026-12-18');
+  const b = P.dailyWord(items.slice().reverse(), '2026-12-18');
+  assert.equal(a.id, b.id, 'same date picks the same item');
+  assert.ok(a.term && a.meaning, 'daily word carries term + meaning');
+  // A full cycle visits every pool item exactly once, with no
+  // consecutive repeats (including across the cycle boundary).
+  const seen = new Set();
+  let prev = null;
+  for (let d = 0; d < pool.length + 1; d++) {
+    const key = P.dateKey(new Date(2026, 0, 1 + d));
+    const w = P.dailyWord(items, key);
+    assert.notEqual(w.id, prev, 'no immediate repeat on ' + key);
+    prev = w.id;
+    if (d < pool.length) seen.add(w.id);
+  }
+  assert.equal(seen.size, pool.length, 'full cycle covers the whole pool once');
+  // Small pools stay sane.
+  const two = [
+    { id: 'word:a:1', kind: 'word', term: 'Alpha', meaning: 'first' },
+    { id: 'word:b:2', kind: 'word', term: 'Beta', meaning: 'second' }
+  ];
+  assert.notEqual(P.dailyWord(two, '2026-12-18').id, P.dailyWord(two, '2026-12-19').id,
+    'two-item pool alternates');
+  assert.equal(P.dailyWord([two[0]], '2026-12-18').id, 'word:a:1');
+  assert.equal(P.dailyWord([], '2026-12-18'), null);
+  assert.equal(P.dailyWord([{ id: 'telugu:x:1', kind: 'telugu', term: 'అ', meaning: 'a' }], '2026-12-18'), null,
+    'letters alone make no daily word');
+  // Fetched extras join the pool.
+  const withExtra = items.concat([{ id: 'word:extra:9', kind: 'word', term: 'Extra', meaning: 'added' }]);
+  assert.equal(P.dailyWordPool(withExtra).length, pool.length + 1, 'extras join the pool');
+});
+
+test('daily word: toggle, time change, permission denied, tap routing', async () => {
+  // Wiring + rendered handlers + honest copy.
+  for (const fn of ['toggleDailyWord', 'setDailyWordTime', 'openDailyWord', 'refreshDailyWordSchedule',
+    'dailyWordPlan', 'dailyWordCardHtml', 'dailyWordItemHtml', 'consumePendingDailyWord']) {
+    assert.match(appJs, new RegExp('function ' + fn + '\\('), fn + ' defined');
+  }
+  for (const fn of ['toggleDailyWord', 'setDailyWordTime', 'openDailyWord']) {
+    assert.ok(appJs.includes(fn + ': ' + fn + ','), fn + ' published for inline onclick');
+  }
+  assert.ok(appJs.includes('onclick="toggleDailyWord()"'), 'toggle button rendered');
+  assert.ok(appJs.includes('onchange="setDailyWordTime(this.value)"'), 'time picker rendered');
+  assert.ok(appJs.includes('id="daily-word-time" type="time"'), 'time input rendered');
+  assert.match(appJs, /DAILY_WORD_ID_BASE = 750000/);
+  assert.match(appJs, /DAILY_WORD_DAYS = 14/);
+  assert.match(appJs, /kind: 'daily-word'/);
+  assert.match(appJs, /x\.kind === 'daily-word'.*openDailyWord\(x\)/);
+  assert.match(appJs, /Battery optimisation may delay it a little/);
+  assert.match(appJs, /local notification on this phone only/);
+  assert.doesNotMatch(appJs, /daily word[^']*streak|streak[^']*daily word/i, 'no streak-shaming copy');
+
+  const ctx = loadAppVm();
+  const store = {};
+  ctx.localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; }
+  };
+  const calls = [];
+  let perm = 'granted';
+  let tapFn = null;
+  const fakeLN = {
+    checkPermissions: () => Promise.resolve({ display: perm === 'granted' ? 'granted' : 'prompt' }),
+    requestPermissions: () => { calls.push(['requestPermissions']); return Promise.resolve({ display: perm }); },
+    schedule: (opts) => { calls.push(['schedule', opts.notifications]); return Promise.resolve({ notifications: opts.notifications }); },
+    cancel: (opts) => { calls.push(['cancel', opts.notifications.map((n) => n.id)]); return Promise.resolve(); },
+    addListener: (ev, fn) => { tapFn = fn; return Promise.resolve(); }
+  };
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: { LocalNotifications: fakeLN } };
+  ctx.state.user = { name: 'Test', uid: 'u1' };
+  const flush = () => new Promise((r) => setImmediate(r));
+  const schedules = () => calls.filter((c) => c[0] === 'schedule');
+  const cancels = () => calls.filter((c) => c[0] === 'cancel');
+
+  // Off by default, 8:00 AM default; the hub card renders both.
+  assert.deepEqual({ ...ctx.dailyWordSettings() }, { on: false, time: '08:00' });
+  ctx.openLearningHub();
+  let hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Daily word: off') !== -1 && hub.indexOf('toggleDailyWord()') !== -1 &&
+    hub.indexOf('value="08:00"') !== -1 && hub.indexOf('Today:') !== -1,
+    'hub card renders off state, toggle, default time, today preview');
+
+  // Plan shape: 14 one-shot days, fixed slot ids, each day its own
+  // word, all in the future at the chosen time.
+  const plan = ctx.dailyWordPlan(new Date(), '08:00');
+  assert.equal(plan.length, 14, 'plan schedules 14 days ahead');
+  assert.equal(plan.map((n) => n.id).join(','),
+    Array.from({ length: 14 }, (_, i) => 750000 + i).join(','), 'fixed slot ids 750000-750013');
+  assert.ok(plan.every((n) => n.schedule.at.getTime() > Date.now() - 60000 &&
+    n.schedule.at.getHours() === 8 && n.schedule.at.getMinutes() === 0 &&
+    n.schedule.allowWhileIdle === true && n.isExactNotification === false &&
+    n.extra.kind === 'daily-word' && n.extra.itemId && n.title.indexOf(': ') !== -1 && n.body),
+    'plan entries are future 8:00 one-shots with item extras');
+  assert.equal(new Set(plan.map((n) => n.extra.itemId)).size, 14, 'each day carries a different word');
+  assert.equal(new Set(plan.map((n) => n.extra.date)).size, 14, 'each notification is a different date');
+
+  // Toggle on: cancel-first, one schedule of 14, setting persists.
+  ctx.toggleDailyWord();
+  await flush(); await flush();
+  assert.equal(schedules().length, 1, 'toggle on schedules once');
+  assert.equal(schedules()[0][1].length, 14, 'toggle on schedules 14 notifications');
+  assert.ok(cancels().length >= 1 && cancels()[0][1].length === 14, 'slots cancelled before scheduling');
+  assert.deepEqual(JSON.parse(store.ksri_daily_word), { on: true, time: '08:00' });
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Daily word: on') !== -1, 'card shows on');
+
+  // Time change while on: reschedules at the new time, persists.
+  ctx.setDailyWordTime('21:30');
+  await flush(); await flush();
+  assert.equal(schedules().length, 2, 'time change reschedules');
+  assert.ok(schedules()[1][1].every((n) => n.schedule.at.getHours() === 21 && n.schedule.at.getMinutes() === 30),
+    'rescheduled at 21:30');
+  assert.deepEqual(JSON.parse(store.ksri_daily_word), { on: true, time: '21:30' });
+
+  // Warm tap: opens the hub on that item.
+  const first = schedules()[1][1][0];
+  assert.equal(typeof tapFn, 'function', 'tap listener registered');
+  tapFn({ notification: { extra: first.extra } });
+  await flush(); await flush();
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  const item = ctx.practiceItemById(first.extra.itemId);
+  assert.ok(hub.indexOf(item.term) !== -1 && hub.indexOf(item.meaning) !== -1 &&
+    hub.indexOf('Practise flashcards') !== -1, 'warm tap opens the item view');
+  assert.ok(!ctx.document.getElementById('learning-screen').classList.contains('hidden'),
+    'hub visible after tap');
+
+  // Toggle off: cancels all slots, persists off, keeps the time.
+  ctx.openLearningHub();
+  ctx.toggleDailyWord();
+  await flush(); await flush();
+  assert.deepEqual(JSON.parse(store.ksri_daily_word), { on: false, time: '21:30' });
+  assert.ok(cancels().some((c) => c[1].length === 14 && c[1][0] === 750000),
+    'toggle off cancels every slot');
+
+  // Permission denied: toggle does not stick, nothing scheduled,
+  // the card explains.
+  perm = 'denied';
+  const schedBefore = schedules().length;
+  ctx.toggleDailyWord();
+  await flush(); await flush();
+  assert.equal(schedules().length, schedBefore, 'denied permission schedules nothing');
+  assert.equal(JSON.parse(store.ksri_daily_word).on, false, 'denied toggle does not stick');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Daily word: off') !== -1 &&
+    hub.indexOf('Notification permission was not granted, so the daily word was not turned on') !== -1,
+    'denied permission explained in the card');
+
+  // Cold-start tap: arrives before sign-in, stashed, opened on entry.
+  perm = 'granted';
+  ctx.state.user = null;
+  tapFn({ notification: { extra: first.extra } });
+  await flush();
+  assert.ok(ctx.pendingDailyWord && ctx.pendingDailyWord.itemId === first.extra.itemId,
+    'cold tap stashed before sign-in');
+  ctx.state.user = { name: 'Test', uid: 'u1' };
+  ctx.consumePendingDailyWord();
+  await flush(); await flush();
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf(item.term) !== -1, 'cold tap opens the item after entry');
+  assert.equal(ctx.pendingDailyWord, null, 'pending tap consumed once');
+  ctx.closeLearningHub();
+});
+
 test('review fixes: no fake channels, last-seen, delete tombstone, heartbeat, stale copy', () => {
   const ctx = loadAppVm();
   assert.equal(ctx.state.channels, undefined);
@@ -5239,4 +5456,969 @@ test('review fixes: no fake channels, last-seen, delete tombstone, heartbeat, st
   assert.doesNotMatch(appJs, /openrelay|turn\.matrix/i);
   assert.match(appJs, /openBatterySettings\(\)/);
   assert.match(appJs, /simulated: true|simulated:true|c\.simulated/);
+});
+
+test('people & group controls: block/report/roles/invite/only-admins wiring', () => {
+  const ctx = loadAppVm();
+  ctx.KsriFirebase = { user: { uid: 'u1' } };
+  ctx.crypto = require('node:crypto').webcrypto;
+  // Firebase layer API surface.
+  for (const fn of ['setBlockedUser', 'listenBlockedUsers', 'updateGroupSettings', 'setGroupAdmins', 'leaveGroup', 'getGroupInvite', 'setGroupInvite', 'requestGroupJoin', 'joinGroupWithInvite', 'listJoinRequests', 'deleteJoinRequest']) {
+    assert.ok(firebaseJs.includes('F.' + fn), 'firebase API ' + fn);
+    assert.ok(appJs.includes(fn), 'app uses ' + fn);
+  }
+  // Rendered handlers pinned (not just functions existing).
+  for (const handler of ['openBlockedPeople()', 'openBlockConfirm(', 'openReportUser(', 'openEditGroup(', 'openGroupInvite(', 'openJoinRequests(', 'toggleOnlyAdminsCanMessage(', 'leaveGroup(', 'openJoinGroup()', 'submitJoinGroup()', 'setGroupRole(', 'transferGroupOwnership(', 'createGroupInviteLink(', 'resetGroupInviteLink(', 'revokeGroupInviteLink(', 'approveJoinRequest(', 'declineJoinRequest(']) {
+    assert.ok(appJs.includes(handler), 'rendered handler ' + handler);
+  }
+  assert.match(indexHtml, /id="composer-notice"/);
+  assert.match(css, /composer-notice/);
+  // Truthful report + block copy; never imply a moderation backend.
+  assert.match(appJs, /no moderation team and no report inbox/);
+  assert.match(appJs, /nothing is sent anywhere and nobody will review it/);
+  assert.match(appJs, /shared groups/);
+  assert.doesNotMatch(appJs, /report (has been|was) sent to|our team will review|moderation team will/i);
+  // Legacy group shape: creator-only admin, and no admin at all.
+  const legacy = { isGroup: true, participants: ['u1', 'u2'], admin: 'u1' };
+  assert.equal(ctx.groupOwnerUid(legacy), 'u1');
+  assert.equal(ctx.isGroupAdmin(legacy, 'u1'), true);
+  assert.equal(ctx.isGroupAdmin(legacy, 'u2'), false);
+  const oldest = { isGroup: true, participants: ['u9', 'u1'] };
+  assert.equal(ctx.groupOwnerUid(oldest), 'u9');
+  const modern = { isGroup: true, participants: ['u1', 'u2', 'u3'], ownerUid: 'u1', admins: ['u1', 'u2'] };
+  assert.equal(ctx.groupRoleLabel(modern, 'u1'), 'Group owner');
+  assert.equal(ctx.groupRoleLabel(modern, 'u2'), 'Admin');
+  assert.equal(ctx.groupRoleLabel(modern, 'u3'), 'Member');
+  // Removed co-admin lingering in admins has no role.
+  const stale = { isGroup: true, participants: ['u1', 'u3'], ownerUid: 'u1', admins: ['u1', 'u2'] };
+  assert.equal(ctx.isGroupAdmin(stale, 'u2'), false);
+  // Send guard: blocked DM + only-admins member; admin can send.
+  ctx.state.blockedUsers = [{ uid: 'u2', name: 'Friend', at: Date.now() }];
+  assert.match(ctx.sendBlockedReason({ real: true, isGroup: false, otherUid: 'u2', name: 'Friend' }), /You blocked/);
+  assert.match(ctx.sendBlockedReason({ real: true, isGroup: true, participants: ['u2', 'u1'], ownerUid: 'u2', admins: ['u2'], onlyAdminsCanMessage: true }), /Only admins/);
+  assert.equal(ctx.sendBlockedReason({ real: true, isGroup: true, participants: ['u1', 'u2'], ownerUid: 'u1', admins: ['u1'], onlyAdminsCanMessage: true }), null);
+  assert.equal(ctx.sendBlockedReason({ real: true, isGroup: true, participants: ['u1', 'u2'], ownerUid: 'u1', onlyAdminsCanMessage: false }), null);
+  ctx.state.blockedUsers = [];
+  // Invite token + link parsing.
+  const token = ctx.generateInviteToken();
+  assert.match(token, /^[0-9a-f]{32}$/);
+  assert.notEqual(ctx.generateInviteToken(), token);
+  const parsed = ctx.parseGroupInviteLink('Join: ksri://join/abc123/' + token + ' paste in Ksri');
+  assert.equal(parsed.chatId, 'abc123');
+  assert.equal(parsed.token, token);
+  assert.equal(ctx.parseGroupInviteLink('no link here'), null);
+  assert.equal(ctx.parseGroupInviteLink('ksri://join/abc/short'), null);
+  // Group icon budget + format.
+  assert.equal(ctx.validGroupIcon('data:image/jpeg;base64,AAAA'), true);
+  assert.equal(ctx.validGroupIcon('data:image/jpeg;base64,' + 'A'.repeat(200000)), false);
+  assert.equal(ctx.validGroupIcon('https://example.com/x.png'), false);
+  // Permission-denied detection for graceful degradation copy.
+  assert.equal(ctx.isPermissionDenied({ code: 'permission-denied' }), true);
+  assert.equal(ctx.isPermissionDenied(new Error('Missing or insufficient permissions')), true);
+  assert.equal(ctx.isPermissionDenied(new Error('offline')), false);
+  assert.match(appJs, /updated Firestore rules published/);
+});
+
+test('firestore rules: blocking, roles, invite, only-admins enforcement', () => {
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  // Private block list, owner-only.
+  assert.match(rules, /match \/blocks\/\{blockedUid\}/);
+  assert.match(rules, /function blockedBy\(ownerUid, actorUid\)/);
+  // Blocked cannot DM-message, call, transfer, group-call invite, pair.
+  assert.match(rules, /!msgDmBlocked\(\)/);
+  assert.ok((rules.match(/!blockedBy\(request\.resource\.data\.to, request\.resource\.data\.from\)/g) || []).length >= 2,
+    'calls + transfers refuse blocked senders');
+  assert.match(rules, /noInviteeBlockedHost\(\)/);
+  assert.match(rules, /!blockedBy\(p\[4\], request\.auth\.uid\)/);
+  assert.match(rules, /!blockedBy\(request\.resource\.data\.to, request\.resource\.data\.from\)[\s\S]*match \/candidates|pairs/);
+  // Roles: owner-only role updates, admin settings/membership, no self-promotion.
+  assert.match(rules, /function roleUpdate\(\)/);
+  assert.match(rules, /request\.auth\.uid == ownerOf\(resource\.data\)/);
+  assert.match(rules, /function membershipUpdate\(\)/);
+  assert.match(rules, /function groupSettingsUpdate\(\)/);
+  assert.match(rules, /function selfLeaveUpdate\(\)/);
+  assert.match(rules, /'admins', 'ownerUid'/);
+  // Only-admins messaging enforced on message creation.
+  assert.match(rules, /onlyAdminsGroup\(chatData\(chatId\)\)/);
+  // Invite: private admin-only token, join-request proof, approval gate.
+  assert.match(rules, /match \/private\/\{docId\}/);
+  assert.match(rules, /match \/joinRequests\/\{requestUid\}/);
+  assert.match(rules, /function inviteJoinUpdate\(\)/);
+  assert.match(rules, /approvalRequired', false\) == false/);
+  assert.match(rules, /token\.size\(\) >= 32/);
+  // Group icon/description caps.
+  assert.match(rules, /validGroupIcon/);
+  assert.match(rules, /150000/);
+  assert.match(rules, /validGroupDescription/);
+  // Non-members still cannot read chats/messages.
+  assert.match(rules, /allow read: if isParticipant\(\);/);
+});
+
+test('group-call upgrades: hand/reactions/pin/request-mute/add wiring', () => {
+  // Functions exist and every rendered handler is published on window.
+  for (const fn of ['toggleRaiseHand', 'lowerGroupHand', 'sendGroupReaction', 'toggleGroupReactionBar',
+    'togglePinGroupParticipant', 'requestGroupMute', 'acceptGroupMuteRequest', 'declineGroupMuteRequest',
+    'openGroupParticipants', 'openAddGroupParticipant', 'addGroupParticipant', 'groupAddCandidates',
+    'handleGroupCallSignals', 'initGroupCallExtras', 'setGroupMicMuted']) {
+    assert.match(appJs, new RegExp('function ' + fn + '\\('), fn + ' defined');
+    assert.ok(appJs.includes(fn + ': ' + fn + ','), fn + ' published for inline onclick');
+  }
+  // Rendered buttons (not just functions): dock, reaction bar, tiles, prompt.
+  for (const h of ['onclick="toggleRaiseHand()"', 'onclick="toggleGroupReactionBar()"',
+    'onclick="openGroupParticipants()"', 'onclick="openAddGroupParticipant()"',
+    'onclick="acceptGroupMuteRequest()"', 'onclick="declineGroupMuteRequest()"',
+    "togglePinGroupParticipant(\\'", "lowerGroupHand(\\'", "requestGroupMute(\\'",
+    "addGroupParticipant(\\'"]) {
+    assert.ok(appJs.includes(h), 'rendered handler ' + h);
+  }
+  // Fixed reaction set + throttle + seq dedupe.
+  assert.match(appJs, /GROUP_REACTION_EMOJIS = \['❤️', '👍', '👏', '😂', '🎉'\]/);
+  assert.match(appJs, /groupReactionThrottleMs/);
+  assert.match(appJs, /seenReactions/);
+  // Signals ride the groupCalls doc (works under old + new rules);
+  // only a brand-new mid-call participant changes participants.
+  assert.match(firebaseJs, /F\.updateGroupCallSignal = function/);
+  assert.match(firebaseJs, /F\.addGroupCallParticipant = function/);
+  for (const field of ['hands.', 'micStates.', 'reactions.', 'muteRequests.', 'muteResponses.']) {
+    assert.ok(appJs.includes(field), 'signal field ' + field);
+  }
+  // Request-mute is consent-only: prompt wording, never force-mute.
+  assert.match(appJs, /Your choice — nothing changes unless you tap Mute/);
+  assert.match(appJs, /Only the host can ask someone to mute/);
+  assert.match(appJs, /Only the host can add people to this call/);
+  // Blocked exclusion + mesh cap in the add flow.
+  assert.match(appJs, /isBlockedUid\(uid\)/);
+  assert.match(appJs, /groupCallActiveCount\(call\) >= GROUP_CALL_MAX/);
+  // Rules: host-only add, cap 5, blocked + group checks, swap only
+  // for left/declined; ordinary signal updates stay allowed.
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  assert.match(rules, /function hostAddParticipant\(\)/);
+  assert.match(rules, /request\.auth\.uid == resource\.data\.hostUid/);
+  assert.match(rules, /newP\.size\(\) <= 5/);
+  assert.match(rules, /noInviteeBlockedHost\(\)/);
+  assert.match(rules, /in \['left', 'declined'\]/);
+  assert.match(rules, /request\.resource\.data\.participants == resource\.data\.participants\s*\|\| hostAddParticipant\(\)/);
+  // Styles for badges / floating reaction / spotlight / prompt.
+  for (const cls of ['.tiles-pinned', '.group-tile-pinned', '.group-reaction-fx', '.group-hand-badge',
+    '.group-mic-badge', '.group-mute-prompt', '.group-reaction-bar', '.group-controls']) {
+    assert.ok(css.includes(cls), 'css ' + cls);
+  }
+  const docs = fs.readFileSync(path.join(root, 'docs', 'GROUP_CALLS.md'), 'utf8');
+  for (const s of ['Raise hand', 'Reactions', 'Pin / spotlight', 'Request-mute', 'Add someone mid-call', 'Scheduled call reminder']) {
+    assert.ok(docs.includes(s), 'docs mention ' + s);
+  }
+});
+
+test('scheduled group-call reminder: local-only, persisted, honest denial', () => {
+  for (const fn of ['openScheduledCallReminders', 'saveScheduledCallReminder', 'cancelScheduledCallReminder',
+    'openScheduledCallReminder', 'startScheduledCallReminder', 'quickCallReminder', 'scheduledCallReminders']) {
+    assert.match(appJs, new RegExp('function ' + fn + '\\('), fn + ' defined');
+    assert.ok(appJs.includes(fn + ': ' + fn + ','), fn + ' published for inline onclick');
+  }
+  // Entry points: Settings row + group chat menu.
+  assert.match(appJs, /Scheduled call reminders/);
+  assert.match(appJs, /Schedule a call reminder/);
+  // Local notification with tap routing to the group-ready modal.
+  assert.match(appJs, /kind: 'call-reminder'/);
+  assert.match(appJs, /x\.kind === 'call-reminder'.*openScheduledCallReminder\(x\)/);
+  assert.match(appJs, /allowWhileIdle: true/);
+  // Honest wording: this phone only, others not notified, denied = nothing set.
+  assert.match(appJs, /on this phone only/);
+  assert.match(appJs, /other members are not notified by the reminder/);
+  assert.match(appJs, /Notification permission was not granted, so no reminder was set/);
+  // Persisted in state (survives restart), one-tap start from the tap modal.
+  assert.match(appJs, /scheduledCallReminders: \[\]/);
+  assert.match(appJs, /startChatGroupCall\(\\'/);
+});
+
+/* ---------- FEATURE 2: voice-note upgrades ---------- */
+
+function voiceTestCtx() {
+  const ctx = loadAppVm();
+  const store = {};
+  ctx.localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; }
+  };
+  ctx.loadVoicePrefs(true);
+  ctx.atob = atob;
+  ctx.Blob = Blob;
+  ctx.FileReader = function () {
+    this.readAsDataURL = () => { this.result = 'data:audio/webm;base64,AAAA'; if (this.onload) this.onload(); };
+  };
+  return { ctx, store };
+}
+function fakeVoiceAudioClass() {
+  const instances = [];
+  function FakeAudio() {
+    this.src = ''; this.currentTime = 0; this.duration = 30;
+    this.playbackRate = 1; this.paused = true; this.listeners = {};
+    instances.push(this);
+  }
+  FakeAudio.prototype.addEventListener = function (type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); };
+  FakeAudio.prototype.emit = function (type) { (this.listeners[type] || []).forEach((fn) => fn()); };
+  FakeAudio.prototype.play = function () { this.paused = false; return Promise.resolve(); };
+  FakeAudio.prototype.pause = function () { this.paused = true; };
+  FakeAudio.instances = instances;
+  return FakeAudio;
+}
+function voiceChat(ctx, messages) {
+  const chat = { id: 'c-vn', name: 'Voice', color: '#000', real: false, isGroup: false, unread: 0, messages: messages || [] };
+  ctx.state.chats.push(chat);
+  ctx.currentChatId = 'c-vn';
+  return chat;
+}
+
+test('voice notes: wiring, rendered handlers, published globals', () => {
+  // Mic: pointer events (touch + mouse), no legacy mouse/touch pair.
+  assert.match(indexHtml, /id="mic-btn"[^>]*onpointerdown="startVoiceNote\(event\)"/);
+  assert.match(indexHtml, /onpointermove="voiceMicMove\(event\)"/);
+  assert.match(indexHtml, /onpointerup="stopVoiceNote\(event\)"/);
+  assert.match(indexHtml, /onpointercancel="voiceMicCancel\(event\)"/);
+  assert.doesNotMatch(indexHtml, /onmousedown="startVoiceNote/);
+  // Recording bar with locked Delete/Send handlers rendered in markup.
+  assert.match(indexHtml, /id="voice-rec-bar"/);
+  assert.match(indexHtml, /onclick="deleteLockedVoiceNote\(\)"/);
+  assert.match(indexHtml, /onclick="sendLockedVoiceNote\(\)"/);
+  assert.match(indexHtml, /Slide to cancel/);
+  assert.match(indexHtml, /Slide up to lock/);
+  assert.match(indexHtml, /id="i-play"/);
+  assert.match(indexHtml, /id="i-pause"/);
+  // CSS for bubble, waveform, speed pill, recording bar.
+  for (const cls of ['.voice-note', '.vn-play', '.vn-wave', '.vn-bar.played', '.vn-uniform', '.vn-speed', '.voice-rec-bar', '.vn-cancel-armed']) {
+    assert.ok(css.includes(cls), 'css ' + cls);
+  }
+  assert.match(css, /\.mic-btn\{touch-action:none/);
+  assert.match(css, /\.vn-wave\{[^}]*touch-action:none/);
+  // Firestore layer carries validated peaks; docs describe the paths.
+  assert.match(firebaseJs, /data\.voicePeaks = extra\.voicePeaks\.map/);
+  const docs = fs.readFileSync(path.join(root, 'docs', 'VOICE_NOTES.md'), 'utf8');
+  for (const s of ['Slide left', 'Slide up', 'voicePeaks', 'Uniform bars', 'Resume', 'phone proof']) {
+    assert.ok(docs.includes(s), 'docs mention ' + s);
+  }
+  // Rendered bubble handlers are complete inline calls.
+  const { ctx } = voiceTestCtx();
+  const chat = voiceChat(ctx, []);
+  const m = { id: 'm-v1', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,AAAA', text: 'Voice message (30s)', time: Date.now(), voiceSecs: 30, voicePeaks: Array(48).fill(50) };
+  const html = ctx.messageHtml(chat, m);
+  assert.ok(html.includes("toggleVoiceNote('m-v1')"), 'play handler rendered');
+  assert.ok(html.includes("cycleVoiceSpeed('m-v1')"), 'speed handler rendered');
+  assert.ok(html.includes("voiceWaveDown('m-v1',event)"), 'wave down handler rendered');
+  assert.ok(html.includes("voiceWaveMove('m-v1',event)"), 'wave move handler rendered');
+  assert.ok(html.includes("voiceWaveUp('m-v1',event)"), 'wave up handler rendered');
+  assert.ok(!html.includes('<audio controls'), 'native player gone');
+  assert.ok(html.includes('1×'), 'speed label visible');
+  assert.ok(html.includes('0:30'), 'stored duration shown');
+  assert.equal((html.match(/vn-bar/g) || []).length, 48, '48 waveform bars from peaks');
+  assert.ok(!html.includes('vn-uniform'), 'real peaks are not uniform');
+  // Every rendered handler is published for IIFE serving.
+  const { ctx: pub } = runAppJs();
+  for (const fn of ['toggleVoiceNote', 'cycleVoiceSpeed', 'voiceWaveDown', 'voiceWaveMove', 'voiceWaveUp',
+    'voiceMicMove', 'voiceMicCancel', 'sendLockedVoiceNote', 'deleteLockedVoiceNote', 'startVoiceNote', 'stopVoiceNote']) {
+    assert.equal(typeof pub[fn], 'function', fn + ' published on window');
+  }
+});
+
+test('voice peaks: helpers, sanitising, backup round-trip', () => {
+  const { ctx } = voiceTestCtx();
+  // Samples -> 48 peaks, loudest near 100, silence near 0.
+  const samples = [];
+  for (let i = 0; i < 480; i++) samples.push(i < 240 ? 0.9 : 0.01);
+  const peaks = ctx.peaksFromSamples(samples, 48);
+  assert.equal(peaks.length, 48);
+  assert.ok(peaks[0] >= 95 && peaks[47] <= 10, 'peaks follow amplitude: ' + peaks[0] + '/' + peaks[47]);
+  assert.equal(ctx.peaksFromSamples([], 48), null);
+  const chan = new Float32Array(4800).map((_, i) => (i < 2400 ? 0.8 : 0.02));
+  const chanPeaks = ctx.peaksFromChannelData(chan, 48);
+  assert.ok(chanPeaks[0] >= 95 && chanPeaks[47] <= 10, 'channel peaks follow amplitude');
+  // Untrusted peaks are clamped or dropped, never trusted raw.
+  assert.deepEqual([...ctx.sanitizeVoicePeaks([0, 50, 999, -5, 10, 10, 10, 10])], [0, 50, 100, 0, 10, 10, 10, 10]);
+  assert.equal(ctx.sanitizeVoicePeaks([1, 2, 3]), null, 'too short dropped');
+  assert.equal(ctx.sanitizeVoicePeaks('nope'), null);
+  assert.equal(ctx.sanitizeVoicePeaks(Array(100).fill(5)), null, 'too long dropped');
+  assert.equal(ctx.sanitizeVoicePeaks([1, 2, 3, 4, 5, 6, 7, 'x']), null, 'non-number dropped');
+  // Backup keeps peaks + decimal seconds; garbage peaks dropped.
+  const bm = ctx.backupNormalizeMessage(
+    { id: 'm1', type: 'voice', text: 'Voice message (5s)', time: 1000, voiceSecs: 4.6, voicePeaks: Array(48).fill(42), dataUrl: 'data:audio/webm;base64,AAAA' },
+    { accountUid: 'u1' });
+  assert.equal(bm.voiceSecs, 4.6);
+  assert.equal(bm.voicePeaks.length, 48);
+  const local = ctx.backupLocalMessage(bm, true);
+  assert.equal(local.voicePeaks.length, 48, 'restored note keeps waveform');
+  const bad = ctx.backupNormalizeMessage(
+    { id: 'm2', type: 'voice', text: 'x', time: 1000, voicePeaks: [99999], dataUrl: 'data:audio/webm;base64,AAAA' },
+    { accountUid: 'u1' });
+  assert.equal(bad.voicePeaks, undefined, 'garbage peaks not backed up');
+});
+
+test('voice playback: speed cycle + persistence, resume, one at a time, seek', async () => {
+  const { ctx, store } = voiceTestCtx();
+  const FakeAudio = fakeVoiceAudioClass();
+  ctx.Audio = FakeAudio;
+  const m1 = { id: 'm-v1', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,AAAA', text: 'Voice message (30s)', time: Date.now(), voiceSecs: 30, voicePeaks: Array(48).fill(50) };
+  const m2 = { id: 'm-v2', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,BBBB', text: 'Voice message (20s)', time: Date.now(), voiceSecs: 20 };
+  const chat = voiceChat(ctx, [m1, m2]);
+
+  ctx.toggleVoiceNote('m-v1');
+  assert.equal(FakeAudio.instances.length, 1, 'one shared audio element');
+  const audio = FakeAudio.instances[0];
+  assert.equal(audio.paused, false, 'playing');
+  assert.equal(audio.playbackRate, 1);
+  // Speed cycles 1 -> 1.5 -> 2 -> 1, persisted, applied live.
+  assert.equal(ctx.cycleVoiceSpeed('m-v1'), 1.5);
+  assert.equal(audio.playbackRate, 1.5, 'playbackRate applied while playing');
+  assert.equal(JSON.parse(store['ksri_voice_prefs']).speed, 1.5, 'speed persisted');
+  assert.equal(ctx.cycleVoiceSpeed('m-v1'), 2);
+  assert.equal(ctx.cycleVoiceSpeed('m-v1'), 1);
+  assert.equal(ctx.cycleVoiceSpeed('m-v1'), 1.5);
+  assert.ok(ctx.messageHtml(chat, m1).includes('1.5×'), 'speed label on bubble');
+
+  // Pause at 12s: resume saved + persisted, bubble shows elapsed/total/remaining + highlight.
+  audio.currentTime = 12;
+  ctx.toggleVoiceNote('m-v1');
+  assert.equal(audio.paused, true);
+  assert.equal(ctx.voiceResumePos('m-v1'), 12);
+  assert.equal(JSON.parse(store['ksri_voice_prefs']).resume['m-v1'], 12, 'resume persisted');
+  const pausedHtml = ctx.messageHtml(chat, m1);
+  assert.ok(pausedHtml.includes('0:12 / 0:30 (−0:18)'), 'elapsed/total/remaining shown: ' + pausedHtml);
+  assert.equal((pausedHtml.match(/vn-bar played/g) || []).length, 19, 'played bars highlighted to 40%');
+
+  // Playing another note reuses the element (one at a time), keeps
+  // the global speed, and does not lose the first note's resume.
+  ctx.toggleVoiceNote('m-v2');
+  assert.equal(FakeAudio.instances.length, 1, 'still one audio element');
+  assert.equal(audio.paused, false);
+  assert.equal(audio.playbackRate, 1.5, 'global speed applies to next note');
+  assert.equal(ctx.voiceResumePos('m-v1'), 12);
+  audio.currentTime = 5;
+  ctx.toggleVoiceNote('m-v1'); // switch back: m2 resume saved, m1 resumes at 12
+  assert.equal(ctx.voiceResumePos('m-v2'), 5, 'previous note resume saved on switch');
+  assert.equal(audio.currentTime, 12, 'resumed from remembered position');
+  assert.equal(audio.paused, false);
+
+  // Reaching the end resets resume to the start.
+  audio.currentTime = 30;
+  audio.emit('ended');
+  assert.equal(ctx.voiceResumePos('m-v1'), 0, 'ended resets resume');
+  assert.equal(audio.currentTime, 0);
+
+  // Seek by tap + drag on the waveform (paused): sets currentTime,
+  // resume and highlight; release ends the drag.
+  const waveEl = { getBoundingClientRect: () => ({ left: 0, width: 200 }), setPointerCapture: () => {} };
+  const ev = (x) => ({ clientX: x, currentTarget: waveEl, pointerId: 1, preventDefault: () => {}, stopPropagation: () => {} });
+  ctx.voiceWaveDown('m-v1', ev(150)); // 75% of 30s
+  assert.equal(audio.currentTime, 22.5, 'tap seeks');
+  assert.equal(ctx.voiceResumePos('m-v1'), 22.5, 'seek position remembered');
+  ctx.voiceWaveMove('m-v1', ev(100)); // drag to 50%
+  assert.equal(audio.currentTime, 15, 'drag seeks');
+  ctx.voiceWaveUp('m-v1', ev(100));
+  ctx.voiceWaveMove('m-v1', ev(190)); // drag over: no seek
+  assert.equal(audio.currentTime, 15, 'move after release does not seek');
+  assert.equal((ctx.messageHtml(chat, m1).match(/vn-bar played/g) || []).length, 24, 'highlight follows seek');
+
+  // Chat switch pauses + saves; call ringing pauses too.
+  ctx.toggleVoiceNote('m-v1');
+  assert.equal(audio.paused, false);
+  audio.currentTime = 18;
+  ctx.state.chats.push({ id: 'c-other', name: 'Other', color: '#000', real: false, isGroup: false, unread: 0, messages: [] });
+  ctx.openChat('c-other');
+  assert.equal(audio.paused, true, 'chat switch pauses playback');
+  assert.equal(ctx.voiceResumePos('m-v1'), 18, 'position saved on chat switch');
+  ctx.openChat('c-vn');
+  ctx.toggleVoiceNote('m-v1');
+  assert.equal(audio.currentTime, 18, 'resume after returning to chat');
+  ctx.startRingtone('incoming');
+  assert.equal(audio.paused, true, 'ringing call pauses playback');
+  ctx.stopRingtone();
+  // Simulated restart: prefs re-read from storage keep speed + resume.
+  ctx.loadVoicePrefs(true);
+  assert.equal(ctx.voiceSpeed(), 1.5, 'speed survives restart');
+  assert.equal(ctx.voiceResumePos('m-v1'), 18, 'resume survives restart');
+});
+
+test('voice waveform fallback: uniform bars, then decoded peaks cached', async () => {
+  const { ctx, store } = voiceTestCtx();
+  const FakeAudio = fakeVoiceAudioClass();
+  ctx.Audio = FakeAudio;
+  const m = { id: 'm-old', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,AAAA', text: 'Voice message', time: Date.now() };
+  const chat = voiceChat(ctx, [m]);
+  const before = ctx.messageHtml(chat, m);
+  assert.ok(before.includes('vn-uniform'), 'no peaks yet: honest uniform bars');
+  // Decode succeeds on first play: peaks + duration cached on phone.
+  ctx.OfflineAudioContext = function () {
+    this.decodeAudioData = () => Promise.resolve({
+      duration: 8,
+      getChannelData: () => new Float32Array(4800).map((_, i) => (i < 2400 ? 0.8 : 0.02))
+    });
+  };
+  ctx.toggleVoiceNote('m-old');
+  await new Promise((r) => setTimeout(r, 10));
+  const prefs = JSON.parse(store['ksri_voice_prefs']);
+  assert.equal(prefs.peaks['m-old'].length, 48, 'decoded peaks cached');
+  assert.equal(prefs.durations['m-old'], 8, 'decoded duration cached');
+  const after = ctx.messageHtml(chat, m);
+  assert.ok(!after.includes('vn-uniform'), 'decoded waveform replaces uniform bars');
+  assert.ok(after.includes('0:08'), 'decoded duration shown');
+  // Decode failure keeps uniform bars and never crashes playback.
+  const second = voiceTestCtx();
+  second.ctx.Audio = fakeVoiceAudioClass();
+  const m2 = { id: 'm-bad', from: 'u2', type: 'voice', dataUrl: 'data:audio/webm;base64,AAAA', text: 'Voice message (9s)', time: Date.now(), voiceSecs: 9 };
+  const chat2 = voiceChat(second.ctx, [m2]);
+  second.ctx.OfflineAudioContext = function () { this.decodeAudioData = () => Promise.reject(new Error('no codec')); };
+  second.ctx.toggleVoiceNote('m-bad');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(second.ctx.messageHtml(chat2, m2).includes('vn-uniform'), 'failed decode keeps uniform bars');
+});
+
+function recordingCtx(getUserMedia) {
+  const { ctx, store } = voiceTestCtx();
+  const recorders = [];
+  ctx.MediaRecorder = function (stream, opts) {
+    this.stream = stream; this.opts = opts; this.state = 'inactive';
+    this.mimeType = 'audio/webm;codecs=opus';
+    recorders.push(this);
+  };
+  ctx.MediaRecorder.prototype.start = function () { this.state = 'recording'; };
+  ctx.MediaRecorder.prototype.stop = function () {
+    this.state = 'inactive';
+    if (this.ondataavailable) this.ondataavailable({ data: { size: 10 } });
+    if (this.onstop) this.onstop();
+  };
+  const tracks = [];
+  let gumCalls = 0;
+  ctx.navigator = {
+    mediaDevices: {
+      getUserMedia: () => {
+        gumCalls++;
+        if (getUserMedia) return getUserMedia();
+        const track = { stopped: false, stop() { this.stopped = true; } };
+        tracks.push(track);
+        return Promise.resolve({ getTracks: () => [track] });
+      }
+    }
+  };
+  // Analyser-capable AudioContext (primeAudio caches it).
+  ctx.AudioContext = function () {
+    this.state = 'running'; this.currentTime = 0; this.destination = {};
+    this.resume = () => Promise.resolve();
+    this.createOscillator = () => ({ frequency: {}, connect: () => {}, start: () => {}, stop: () => {} });
+    this.createGain = () => ({ gain: { setValueAtTime: () => {}, linearRampToValueAtTime: () => {} }, connect: () => {} });
+    this.createMediaStreamSource = () => ({ connect: () => {}, disconnect: () => {} });
+    this.createAnalyser = () => ({
+      fftSize: 512, disconnect: () => {},
+      getByteTimeDomainData: (arr) => { for (let i = 0; i < arr.length; i++) arr[i] = i % 2 ? 192 : 64; }
+    });
+  };
+  const chat = voiceChat(ctx, []);
+  const press = (x, y) => ctx.startVoiceNote({ clientX: x || 300, clientY: y || 600, pointerId: 1, preventDefault: () => {} });
+  const move = (x, y) => ctx.voiceMicMove({ clientX: x, clientY: y, pointerId: 1, preventDefault: () => {} });
+  const release = () => ctx.stopVoiceNote({ preventDefault: () => {} });
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  return { ctx, store, chat, recorders, tracks, press, move, release, tick, gumCalls: () => gumCalls };
+}
+
+test('voice recording: hold-release sends with captured peaks', async () => {
+  const r = recordingCtx();
+  r.press();
+  await r.tick();
+  assert.equal(r.ctx.voiceRec.phase, 'holding');
+  assert.equal(r.recorders[0].opts.audioBitsPerSecond, 32000, 'speech bitrate hint');
+  for (let i = 0; i < 20; i++) r.ctx.sampleVoiceLevel(r.ctx.voiceRec);
+  r.ctx.voiceStart = Date.now() - 5000;
+  r.release();
+  assert.equal(r.chat.messages.length, 1, 'note sent on release');
+  const m = r.chat.messages[0];
+  assert.equal(m.type, 'voice');
+  assert.equal(m.voiceSecs, 5, 'precise duration stored');
+  assert.equal(m.voicePeaks.length, 48, 'captured peaks stored with note');
+  assert.ok(m.voicePeaks[0] > 50, 'peaks reflect loud samples');
+  assert.equal(r.ctx.voiceRec, null, 'recording state cleared');
+  assert.ok(r.tracks[0].stopped, 'mic track stopped');
+});
+
+test('voice recording: slide-cancel discards, slide-back disarms', async () => {
+  const r = recordingCtx();
+  r.press();
+  await r.tick();
+  r.ctx.voiceStart = Date.now() - 5000;
+  r.move(200, 600); // dx -100 past the 80px threshold
+  assert.equal(r.ctx.voiceRec.cancelArmed, true, 'cancel armed past threshold');
+  assert.equal(r.ctx.document.getElementById('voice-rec-hint').textContent, 'Release to cancel');
+  r.release();
+  assert.equal(r.chat.messages.length, 0, 'cancelled note is not sent');
+  assert.equal(r.ctx.document.getElementById('toast').textContent, 'Voice note cancelled');
+  assert.ok(r.tracks[0].stopped, 'mic track stopped after cancel');
+  // Sliding back inside the threshold disarms; release then sends.
+  r.press();
+  await r.tick();
+  r.ctx.voiceStart = Date.now() - 4000;
+  r.move(200, 600);
+  assert.equal(r.ctx.voiceRec.cancelArmed, true);
+  r.move(290, 600);
+  assert.equal(r.ctx.voiceRec.cancelArmed, false, 'slide back disarms cancel');
+  // A second finger lifting must not end the recording.
+  r.ctx.stopVoiceNote({ pointerId: 99, preventDefault: () => {} });
+  assert.ok(r.ctx.voiceRec, 'other pointer release ignored');
+  r.release();
+  assert.equal(r.chat.messages.length, 1, 'disarmed release sends');
+});
+
+test('voice recording: slide-lock keeps recording, Send/Delete paths', async () => {
+  const r = recordingCtx();
+  r.press();
+  await r.tick();
+  r.move(300, 500); // dy -100 past the lock threshold
+  assert.equal(r.ctx.voiceRec.phase, 'locked', 'slide up locks');
+  assert.equal(r.ctx.document.getElementById('voice-rec-hint').textContent, 'Recording locked');
+  r.release(); // finger up after lock: keeps recording
+  assert.equal(r.ctx.voiceRec.phase, 'locked', 'release after lock does not send');
+  assert.equal(r.chat.messages.length, 0);
+  r.ctx.voiceStart = Date.now() - 6000;
+  r.ctx.sendLockedVoiceNote();
+  assert.equal(r.chat.messages.length, 1, 'locked Send sends');
+  assert.equal(r.chat.messages[0].voiceSecs, 6);
+  // Locked Delete discards.
+  r.press();
+  await r.tick();
+  r.move(300, 500);
+  assert.equal(r.ctx.voiceRec.phase, 'locked');
+  r.ctx.voiceStart = Date.now() - 6000;
+  r.ctx.deleteLockedVoiceNote();
+  assert.equal(r.chat.messages.length, 1, 'locked Delete sends nothing');
+  assert.equal(r.ctx.document.getElementById('toast').textContent, 'Voice note deleted');
+  assert.equal(r.ctx.voiceRec, null);
+});
+
+test('voice recording: too-short, permission denied, send guard', async () => {
+  // Too short: tap discards honestly.
+  const r = recordingCtx();
+  r.press();
+  await r.tick();
+  r.release();
+  assert.equal(r.chat.messages.length, 0, 'tap sends nothing');
+  assert.equal(r.ctx.document.getElementById('toast').textContent, 'Hold the mic to record a voice note');
+  // Permission denied: guidance modal, no recording state, no send.
+  const denied = recordingCtx(() => Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' })));
+  denied.press();
+  await denied.tick();
+  assert.equal(denied.ctx.voiceRec, null);
+  assert.equal(denied.chat.messages.length, 0);
+  assert.ok(denied.ctx.document.getElementById('modal-card').innerHTML.includes('Microphone permission needed'),
+    'permission guidance shown');
+  // Only-admins group: central guard blocks before the mic opens.
+  const g = recordingCtx();
+  g.chat.real = true; g.chat.isGroup = true; g.chat.onlyAdminsCanMessage = true;
+  g.chat.participants = ['u2']; g.chat.ownerUid = 'u2'; g.chat.admin = 'u2';
+  g.press();
+  await g.tick();
+  assert.equal(g.gumCalls(), 0, 'mic never opened when sending is blocked');
+  assert.equal(g.ctx.voiceRec, null);
+  assert.ok(g.ctx.document.getElementById('toast').textContent.includes('Only admins'), 'guard reason shown');
+  // Blocked DM: same guard.
+  const b = recordingCtx();
+  b.chat.real = true; b.chat.otherUid = 'u2';
+  b.ctx.state.blockedUsers = [{ uid: 'u2', name: 'Friend', at: Date.now() }];
+  b.press();
+  await b.tick();
+  assert.equal(b.gumCalls(), 0, 'mic never opened for blocked chat');
+  assert.ok(b.ctx.document.getElementById('toast').textContent.includes('blocked'), 'blocked reason shown');
+});
+
+/* ---------- FEATURE 4: stickers from photos + photo markup ---------- */
+/* Canvas pixels cannot run headless here: the fakes below record
+   draw calls and return canned data URLs, so these tests pin the
+   geometry/state/encoding logic and every rendered handler. Real
+   pixel appearance needs phone proof (docs/STICKERS_MARKUP.md). */
+function stickerTestCtx() {
+  const ctx = loadAppVm();
+  const store = {};
+  ctx.localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; }
+  };
+  ctx.loadStickerStore(true);
+  const drawCalls = [];
+  function fakeCtx2d() {
+    const c = { calls: drawCalls };
+    for (const m of ['clearRect', 'drawImage', 'save', 'restore', 'clip', 'beginPath', 'arc', 'arcTo',
+      'moveTo', 'lineTo', 'closePath', 'stroke', 'fill', 'fillRect', 'strokeRect', 'translate',
+      'fillText', 'putImageData', 'setLineDash']) {
+      c[m] = (...args) => { drawCalls.push([m, ...args]); };
+    }
+    c.getImageData = (x, y, w, h) => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let i = 0; i < w * h; i++) { data[i * 4] = 255; data[i * 4 + 1] = 255; data[i * 4 + 2] = 255; data[i * 4 + 3] = 255; }
+      return { data, width: w, height: h };
+    };
+    return c;
+  }
+  ctx.document.createElement = (tag) => {
+    if (tag !== 'canvas') return { style: {}, classList: { add: () => {}, remove: () => {} } };
+    const canvas = {
+      width: 0, height: 0,
+      getContext: () => fakeCtx2d(),
+      toDataURL: (format) => 'data:' + (format || 'image/png') + ';base64,' + 'A'.repeat(400)
+    };
+    return canvas;
+  };
+  ctx.Image = function () {
+    Object.defineProperty(this, 'src', {
+      set(v) { this._src = v; this.width = 400; this.height = 300; if (this.onload) this.onload(); },
+      get() { return this._src; }
+    });
+  };
+  return { ctx, store, drawCalls };
+}
+function stickerChat(ctx, extra) {
+  const chat = Object.assign({ id: 'c-st', name: 'Sticker', color: '#000', real: false, isGroup: false, unread: 0, messages: [] }, extra || {});
+  ctx.state.chats.push(chat);
+  ctx.currentChatId = chat.id;
+  return chat;
+}
+const STICKER_URL = 'data:image/webp;base64,' + 'B'.repeat(800);
+
+test('stickers: wiring, rendered handlers, published globals', () => {
+  assert.match(indexHtml, /id="i-sticker"/);
+  assert.match(indexHtml, /id="i-pen"/);
+  assert.match(indexHtml, /id="sticker-picker"/);
+  assert.match(indexHtml, /title="Stickers" onclick="toggleStickerPicker\(\)"/);
+  for (const cls of ['.msg.msg-sticker', '.sticker-picker', '.sticker-grid', '.sticker-cell',
+    '.checkerboard', '#sticker-canvas', '#markup-canvas', '.markup-swatch', '.markup-tool']) {
+    assert.ok(css.includes(cls), 'css ' + cls);
+  }
+  assert.match(css, /\.msg\.msg-sticker\{background:transparent/);
+  // Firestore layer carries the flag + honest chat-list label.
+  assert.match(firebaseJs, /data\.sticker = true/);
+  assert.match(firebaseJs, /data\.sticker \? 'Sticker'/);
+  // Rules: message creation has no field list, so no rules change.
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  assert.ok(!rules.includes('sticker'), 'rules untouched by stickers');
+  const docs = fs.readFileSync(path.join(root, 'docs', 'STICKERS_MARKUP.md'), 'utf8');
+  for (const s of ['flood fill', 'not AI', '100,000', 'old builds', '1280px', 'Phone proof']) {
+    assert.ok(docs.includes(s), 'docs mention ' + s);
+  }
+  // Every rendered handler is published for IIFE serving.
+  const { ctx: pub } = runAppJs();
+  for (const fn of ['toggleStickerPicker', 'sendSticker', 'stickerPickerTab', 'toggleStickerManage',
+    'deleteStickerFromPicker', 'openStickerPackManager', 'createStickerPackFromUi', 'renameStickerPackFromUi',
+    'deleteStickerPackFromUi', 'exportStickerPackUi', 'importStickerPackFile', 'pickStickerPhoto',
+    'setStickerShape', 'toggleStickerBorder', 'setStickerZoom', 'toggleStickerErase', 'undoStickerErase',
+    'setStickerTolerance', 'setStickerPack', 'stickerCreatorPointerDown', 'stickerCreatorPointerMove',
+    'stickerCreatorPointerUp', 'cancelStickerCreator', 'saveStickerFromCreator', 'makeStickerFromPreview',
+    'makeStickerFromMessage', 'openMarkupFromPreview', 'openMarkupShared', 'setMarkupTool', 'setMarkupColor',
+    'setMarkupBrush', 'setMarkupTextSize', 'markupPointerDown', 'markupPointerMove', 'markupPointerUp',
+    'markupCropPreset', 'markupApplyPendingCrop', 'markupUndo', 'markupReset', 'cancelMarkup', 'finishMarkup']) {
+    assert.equal(typeof pub[fn], 'function', fn + ' published on window');
+  }
+});
+
+test('stickers: crop geometry, flood-fill erase, encode cap', () => {
+  const { ctx } = stickerTestCtx();
+  // Centre square, zoom, pan clamping.
+  assert.deepEqual({ ...ctx.stickerSourceRect(400, 300, 1, 0, 0) }, { sx: 50, sy: 0, side: 300 });
+  assert.deepEqual({ ...ctx.stickerSourceRect(400, 300, 2, 0, 0) }, { sx: 125, sy: 75, side: 150 });
+  const panned = ctx.stickerSourceRect(400, 300, 1, 0.5, -0.5);
+  assert.equal(panned.sx, 100, 'pan clamped inside photo');
+  assert.equal(panned.sy, 0);
+  // Flood fill: white border around a red centre erases only white.
+  const w = 10, h = 10, data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4, centre = x >= 3 && x < 7 && y >= 3 && y < 7;
+    data[i] = 255; data[i + 1] = centre ? 0 : 255; data[i + 2] = centre ? 0 : 255; data[i + 3] = 255;
+  }
+  const erased = ctx.floodFillErase(data, w, h, 32);
+  assert.equal(erased, 84, 'border erased, subject kept');
+  assert.equal(data[(5 * w + 5) * 4 + 3], 255, 'centre still opaque');
+  assert.equal(data[3], 0, 'corner transparent');
+  // A white subject touching the edge is NOT protected (honest limit):
+  // tolerance 0 on an all-white image erases everything reachable.
+  const allWhite = new Uint8ClampedArray(4 * 4 * 4).fill(255);
+  assert.equal(ctx.floodFillErase(allWhite, 4, 4, 0), 16);
+  // Encode plan: 256 webp first, steps down until within cap.
+  const plan = ctx.stickerEncodePlan();
+  assert.deepEqual({ ...plan[0] }, { size: 256, format: 'image/webp', quality: 0.85 });
+  const fitted = ctx.fitDataUrlEncoding(plan, (step) =>
+    'data:' + step.format + ';base64,' + 'A'.repeat(step.size === 256 ? 200000 : 50000), 100000);
+  assert.equal(fitted.step.size, 192, 'downscales rather than exceeding cap');
+  assert.ok(fitted.dataUrl.length <= 100000);
+  assert.equal(ctx.fitDataUrlEncoding(plan, () => 'data:image/png;base64,' + 'A'.repeat(200000), 100000), null,
+    'refuses when nothing fits');
+  assert.equal(ctx.fitDataUrlEncoding(plan, () => { throw new Error('no webp'); }, 100000), null,
+    'unsupported encoder never crashes');
+});
+
+test('stickers: pack CRUD, persistence, caps, export/import', () => {
+  const { ctx, store } = stickerTestCtx();
+  const made = ctx.createStickerPack('Family');
+  assert.equal(made.ok, true);
+  const packId = made.pack.id;
+  const added = ctx.addStickerToPack(packId, STICKER_URL, 'circle');
+  assert.equal(added.ok, true);
+  assert.equal(added.sticker.shape, 'circle');
+  // Persisted + survives a reload from storage.
+  assert.ok(store['ksri_stickers_v1'].includes('Family'));
+  ctx.loadStickerStore(true);
+  assert.equal(ctx.stickerPacks().length, 1);
+  assert.equal(ctx.findSticker(added.sticker.id).pack.name, 'Family');
+  assert.equal(ctx.stickerStoreStats().stickers, 1);
+  // Oversize / unsafe stickers refused honestly.
+  assert.equal(ctx.addStickerToPack(packId, 'data:image/png;base64,' + 'A'.repeat(100001), 'square').ok, false);
+  assert.equal(ctx.addStickerToPack(packId, 'https://example.com/x.png', 'square').ok, false);
+  assert.equal(ctx.addStickerToPack(packId, 'data:image/png;base64,AAA" onerror="x', 'square').ok, false);
+  // Rename + export/import round-trip with dedupe + skips.
+  assert.equal(ctx.renameStickerPack(packId, 'Home').ok, true);
+  const file = ctx.exportStickerPack(packId);
+  assert.match(file.fileName, /ksri-stickers-home\.json/);
+  const parsed = JSON.parse(file.text);
+  assert.equal(parsed.kind, 'ksri-sticker-pack');
+  parsed.stickers.push(parsed.stickers[0]); // duplicate
+  parsed.stickers.push({ dataUrl: 'https://example.com/x.png', shape: 'square' }); // unsafe
+  const imported = ctx.importStickerPackText(JSON.stringify(parsed));
+  assert.equal(imported.ok, true);
+  assert.equal(imported.added, 1);
+  assert.equal(imported.skipped, 2);
+  assert.equal(ctx.importStickerPackText('not json').ok, false);
+  assert.equal(ctx.importStickerPackText('{"kind":"other","stickers":[]}').ok, false);
+  // Per-pack cap.
+  const full = ctx.createStickerPack('Full').pack;
+  for (let i = 0; i < 30; i++) assert.equal(ctx.addStickerToPack(full.id, STICKER_URL, 'square').ok, true);
+  const over = ctx.addStickerToPack(full.id, STICKER_URL, 'square');
+  assert.equal(over.ok, false);
+  assert.match(over.error, /30 stickers/);
+  // Pack cap (Home, imported Home, Full = 3; add 7 more = 10).
+  for (let i = 0; i < 7; i++) assert.equal(ctx.createStickerPack('P' + i).ok, true);
+  assert.match(ctx.createStickerPack('One too many').error, /10 packs/);
+  // Remove sticker + delete pack.
+  assert.equal(ctx.removeSticker(packId, added.sticker.id).ok, true);
+  assert.equal(ctx.findSticker(added.sticker.id), null);
+  assert.equal(ctx.deleteStickerPack(full.id).ok, true);
+  assert.equal(ctx.stickerPackById(full.id), null);
+  // Corrupt storage sanitises instead of crashing.
+  store['ksri_stickers_v1'] = '{"packs":[{"id":"x","name":"Bad","stickers":[{"id":"y","dataUrl":"javascript:alert(1)"}]}],"recent":["nope"]}';
+  ctx.loadStickerStore(true);
+  assert.equal(ctx.stickerStoreStats().stickers, 0);
+  assert.equal(ctx.recentStickers().length, 0);
+});
+
+test('stickers: picker rendering, tap-to-send, send guard, bubble', () => {
+  const { ctx } = stickerTestCtx();
+  const chat = stickerChat(ctx);
+  const pack = ctx.createStickerPack('Mine').pack;
+  const sticker = ctx.addStickerToPack(pack.id, STICKER_URL, 'circle').sticker;
+  ctx.toggleStickerPicker(true);
+  const picker = ctx.document.getElementById('sticker-picker');
+  assert.ok(!picker._cls.has('hidden'), 'picker shown');
+  assert.ok(picker.innerHTML.includes("stickerPickerTab('" + pack.id + "')"), 'pack tab rendered');
+  assert.ok(picker.innerHTML.includes("sendSticker('" + pack.id + "','" + sticker.id + "')"), 'tap-to-send handler rendered');
+  assert.ok(picker.innerHTML.includes('pickStickerPhoto(event)'), 'photo/camera inputs rendered');
+  assert.ok(picker.innerHTML.includes('capture="environment"'), 'camera capture offered');
+  assert.ok(picker.innerHTML.includes('openStickerPackManager()'), 'pack manager entry rendered');
+  assert.ok(picker.innerHTML.includes('on this phone'), 'storage size stated');
+  // Manage mode reveals delete handlers.
+  ctx.toggleStickerManage(true);
+  assert.ok(picker.innerHTML.includes("deleteStickerFromPicker('" + pack.id + "','" + sticker.id + "')"));
+  ctx.toggleStickerManage(false);
+  // Tap sends immediately: image type + sticker flag, recent noted.
+  assert.equal(ctx.sendSticker(pack.id, sticker.id), true);
+  assert.equal(chat.messages.length, 1);
+  assert.equal(chat.messages[0].type, 'image');
+  assert.equal(chat.messages[0].sticker, true);
+  assert.equal(chat.messages[0].dataUrl, STICKER_URL);
+  assert.equal(ctx.recentStickers()[0].sticker.id, sticker.id);
+  // Bubble: bare sticker, no caption, no Save row.
+  const html = ctx.messageHtml(chat, chat.messages[0]);
+  assert.ok(html.includes('msg-sticker'), 'transparent bubble class');
+  assert.ok(html.includes('sticker-img'), 'sticker image rendered');
+  assert.ok(!html.includes('Save photo'), 'no photo chrome');
+  assert.ok(!html.includes('>Sticker<'), 'no caption box');
+  // Old-client shape is just an image message (flag additive).
+  const oldHtml = ctx.messageHtml(chat, { id: 'm-old', from: 'me', type: 'image', dataUrl: STICKER_URL, text: 'Sticker', time: Date.now() });
+  assert.ok(oldHtml.includes('attached'), 'without flag it renders as a photo');
+  // Blocked DM: central guard refuses.
+  const blocked = stickerChat(ctx, { id: 'c-blocked', real: true, otherUid: 'u2' });
+  ctx.state.blockedUsers = [{ uid: 'u2', name: 'Friend', at: Date.now() }];
+  assert.equal(ctx.sendSticker(pack.id, sticker.id), false);
+  assert.equal(blocked.messages.length, 0);
+  assert.ok(ctx.document.getElementById('toast').textContent.includes('blocked'));
+  ctx.state.blockedUsers = [];
+  // Only-admins group as non-admin: refused.
+  const group = stickerChat(ctx, { id: 'c-group', real: true, isGroup: true, onlyAdminsCanMessage: true, ownerUid: 'u2', admin: 'u2', admins: ['u2'], participants: ['u2'] });
+  assert.equal(ctx.sendSticker(pack.id, sticker.id), false);
+  assert.equal(group.messages.length, 0);
+  assert.ok(ctx.document.getElementById('toast').textContent.includes('Only admins'));
+  // Restored read-only copy: refused.
+  const restored = stickerChat(ctx, { id: 'c-restored', restored: true });
+  assert.equal(ctx.sendSticker(pack.id, sticker.id), false);
+  assert.equal(restored.messages.length, 0);
+  // Stickers excluded from auto-save + Photos gallery; backup keeps flag.
+  assert.equal(ctx.attachmentOf(chat.messages[0]), false);
+  ctx.currentChatId = chat.id;
+  assert.equal(ctx.localChatMedia(chat, 'photos').length, 0);
+  const bm = ctx.backupNormalizeMessage(
+    { id: 'm1', type: 'image', text: 'Sticker', time: 1000, sticker: true, dataUrl: STICKER_URL }, { accountUid: 'u1' });
+  assert.equal(bm.sticker, true);
+  assert.equal(ctx.backupLocalMessage(bm, true).sticker, true);
+});
+
+test('stickers: creator flow saves a capped sticker, cancel keeps preview', () => {
+  const { ctx } = stickerTestCtx();
+  const chat = stickerChat(ctx);
+  const photo = 'data:image/jpeg;base64,' + 'C'.repeat(2000);
+  ctx.openMediaPreview(chat, 'image', photo, { dataUrl: photo });
+  const modal = ctx.document.getElementById('modal-card');
+  assert.ok(modal.innerHTML.includes('openMarkupFromPreview()'), 'markup offered on staged photo');
+  assert.ok(modal.innerHTML.includes('makeStickerFromPreview()'), 'make-sticker offered on staged photo');
+  ctx.makeStickerFromPreview();
+  assert.ok(modal.innerHTML.includes('sticker-canvas'), 'creator canvas rendered');
+  assert.ok(modal.innerHTML.includes("setStickerShape('circle')"));
+  assert.ok(modal.innerHTML.includes('toggleStickerErase()'));
+  assert.ok(modal.innerHTML.includes('not AI'), 'honest erase wording');
+  ctx.setStickerShape('circle');
+  ctx.toggleStickerErase();
+  assert.ok(modal.innerHTML.includes('undoStickerErase()'), 'undo erase offered');
+  ctx.undoStickerErase();
+  assert.equal(ctx.stickerCreator.erase, false, 'undo restores unerased photo');
+  ctx.saveStickerFromCreator();
+  assert.equal(ctx.stickerStoreStats().stickers, 1, 'sticker saved');
+  const saved = ctx.stickerPacks()[0].stickers[0];
+  assert.equal(saved.shape, 'circle');
+  assert.ok(saved.dataUrl.length <= 100000, 'within size cap');
+  assert.ok(saved.dataUrl.startsWith('data:image/webp'), 'webp preferred');
+  assert.ok(modal.innerHTML.includes('Send photo?'), 'returned to staged preview');
+  assert.equal(ctx.mediaPreview.dataUrl, photo, 'staged photo untouched by sticker creation');
+  // Cancel from creator also returns to the preview untouched.
+  ctx.makeStickerFromPreview();
+  ctx.cancelStickerCreator();
+  assert.ok(modal.innerHTML.includes('Send photo?'));
+  assert.equal(ctx.mediaPreview.dataUrl, photo);
+});
+
+test('markup: state ops draw/text/crop/undo/reset + render', () => {
+  const { ctx, drawCalls } = stickerTestCtx();
+  const st = ctx.markupNewState(800, 600);
+  assert.deepEqual({ ...st.crop }, { x: 0, y: 0, w: 800, h: 600 });
+  assert.equal(ctx.markupAddStroke(st, { color: '#f00', size: 8, points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }), true);
+  assert.equal(ctx.markupAddText(st, { text: 'Hello', x: 100, y: 100, color: '#fff', size: 44 }), true);
+  assert.equal(ctx.markupAddText(st, { text: '   ', x: 0, y: 0 }), false, 'empty text refused');
+  assert.equal(st.ops.length, 2);
+  // Aspect + free crop geometry.
+  assert.deepEqual({ ...ctx.markupCropForAspect(800, 600, 1) }, { x: 100, y: 0, w: 600, h: 600 });
+  assert.deepEqual({ ...ctx.markupCropForAspect(800, 600, 16 / 9) }, { x: 0, y: 75, w: 800, h: 450 });
+  assert.deepEqual({ ...ctx.markupFreeCropRect(300, 200, 100, 50, 800, 600) }, { x: 100, y: 50, w: 200, h: 150 });
+  assert.equal(ctx.markupFreeCropRect(10, 10, 12, 12, 800, 600), null, 'tiny free crop refused');
+  assert.equal(ctx.markupApplyCrop(st, ctx.markupCropForAspect(800, 600, 1)), true);
+  assert.equal(st.crop.w, 600);
+  // Undo steps back crop, then text, then stroke; then empty.
+  assert.equal(ctx.markupUndoState(st), true);
+  assert.equal(st.crop.w, 800);
+  assert.equal(ctx.markupUndoState(st), true);
+  assert.equal(st.ops.length, 1);
+  // Reset is undoable.
+  ctx.markupResetState(st);
+  assert.equal(st.ops.length, 0);
+  assert.equal(ctx.markupUndoState(st), true);
+  assert.equal(st.ops.length, 1, 'undo after reset restores ops');
+  // Render paints image, stroke and text through the fake ctx.
+  ctx.markupAddText(st, { text: 'Hi', x: 10, y: 10, color: '#fff', size: 44 });
+  const fakeCtx = ctx.document.createElement('canvas').getContext('2d');
+  drawCalls.length = 0;
+  ctx.markupRender(fakeCtx, st, { width: 800, height: 600 }, 1);
+  const kinds = drawCalls.map((c) => c[0]);
+  assert.ok(kinds.includes('drawImage') && kinds.includes('stroke') && kinds.includes('fillText'),
+    'render draws image + stroke + text: ' + kinds.join(','));
+});
+
+test('markup: editor on staged photo, cancel keeps original, done replaces', async () => {
+  const { ctx } = stickerTestCtx();
+  const chat = stickerChat(ctx);
+  const photo = 'data:image/jpeg;base64,' + 'D'.repeat(2000);
+  ctx.openMediaPreview(chat, 'image', photo, { dataUrl: photo });
+  ctx.openMarkupFromPreview();
+  const modal = ctx.document.getElementById('modal-card');
+  assert.ok(modal.innerHTML.includes('markup-canvas'), 'markup canvas rendered');
+  for (const h of ['markupPointerDown(event)', "setMarkupTool('text')", "setMarkupTool('crop')",
+    'markupUndo()', 'markupReset()', 'cancelMarkup()', 'finishMarkup()', "setMarkupColor('#e53935')"]) {
+    assert.ok(modal.innerHTML.includes(h), 'rendered handler ' + h);
+  }
+  const canvas = ctx.document.getElementById('markup-canvas');
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300 });
+  const ev = (x, y) => ({ clientX: x, clientY: y, preventDefault: () => {} });
+  // Draw a stroke (working copy is 400x300 from the fake Image).
+  ctx.markupPointerDown(ev(10, 10));
+  ctx.markupPointerMove(ev(50, 50));
+  ctx.markupPointerUp();
+  assert.equal(ctx.markupEditor.state.ops.length, 1, 'stroke committed');
+  // Text placement.
+  ctx.setMarkupTool('text');
+  ctx.document.getElementById('markup-text').value = 'Nice!';
+  ctx.setMarkupColor('#ffffff'); // re-render must not lose typed text
+  assert.ok(modal.innerHTML.includes('value="Nice!"'), 'typed text survives colour change');
+  ctx.document.getElementById('markup-text').value = 'Nice!';
+  ctx.markupPointerDown(ev(100, 100));
+  assert.equal(ctx.markupEditor.state.ops.length, 2, 'text placed');
+  assert.equal(ctx.markupEditor.state.ops[1].text, 'Nice!');
+  // Crop preset + undo.
+  ctx.setMarkupTool('crop');
+  ctx.markupCropPreset('1:1');
+  assert.equal(ctx.markupEditor.state.crop.w, 300);
+  ctx.markupUndo();
+  assert.equal(ctx.markupEditor.state.crop.w, 400, 'undo restores crop');
+  // Free crop drag + apply.
+  ctx.markupPointerDown(ev(40, 30));
+  ctx.markupPointerMove(ev(200, 180));
+  ctx.markupPointerUp();
+  assert.ok(ctx.markupEditor.pendingCrop, 'free crop pending');
+  ctx.markupApplyPendingCrop();
+  assert.equal(ctx.markupEditor.state.crop.w, 160);
+  // Cancel: staged original untouched, back at preview.
+  ctx.cancelMarkup();
+  assert.equal(ctx.mediaPreview.dataUrl, photo, 'cancel keeps original staged image');
+  assert.ok(modal.innerHTML.includes('Send photo?'));
+  // Done: staged image replaced with the marked-up JPEG.
+  ctx.openMarkupFromPreview();
+  ctx.markupPointerDown(ev(5, 5));
+  ctx.markupPointerMove(ev(60, 60));
+  ctx.markupPointerUp();
+  ctx.finishMarkup();
+  assert.ok(ctx.mediaPreview.dataUrl.startsWith('data:image/jpeg'), 'markup output replaces staged image');
+  assert.notEqual(ctx.mediaPreview.dataUrl, photo);
+  assert.ok(modal.innerHTML.includes('Send photo?'), 'back at preview to send');
+});
+
+test('markup: share-target staged image path', async () => {
+  const { ctx } = stickerTestCtx();
+  stickerChat(ctx);
+  const photo = 'data:image/jpeg;base64,' + 'E'.repeat(2000);
+  ctx.pendingSharedFiles = [{ name: 'holiday.jpg', type: 'image/jpeg', size: 1500, dataUrl: photo }];
+  ctx.fetch = (url) => Promise.resolve({ blob: () => Promise.resolve({ type: 'image/jpeg', size: 1500 }) });
+  ctx.File = function (parts, name, opts) { this.name = name; this.type = (opts && opts.type) || ''; this.size = 1500; };
+  ctx.FileReader = function () {
+    this.readAsDataURL = () => { this.result = photo; if (this.onload) this.onload(); };
+  };
+  ctx.renderSharedFilesBar();
+  const bar = ctx.document.getElementById('shared-files-bar');
+  assert.ok(bar.innerHTML.includes('openMarkupShared(0)'), 'markup button on staged shared photo');
+  assert.ok(bar.innerHTML.includes('sendPendingSharedFiles()'), 'send shared still offered');
+  ctx.openMarkupShared(0);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(ctx.markupEditor, 'markup editor opened for shared photo');
+  assert.equal(ctx.markupEditor.returnTo, 'shared');
+  // Cancel leaves the staged shared file untouched.
+  ctx.cancelMarkup();
+  assert.equal(ctx.pendingSharedFiles[0].dataUrl, photo);
+  assert.equal(ctx.pendingSharedFiles[0].name, 'holiday.jpg');
+  // Done replaces the staged file with the marked-up copy.
+  ctx.openMarkupShared(0);
+  await new Promise((r) => setTimeout(r, 10));
+  const canvas = ctx.document.getElementById('markup-canvas');
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300 });
+  ctx.markupPointerDown({ clientX: 5, clientY: 5, preventDefault: () => {} });
+  ctx.markupPointerMove({ clientX: 80, clientY: 80, preventDefault: () => {} });
+  ctx.markupPointerUp();
+  ctx.finishMarkup();
+  assert.equal(ctx.pendingSharedFiles[0].name, 'holiday-markup.jpg');
+  assert.ok(ctx.pendingSharedFiles[0].dataUrl.startsWith('data:image/jpeg'));
+  assert.ok(bar.innerHTML.includes('sendPendingSharedFiles()'), 'staged bar re-rendered after markup');
 });

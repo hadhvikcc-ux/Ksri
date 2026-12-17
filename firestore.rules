@@ -8,14 +8,39 @@ rules_version = '2';
 // Summary:
 // - Anyone signed in can READ user profiles (needed to find people by
 //   phone/email and to show names/avatars in chats). A user can only
-//   WRITE their own profile document.
-// - A chat can only be READ or WRITTEN by its participants. Nobody else
-//   — not even another signed-in user — can see it.
-// - Messages inherit the same rule: only participants of that chat.
-// - A chat may only be created with the creator in `participants`.
-//   A participant may change the participants list of a GROUP chat
-//   only (add/remove members) — a 1:1 chat's list stays immutable,
-//   and nobody can add themselves from outside.
+//   WRITE their own profile document. Their block list lives in the
+//   private users/{uid}/blocks subcollection, readable only by them.
+// - A chat can only be READ by its participants. Messages inherit
+//   the same rule. A non-member cannot read a group — an invite
+//   token grants no read access, only a validated join (below).
+// - Blocking: if A blocked B (users/A/blocks/B exists), B cannot
+//   create DM messages, 1:1 calls, file transfers, live locations,
+//   or group calls / group-call pairs that invite A, and cannot
+//   update the DM chat doc. Shared groups are unaffected (B's group
+//   messages still reach A — the app says so honestly).
+// - Groups have an owner (ownerUid, mirrored to legacy `admin`) and
+//   co-admins (`admins`, owner included). Legacy groups with only
+//   `admin`, or neither (creator = first participant), keep working.
+//   Only the owner promotes/demotes admins or transfers ownership;
+//   admins manage members, group settings (name/description/icon/
+//   only-admins-can-message) and the invite link; a co-admin cannot
+//   remove the owner or another admin; members can leave (the owner
+//   must transfer first unless alone). Nobody can self-promote:
+//   ordinary participant updates cannot touch role/settings fields.
+// - Only-admins-can-message groups: message creation by a non-admin
+//   is refused here, not just hidden in the app. Reactions and poll
+//   votes (message updates that cannot change text/media) stay open
+//   to members, matching the in-app copy.
+// - Invite links: the token (128-bit random) lives in
+//   chats/{id}/private/invite, readable/writable only by admins —
+//   never on the member-readable chat doc. A joiner writes
+//   chats/{id}/joinRequests/{theirUid} carrying the token; creating
+//   that request validates the token against the private doc. With
+//   approval off, the joiner may then add only themselves to
+//   participants (the rule re-checks the request token against the
+//   CURRENT invite token, so resetting/revoking kills old links).
+//   With approval on, self-join is refused and an admin approves by
+//   adding the person, or declines by deleting the request.
 // - Statuses live in `statuses` (one doc per status, 24h expiry):
 //   only the owner writes them, and reads follow the owner's
 //   statusVisibility (Everyone / My contacts / Nobody) plus expiry.
@@ -27,11 +52,64 @@ service cloud.firestore {
     // A 1:1 DM id is deterministic: 'dm_' + the two uids sorted,
     // so the rules can find the DM between any two users.
     function dmChatId(a, b) { return a < b ? 'dm_' + a + '_' + b : 'dm_' + b + '_' + a; }
+    // True when `ownerUid` has blocked `actorUid`. The blocks
+    // subcollection is private to the owner (see users match), so
+    // the blocked person cannot read this list to learn they are
+    // blocked; the rules are the only other reader.
+    function blockedBy(ownerUid, actorUid) {
+      return exists(/databases/$(database)/documents/users/$(ownerUid)/blocks/$(actorUid));
+    }
+    function chatData(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data;
+    }
+    // Group owner across shapes: ownerUid (new), else `admin`
+    // (legacy creator), else first participant (oldest groups).
+    function ownerOf(data) {
+      return data.get('ownerUid', data.get('admin', data.participants[0]));
+    }
+    function adminsOf(data) {
+      return data.get('admins', [ownerOf(data)]);
+    }
+    // Admin = owner or listed co-admin, AND a current participant
+    // (a removed co-admin may linger in `admins` from writes made
+    // under the old rules — participation is what counts).
+    function isAdminOf(data) {
+      return signedIn()
+        && request.auth.uid in data.participants
+        && (request.auth.uid == ownerOf(data)
+          || request.auth.uid in adminsOf(data));
+    }
+    function validGroupIcon(v) {
+      return v == null
+        || (v is string && v.size() <= 150000
+          && v.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+    function onlyAdminsGroup(data) {
+      return data.type == 'group'
+        && data.get('onlyAdminsCanMessage', false) == true;
+    }
+    function validGroupDescription(v) {
+      return v == null || (v is string && v.size() <= 500);
+    }
 
     match /users/{uid} {
       allow read: if signedIn();
       allow create, update: if isMe(uid);
       allow delete: if false;
+
+      // Private block list: only the owner reads/writes it. The
+      // doc id IS the blocked uid; the fields mirror it for the
+      // owner's own list UI (name snapshot + when).
+      match /blocks/{blockedUid} {
+        allow read: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && blockedUid != uid
+          && request.resource.data.blockedUid == blockedUid
+          && (!('name' in request.resource.data)
+            || (request.resource.data.name is string
+              && request.resource.data.name.size() <= 100));
+        allow delete: if isMe(uid);
+      }
     }
 
     match /chats/{chatId} {
@@ -41,36 +119,322 @@ service cloud.firestore {
       function creatingAsParticipant() {
         return signedIn() && request.auth.uid in request.resource.data.participants;
       }
+      function affected() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+      function otherDmUid(data) {
+        return data.participants[0] == request.auth.uid
+          ? data.participants[1] : data.participants[0];
+      }
+      // The updater is blocked by the other person in this DM.
+      function dmBlocked(data) {
+        return data.type == 'dm' && data.participants.size() == 2
+          && blockedBy(otherDmUid(data), request.auth.uid);
+      }
       allow read: if isParticipant();
-      allow create: if creatingAsParticipant();
-      // Ordinary updates keep the participants list untouched.
-      // Group membership: a current participant may add or remove
-      // members of a GROUP chat, changing only `participants`
-      // (and `updatedAt`). isParticipant() above still requires the
-      // updater to already be in the old list, so nobody can add
-      // themselves to someone else's chat from outside.
-      allow update: if isParticipant()
-        && (request.resource.data.participants == resource.data.participants
-          || (resource.data.type == 'group'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participants', 'updatedAt'])));
+
+      // Creation: a DM is exactly its two people under the
+      // deterministic id (no duplicate DMs, and a blocked person
+      // cannot open a fresh DM with the blocker); a group starts
+      // with its creator as owner/admin and valid settings. Older
+      // builds create groups with only `admin` — still accepted.
+      allow create: if creatingAsParticipant()
+        && request.resource.data.participants is list
+        && request.resource.data.participants.size()
+          == request.resource.data.participants.toSet().size()
+        && (
+          (request.resource.data.type == 'dm'
+            && request.resource.data.participants.size() == 2
+            && request.resource.data.participants[0]
+              != request.resource.data.participants[1]
+            && chatId == dmChatId(request.resource.data.participants[0],
+              request.resource.data.participants[1])
+            && !blockedBy(otherDmUid(request.resource.data),
+              request.auth.uid))
+          || (request.resource.data.type == 'group'
+            && request.resource.data.name is string
+            && request.resource.data.name.size() >= 1
+            && request.resource.data.name.size() <= 100
+            && request.resource.data.admin == request.auth.uid
+            && (!('ownerUid' in request.resource.data)
+              || request.resource.data.ownerUid == request.auth.uid)
+            && (!('admins' in request.resource.data)
+              || request.resource.data.admins == [request.auth.uid])
+            && (!('description' in request.resource.data)
+              || validGroupDescription(request.resource.data.description))
+            && (!('icon' in request.resource.data)
+              || validGroupIcon(request.resource.data.icon))
+            && (!('onlyAdminsCanMessage' in request.resource.data)
+              || request.resource.data.onlyAdminsCanMessage is bool))
+        );
+
+      // Ordinary participant activity (typing, last-message
+      // preview): participants and every role/settings field stay
+      // untouched, lastMessageBy can only be stamped as yourself
+      // (no forged previews/notifications), a blocked person cannot
+      // touch the DM doc at all, and a non-admin in an
+      // only-admins group cannot forge a last-message preview.
+      function ordinaryUpdate() {
+        return isParticipant()
+          && request.resource.data.participants == resource.data.participants
+          && !affected().hasAny(['participants', 'admin', 'admins',
+            'ownerUid', 'name', 'description', 'icon',
+            'onlyAdminsCanMessage', 'type', 'createdAt'])
+          && (!affected().hasAny(['lastMessageBy'])
+            || request.resource.data.lastMessageBy == request.auth.uid)
+          && (!affected().hasAny(['typing'])
+            || request.resource.data.typing
+              .diff(resource.data.get('typing', {}))
+              .affectedKeys().hasOnly([request.auth.uid]))
+          && !dmBlocked(resource.data)
+          && !(onlyAdminsGroup(resource.data) && !isAdminOf(resource.data)
+            && affected().hasAny(['lastMessage', 'lastMessageBy',
+              'lastMessageId']));
+      }
+      // Admin membership change (add/remove members). The owner
+      // always stays; no new admins appear through this branch
+      // (promotions are the owner's roleUpdate below); a co-admin
+      // cannot remove the owner or another admin. Removing a
+      // co-admin may also drop them from `admins` in the same write.
+      function membershipUpdate() {
+        return isParticipant()
+          && resource.data.type == 'group'
+          && isAdminOf(resource.data)
+          && affected().hasOnly(['participants', 'admins', 'updatedAt'])
+          && request.resource.data.participants is list
+          && request.resource.data.participants.size() >= 1
+          && request.resource.data.participants.size()
+            == request.resource.data.participants.toSet().size()
+          && ownerOf(resource.data) in request.resource.data.participants
+          && request.resource.data.get('admins', adminsOf(resource.data))
+            .toSet().difference(adminsOf(resource.data).toSet()).size() == 0
+          && (request.auth.uid == ownerOf(resource.data)
+            || (resource.data.participants.toSet()
+                .difference(request.resource.data.participants.toSet())
+                .intersection(adminsOf(resource.data).toSet()).size() == 0
+              && adminsOf(resource.data).toSet()
+                .difference(request.resource.data
+                  .get('admins', adminsOf(resource.data)).toSet())
+                .difference(resource.data.participants.toSet()
+                  .difference(request.resource.data.participants.toSet()))
+                .size() == 0));
+      }
+      // A member leaves: only themselves leave, nobody is added,
+      // and the owner leaves only when alone (transfer first).
+      function selfLeaveUpdate() {
+        return isParticipant()
+          && resource.data.type == 'group'
+          && affected().hasOnly(['participants', 'admins', 'updatedAt'])
+          && !(request.auth.uid in request.resource.data.participants)
+          && resource.data.participants.toSet()
+            .difference(request.resource.data.participants.toSet())
+            .hasOnly([request.auth.uid])
+          && request.resource.data.participants.toSet()
+            .difference(resource.data.participants.toSet()).size() == 0
+          && (request.auth.uid != ownerOf(resource.data)
+            || resource.data.participants.size() == 1)
+          && request.resource.data.get('admins', adminsOf(resource.data))
+            .toSet().difference(adminsOf(resource.data).toSet()).size() == 0
+          && adminsOf(resource.data).toSet()
+            .difference(request.resource.data
+              .get('admins', adminsOf(resource.data)).toSet())
+            .hasOnly([request.auth.uid]);
+      }
+      // Admin group settings: name / description / icon /
+      // only-admins-can-message, each shape-checked.
+      function groupSettingsUpdate() {
+        return isParticipant()
+          && resource.data.type == 'group'
+          && isAdminOf(resource.data)
+          && affected().hasOnly(['name', 'description', 'icon',
+            'onlyAdminsCanMessage', 'updatedAt'])
+          && (!affected().hasAny(['name'])
+            || (request.resource.data.name is string
+              && request.resource.data.name.size() >= 1
+              && request.resource.data.name.size() <= 100))
+          && (!affected().hasAny(['description'])
+            || validGroupDescription(request.resource.data.description))
+          && (!affected().hasAny(['icon'])
+            || validGroupIcon(request.resource.data.icon))
+          && (!affected().hasAny(['onlyAdminsCanMessage'])
+            || request.resource.data.onlyAdminsCanMessage is bool);
+      }
+      // Owner-only role change (promote/demote co-admins, transfer
+      // ownership). The new owner must be a participant and an
+      // admin; `admin` mirrors the owner for older builds; admins
+      // are distinct participants. A co-admin can never reach this
+      // branch, so there is no self-promotion or owner demotion.
+      function roleUpdate() {
+        return isParticipant()
+          && resource.data.type == 'group'
+          && request.auth.uid == ownerOf(resource.data)
+          && affected().hasOnly(['admins', 'ownerUid', 'admin', 'updatedAt'])
+          && request.resource.data.ownerUid in resource.data.participants
+          && request.resource.data.admin == request.resource.data.ownerUid
+          && request.resource.data.admins is list
+          && request.resource.data.ownerUid in request.resource.data.admins
+          && request.resource.data.admins.size()
+            == request.resource.data.admins.toSet().size()
+          && request.resource.data.admins.toSet()
+            .difference(resource.data.participants.toSet()).size() == 0;
+      }
+      // Invite-link self-join (approval off): a non-member adds
+      // ONLY themselves, and only with a join request whose token
+      // still matches the current private invite token. Resetting
+      // or revoking the token therefore kills old links and their
+      // pending requests. With approval on this branch never
+      // fires — an admin adds the person via membershipUpdate.
+      function inviteJoinUpdate() {
+        let invitePath = /databases/$(database)/documents/chats/$(chatId)/private/invite;
+        let requestPath = /databases/$(database)/documents/chats/$(chatId)/joinRequests/$(request.auth.uid);
+        let invite = exists(invitePath) ? get(invitePath).data : {};
+        let joinRequest = exists(requestPath) ? get(requestPath).data : {};
+        return signedIn()
+          && resource.data.type == 'group'
+          && !(request.auth.uid in resource.data.participants)
+          && affected().hasOnly(['participants', 'updatedAt'])
+          && request.resource.data.participants.toSet()
+            .difference(resource.data.participants.toSet())
+            .hasOnly([request.auth.uid])
+          && resource.data.participants.toSet()
+            .difference(request.resource.data.participants.toSet()).size() == 0
+          && request.resource.data.participants.size()
+            == resource.data.participants.size() + 1
+          && invite.get('token', null) != null
+          && joinRequest.get('token', '') == invite.get('token', null)
+          && invite.get('approvalRequired', false) == false;
+      }
+
+      allow update: if ordinaryUpdate()
+        || membershipUpdate()
+        || selfLeaveUpdate()
+        || groupSettingsUpdate()
+        || roleUpdate()
+        || inviteJoinUpdate();
       allow delete: if false;
 
       match /messages/{msgId} {
         function inChat() {
-          return signedIn() && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+          return signedIn() && request.auth.uid in chatData(chatId).participants;
+        }
+        function msgAffected() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+        function msgDmBlocked() {
+          let data = chatData(chatId);
+          return data.type == 'dm' && data.participants.size() == 2
+            && blockedBy(data.participants[0] == request.auth.uid
+              ? data.participants[1] : data.participants[0],
+              request.auth.uid);
         }
         allow read: if inChat();
+        // Sending: participants only, as yourself; a blocked person
+        // cannot message the blocker 1:1, and only admins can send
+        // in an only-admins group (reactions/poll votes below are
+        // updates, not sends, and stay open to members).
         allow create: if inChat()
-          && request.resource.data.senderId == request.auth.uid;
-        allow update: if inChat();
+          && request.resource.data.senderId == request.auth.uid
+          && !msgDmBlocked()
+          && !(onlyAdminsGroup(chatData(chatId))
+            && !isAdminOf(chatData(chatId)));
+        // Updates: sender/creation are immutable and a blocked
+        // person cannot touch DM messages at all. The sender may
+        // edit/delete their own text (not in an only-admins group
+        // as a non-admin — that would be sending by edit). Anyone
+        // else may only change non-content fields (reactions, poll
+        // votes, receipts, delete-for-me, view-once state, transfer
+        // status): text/media/type can never be rewritten by a
+        // non-sender, and media fields only drop for view-once.
+        allow update: if inChat()
+          && request.resource.data.senderId == resource.data.senderId
+          && request.resource.data.get('createdAt', null)
+            == resource.data.get('createdAt', null)
+          && !msgDmBlocked()
+          && (
+            (request.auth.uid == resource.data.senderId
+              && msgAffected().hasOnly(['text', 'edited', 'deleted'])
+              && !(onlyAdminsGroup(chatData(chatId))
+                && !isAdminOf(chatData(chatId))))
+            || !msgAffected().hasAny(['text', 'edited', 'deleted',
+              'type', 'senderId', 'createdAt', 'replyTo', 'fileName',
+              'fileSize', 'fileType', 'fileKind', 'voiceSecs',
+              'viewOnce', 'liveLocationUid', 'liveLocationUntil',
+              'p2pTransferId', 'p2pGroupId'])
+          )
+          && (!msgAffected().hasAny(['dataUrl', 'fileUrl'])
+            || resource.data.get('viewOnce', false) == true)
+          && (!msgAffected().hasAny(['deletedFor'])
+            || request.resource.data.deletedFor.toSet()
+              .difference(resource.data.get('deletedFor', []).toSet())
+              .hasOnly([request.auth.uid]))
+          && (!msgAffected().hasAny(['deliveredBy'])
+            || request.resource.data.deliveredBy
+              .diff(resource.data.get('deliveredBy', {}))
+              .affectedKeys().hasOnly([request.auth.uid]))
+          && (!msgAffected().hasAny(['readBy'])
+            || request.resource.data.readBy
+              .diff(resource.data.get('readBy', {}))
+              .affectedKeys().hasOnly([request.auth.uid]));
         allow delete: if false;
+      }
+
+      // The invite token + approval flag. Admins only — a plain
+      // member (or a non-member holding an old link) can neither
+      // read the current token nor change it.
+      match /private/{docId} {
+        allow read: if docId == 'invite' && isAdminOf(chatData(chatId));
+        allow create, update: if docId == 'invite'
+          && isAdminOf(chatData(chatId))
+          && (request.resource.data.token == null
+            || (request.resource.data.token is string
+              && request.resource.data.token.size() >= 32
+              && request.resource.data.token.size() <= 64
+              && request.resource.data.token.matches('^[A-Za-z0-9_-]+$')))
+          && request.resource.data.approvalRequired is bool
+          && request.resource.data.updatedBy == request.auth.uid;
+        allow delete: if docId == 'invite' && isAdminOf(chatData(chatId));
+      }
+
+      // Join requests: the joiner's token proof. Creating one
+      // validates the token against the private invite doc (a
+      // wrong/reset/revoked token cannot even create a request).
+      // Only the requester and group admins can read requests;
+      // admins approve by adding the person and deleting the
+      // request, or decline by deleting it.
+      match /joinRequests/{requestUid} {
+        function inviteData() {
+          let invitePath = /databases/$(database)/documents/chats/$(chatId)/private/invite;
+          return exists(invitePath) ? get(invitePath).data : {};
+        }
+        function validJoinRequest() {
+          return signedIn()
+            && requestUid == request.auth.uid
+            && chatData(chatId).type == 'group'
+            && !(request.auth.uid in chatData(chatId).participants)
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.status == 'pending'
+            && inviteData().get('token', null) != null
+            && request.resource.data.token == inviteData().get('token', null)
+            && (!('displayName' in request.resource.data)
+              || (request.resource.data.displayName is string
+                && request.resource.data.displayName.size() <= 100));
+        }
+        allow read: if requestUid == request.auth.uid
+          || isAdminOf(chatData(chatId));
+        allow create: if validJoinRequest();
+        allow update: if validJoinRequest()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['uid', 'token', 'displayName', 'status', 'createdAt']);
+        allow delete: if requestUid == request.auth.uid
+          || isAdminOf(chatData(chatId));
       }
     }
 
     // Real 1:1 calls (WebRTC signalling only — no media is stored).
     // A call can only be read or updated by its two parties, and only
-    // the caller (from) can create it. from/to are immutable, so a
-    // call can never be hijacked into a different pair of users.
+    // the caller (from) can create it — and not to someone who has
+    // blocked them. from/to are immutable, so a call can never be
+    // hijacked into a different pair of users.
     match /calls/{callId} {
       function inCall() {
         return signedIn()
@@ -80,6 +444,8 @@ service cloud.firestore {
       allow read: if inCall();
       allow create: if signedIn()
         && request.auth.uid == request.resource.data.from
+        && request.resource.data.to != request.resource.data.from
+        && !blockedBy(request.resource.data.to, request.resource.data.from)
         && request.resource.data.status == 'ringing';
       allow update: if inCall()
         && request.resource.data.from == resource.data.from
@@ -137,7 +503,8 @@ service cloud.firestore {
     // the app — but note they are technically still readable by a
     // raw API read from someone this rule otherwise allows, until
     // the 24h life ends and the app prunes them. The create rule
-    // still caps expiresAt at 25h.
+    // still caps expiresAt at 25h. Blocked authors' statuses are
+    // filtered client-side for the same query-proof reason.
     match /statuses/{statusId} {
       allow read: if signedIn()
         && (request.auth.uid == resource.data.userId
@@ -166,13 +533,14 @@ service cloud.firestore {
     // Direct (P2P) file transfers (WebRTC data-channel signalling
     // only — no file bytes are stored). A transfer can only be read
     // or updated by its two parties, and only the sender (from) can
-    // create it, with status 'offered' and a sane file size
-    // (0 < size < 500 MB). from/to/chatId/fileSize are immutable, so
-    // a transfer can never be hijacked into a different pair of
-    // users or a different file. The other fields (offer, answer,
-    // status, resumeFrom, …) are freely writable by either party —
-    // resume needs the receiver to write resumeFrom on its answer,
-    // and the rule above already allows it.
+    // create it — and not to someone who has blocked them — with
+    // status 'offered' and a sane file size (0 < size < 500 MB).
+    // from/to/chatId/fileSize are immutable, so a transfer can never
+    // be hijacked into a different pair of users or a different
+    // file. The other fields (offer, answer, status, resumeFrom, …)
+    // are freely writable by either party — resume needs the
+    // receiver to write resumeFrom on its answer, and the rule above
+    // already allows it.
     match /transfers/{transferId} {
       function inTransfer() {
         return signedIn()
@@ -182,6 +550,8 @@ service cloud.firestore {
       allow read: if inTransfer();
       allow create: if signedIn()
         && request.auth.uid == request.resource.data.from
+        && request.resource.data.to != request.resource.data.from
+        && !blockedBy(request.resource.data.to, request.resource.data.from)
         && request.resource.data.status == 'offered'
         && request.resource.data.fileSize > 0
         && request.resource.data.fileSize < 500 * 1024 * 1024;
@@ -212,6 +582,8 @@ service cloud.firestore {
     // owner writes their own doc; only participants of the chat
     // (checked against the chat doc) may read it; lat/lng must be
     // numbers and expiresAt is required, so a share always ends.
+    // Creating a share requires chat participation and obeys the
+    // same block / only-admins rules as sending a message.
     match /liveLocations/{locId} {
       function inChat() {
         return signedIn() && request.auth.uid in
@@ -221,6 +593,15 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.auth.uid == request.resource.data.userId
         && request.resource.data.chatId is string
+        && request.auth.uid in chatData(request.resource.data.chatId).participants
+        && !(chatData(request.resource.data.chatId).type == 'dm'
+          && chatData(request.resource.data.chatId).participants.size() == 2
+          && blockedBy(chatData(request.resource.data.chatId).participants[0] == request.auth.uid
+            ? chatData(request.resource.data.chatId).participants[1]
+            : chatData(request.resource.data.chatId).participants[0],
+            request.auth.uid))
+        && !(onlyAdminsGroup(chatData(request.resource.data.chatId))
+          && !isAdminOf(chatData(request.resource.data.chatId)))
         && request.resource.data.lat is number
         && request.resource.data.lng is number
         && request.resource.data.expiresAt is number;
@@ -236,30 +617,95 @@ service cloud.firestore {
 
     // Real group calls (mesh WebRTC signalling only — no media is
     // stored). A group call can only be read or updated by its
-    // participants, and only the host can create it. hostUid,
-    // groupChatId and participants are immutable, so a call can
-    // never be hijacked into a different group. Members update
-    // their own state (joined / declined / left) via members.<uid>;
-    // the app only lets the host end the call (status 'ended').
+    // participants, and only the host can create it. The host is
+    // participants[0], the mesh caps at 5, invitees must belong to
+    // the group chat (when one is named), and nobody who has
+    // blocked the host can be invited — each invitee slot is
+    // checked, so reordering cannot smuggle a blocker past.
+    // hostUid, groupChatId and participants are immutable, so a
+    // call can never be hijacked into a different group. Members
+    // update their own state (joined / declined / left) via
+    // members.<uid>; the app only lets the host end the call
+    // (status 'ended').
     match /groupCalls/{groupCallId} {
       function inGroupCall() {
         return signedIn()
           && request.auth.uid in resource.data.participants;
       }
+      function noInviteeBlockedHost() {
+        let p = request.resource.data.participants;
+        return (p.size() <= 1 || !blockedBy(p[1], request.auth.uid))
+          && (p.size() <= 2 || !blockedBy(p[2], request.auth.uid))
+          && (p.size() <= 3 || !blockedBy(p[3], request.auth.uid))
+          && (p.size() <= 4 || !blockedBy(p[4], request.auth.uid));
+      }
       allow read: if inGroupCall();
       allow create: if signedIn()
         && request.auth.uid == request.resource.data.hostUid
-        && request.auth.uid in request.resource.data.participants
+        && request.resource.data.participants is list
+        && request.resource.data.participants.size() >= 2
+        && request.resource.data.participants.size() <= 5
+        && request.resource.data.participants.size()
+          == request.resource.data.participants.toSet().size()
+        && request.resource.data.participants[0] == request.auth.uid
+        && noInviteeBlockedHost()
+        && (request.resource.data.get('groupChatId', null) == null
+          || (request.resource.data.groupChatId is string
+            && request.resource.data.participants.toSet()
+              .difference(chatData(request.resource.data.groupChatId)
+                .participants.toSet()).size() == 0))
         && request.resource.data.status == 'ringing';
+      // In-call signals (hands / micStates / reactions /
+      // muteRequests / muteResponses) are ordinary participant
+      // updates: they touch none of the pinned fields, so they work
+      // under this ruleset and the previous one alike, and old
+      // clients ignore the unknown fields.
+      //
+      // The one participants-changing update is the host adding
+      // someone mid-call (hostAddParticipant): host-only, the host
+      // stays first, the mesh cap of 5 holds in the array itself,
+      // everyone invited belongs to the group chat, nobody who
+      // blocked the host can be added, and the only way an existing
+      // participant may drop out of the array is a swap for a member
+      // who already left or declined — a joined/ringing member can
+      // never be silently removed by an edit.
+      function hostAddParticipant() {
+        let oldP = resource.data.participants;
+        let newP = request.resource.data.participants;
+        return request.auth.uid == resource.data.hostUid
+          && newP is list
+          && newP.size() >= 2
+          && newP.size() <= 5
+          && newP.size() == newP.toSet().size()
+          && newP[0] == request.auth.uid
+          && noInviteeBlockedHost()
+          && (request.resource.data.get('groupChatId', null) == null
+            || (request.resource.data.groupChatId is string
+              && newP.toSet()
+                .difference(chatData(request.resource.data.groupChatId)
+                  .participants.toSet()).size() == 0))
+          && (oldP.size() <= 0 || oldP[0] in newP
+            || resource.data.get('members', {}).get(oldP[0], '') in ['left', 'declined'])
+          && (oldP.size() <= 1 || oldP[1] in newP
+            || resource.data.get('members', {}).get(oldP[1], '') in ['left', 'declined'])
+          && (oldP.size() <= 2 || oldP[2] in newP
+            || resource.data.get('members', {}).get(oldP[2], '') in ['left', 'declined'])
+          && (oldP.size() <= 3 || oldP[3] in newP
+            || resource.data.get('members', {}).get(oldP[3], '') in ['left', 'declined'])
+          && (oldP.size() <= 4 || oldP[4] in newP
+            || resource.data.get('members', {}).get(oldP[4], '') in ['left', 'declined']);
+      }
       allow update: if inGroupCall()
         && request.resource.data.hostUid == resource.data.hostUid
         && request.resource.data.groupChatId == resource.data.groupChatId
-        && request.resource.data.participants == resource.data.participants;
+        && (request.resource.data.participants == resource.data.participants
+          || hostAddParticipant());
       allow delete: if false;
 
       // Per-pair signalling: only the two parties of that pair can
-      // read it; the offerer (from) creates it, the other side
-      // answers it. from/to/parties are immutable.
+      // read it; the offerer (from) creates it — not towards
+      // someone who blocked them — the other side answers it.
+      // from/to/parties are immutable.
       match /pairs/{pairId} {
         function inParentGroupCall() {
           return signedIn() && request.auth.uid in
@@ -301,6 +747,7 @@ service cloud.firestore {
         allow read: if inPair();
         allow create: if inParentGroupCall()
           && request.auth.uid == request.resource.data.from
+          && !blockedBy(request.resource.data.to, request.resource.data.from)
           && request.resource.data.parties is list
           && request.resource.data.parties.size() == 2
           && request.resource.data.from in request.resource.data.parties
