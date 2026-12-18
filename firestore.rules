@@ -5,6 +5,16 @@ rules_version = '2';
 // Deploy: Firebase console → Build → Firestore Database → Rules → paste
 // this file → Publish. (See docs/FIREBASE.md.)
 //
+// ONE publish of this file covers BOTH the build-131 controls
+// (blocking, group roles/invites, only-admins messaging) AND the
+// status upgrades (Close friends visibility, text statuses, view
+// receipts — docs/STATUS_UPGRADES.md). Until it is published the
+// app degrades honestly: Close friends posts are refused by the
+// older create rule, close-friends statuses do not sync, and view
+// receipts neither record nor list; everything else (Everyone /
+// My contacts / Nobody statuses, chats, calls) works under the
+// old, build-131 and this ruleset alike.
+//
 // Summary:
 // - Anyone signed in can READ user profiles (needed to find people by
 //   phone/email and to show names/avatars in chats). A user can only
@@ -42,8 +52,11 @@ rules_version = '2';
 //   With approval on, self-join is refused and an admin approves by
 //   adding the person, or declines by deleting the request.
 // - Statuses live in `statuses` (one doc per status, 24h expiry):
-//   only the owner writes them, and reads follow the owner's
-//   statusVisibility (Everyone / My contacts / Nobody) plus expiry.
+//   only the owner writes them, and reads follow the visibility
+//   denormalised onto the doc (Everyone / My contacts / Close
+//   friends / Nobody). Text statuses carry allowlisted bg/font
+//   style ids. Recorded views live in statuses/{id}/views, one
+//   doc per viewer, readable only by the status owner.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -93,8 +106,14 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
+      // NOTE: any signed-in user can read profiles (finding people),
+      // so fields stored here — including closeFriends — are NOT
+      // private. The app says so where the list is edited.
       allow read: if signedIn();
-      allow create, update: if isMe(uid);
+      allow create, update: if isMe(uid)
+        && (!('closeFriends' in request.resource.data)
+          || (request.resource.data.closeFriends is list
+            && request.resource.data.closeFriends.size() <= 500));
       allow delete: if false;
 
       // Private block list: only the owner reads/writes it. The
@@ -469,13 +488,15 @@ service cloud.firestore {
     }
 
     // Real statuses (one doc per status, 24h life). A status can
-    // only be read as its visibility allows: Everyone (or unset,
-    // for older profiles), My contacts (a real 1:1 DM with the
-    // owner), or Nobody (owner only). Only the owner can create or
-    // delete their statuses; statuses are immutable (update is
-    // never allowed). The inline photo is capped at ~300 KB of
-    // data-URL text (a 200 KB photo after base64), matching the
-    // client-side compressor budget.
+    // only be read as its visibility allows: Everyone, My contacts
+    // or Close friends (uid in the visibleTo snapshot), or Nobody
+    // (owner only). Only the owner can create or delete their
+    // statuses; statuses are immutable (update is never allowed).
+    // The inline photo is capped at ~300 KB of data-URL text (a
+    // 200 KB photo after base64), matching the client-side
+    // compressor budget. Text statuses (statusKind 'text') carry
+    // no photo and only allowlisted bg/font style ids — the ids
+    // must match www/status-upgrades.js and postStatus.
     //
     // Visibility is DENORMALISED onto the doc at write time
     // (visibility + visibleTo, see postStatus): the read rule may
@@ -485,32 +506,51 @@ service cloud.firestore {
     // result row — the old rule read the owner's profile
     // (ownerVisibility) and DM chat (isDmContact), so the listener
     // never delivered other people's statuses at all (posting
-    // worked; sync did not). 'My contacts' is the DM list as of
-    // posting: a contact added later does not see older statuses,
-    // and one removed stays able to see them until they expire
-    // (24h). Docs written before this change have no visibility
-    // field and are owner-only.
+    // worked; sync did not). 'My contacts' / 'Close friends' are
+    // the audience as of posting: someone added later does not see
+    // older statuses, and someone removed stays able to see them
+    // until they expire (24h). Docs written before visibility was
+    // denormalised have no visibility field and are owner-only.
     //
     // The listener runs one query per rule branch (own / Everyone /
-    // My contacts), each carrying filters that prove its branch —
-    // a single where('userId','in', …) query proved no branch and
-    // was rejected, so other people's statuses never synced. The
-    // rule deliberately does NOT check expiry: a time comparison
-    // is a range filter, and a range filter plus any other filter
-    // would need a composite index. Expiry is enforced client-side
-    // instead (the app callback drops expired docs, pruneStatuses
-    // drops them from state), so expired statuses never surface in
-    // the app — but note they are technically still readable by a
-    // raw API read from someone this rule otherwise allows, until
-    // the 24h life ends and the app prunes them. The create rule
-    // still caps expiresAt at 25h. Blocked authors' statuses are
-    // filtered client-side for the same query-proof reason.
+    // My contacts / Close friends), each carrying filters that
+    // prove its branch — a single where('userId','in', …) query
+    // proved no branch and was rejected, so other people's
+    // statuses never synced. The rule deliberately does NOT check
+    // expiry: a time comparison is a range filter, and a range
+    // filter plus any other filter would need a composite index.
+    // Expiry is enforced client-side instead (the app callback
+    // drops expired docs, pruneStatuses drops them from state), so
+    // expired statuses never surface in the app — but note they
+    // are technically still readable by a raw API read from someone
+    // this rule otherwise allows, until the 24h life ends and the
+    // app prunes them. The create rule still caps expiresAt at
+    // 25h. Blocked authors' statuses are filtered client-side for
+    // the same query-proof reason.
     match /statuses/{statusId} {
+      // bg/font allowlists (see www/status-upgrades.js). A text
+      // status must name an allowlisted pair and carry no photo;
+      // a photo status carries no style. Docs from older builds
+      // have no statusKind/bg/font at all and stay valid.
+      function validStatusStyle() {
+        let d = request.resource.data;
+        return (!('statusKind' in d) || d.statusKind in ['photo', 'text'])
+          && (!('bg' in d) || d.bg == null
+            || d.bg in ['teal', 'sunset', 'violet', 'rose', 'ocean',
+              'forest', 'amber', 'crimson', 'slate', 'midnight'])
+          && (!('font' in d) || d.font == null
+            || d.font in ['classic', 'serif', 'rounded', 'mono'])
+          && (d.get('statusKind', 'photo') != 'text'
+            || (d.get('bg', null) != null && d.get('font', null) != null
+              && d.get('dataUrl', null) == null
+              && d.text.size() >= 1));
+      }
       allow read: if signedIn()
         && (request.auth.uid == resource.data.userId
           || ('visibility' in resource.data
             && (resource.data.visibility == 'Everyone'
-              || (resource.data.visibility == 'My contacts'
+              || ((resource.data.visibility == 'My contacts'
+                  || resource.data.visibility == 'Close friends')
                 && request.auth.uid in resource.data.get('visibleTo', [])))));
       allow create: if signedIn()
         && request.auth.uid == request.resource.data.userId
@@ -522,12 +562,57 @@ service cloud.firestore {
         && request.resource.data.expiresAt > request.time
         && request.resource.data.expiresAt <= request.time + duration.value(25, 'h')
         && (!('visibility' in request.resource.data)
-          || request.resource.data.visibility in ['Everyone', 'My contacts', 'Nobody'])
+          || request.resource.data.visibility in ['Everyone', 'My contacts', 'Close friends', 'Nobody'])
         && (!('visibleTo' in request.resource.data)
           || (request.resource.data.visibleTo is list
-            && request.resource.data.visibleTo.size() <= 500));
+            && request.resource.data.visibleTo.size() <= 500))
+        && validStatusStyle();
       allow update: if false;
       allow delete: if isMe(resource.data.userId);
+
+      // Recorded views ("seen by"): one doc per viewer, doc id =
+      // viewer uid, { uid, name, at }. A viewer may only record
+      // their OWN view, only on a status they could actually read
+      // (the parent is fixed by the path, so get()ing it IS
+      // evaluable here — unlike the statuses list query), never on
+      // their own status, and not after it expires. Only the
+      // status owner can read the list; the owner or the viewer
+      // can delete a view doc. Whether a view is recorded at all
+      // is the viewer's read-receipts choice, made client-side —
+      // the rules cannot see that setting, so the owner's list is
+      // "recorded views", never everyone who saw it. Deleting a
+      // status does not cascade: orphaned view docs become
+      // unreadable (the parent get() fails) but are not erased.
+      match /views/{viewerUid} {
+        function parentStatus() {
+          return get(/databases/$(database)/documents/statuses/$(statusId)).data;
+        }
+        function canReadParent() {
+          let s = parentStatus();
+          return signedIn()
+            && request.auth.uid != s.userId
+            && (s.get('visibility', '') == 'Everyone'
+              || ((s.get('visibility', '') == 'My contacts'
+                  || s.get('visibility', '') == 'Close friends')
+                && request.auth.uid in s.get('visibleTo', [])))
+            && (s.get('expiresAt', null) == null
+              || s.expiresAt > request.time);
+        }
+        allow read: if signedIn()
+          && request.auth.uid == parentStatus().userId;
+        allow create, update: if signedIn()
+          && viewerUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'at'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 100
+          && request.resource.data.at is timestamp
+          && request.resource.data.at <= request.time + duration.value(1, 'h')
+          && canReadParent();
+        allow delete: if signedIn()
+          && (viewerUid == request.auth.uid
+            || request.auth.uid == parentStatus().userId);
+      }
     }
 
     // Direct (P2P) file transfers (WebRTC data-channel signalling

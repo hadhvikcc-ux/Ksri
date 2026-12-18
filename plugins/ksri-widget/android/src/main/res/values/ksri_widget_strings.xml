@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- All resource names in this plugin carry the ksri_widget_
+     prefix so they can never collide with app-module or
+     other-plugin resources when the merger / resource linker
+     folds this library into the app. -->
+<resources>
+    <string name="ksri_widget_label">Ksri</string>
+    <string name="ksri_widget_description">Today\'s word, your learning streak and quick contacts</string>
+
+    <!-- Empty state: placed before the page ever pushed data
+         (or after clearWidgetData). Every tap opens Ksri
+         setup. -->
+    <string name="ksri_widget_empty_title">Open Ksri to set up your widget</string>
+    <string name="ksri_widget_empty_body">Your daily word, streak and quick contacts will appear here.</string>
+
+    <!-- Data pushed, but no word in it. -->
+    <string name="ksri_widget_no_word_title">Ksri Learning</string>
+    <string name="ksri_widget_no_word_body">Open Ksri to see today\'s word.</string>
+
+    <!-- Streak line. -->
+    <string name="ksri_widget_streak_none">No streak yet</string>
+    <string name="ksri_widget_streak_one">1-day streak</string>
+    <string name="ksri_widget_streak_days">%1$d-day streak</string>
+
+    <!-- Shown instead of the contact row when no quick
+         contacts are chosen; tap opens Ksri setup. -->
+    <string name="ksri_widget_contacts_hint">Add quick contacts in Ksri Settings</string>
+
+    <!-- Placeholder text baked into the layout: what the
+         widget picker preview shows, and what a placed widget
+         shows for the instant before the first render. The
+         provider overwrites every one of these. -->
+    <string name="ksri_widget_placeholder_word">Daily word</string>
+    <string name="ksri_widget_placeholder_meaning">Its meaning will appear here.</string>
+</resources>

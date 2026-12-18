@@ -153,7 +153,10 @@ ctx.KsriFirebase = {
   markChatDelivered: (chatId) => { calls.push(['markChatDelivered', chatId]); return Promise.resolve(); },
   stopAllListeners: () => {},
   // ---- Real statuses (24h, synced) ----
-  postStatus: (text, dataUrl) => { calls.push(['postStatus', text, dataUrl]); return Promise.resolve('st_1'); },
+  postStatus: (text, dataUrl, opts) => { calls.push(['postStatus', text, dataUrl, opts]); return Promise.resolve('st_1'); },
+  recordStatusView: (statusId, name) => { calls.push(['recordStatusView', statusId, name]); return Promise.resolve(); },
+  listenToStatusViews: (statusId, cb) => { calls.push(['listenToStatusViews', statusId]); ctx._statusViewsCb = cb; return () => { calls.push(['statusViewsUnsub', statusId]); }; },
+  setCloseFriends: (uids) => { calls.push(['setCloseFriends', (uids || []).slice()]); return Promise.resolve(uids); },
   listenToStatuses: (uids, cb) => { calls.push(['listenToStatuses', (uids || []).slice().sort().join(',')]); ctx._statusesCb = cb; return () => {}; },
   deleteStatus: (statusId) => { calls.push(['deleteStatus', statusId]); return Promise.resolve(); },
   sendChatMessage: (chatId, text, extra) => { calls.push(['sendChatMessage', chatId, text, extra && extra.type, extra && extra.fileName ? extra.fileName : '', extra && extra.p2pTransferId ? extra.p2pTransferId : '', extra && extra.p2pGroupId ? extra.p2pGroupId : '', extra]); return Promise.resolve(); },
@@ -287,6 +290,10 @@ run('www/qr-add.js');
 run('www/storage-manager.js');
 run('www/group-lists.js');
 run('www/auto-backup.js');
+run('www/status-upgrades.js');
+run('www/expenses.js');
+run('www/doc-scanner.js');
+run('www/data-saver.js');
 run('www/app.js');
 
 // Boot waits up to 6s for Auth to restore a session in production;
@@ -6704,6 +6711,166 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     r1.ok && abFiles.has('Ksri/' + r1.fileName) && !ctx.backupBusy);
   check('auto-backup reminder armed (760001)',
     abNotifs.some(n => n.id === 760001 && n.extra.kind === 'auto-backup'));
+}
+
+
+// ---- Status upgrades / expenses / widget / scanner / data saver ----
+{
+  const friendUid = ctx.myUid() === 'u1' ? 'u2' : 'u1';
+  let dmChat = ctx.state.chats.find((c) => c.real && !c.isGroup && c.otherUid === friendUid);
+  if (!dmChat) {
+    dmChat = { id: 'dm-five-feature', name: 'Friend', color: '#29B6F6', real: true,
+      isGroup: false, otherUid: friendUid, participants: [ctx.myUid(), friendUid],
+      messages: [], unread: 0, wallpaper: 'default', disappearing: 'off' };
+    ctx.state.chats.unshift(dmChat);
+  }
+  check('five-feature harness: DM chat present', !!dmChat);
+
+  // Text status to close friends: composer renders swatches + the
+  // audience note, posting snapshots visibleTo + style.
+  ctx.state.settings.closeFriends = [friendUid];
+  ctx.state.settings.statusVisibility = 'Close friends';
+  ctx.openStatusComposer();
+  const composerHtml = els['modal-card'].innerHTML || '';
+  check('status composer shows bg/font pickers + audience',
+    composerHtml.indexOf("setStatusBg('sunset')") !== -1 &&
+    composerHtml.indexOf("setStatusFont('serif')") !== -1 &&
+    composerHtml.indexOf('close friend') !== -1);
+  els['status-text'].value = 'Hello close friends';
+  els['status-photo'].files = [];
+  const postBefore = calls.filter((c) => c[0] === 'postStatus').length;
+  ctx.saveMyStatus();
+  await sleep(10);
+  const post = calls.filter((c) => c[0] === 'postStatus')[postBefore];
+  check('close-friends text status posts audience + style',
+    !!post && post[3] && post[3].visibility === 'Close friends' &&
+    JSON.stringify(post[3].visibleTo) === JSON.stringify([friendUid]) &&
+    post[3].style && post[3].style.kind === 'text');
+  ctx.state.settings.statusVisibility = 'Everyone';
+
+  // Viewing a peer text status records the view (receipts on) and
+  // renders the styled background; receipts off records nothing.
+  ctx.state.settings.readReceipts = true;
+  ctx.state.statuses.unshift({ id: 'st-peer', userId: friendUid, user: 'Friend', color: '#29B6F6',
+    text: 'Styled hello', image: null, statusKind: 'text', bg: 'sunset', font: 'serif',
+    visibility: 'Close friends', visibleTo: [ctx.myUid()],
+    time: Date.now(), viewed: false, mine: false, real: true });
+  ctx.viewStatus('st-peer');
+  check('peer text status renders styled + records view',
+    (els['status-viewer'].innerHTML || '').indexOf('status-text-full') !== -1 &&
+    calls.some((c) => c[0] === 'recordStatusView' && c[1] === 'st-peer'));
+  ctx.state.settings.readReceipts = false;
+  ctx.state.statuses.unshift({ id: 'st-peer2', userId: friendUid, user: 'Friend', color: '#29B6F6',
+    text: 'Quiet hello', image: null, statusKind: 'text', bg: 'teal', font: 'classic',
+    time: Date.now(), viewed: false, mine: false, real: true });
+  ctx.viewStatus('st-peer2');
+  check('receipts off: view not recorded + note shown',
+    !calls.some((c) => c[0] === 'recordStatusView' && c[1] === 'st-peer2') &&
+    (els['status-viewer'].innerHTML || '').indexOf('will not be recorded') !== -1);
+  ctx.state.settings.readReceipts = true;
+  ctx.closeStatusViewer();
+
+  // Own status: seen-by list listens live and unsubscribes on close.
+  ctx.state.statuses.unshift({ id: 'st-mine2', userId: ctx.myUid(), user: 'You', color: '#BC6C4A',
+    text: 'Mine', image: null, statusKind: 'text', bg: 'ocean', font: 'rounded',
+    visibility: 'Everyone', visibleTo: [],
+    time: Date.now(), viewed: false, mine: true, real: true });
+  ctx.viewStatus('st-mine2');
+  check('own status starts seen-by listener',
+    calls.some((c) => c[0] === 'listenToStatusViews' && c[1] === 'st-mine2'));
+  ctx._statusViewsCb([{ uid: friendUid, name: 'Friend', at: Date.now() }]);
+  check('seen-by list renders viewer + time',
+    (els['status-viewers'].innerHTML || '').indexOf('Seen by 1') !== -1 &&
+    (els['status-viewers'].innerHTML || '').indexOf('Friend') !== -1);
+  ctx.closeStatusViewer();
+  check('seen-by listener stops on close',
+    calls.some((c) => c[0] === 'statusViewsUnsub' && c[1] === 'st-mine2'));
+  ctx.state.statuses = ctx.state.statuses.filter((s) => ['st-peer', 'st-peer2', 'st-mine2'].indexOf(s.id) === -1);
+
+  // Expense split: overview, card render, dotted-path add.
+  const EX = ctx.KsriExpenses;
+  const me = { uid: ctx.myUid(), name: 'Me' };
+  let er = EX.createExpenseSplit({ title: 'Home expenses', currency: 'INR', actor: me, now: Date.now() });
+  er = EX.addExpense(er.data, { amountPaise: 30000, paidBy: me,
+    participants: [me, { uid: friendUid, name: 'Friend' }], note: 'Groceries',
+    category: 'Home', date: '2026-12-19', actor: me, now: Date.now() });
+  const glChat = ctx.getChat('gl-group');
+  glChat.messages.push({ id: 'ex-m1', type: 'expenseSplit', from: 'me', senderId: ctx.myUid(),
+    text: EX.expenseSummaryText(er.data), time: Date.now(), ticks: 1, reactions: {},
+    expenseSplit: er.data });
+  ctx.openExpenseSplits('gl-group');
+  check('expense overview lists splitter + creator',
+    (els['modal-card'].innerHTML || '').indexOf('Home expenses') !== -1 &&
+    (els['modal-card'].innerHTML || '').indexOf("openExpenseSplitCreator('gl-group')") !== -1);
+  ctx.currentChatId = 'gl-group';
+  ctx.renderMessages();
+  check('expense card renders in chat with open handler',
+    (els['messages'].innerHTML || '').indexOf("openExpenseSplit('gl-group','ex-m1')") !== -1);
+  ctx.openExpenseSplit('gl-group', 'ex-m1');
+  check('expense detail shows balances + settle-up',
+    (els['modal-card'].innerHTML || '').indexOf('Balances') !== -1 &&
+    (els['modal-card'].innerHTML || '').indexOf('₹150') !== -1);
+  ctx.closeModal();
+
+  // Data saver: photo placeholder until tapped, then the photo shows.
+  ctx.state.settings.autoDownload = { photos: 'never', videos: 'always', files: 'always', voice: 'always' };
+  dmChat.messages.push({ id: 'ds-m1', type: 'image', from: 'Friend', senderId: friendUid,
+    text: '', time: Date.now(), ticks: 2, reactions: {},
+    dataUrl: 'data:image/jpeg;base64,/9j/4AAQ' });
+  ctx.currentChatId = dmChat.id;
+  ctx.renderMessages();
+  check('data saver placeholders incoming photo with tap handler',
+    (els['messages'].innerHTML || '').indexOf('ds-placeholder') !== -1 &&
+    (els['messages'].innerHTML || '').indexOf("revealMediaDownload('" + dmChat.id + "','ds-m1')") !== -1);
+  ctx.revealMediaDownload(dmChat.id, 'ds-m1');
+  check('tapping placeholder reveals the photo',
+    (els['messages'].innerHTML || '').indexOf('class="attached"') !== -1);
+  ctx.state.settings.autoDownload = { photos: 'always', videos: 'always', files: 'always', voice: 'always' };
+  dmChat.messages = dmChat.messages.filter((m) => m.id !== 'ds-m1');
+
+  // Per-chat theme: wallpaper + bubble persist, reset restores.
+  ctx.setWallpaper(dmChat.id, 'forest');
+  check('wallpaper choice persists on chat theme',
+    dmChat.theme && dmChat.theme.wallpaperId === 'forest' && dmChat.wallpaper === 'forest');
+  ctx.setChatBubble(dmChat.id, 'sage');
+  check('bubble theme persists + picker re-renders swatches',
+    dmChat.theme.bubbleId === 'sage' &&
+    (els['modal-card'].innerHTML || '').indexOf('bubble-swatch') !== -1);
+  ctx.resetChatTheme(dmChat.id);
+  check('theme reset restores defaults', dmChat.theme === null && dmChat.wallpaper === 'default');
+  ctx.closeModal();
+
+  // Widget: sync payload + deep-link actions (setup + chat).
+  let widgetPayload = null;
+  ctx.Capacitor = ctx.Capacitor || { Plugins: {} };
+  ctx.Capacitor.Plugins = ctx.Capacitor.Plugins || {};
+  ctx.Capacitor.Plugins.KsriWidget = {
+    setWidgetData: (d) => { widgetPayload = d; return Promise.resolve({ saved: true }); },
+    consumePendingWidgetAction: () => Promise.resolve({ id: null, action: null, chatId: null }),
+    addListener: () => Promise.resolve()
+  };
+  ctx.state.settings.widgetContacts = [dmChat.id];
+  ctx.syncWidgetData();
+  check('widget sync sends word/streak/contacts',
+    !!widgetPayload && typeof widgetPayload.word === 'string' &&
+    typeof widgetPayload.streak === 'number' &&
+    widgetPayload.contacts.length === 1 && widgetPayload.contacts[0].chatId === dmChat.id);
+  ctx.handleWidgetAction({ id: 'w-setup', action: 'setup', chatId: null });
+  check('widget setup tap opens widget settings',
+    (els['modal-card'].innerHTML || '').indexOf('saveWidgetSettings()') !== -1);
+  ctx.closeModal();
+  ctx.handleWidgetAction({ id: 'w-chat', action: 'chat', chatId: dmChat.id });
+  check('widget contact tap opens that chat', ctx.currentChatId === dmChat.id);
+  ctx.state.settings.widgetContacts = [];
+
+  // Scanner glue: small PDF sends inline as a file message.
+  const sendBefore = calls.filter((c) => c[0] === 'sendChatMessage').length;
+  ctx.sendScannedPdf(dmChat, { fileName: 'ksri-scan.pdf', sizeBytes: 1234, pageCount: 2,
+    dataUrl: 'data:application/pdf;base64,JVBERi0xLjQ=', bytes: new Uint8Array([37, 80, 68, 70]) });
+  await sleep(10);
+  const scanSend = calls.filter((c) => c[0] === 'sendChatMessage')[sendBefore];
+  check('scanned PDF sends inline with page count caption',
+    !!scanSend && scanSend[3] === 'file' && /2 pages/.test(scanSend[2]));
 }
 
   // Boot reconciliation: stale globals from a WebView reload are

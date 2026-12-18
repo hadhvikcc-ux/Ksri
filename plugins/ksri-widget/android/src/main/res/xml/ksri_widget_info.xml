@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget provider info for the Ksri home-screen widget.
+
+     Size: designed as a 4x2 widget (word + meaning + streak on
+     top, four contact buttons below). minWidth/minHeight are
+     the pre-Android-12 sizing hints (250x110dp is roughly
+     4x2 cells on a typical launcher grid);
+     targetCellWidth/targetCellHeight (Android 12+, ignored by
+     older systems) say the same thing in cells. Resizing is
+     allowed both ways down to 180x110dp — below that the four
+     contact buttons crowd out; launchers vary in how strictly
+     they honour any of this (see docs/HOME_WIDGET.md).
+
+     updatePeriodMillis="0" is deliberate. The widget's data
+     (daily word, streak, contacts) is computed by the page and
+     mirrored via setWidgetData, which re-renders every placed
+     widget immediately. A periodic update could only re-render
+     the same stored mirror — the provider has no word list and
+     no streak source of its own — so a timer would wake the
+     app process (Android enforces a 30-minute minimum and
+     batches inexactly anyway) to redraw identical content.
+     The honest cost: after midnight the widget still shows
+     yesterday's word until Ksri is next opened and the page
+     pushes fresh data. That trade-off is stated in
+     docs/HOME_WIDGET.md rather than hidden behind a polling
+     alarm. Placement, resize and launcher restart still
+     trigger onUpdate through the system.
+
+     description/previewLayout are Android 12+ picker
+     attributes; older systems ignore unknown attributes here.
+     The preview reuses the real layout, so the picker shows
+     the widget's actual shape (with its placeholder text). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="110dp"
+    android:maxResizeWidth="420dp"
+    android:maxResizeHeight="220dp"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/ksri_widget_home"
+    android:description="@string/ksri_widget_description"
+    android:previewLayout="@layout/ksri_widget_home" />

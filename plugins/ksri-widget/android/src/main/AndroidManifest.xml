@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Home-screen widget: daily word + streak + quick
+             contacts (KsriHomeWidgetProvider).
+
+             The receiver name is ours and distinct
+             (com.hadhvik.ksri.widget.KsriHomeWidgetProvider) —
+             the manifest merger keys components by
+             android:name, and re-declaring an existing
+             component name with different attributes is what
+             broke Android builds #125-#127 (the plain
+             FileProvider class). No activity, service or
+             provider is declared, and no permission is needed
+             for a widget, so this receiver is the only thing
+             the merger folds into the app manifest; no workflow
+             change is needed — the workflow already triggers on
+             plugins/**.
+
+             exported="true" is required: the system / launcher
+             (a different process) sends APPWIDGET_UPDATE, and
+             Android 12+ requires the explicit attribute on a
+             receiver with an intent filter. The only action
+             accepted is the widget update broadcast; the
+             provider reads only Ksri's own SharedPreferences
+             mirror, so an exported receiver exposes nothing.
+
+             The label is what the launcher's widget picker
+             shows. It is our own string resource
+             (ksri_widget_label), not a reference to an
+             app-module resource, so this library's resource
+             linking stays self-contained. -->
+        <receiver
+            android:name="com.hadhvik.ksri.widget.KsriHomeWidgetProvider"
+            android:exported="true"
+            android:label="@string/ksri_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ksri_widget_info" />
+        </receiver>
+    </application>
+</manifest>

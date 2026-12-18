@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"Home-screen widget for Ksri — today's daily word and meaning, learning streak and up to four quick-contact buttons; taps deep-link into Ksri (Learning, a chat, or widget setup)","files":["android/src/main/","android/build.gradle","index.js"],"license":"MIT","main":"index.js","name":"ksri-widget","version":"1.0.0"}

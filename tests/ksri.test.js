@@ -4573,7 +4573,7 @@ test('real status sync: Firestore API, rules, visibility, expiry', () => {
   // filter would need a composite index.
   assert.ok(rules.indexOf('match /statuses/{statusId}') > rules.indexOf('match /calls/{callId}'), 'statuses block should follow the calls block');
   assert.match(rules, /match \/statuses\/\{statusId\}/);
-  assert.match(rules, /statusVisibility/);
+  assert.match(rules, /closeFriends/);
   // Visibility is denormalised onto the doc at write time: the
   // read rule may only use resource.data — a list query cannot be
   // evaluated against a rule that get()s the owner's profile or
@@ -4584,7 +4584,11 @@ test('real status sync: Firestore API, rules, visibility, expiry', () => {
   assert.match(rules, /request\.auth\.uid in resource\.data\.get\('visibleTo', \[\]\)/);
   const statusesStart = rules.indexOf('match /statuses/{statusId}');
   const statusesBlock = rules.slice(statusesStart, rules.indexOf('match /transfers/{transferId}', statusesStart));
-  assert.doesNotMatch(statusesBlock, /get\(\/databases\//, 'statuses rules must not get() any document');
+  // The parent status read/create rules must not get() (list-query
+  // proof); the views subcollection may get() its fixed parent —
+  // the path pins exactly one document, so it IS evaluable.
+  const parentBlock = statusesBlock.slice(0, statusesBlock.indexOf('match /views/{viewerUid}'));
+  assert.doesNotMatch(parentBlock, /get\(\/databases\//, 'status parent rules must not get() any document');
   // The read rule carries no expiry check: the listener runs one
   // query per rule branch, each with filters that prove its branch.
   const statusesReadStart = statusesBlock.indexOf('allow read: if signedIn()');
@@ -4622,7 +4626,8 @@ test('real status sync: Firestore API, rules, visibility, expiry', () => {
   // the photo goes through the same 200 KB compressor as avatars.
   // The call passes the denormalised visibility (current profile
   // setting + DM contacts as of posting) for the rules to read.
-  assert.match(appJs, /window\.KsriFirebase\.postStatus\(text \|\| '', dataUrl \|\| null, \{ visibility: vis, visibleTo: contacts \}\)/);
+  assert.match(appJs, /window\.KsriFirebase\.postStatus\(text \|\| '', dataUrl \|\| null, opts\)/);
+  assert.match(appJs, /SU\.audienceFor\(vis,/);
   assert.match(appJs, /compressAvatarDataUrl\(String\(r\.result\)/);
 
   // Drive the visibility rule in the VM: no profile yet means
@@ -4748,7 +4753,7 @@ test('video editor: script tag, menu row, handler export, plugin dep', () => {
   // The editor module loads before app.js (app.js calls
   // window.KsriVideoEditor at runtime).
   assert.ok(fs.existsSync(path.join(root, 'www', 'video-editor.js')), 'www/video-editor.js should exist');
-  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="learning-practice\.js"><\/script>\s*<script src="qrcode-gen\.js"><\/script>\s*<script src="jsqr\.js"><\/script>\s*<script src="qr-add\.js"><\/script>\s*<script src="storage-manager\.js"><\/script>\s*<script src="group-lists\.js"><\/script>\s*<script src="auto-backup\.js"><\/script>\s*<script src="app\.js"><\/script>/);
+  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="learning-practice\.js"><\/script>\s*<script src="qrcode-gen\.js"><\/script>\s*<script src="jsqr\.js"><\/script>\s*<script src="qr-add\.js"><\/script>\s*<script src="storage-manager\.js"><\/script>\s*<script src="group-lists\.js"><\/script>\s*<script src="auto-backup\.js"><\/script>\s*<script src="status-upgrades\.js"><\/script>\s*<script src="expenses\.js"><\/script>\s*<script src="doc-scanner\.js"><\/script>\s*<script src="data-saver\.js"><\/script>\s*<script src="app\.js"><\/script>/);
   // Chat ⋮ menu offers the entry point, with the existing video icon.
   assert.match(appJs, /Create video from photos/);
   assert.match(appJs, /closeModal\(\);openVideoEditor\(\\'/);
@@ -7453,4 +7458,231 @@ test('stuck-call recovery: reservation, watchdog, reconciliation, Return/End', (
   // Phantom freshness gates unchanged.
   assert.match(appJs, /var RINGING_CALL_FRESH_MS = 90000;/);
   assert.match(appJs, /var RINGING_GROUP_CALL_FRESH_MS = 30 \* 60 \* 1000;/);
+});
+
+test('status upgrades: text status, close friends, seen-by (module + rules + wiring)', () => {
+  const SU = require(path.join(root, 'www', 'status-upgrades.js'));
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'STATUS_UPGRADES.md'), 'utf8');
+  // Audience snapshot: close friends only, self excluded, deduped.
+  assert.deepEqual(
+    SU.audienceFor('Close friends', { contacts: ['u2', 'u3'], closeFriends: ['u2', 'u2', 'u1'], myUid: 'u1' }),
+    ['u2']);
+  assert.deepEqual(SU.audienceFor('Everyone', { contacts: ['u2'], closeFriends: ['u2'], myUid: 'u1' }), []);
+  assert.deepEqual(SU.audienceFor('My contacts', { contacts: ['u2', 'u1'], myUid: 'u1' }), ['u2']);
+  assert.equal(SU.normalizeStatusVisibility('close-friends'), 'Close friends');
+  // Receipts: never own status, never with receipts off.
+  assert.equal(SU.canRecordView({ mine: false, readReceipts: true }), true);
+  assert.equal(SU.canRecordView({ mine: false, readReceipts: false }), false);
+  assert.equal(SU.canRecordView({ mine: true, readReceipts: true }), false);
+  // Style allowlist: unknown ids fall back, never inject CSS.
+  assert.deepEqual(SU.sanitizeTextStatusStyle({ bg: 'x;evil', font: 'serif' }),
+    { kind: 'text', bg: 'teal', font: 'serif' });
+  assert.ok(!SU.textStatusStyleAttr({ bg: 'evil', font: 'evil' }).includes('evil'));
+  assert.equal(SU.statusKind({ dataUrl: 'data:image/jpeg;base64,x' }), 'photo');
+  assert.equal(SU.statusKind({ text: 'hi' }), 'text');
+  // Viewers: newest first, deduped, honest summary copy.
+  const viewers = SU.sanitizeViewers([
+    { uid: 'u2', name: 'Asha', at: 1000 },
+    { uid: 'u3', name: 'Bala', at: 3000 },
+    { uid: 'u2', name: 'Asha', at: 2000 }
+  ]);
+  assert.deepEqual(viewers.map((v) => v.uid), ['u3', 'u2']);
+  assert.match(SU.viewerSummaryText([{ uid: 'u2', name: 'Asha', at: 1 }]), /Seen by 1/);
+  assert.match(SU.STATUS_COPY.ownerViewsNote, /recorded views/i);
+  // Firebase layer + rules: views subcollection, close-friends branch.
+  for (const s of ['F.recordStatusView = function', 'F.listenToStatusViews = function',
+    'F.setCloseFriends = function', "where('visibility', '==', 'Close friends')"]) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  assert.match(rules, /match \/views\/\{viewerUid\}/);
+  assert.match(rules, /'Close friends'/);
+  assert.match(rules, /validStatusStyle/);
+  // App wiring: composer swatches, view recording, seen-by, manager.
+  for (const s of ['openCloseFriends', 'saveCloseFriends', 'setStatusBg', 'setStatusFont',
+    'recordStatusView', 'listenToStatusViews', 'status-viewers', 'normalizeStatusVisibility',
+    'openCloseFriends: openCloseFriends,']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(indexHtml, /status-upgrades\.js/);
+  assert.match(doc, /close friends/i);
+  assert.match(css, /status-text-full/);
+});
+
+test('expense splitter: exact paise maths, settle-up, concurrent adds', () => {
+  const EX = require(path.join(root, 'www', 'expenses.js'));
+  const doc = fs.readFileSync(path.join(root, 'docs', 'EXPENSE_SPLITTER.md'), 'utf8');
+  assert.equal(EX.parseAmountToPaise('1,234.50'), 123450);
+  assert.equal(EX.parseAmountToPaise('abc'), null);
+  assert.equal(EX.formatMoney(123450, 'INR'), '₹1,234.50');
+  // Equal split remainder is deterministic (sorted uid order).
+  assert.deepEqual(EX.equalShares(10001, ['u3', 'u1', 'u2']), { u1: 3334, u2: 3334, u3: 3333 });
+  const me = { uid: 'u1', name: 'Me' };
+  let r = EX.createExpenseSplit({ title: 'Goa trip', currency: 'INR', actor: me, now: 1000 });
+  assert.equal(r.ok, true);
+  r = EX.addExpense(r.data, {
+    amountPaise: 10001, paidBy: me,
+    participants: [me, { uid: 'u2', name: 'Asha' }, { uid: 'u3', name: 'Bala' }],
+    note: 'Dinner', category: 'Food', date: '2026-12-18', actor: me, now: 2000
+  });
+  assert.equal(r.ok, true);
+  // Concurrent adds write only their own entry via dotted paths.
+  assert.ok(Object.keys(r.patch).some((k) => k.startsWith('expenseSplit.entries.')));
+  assert.ok(!('expenseSplit' in r.patch));
+  const bals = EX.balances(r.data);
+  assert.equal(bals.reduce((sum, b) => sum + b.netPaise, 0), 0, 'balances sum to zero');
+  const settle = EX.settleUp(r.data);
+  assert.equal(settle.length, 2, 'minimised: two payments settle three people');
+  assert.equal(settle.reduce((sum, t) => sum + t.amountPaise, 0), 6667);
+  // Custom shares must sum exactly.
+  const bad = EX.addExpense(r.data, {
+    amountPaise: 1000, paidBy: me, participants: [me, { uid: 'u2', name: 'Asha' }],
+    shares: { u1: 400, u2: 400 }, actor: me, now: 3000
+  });
+  assert.equal(bad.ok, false);
+  // Settlement moves balances to zero; delete is a tombstone with history.
+  let d = r.data;
+  for (const t of settle) {
+    const s = EX.addSettlement(d, {
+      from: { uid: t.fromUid, name: t.fromName }, to: { uid: t.toUid, name: t.toName },
+      amountPaise: t.amountPaise, actor: me, now: 4000
+    });
+    assert.equal(s.ok, true);
+    d = s.data;
+  }
+  assert.ok(EX.balances(d).every((b) => b.netPaise === 0));
+  const entryId = Object.keys(d.entries).find((id) => d.entries[id].kind === 'expense');
+  const del = EX.deleteExpense(d, entryId, me, 5000);
+  assert.equal(del.ok, true);
+  assert.equal(del.data.entries[entryId].deleted, true);
+  assert.ok(del.data.entries[entryId].history.some((h) => h.action === 'deleted'));
+  // Wiring: menu, card, preview, no forward/edit.
+  for (const s of ['openExpenseSplits', 'expenseSplit: d.expenseSplit', 'expenseMessageHtml',
+    'expensePreview', "m.type !== 'expenseSplit'"]) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(indexHtml, /expenses\.js/);
+  // sendChatMessage whitelist must carry the field or real-mode
+  // splitter creation silently drops it.
+  assert.match(firebaseJs, /if \(extra && extra\.expenseSplit\) data\.expenseSplit = extra\.expenseSplit;/);
+  assert.match(doc, /tracking only/i);
+});
+
+test('home-screen widget: plugin, manifest, deep links, config', () => {
+  const pluginRoot = path.join(root, 'plugins', 'ksri-widget');
+  for (const f of ['package.json', 'index.js', 'android/build.gradle',
+    'android/src/main/AndroidManifest.xml',
+    'android/src/main/java/com/hadhvik/ksri/widget/KsriWidgetPlugin.kt',
+    'android/src/main/java/com/hadhvik/ksri/widget/KsriHomeWidgetProvider.kt',
+    'android/src/main/java/com/hadhvik/ksri/widget/KsriWidgetStore.kt',
+    'android/src/main/res/layout/ksri_widget_home.xml',
+    'android/src/main/res/xml/ksri_widget_info.xml',
+    'docs/HOME_WIDGET.md']) {
+    assert.ok(fs.existsSync(path.join(root, f.startsWith('docs/') ? f : path.join('plugins', 'ksri-widget', f))), f + ' should exist');
+  }
+  assert.equal(pkg.dependencies['ksri-widget'], 'file:plugins/ksri-widget');
+  const manifest = fs.readFileSync(path.join(pluginRoot, 'android/src/main/AndroidManifest.xml'), 'utf8');
+  // Distinct receiver name (the #125-#127 merger lesson), no permissions.
+  assert.match(manifest, /com\.hadhvik\.ksri\.widget\.KsriHomeWidgetProvider/);
+  assert.doesNotMatch(manifest, /uses-permission/);
+  assert.doesNotMatch(manifest, /androidx\.core\.content\.FileProvider/);
+  const pluginKt = fs.readFileSync(path.join(pluginRoot,
+    'android/src/main/java/com/hadhvik/ksri/widget/KsriWidgetPlugin.kt'), 'utf8');
+  for (const s of ['setWidgetData', 'getWidgetData', 'clearWidgetData',
+    'consumePendingWidgetAction', 'widgetAction']) {
+    assert.ok(pluginKt.includes(s), 'widget plugin should contain ' + s);
+  }
+  const info = fs.readFileSync(path.join(pluginRoot, 'android/src/main/res/xml/ksri_widget_info.xml'), 'utf8');
+  assert.match(info, /updatePeriodMillis="0"/, 'no background polling');
+  for (const s of ['syncWidgetData', 'setupWidgetDeepLinks', 'handleWidgetAction',
+    'openWidgetSettings', 'saveWidgetSettings', 'widgetContacts']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  const doc = fs.readFileSync(path.join(root, 'docs', 'HOME_WIDGET.md'), 'utf8');
+  assert.match(doc, /midnight|yesterday/i, 'doc states the refresh limit honestly');
+});
+
+test('document scanner: corner maths, enhance, PDF page count', () => {
+  const SC = require(path.join(root, 'www', 'doc-scanner.js'));
+  const doc = fs.readFileSync(path.join(root, 'docs', 'DOC_SCANNER.md'), 'utf8');
+  assert.deepEqual(
+    SC.orderCorners([{ x: 10, y: 10 }, { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }]),
+    [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]);
+  // Synthetic page: bright rectangle on a dark background.
+  const W = 200, H = 160, data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    const v = (x >= 40 && x < 160 && y >= 30 && y < 130) ? 240 : 30;
+    data[i] = data[i + 1] = data[i + 2] = v; data[i + 3] = 255;
+  }
+  const img = { data, width: W, height: H };
+  const gray = SC.toGrayscale(img);
+  const det = SC.detectCorners(gray.data, W, H);
+  assert.equal(det.found, true);
+  assert.ok(Math.abs(det.corners[0].x - 40) <= 3 && Math.abs(det.corners[0].y - 30) <= 3);
+  const corners = [{ x: 40, y: 30 }, { x: 160, y: 30 }, { x: 160, y: 130 }, { x: 40, y: 130 }];
+  assert.deepEqual(SC.outputSizeForCorners(corners), { width: 120, height: 100 });
+  const warped = SC.warpPerspective(img, corners, 120, 100);
+  assert.equal(warped.width, 120);
+  assert.equal(warped.data[(50 * 120 + 60) * 4], 240);
+  const bw = SC.enhanceImageData(img, 'bw');
+  assert.equal(bw.data[0], 0);
+  assert.equal(bw.data[(80 * W + 100) * 4], 255);
+  assert.equal(SC.normalizeMode('bogus'), 'colour');
+  const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
+  const pdf = SC.buildPdf([{ jpeg: jpg, width: 100, height: 140 }, { jpeg: jpg, width: 100, height: 140 }]);
+  assert.equal(Buffer.from(pdf.slice(0, 8)).toString(), '%PDF-1.4');
+  assert.equal(SC.pdfPageCount(pdf), 2);
+  assert.equal(SC.validatePdf(pdf).ok, true);
+  for (const s of ['openDocScannerForChat', 'openDocScannerStandalone', 'sendScannedPdf', 'saveScannedPdf']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(indexHtml, /doc-scanner\.js/);
+  assert.match(doc, /no OCR/i);
+});
+
+test('data saver + chat themes: matrix, placeholders, theme persistence', () => {
+  const DS = require(path.join(root, 'www', 'data-saver.js'));
+  const doc = fs.readFileSync(path.join(root, 'docs', 'DATA_SAVER_THEMES.md'), 'utf8');
+  // Defaults preserve old behaviour (everything shows).
+  assert.deepEqual(DS.defaultDataSaverSettings().autoDownload,
+    { photos: 'always', videos: 'always', files: 'always', voice: 'always' });
+  const wifiOnly = { dataSaver: false, autoDownload: { photos: 'wifi', videos: 'never', files: 'wifi', voice: 'always' } };
+  assert.equal(DS.shouldAutoDownload(wifiOnly, 'photo', 'wifi'), true);
+  assert.equal(DS.shouldAutoDownload(wifiOnly, 'photo', 'mobile'), false);
+  assert.equal(DS.shouldAutoDownload(wifiOnly, 'photo', 'unknown'), false, 'unknown counts as mobile');
+  assert.equal(DS.shouldAutoDownload(wifiOnly, 'video', 'wifi'), false);
+  // Master switch caps, never loosens.
+  const capped = DS.effectiveAutoDownload({ dataSaver: true, autoDownload: wifiOnly.autoDownload });
+  assert.equal(capped.videos, 'never');
+  assert.equal(capped.photos, 'wifi');
+  // Inline media placeholder cannot save data; remote can.
+  const inline = DS.downloadDecision(wifiOnly,
+    { id: 'm1', type: 'image', from: 'u2', dataUrl: 'data:image/jpeg;base64,x' }, 'mobile', { own: false });
+  assert.equal(inline.action, 'placeholder');
+  assert.equal(inline.canSaveData, false);
+  const remote = DS.downloadDecision(wifiOnly,
+    { id: 'm2', type: 'file', fileKind: 'pdf', from: 'u2', fileUrl: 'https://example.com/a.pdf', fileSize: 2048 }, 'mobile', { own: false });
+  assert.equal(remote.action, 'placeholder');
+  assert.equal(remote.canSaveData, true);
+  const own = DS.downloadDecision(wifiOnly,
+    { id: 'm3', type: 'image', from: 'me', dataUrl: 'data:image/jpeg;base64,x' }, 'mobile', {});
+  assert.equal(own.action, 'show', 'own media always shows');
+  const ph = DS.downloadPlaceholderHtml({ id: 'c1' },
+    { id: 'm2', type: 'file', fileKind: 'pdf', fileName: 'a.pdf', fileSize: 2048 }, remote);
+  assert.ok(ph.includes("revealMediaDownload('c1','m2')"), 'placeholder tap handler rendered');
+  // Themes: allowlisted ids only, legacy wallpaper migrates, no CSS injection.
+  assert.equal(DS.chatThemeForChat({ wallpaper: 'forest' }).wallpaperId, 'forest');
+  const evil = DS.sanitizeChatTheme({ wallpaperId: 'x}body{display:none', bubbleId: 'sage' });
+  assert.equal(evil.wallpaperId, 'default');
+  assert.equal(evil.bubbleId, 'sage');
+  assert.ok(!DS.chatThemeCss(evil, 'javascript:alert(1)').includes('javascript'));
+  assert.equal(DS.isDefaultChatTheme(null), true);
+  for (const s of ['openDataSaverSettings', 'saveDataSaverSettings', 'toggleDataSaverMaster',
+    'revealMediaDownload', 'applyChatTheme', 'setChatBubble', 'resetChatTheme', 'pickWallpaperPhoto']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(indexHtml, /data-saver\.js/);
+  assert.match(css, /ds-placeholder/);
+  assert.match(doc, /already/i);
 });

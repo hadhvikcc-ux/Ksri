@@ -303,13 +303,40 @@ function photoForUid(uid) {
    the same rule server-side; this is the client-side half, so a
    status whose owner's profile just changed to Nobody disappears
    without waiting for the statuses listener to re-fire. */
-function canSeeStatus(uid, p) {
+function canSeeStatus(uid, p, status) {
   if (uid && uid === myUid()) return true;
+  /* The status doc carries its post-time audience snapshot
+     (visibility + visibleTo) and the Firestore rules enforce
+     exactly that — mirror it here so a close-friends status only
+     ever renders for the people on its snapshot. A profile set to
+     Nobody afterwards still hides everything client-side (the
+     long-standing behaviour). */
+  if (p && normalizeStatusVisibility(p.statusVisibility) === 'Nobody') return false;
+  if (status && status.visibility) {
+    var sv = normalizeStatusVisibility(status.visibility);
+    if (sv === 'Nobody') return false;
+    if (sv === 'Everyone') return true;
+    return Array.isArray(status.visibleTo) && status.visibleTo.indexOf(myUid()) !== -1;
+  }
   if (!p) return true;
-  var vis = normalizeVisibility(p.statusVisibility);
+  var vis = normalizeStatusVisibility(p.statusVisibility);
   if (vis === 'Nobody') return false;
   if (vis === 'Everyone') return true;
+  if (vis === 'Close friends') return false; /* no snapshot to check — never guess */
   return state.chats.some(function (c) { return c.real && !c.isGroup && c.otherUid === uid; });
+}
+/* Status visibility has a fourth value the other privacy fields
+   do not: 'Close friends'. normalizeVisibility would silently
+   widen it to Everyone, so status values always go through here
+   (the allowlist lives in www/status-upgrades.js). */
+function normalizeStatusVisibility(v) {
+  var SU = (typeof window !== 'undefined' && window.KsriStatusUpgrades) || null;
+  if (SU && SU.normalizeStatusVisibility) return SU.normalizeStatusVisibility(v);
+  var x = String(v || 'Everyone').trim().toLowerCase();
+  if (x === 'nobody') return 'Nobody';
+  if (x === 'my contacts' || x === 'contacts') return 'My contacts';
+  if (x === 'close friends' || x === 'close-friends') return 'Close friends';
+  return 'Everyone';
 }
 /* Privacy values are stored in one canonical spelling everywhere.
    Older builds seeded lowercase 'everyone', while the Privacy UI and
@@ -487,6 +514,10 @@ function seed() {
       profilePhoto: 'Everyone',
       statusVisibility: 'Everyone',
       statusPrivacy: 'contacts',
+      closeFriends: [],
+      dataSaver: false,
+      autoDownload: { photos: 'always', videos: 'always', files: 'always', voice: 'always' },
+      widgetContacts: [],
       ringtone: true,
       keepAlive: true,
       autoSave: true,
@@ -540,7 +571,15 @@ state.notes.forEach(function (n) { if (n.targetDate === undefined) n.targetDate 
 if (!state.settings) state.settings = {};
 state.settings.lastSeen = normalizeVisibility(state.settings.lastSeen);
 state.settings.profilePhoto = normalizeVisibility(state.settings.profilePhoto);
-state.settings.statusVisibility = normalizeVisibility(state.settings.statusVisibility);
+state.settings.statusVisibility = normalizeStatusVisibility(state.settings.statusVisibility);
+if (!Array.isArray(state.settings.closeFriends)) state.settings.closeFriends = [];
+if (!Array.isArray(state.settings.widgetContacts)) state.settings.widgetContacts = [];
+state.settings.widgetContacts = state.settings.widgetContacts.filter(function (x) { return typeof x === 'string' && x; }).slice(0, 4);
+if (typeof window !== 'undefined' && window.KsriDataSaver) {
+  var _ds = window.KsriDataSaver.sanitizeDataSaverSettings(state.settings);
+  state.settings.dataSaver = _ds.dataSaver;
+  state.settings.autoDownload = _ds.autoDownload;
+}
 state.chats.forEach(function (c) {
   if (!c || typeof c !== 'object') return;
   if (typeof c.draft !== 'string') c.draft = '';
@@ -1296,6 +1335,10 @@ function signOutNow() {
     stopRealMessages();
     realMode = false;
   }
+  /* The home-screen widget must not keep showing the signed-out
+     user's word/contacts. */
+  var _wp = getWidgetPlugin();
+  if (_wp && _wp.clearWidgetData) { try { var _wr = _wp.clearWidgetData(); if (_wr && _wr.catch) _wr.catch(function () {}); } catch (e) { /* ignore */ } }
   state.user = null;
   save();
   $('app-screen').classList.add('hidden');
@@ -1395,6 +1438,10 @@ function enterApp() {
   maybeAutoCheckForUpdates();
   setupShareTarget();
   if (pendingShare) openSharePicker();
+  /* Home-screen widget: catch a tap that cold-started the app and
+     push today's word/streak/contacts to the widget mirror. */
+  setupWidgetDeepLinks();
+  syncWidgetData();
   /* A daily-word tap that cold-started the app opens its item now
      that the user is in (the app lock, if on, still covers it). */
   consumePendingDailyWord();
@@ -1581,6 +1628,7 @@ function chatRow(c) {
     else if (lm.type === 'voice') preview = ic('mic') + ' Voice message';
     else if (lm.type === 'poll') preview = ic('chart') + ' ' + esc(lm.poll.question);
     else if ((lm.type === 'groupList' || lm.type === 'groupEvent') && window.KsriGroupLists) preview = window.KsriGroupLists.groupListsPreview(lm);
+    else if (lm.type === 'expenseSplit' && window.KsriExpenses) preview = window.KsriExpenses.expensePreview(lm);
     else preview = (c.isGroup && lm.from !== 'me' ? esc(lm.from) + ': ' : '') + esc(lm.text);
   }
   if (c.draft) { preview = '<span class="draft-label">Draft:</span> ' + esc(c.draft); }
@@ -1632,10 +1680,10 @@ function openChat(id) {
   setAvatarEl($('chat-avatar'), chat.color, chat.name, chat.photo);
   $('chat-name').textContent = chat.name;
   updateChatStatus(chat);
-  var wp = WALLPAPERS.find(function (w) { return w.id === chat.wallpaper; }) || WALLPAPERS[0];
-  $('chat-screen').style.background = wp.css;
+  applyChatTheme(chat);
   var note = $('chat-wallpaper-note');
-  if (chat.wallpaper !== 'default') { note.textContent = 'Wallpaper: ' + wp.label + ' · Disappearing messages: ' + (chat.disappearing === 'off' ? 'off' : chat.disappearing); note.classList.remove('hidden'); }
+  var themeLabel = chatThemeLabel(chat);
+  if (themeLabel) { note.textContent = themeLabel + ' · Disappearing messages: ' + (chat.disappearing === 'off' ? 'off' : chat.disappearing); note.classList.remove('hidden'); }
   else note.classList.add('hidden');
   var input = $('msg-input'); if (input) input.value = chat.draft || '';
   updateComposerForChat(chat);
@@ -1732,6 +1780,12 @@ function messageHtml(chat, m, isNew) {
       ? '<img class="sticker-img" src="' + stSrc + '" alt="sticker">'
       : ic('sticker') + ' Sticker unavailable';
   }
+  else if (dataSaverPlaceholderHtml(chat, m)) {
+    /* Auto-download rules say wait: tap-to-show placeholder with
+       the size. Inline media already arrived inside the message
+       doc — the placeholder copy says so plainly. */
+    body = dataSaverPlaceholderHtml(chat, m);
+  }
   else if (m.type === 'image') {
     var imgSrc = safeMediaSrc(m.dataUrl, 'image');
     body = imgSrc
@@ -1800,6 +1854,7 @@ function messageHtml(chat, m, isNew) {
   }
   else if (m.type === 'poll') body = pollHtml(chat, m);
   else if ((m.type === 'groupList' || m.type === 'groupEvent') && window.KsriGroupLists) body = window.KsriGroupLists.groupListsMessageHtml(chat, m);
+  else if (m.type === 'expenseSplit' && window.KsriExpenses) body = window.KsriExpenses.expenseMessageHtml(chat, m);
   else if (m.type === 'live-location') body = liveLocationHtml(chat, m);
   else body = linkPreviewCardHtml(m.text) + linkifyHtml(esc(m.text));
   if (m.translated) body += '<div class="translated">' + ic('globe') + ' ' + esc(LANG_NAMES[m.translated.lang]) + ': ' + esc(m.translated.text) + '</div>';
@@ -4784,8 +4839,8 @@ function openMessageMenu(mid) {
     '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + ic('star') + ' ' + (m.starred ? 'Unstar message' : 'Star message') + '</button>' +
     '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">' + ic('globe') + ' Translate…</button>' +
     '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">' + ic('bell') + ' Remind me about this</button>' +
-    (m.type !== 'groupList' && m.type !== 'groupEvent' ? '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\')">' + ic('forward') + ' Forward…</button>' : '') +
-    (own && !m.deleted && !m.sticker && m.type !== 'groupList' && m.type !== 'groupEvent' ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\')">' + ic('edit') + ' Edit message</button>' : '') +
+    (m.type !== 'groupList' && m.type !== 'groupEvent' && m.type !== 'expenseSplit' ? '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\')">' + ic('forward') + ' Forward…</button>' : '') +
+    (own && !m.deleted && !m.sticker && m.type !== 'groupList' && m.type !== 'groupEvent' && m.type !== 'expenseSplit' ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\')">' + ic('edit') + ' Edit message</button>' : '') +
     (own && !m.deleted ? '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',true)">' + ic('trash') + ' Delete for everyone</button>' : '') +
     '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',false)">' + ic('trash') + ' Delete for me</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
@@ -5027,6 +5082,13 @@ function attachmentOf(m) {
 }
 function maybeAutoSaveFile(chat, m) {
   if (!autoSaveOn()) return Promise.resolve(false);
+  /* Data saver: a remote (not yet fetched) file is only auto-saved
+     when the auto-download rules allow it on this connection —
+     fetching it quietly would spend the data the setting exists
+     to save. Inline media already arrived in the message doc, so
+     saving it to Documents/Ksri costs no data and stays allowed. */
+  var _dec = dataSaverDecision(chat, m);
+  if (_dec && _dec.action === 'placeholder' && _dec.canSaveData) return Promise.resolve(false);
   if (!attachmentOf(m)) return Promise.resolve(false);
   if (m.senderId && m.senderId === myUid()) return Promise.resolve(false);
   if (m.from === 'me') return Promise.resolve(false);
@@ -5373,6 +5435,8 @@ function openChatMenuFor(id) {
     '<button class="menu-item" onclick="closeModal();openEventCreator(\'' + id + '\')">' + ic('calendar') + ' Add calendar event</button>' +
     '<button class="menu-item" onclick="closeModal();openTodoCreator(\'' + id + '\')">' + ic('check-square') + ' Add a task for this chat</button>' +
     '<button class="menu-item" onclick="closeModal();openGroupListsOverview(\'' + id + '\')">' + ic('check-square') + ' Lists &amp; events</button>' +
+    '<button class="menu-item" onclick="closeModal();openExpenseSplits(\'' + id + '\')">' + ic('chart') + ' Expense split</button>' +
+    '<button class="menu-item" onclick="closeModal();openDocScannerForChat(\'' + id + '\')">' + ic('camera') + ' Scan document</button>' +
     '<button class="menu-item" onclick="closeModal();switchTab(\'calendar\')">' + ic('calendar') + ' Open calendar</button>' +
     '<button class="menu-item" onclick="closeModal();switchTab(\'tasks\')">' + ic('check-square') + ' Open to-do list</button>' +
     '<button class="menu-item" onclick="togglePin(\'' + id + '\')">' + ic('bookmark') + ' ' + (chat.pinned ? 'Unpin chat' : 'Pin chat') + '</button>' +
@@ -5556,6 +5620,7 @@ function unlockAppLock() {
   appLockShown = false;
   var el = $('app-lock'); if (el) el.classList.add('hidden');
   if (window.maybeAutoBackup) maybeAutoBackup('unlock');
+  if (pendingWidgetAction) { var _wa = pendingWidgetAction; pendingWidgetAction = null; handleWidgetAction(_wa); }
 }
 function lockAppNow() {
   if (!appLockEnabled()) return;
@@ -5660,18 +5725,40 @@ function forgotAppLockPin() {
 }
 function openWallpaperPicker(id) {
   var chat = getChat(id); if (!chat) return;
-  var html = '<h3>' + ic('image') + ' Chat wallpaper</h3><p class="muted small">Applies to ' + esc(chat.name) + ' only.</p><div>' +
-    WALLPAPERS.map(function (w) {
-      return '<div class="wallpaper-opt' + (chat.wallpaper === w.id ? ' sel' : '') + '" style="background:' + w.css + '" title="' + w.label + '" onclick="setWallpaper(\'' + id + '\',\'' + w.id + '\')"></div>';
-    }).join('') + '</div><p class="muted small" style="margin-top:8px">Tip: also change the whole app theme in Settings → Appearance.</p>' +
+  var DS = window.KsriDataSaver;
+  var theme = chatThemeOf(chat);
+  var wallpapers = DS ? DS.CHAT_WALLPAPERS : WALLPAPERS;
+  var bubbles = DS ? DS.BUBBLE_THEMES : [];
+  var html = '<h3>' + ic('image') + ' Chat wallpaper &amp; theme</h3>' +
+    '<p class="muted small">Applies to ' + esc(chat.name) + ' only, on this phone.</p>' +
+    '<label>Wallpaper</label><div>' +
+    wallpapers.map(function (w) {
+      var sel = !theme.wallpaperPhoto && theme.wallpaperId === w.id;
+      return '<div class="wallpaper-opt' + (sel ? ' sel' : '') + '" style="background:' + w.css +
+        '" title="' + esc(w.label) + '" onclick="setWallpaper(\'' + id + '\',\'' + w.id + '\')"></div>';
+    }).join('') + '</div>' +
+    '<button class="btn-outline" style="width:100%" onclick="setChatWallpaperPhoto(\'' + id + '\')">' +
+    ic('image') + (theme.wallpaperPhoto ? ' Change wallpaper photo' : ' Use my own photo') + '</button>' +
+    '<input type="file" id="wallpaper-photo-input" accept="image/*" style="display:none" onchange="pickWallpaperPhoto(event,\'' + id + '\')">' +
+    (bubbles.length ? '<label>Message bubbles</label><div class="bubble-swatches">' +
+      bubbles.map(function (b) {
+        return '<button type="button" class="bubble-swatch' + (theme.bubbleId === b.id ? ' sel' : '') +
+          '" title="' + esc(b.label) + '" onclick="setChatBubble(\'' + id + '\',\'' + b.id + '\')">' +
+          '<span style="background:' + b.inBg + ';color:' + b.inText + '">Hi</span>' +
+          '<span style="background:' + b.outBg + ';color:' + b.outText + '">Hello</span>' +
+          '<small>' + esc(b.label) + '</small></button>';
+      }).join('') + '</div>' : '') +
+    '<button class="btn-outline" style="width:100%" onclick="resetChatTheme(\'' + id + '\')">Reset to default theme</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Done</button>';
   openModal(html);
 }
 function setWallpaper(id, wpId) {
   var chat = getChat(id); if (!chat) return;
-  chat.wallpaper = wpId; save();
-  if (currentChatId === id) { var w = WALLPAPERS.find(function (x) { return x.id === wpId; }); $('chat-screen').style.background = w.css; }
-  closeModal(); toast('Wallpaper updated 🎨');
+  var t = chatThemeOf(chat);
+  t.wallpaperId = wpId; t.wallpaperPhoto = false;
+  setChatTheme(chat, t);
+  openWallpaperPicker(id);
+  toast('Wallpaper updated 🎨');
 }
 function openDisappearing(id) {
   var chat = getChat(id); if (!chat) return;
@@ -7155,34 +7242,104 @@ function openMyStatus() {
   if (mine.length) { viewStatus(mine[0].id); return; }
   openStatusComposer();
 }
+/* Status composer: text status (coloured background + font,
+   rendered in code — no assets) or a photo, posted to the
+   audience chosen in Privacy (Everyone / My contacts / Close
+   friends / Nobody). The audience is snapshotted onto the doc at
+   post time, exactly like My contacts always was. */
+var statusComposerStyle = { bg: 'teal', font: 'classic' };
+function statusAudienceNote() {
+  var SU = window.KsriStatusUpgrades;
+  var vis = normalizeStatusVisibility(state.settings.statusVisibility);
+  if (vis === 'Close friends') {
+    var n = (state.settings.closeFriends || []).length;
+    return n ? 'Visible to your ' + n + ' close friend' + (n === 1 ? '' : 's') + ' for 24 hours.'
+      : (SU ? SU.STATUS_COPY.closeFriendsEmpty : 'Your close friends list is empty.');
+  }
+  if (vis === 'My contacts') return 'Visible to your contacts for 24 hours, then it disappears.';
+  if (vis === 'Nobody') return 'Your status privacy is Nobody — only you will see this.';
+  return 'Visible to everyone on Ksri for 24 hours, then it disappears.';
+}
 function openStatusComposer() {
-  var html = '<h3>Post a status</h3><p class="muted small">Visible to your contacts for 24 hours, then it disappears.</p>' +
-    '<label>Status text</label><input id="status-text" type="text" placeholder="What\'s on your mind?">' +
-    '<label>Or add a photo</label><input id="status-photo" type="file" accept="image/*">' +
+  var SU = window.KsriStatusUpgrades;
+  var bgs = SU ? SU.TEXT_STATUS_BACKGROUNDS : [];
+  var fonts = SU ? SU.TEXT_STATUS_FONTS : [];
+  var html = '<h3>Post a status</h3><p class="muted small">' + esc(statusAudienceNote()) +
+    ' Change who can see it in Settings → Privacy.</p>' +
+    '<label>Status text</label><input id="status-text" type="text" maxlength="500" placeholder="What\'s on your mind?" oninput="updateStatusPreview()">' +
+    '<div id="status-preview" class="status-text-preview"></div>' +
+    '<label>Background</label><div class="status-swatches">' +
+    bgs.map(function (b) {
+      return '<button type="button" class="status-swatch' + (statusComposerStyle.bg === b.id ? ' sel' : '') +
+        '" style="background:' + b.css + '" title="' + esc(b.name) + '" aria-label="' + esc(b.name) +
+        '" onclick="setStatusBg(\'' + b.id + '\')"></button>';
+    }).join('') + '</div>' +
+    '<label>Font</label><div class="status-fonts">' +
+    fonts.map(function (f) {
+      return '<button type="button" class="btn-outline status-font-btn' + (statusComposerStyle.font === f.id ? ' sel' : '') +
+        '" style="font-family:' + f.fontFamily + ';font-weight:' + f.fontWeight +
+        '" onclick="setStatusFont(\'' + f.id + '\')">' + esc(f.name) + '</button>';
+    }).join('') + '</div>' +
+    '<label>Or add a photo (photo replaces the text background)</label><input id="status-photo" type="file" accept="image/*">' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="saveMyStatus()">Post status</button></div>';
   openModal(html);
+  updateStatusPreview();
+}
+function setStatusBg(id) { statusComposerStyle.bg = id; openStatusComposerKeepText(); }
+function setStatusFont(id) { statusComposerStyle.font = id; openStatusComposerKeepText(); }
+function openStatusComposerKeepText() {
+  var t = $('status-text') ? $('status-text').value : '';
+  openStatusComposer();
+  var el = $('status-text');
+  if (el) { el.value = t; updateStatusPreview(); el.focus(); }
+}
+function updateStatusPreview() {
+  var el = $('status-preview'); if (!el) return;
+  var SU = window.KsriStatusUpgrades;
+  var text = ($('status-text') && $('status-text').value.trim()) || 'Your status text';
+  if (SU) el.setAttribute('style', SU.textStatusStyleAttr(statusComposerStyle));
+  el.textContent = text;
 }
 function saveMyStatus() {
-  var text = $('status-text').value.trim();
+  var text = $('status-text').value.trim().slice(0, 500);
   var file = $('status-photo').files[0];
+  var SU = window.KsriStatusUpgrades;
   var done = function (dataUrl) {
     /* REAL MODE: the status lives in Firestore — the live listener
        echoes it back into state.statuses, so do NOT add it locally
        too (that would duplicate it). */
     if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user && window.KsriFirebase.postStatus) {
       /* Visibility is denormalised onto the status doc (see
-         postStatus): the current profile setting plus the DM
-         contacts as of posting — the rules read those fields
+         postStatus): the current setting plus its audience as of
+         posting — DM contacts for My contacts, the close-friends
+         list for Close friends. The rules read those fields
          directly, they never look up the profile. */
-      var vis = state.settings.statusVisibility || 'Everyone';
+      var vis = normalizeStatusVisibility(state.settings.statusVisibility);
       var contacts = realStatusUids().filter(function (u) { return u && u !== myUid(); });
-      window.KsriFirebase.postStatus(text || '', dataUrl || null, { visibility: vis, visibleTo: contacts }).then(function () {
+      var visibleTo = SU ? SU.audienceFor(vis, { contacts: contacts, closeFriends: state.settings.closeFriends || [], myUid: myUid() }) : contacts;
+      var opts = { visibility: vis, visibleTo: visibleTo };
+      if (!dataUrl && SU) opts.style = SU.sanitizeTextStatusStyle(statusComposerStyle);
+      window.KsriFirebase.postStatus(text || '', dataUrl || null, opts).then(function () {
         closeModal(); renderStatus(); toast('Status posted ⭕ (expires in 24h)');
-      }).catch(function (e) { toastError('Could not post status: ' + plainError(e)); });
+      }).catch(function (e) {
+        /* A close-friends post is refused until the new Firestore
+           rules are published — say that, not a raw error. */
+        if (vis === 'Close friends' && isPermissionDenied(e)) {
+          toastError('Close-friends statuses need the latest Firestore rules to be published first — this status was not posted.');
+        } else toastError('Could not post status: ' + plainError(e));
+      });
       return;
     }
-    state.statuses.unshift({ id: uid(), user: state.user ? state.user.name : 'You', color: state.user ? state.user.color : '#BC6C4A', text: text || (dataUrl ? '📷 Photo status' : ''), image: dataUrl || null, time: Date.now(), viewed: false, mine: true });
+    state.statuses.unshift({
+      id: uid(), user: state.user ? state.user.name : 'You',
+      color: state.user ? state.user.color : '#BC6C4A',
+      text: text || (dataUrl ? '📷 Photo status' : ''), image: dataUrl || null,
+      statusKind: dataUrl ? 'photo' : 'text',
+      bg: dataUrl ? null : statusComposerStyle.bg,
+      font: dataUrl ? null : statusComposerStyle.font,
+      time: Date.now(), viewed: false, mine: true
+    });
     save(); closeModal(); renderStatus(); toast('Status posted ⭕ (expires in 24h)');
   };
   if (!text && !file) { toast('Write something or pick a photo'); return; }
@@ -7212,29 +7369,93 @@ function deleteMyStatus(id) {
   }
   toast('Status deleted');
 }
+/* Seen-by: recorded views of MY status, live while the viewer is
+   open. Only recorded views exist — a viewer with read receipts
+   off records nothing, and until the new rules are published the
+   list is unavailable (said plainly, never shown as "nobody"). */
+var statusViewsUnsub = null;
+function stopStatusViewsListener() {
+  if (statusViewsUnsub) { try { statusViewsUnsub(); } catch (e) { /* ignore */ } statusViewsUnsub = null; }
+}
+function renderStatusViewers(s, docs, err) {
+  var el = $('status-viewers'); if (!el) return;
+  var SU = window.KsriStatusUpgrades;
+  if (err) {
+    el.innerHTML = '<div class="status-viewers-head">' + ic('eye') + ' Seen by</div>' +
+      '<p class="muted small">' + esc(SU ? SU.STATUS_COPY.viewsUnavailable : 'View list is not available yet.') + '</p>';
+    return;
+  }
+  var viewers = SU ? SU.sanitizeViewers(docs || []) : [];
+  var head = '<div class="status-viewers-head">' + ic('eye') + ' ' +
+    esc(SU ? SU.viewerSummaryText(docs || []) : 'Seen by ' + viewers.length) + '</div>';
+  var rows = viewers.map(function (v) {
+    return '<div class="status-viewer-row"><div class="avatar">' + esc(initials(v.name)) + '</div>' +
+      '<div class="body"><b>' + esc(v.name) + '</b><div class="small" style="opacity:.8">' +
+      (v.at ? nowTime(v.at) : '') + '</div></div></div>';
+  }).join('');
+  el.innerHTML = head + rows +
+    '<p class="muted small">' + esc(SU ? SU.STATUS_COPY.ownerViewsNote : '') + '</p>';
+}
 function viewStatus(id) {
   var s = state.statuses.find(function (x) { return x.id === id; }); if (!s) return;
   s.viewed = true; save(); renderStatus();
+  stopStatusViewsListener();
+  var SU = window.KsriStatusUpgrades;
+  /* Record my view on their phone — only when my read receipts
+     are on. With receipts off nothing is recorded, and the note
+     under the status says so before anyone wonders. A denied
+     write (rules not published yet) is silent: a failed receipt
+     must never block viewing. */
+  var receiptsOn = state.settings.readReceipts !== false;
+  var record = SU ? SU.canRecordView({ mine: !!s.mine, readReceipts: receiptsOn }) : (!s.mine && receiptsOn);
+  if (record && s.real && firebaseReady && window.KsriFirebase && window.KsriFirebase.recordStatusView) {
+    window.KsriFirebase.recordStatusView(s.id, state.user ? state.user.name : 'Ksri user')
+      .catch(function () { /* rules pending or offline — viewing continues */ });
+  }
   var v = $('status-viewer');
   var statusImg = s.image ? safeMediaSrc(s.image, 'image') : null;
+  var isText = SU ? SU.isTextStatus(s) : (!statusImg && !!s.text);
   /* Your own status: no reply row (replying to yourself is nonsense),
      and a way to post another one. The composer is a separate
      function, so this button never routes back into the viewer. */
   var replyRow = s.mine ? '' :
     '<div style="display:flex;gap:8px"><input id="status-reply-input" type="text" placeholder="Reply to ' + esc(s.user.split(' ')[0]) + '…" style="flex:1">' +
-    '<button class="send-btn" onclick="replyToStatus(\'' + s.id + '\')">' + ic('send') + '</button></div>';
+    '<button class="send-btn" onclick="replyToStatus(\'' + s.id + '\')">' + ic('send') + '</button></div>' +
+    '<p class="muted small" style="text-align:center">' +
+    esc(SU ? (receiptsOn ? SU.STATUS_COPY.receiptsOnNote : SU.STATUS_COPY.receiptsOffNote) : '') + '</p>';
   var postAnother = s.mine ?
+    '<div id="status-viewers" class="status-viewers"></div>' +
     '<div style="margin-top:12px"><button class="btn-outline" style="width:100%" onclick="closeStatusViewer();openStatusComposer()">+ Post another status</button></div>' +
     '<div style="margin-top:8px"><button class="btn-outline" style="width:100%;color:var(--danger)" onclick="deleteMyStatus(\'' + s.id + '\')">Delete status</button></div>' : '';
+  var audience = s.mine && s.visibility ? ' · ' + esc(normalizeStatusVisibility(s.visibility)) : '';
+  var content = isText && SU
+    ? '<div class="status-text-full" style="' + SU.textStatusStyleAttr(s) + '">' + esc(s.text || '') + '</div>'
+    : '<div class="status-content">' + (statusImg ? '<img src="' + statusImg + '" alt="status">' : '') + '<div class="big">' + esc(s.text || '') + '</div></div>';
   v.innerHTML = '<div style="display:flex;gap:10px;align-items:center"><div class="avatar">' + esc(initials(s.user)) + '</div>' +
-    '<div><b>' + esc(s.user) + '</b><div class="small" style="opacity:.8">' + nowTime(s.time) + ' · expires in 24h</div></div>' +
+    '<div><b>' + esc(s.user) + '</b><div class="small" style="opacity:.8">' + nowTime(s.time) + ' · expires in 24h' + audience + '</div></div>' +
     '<button class="icon-btn" style="margin-left:auto" onclick="closeStatusViewer()">✕</button></div>' +
     '<div class="progress"><i></i></div>' +
-    '<div class="status-content">' + (statusImg ? '<img src="' + statusImg + '" alt="status">' : '') + '<div class="big">' + esc(s.text || '') + '</div></div>' +
+    content +
     postAnother + replyRow;
   v.classList.remove('hidden');
+  if (s.mine && s.real && firebaseReady && window.KsriFirebase && window.KsriFirebase.listenToStatusViews) {
+    renderStatusViewers(s, null, null);
+    var loading = $('status-viewers');
+    if (loading) loading.innerHTML = '<div class="status-viewers-head">' + ic('eye') + ' Seen by…</div>';
+    statusViewsUnsub = window.KsriFirebase.listenToStatusViews(s.id, function (docs, err) {
+      renderStatusViewers(s, docs, err);
+    });
+  } else if (s.mine) {
+    var el2 = $('status-viewers');
+    if (el2) el2.innerHTML = '<div class="status-viewers-head">' + ic('eye') + ' Seen by</div>' +
+      '<p class="muted small">This status is only on this phone, so there is no viewer list.</p>';
+  }
 }
-function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('status-viewer').innerHTML = ''; }
+function closeStatusViewer() {
+  stopStatusViewsListener();
+  $('status-viewer').classList.add('hidden');
+  $('status-viewer').innerHTML = '';
+}
 
 /* ---------- ENGLISH LEARNING HUB ----------
    Bundled content from www/learning-content.js (window.
@@ -7731,7 +7952,7 @@ function gradePracticeCard(grade) {
   var P = practiceEngine(); var sess = practiceSession; if (!P || !sess) return;
   var item = sess.queue[sess.index]; if (!item) return;
   var st = P.schedule(P.loadState(), item.id, grade);
-  st = P.recordPracticeDay(st); P.saveState(st);
+  st = P.recordPracticeDay(st); P.saveState(st); syncWidgetData();
   sess.index++; sess.flipped = false; sess.done++;
   renderLearningHub();
 }
@@ -7773,7 +7994,7 @@ function answerPracticeQuiz(choice) {
   var q = sess.quiz[sess.index]; if (!q || sess.answers[sess.index] !== undefined) return;
   sess.answers[sess.index] = choice;
   if (choice === q.correctIndex) sess.score++;
-  var st = P.recordPracticeDay(P.loadState()); P.saveState(st);
+  var st = P.recordPracticeDay(P.loadState()); P.saveState(st); syncWidgetData();
   renderLearningHub();
 }
 function nextPracticeQuiz() { if (practiceSession) { practiceSession.index++; renderLearningHub(); } }
@@ -13892,6 +14113,9 @@ function renderSettings() {
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Chat backup', 'Back up or restore chats, notes & tasks', 'openBackup()') +
     row(ic('database') + ' Chat storage', 'See which chats use space on this phone and clear media', 'openStorageManager()') +
+    row(ic('download') + ' Data saver &amp; auto-download', dataSaverSettingsValue(), 'openDataSaverSettings()') +
+    row(ic('image') + ' Home-screen widget', widgetSettingsValue(), 'openWidgetSettings()') +
+    row(ic('camera') + ' Scan document', 'Scan pages into a PDF — straighten, enhance, save or send', 'openDocScannerStandalone()') +
     row(ic('image') + ' Clean up photos', 'Duplicates, chat media, blurry & dark photos, screenshots, biggest files & more', 'openPhotoCleanup()') +
     row(ic('download') + ' Check for updates', updateSettingsValue(), 'openUpdateSettings()') +
     row(ic('info') + ' About Ksri', updateState.currentVersion ? 'Version ' + updateState.currentVersion : 'Version 1.0.0', 'openAbout()');
@@ -13951,7 +14175,7 @@ function saveMyProfile() {
       displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
       avatarPhoto: state.user.photo || null,
       photoVisibility: normalizeVisibility(state.settings.profilePhoto),
-      statusVisibility: normalizeVisibility(state.settings.statusVisibility),
+      statusVisibility: normalizeStatusVisibility(state.settings.statusVisibility),
       lastSeenVisibility: normalizeVisibility(state.settings.lastSeen)
     }).catch(function () { /* best effort */ });
   }
@@ -13961,7 +14185,9 @@ function openPrivacy() {
   var html = '<h3>' + ic('shield') + ' Privacy</h3>' +
     '<label>Last seen</label><select id="privacy-lastseen"><option' + (s.lastSeen === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.lastSeen === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.lastSeen === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
     '<label>Profile photo</label><select id="privacy-photo"><option' + (s.profilePhoto === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.profilePhoto === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.profilePhoto === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
-    '<label>Status</label><select id="privacy-status"><option' + ((s.statusVisibility || 'Everyone') === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.statusVisibility === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.statusVisibility === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
+    '<label>Status</label><select id="privacy-status"><option' + ((s.statusVisibility || 'Everyone') === 'Everyone' ? ' selected' : '') + '>Everyone</option><option' + (s.statusVisibility === 'My contacts' ? ' selected' : '') + '>My contacts</option><option' + (s.statusVisibility === 'Close friends' ? ' selected' : '') + '>Close friends</option><option' + (s.statusVisibility === 'Nobody' ? ' selected' : '') + '>Nobody</option></select>' +
+    '<button class="btn-outline" style="width:100%" onclick="openCloseFriends()">' + ic('users') + ' Close friends (' + (s.closeFriends || []).length + ')</button>' +
+    '<p class="muted small">Close-friends statuses and the seen-by list need the latest Firestore rules published; until then posting to close friends is refused and says so.</p>' +
     '<button class="btn-outline" style="width:100%" onclick="openBlockedPeople()">' + ic('shield') + ' Blocked people (' + blockedUsersList().length + ')</button>' +
     '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Read receipts</div><div class="val">Show blue ticks when you read messages</div></div><div class="toggle' + (s.readReceipts ? ' on' : '') + '" onclick="toggleReadReceipts()"></div></div>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
@@ -13972,7 +14198,7 @@ function toggleReadReceipts() { state.settings.readReceipts = !state.settings.re
 function savePrivacy() {
   state.settings.lastSeen = normalizeVisibility($('privacy-lastseen').value);
   state.settings.profilePhoto = normalizeVisibility($('privacy-photo').value);
-  state.settings.statusVisibility = normalizeVisibility($('privacy-status').value);
+  state.settings.statusVisibility = normalizeStatusVisibility($('privacy-status').value);
   save(); closeModal(); renderSettings(); toast('Privacy settings saved 🔒');
   /* The visibility lives on the Firestore profile doc too, so other
      phones enforce the NEW setting — a local-only change would leave
@@ -13982,7 +14208,7 @@ function savePrivacy() {
       displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
       avatarPhoto: state.user.photo || null,
       photoVisibility: normalizeVisibility(state.settings.profilePhoto),
-      statusVisibility: normalizeVisibility(state.settings.statusVisibility),
+      statusVisibility: normalizeStatusVisibility(state.settings.statusVisibility),
       lastSeenVisibility: normalizeVisibility(state.settings.lastSeen)
     }).catch(function () { /* best effort */ });
   }
@@ -19349,6 +19575,7 @@ function mapRealMessage(d) {
     edited: !!d.edited, deleted: !!d.deleted, replyTo: d.replyTo || null,
     dataUrl: d.dataUrl || null, poll: d.poll || null,
     groupList: d.groupList || null, groupEvent: d.groupEvent || null,
+    expenseSplit: d.expenseSplit || null,
     fileName: d.fileName || null, fileSize: d.fileSize || 0,
     fileType: d.fileType || '', fileKind: d.fileKind || null,
     fileUrl: d.fileUrl || null, voiceSecs: d.voiceSecs || null,
@@ -19795,7 +20022,7 @@ function startRealStatuses() {
          it here so it never flashes back in. */
       if (d.expiresAt && presenceMillis(d.expiresAt) <= now) return false;
       if (d.userId !== mine && isBlockedUid(d.userId)) return false;
-      return canSeeStatus(d.userId, realUserCache[d.userId]);
+      return canSeeStatus(d.userId, realUserCache[d.userId], d);
     }).map(function (d) {
       var p = realUserCache[d.userId];
       if (!p) subscribeToProfile(d.userId);
@@ -19808,6 +20035,8 @@ function startRealStatuses() {
         id: d._id, userId: d.userId, user: d.userId === mine ? (state.user ? state.user.name : 'You') : name,
         color: (p && p.avatarColor) || (chat && chat.color) || '#BC6C4A',
         text: d.text || '', image: d.dataUrl || null,
+        statusKind: d.statusKind || null, bg: d.bg || null, font: d.font || null,
+        visibility: d.visibility || null, visibleTo: Array.isArray(d.visibleTo) ? d.visibleTo : [],
         time: presenceMillis(d.createdAt) || now, viewed: !!viewedById[d._id],
         mine: d.userId === mine, real: true
       };
@@ -19830,7 +20059,7 @@ function refreshRealStatuses() {
   if (!state.statuses.some(function (s) { return s.real; })) return;
   var before = state.statuses.length;
   state.statuses = state.statuses.filter(function (s) {
-    return !s.real || (!isBlockedUid(s.userId) && canSeeStatus(s.userId, realUserCache[s.userId]));
+    return !s.real || (!isBlockedUid(s.userId) && canSeeStatus(s.userId, realUserCache[s.userId], s));
   });
   if (state.statuses.length !== before) { save(); renderStatus(); }
 }
@@ -20233,12 +20462,19 @@ function afterFirebaseAuth() {
           displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
           avatarPhoto: state.user.photo || null,
           photoVisibility: normalizeVisibility(state.settings.profilePhoto),
-          statusVisibility: normalizeVisibility(state.settings.statusVisibility),
+          statusVisibility: normalizeStatusVisibility(state.settings.statusVisibility),
           lastSeenVisibility: normalizeVisibility(state.settings.lastSeen),
           phone: v.indexOf('@') === -1 ? v : '',
           email: v.indexOf('@') !== -1 ? v : ''
         }).catch(function () { /* best effort */ });
       }
+      if (p && Array.isArray(p.closeFriends)) {
+        var _cf = (window.KsriStatusUpgrades && window.KsriStatusUpgrades.sanitizeCloseFriends)
+          ? window.KsriStatusUpgrades.sanitizeCloseFriends(p.closeFriends, fbUser.uid)
+          : p.closeFriends.filter(function (x) { return typeof x === 'string' && x && x !== fbUser.uid; });
+        state.settings.closeFriends = _cf;
+      }
+      if (p && p.statusVisibility) state.settings.statusVisibility = normalizeStatusVisibility(p.statusVisibility);
       save();
       authEnterInFlight = false;
       enterApp();
@@ -20379,7 +20615,7 @@ document.addEventListener('DOMContentLoaded', function () {
      clock, returning after it re-locks. */
   if (document.addEventListener) document.addEventListener('visibilitychange', function () {
     if (document.hidden) { markPresenceOffline(); appLockWentBackground(); if (voicePlayer.mid && voicePlayer.audio) { var vf = findVoiceMessage(voicePlayer.mid); setVoiceResume(voicePlayer.mid, voicePosOf(vf ? vf.m : { id: voicePlayer.mid }), vf ? voiceDurationOf(vf.m) : null); } }
-    else { startPresenceHeartbeat(); appLockCameForeground(); reconcileActiveCall('foreground'); maybeResumeUpdateInstall(); if (window.maybeAutoBackup) maybeAutoBackup('foreground'); }
+    else { startPresenceHeartbeat(); appLockCameForeground(); reconcileActiveCall('foreground'); maybeResumeUpdateInstall(); if (window.maybeAutoBackup) maybeAutoBackup('foreground'); syncWidgetData(); consumeWidgetAction(); }
   });
   onTypingInput();
   var booted = false;
@@ -20434,6 +20670,426 @@ document.addEventListener('DOMContentLoaded', function () {
     setTimeout(boot, 4000);
   }
 });
+
+
+/* ============================================================
+   STATUS UPGRADES / EXPENSE SPLIT / HOME WIDGET / DOC SCANNER /
+   DATA SAVER & CHAT THEMES — integration glue. The pure logic
+   lives in www/status-upgrades.js, www/expenses.js,
+   www/doc-scanner.js, www/data-saver.js and
+   plugins/ksri-widget; this section wires them into settings,
+   chat menus, message rendering and deep links.
+   ============================================================ */
+
+/* ---------- close friends ---------- */
+function closeFriendCandidates() {
+  var seen = {}, out = [];
+  state.chats.forEach(function (c) {
+    if (c.real && !c.isGroup && c.otherUid && !seen[c.otherUid] && !isBlockedUid(c.otherUid)) {
+      seen[c.otherUid] = true;
+      out.push({ uid: c.otherUid, name: c.name || 'Ksri user' });
+    }
+  });
+  return out.sort(function (a, b) { return a.name.localeCompare(b.name); });
+}
+function openCloseFriends() {
+  var SU = window.KsriStatusUpgrades;
+  var current = state.settings.closeFriends || [];
+  var people = closeFriendCandidates();
+  var html = '<h3>' + ic('users') + ' Close friends</h3>' +
+    '<p class="muted small">' + esc(SU ? SU.STATUS_COPY.closeFriendsNote : '') + '</p>' +
+    '<p class="muted small">' + esc(SU ? SU.STATUS_COPY.closeFriendsPrivacyNote : '') + '</p>' +
+    (people.length ? people.map(function (p) {
+      return '<label class="settings-row" style="padding-left:0;padding-right:0;cursor:pointer">' +
+        '<span class="lbl">' + esc(p.name) + '</span>' +
+        '<input type="checkbox" class="cf-check" value="' + esc(p.uid) + '"' +
+        (current.indexOf(p.uid) !== -1 ? ' checked' : '') + '></label>';
+    }).join('') : '<p class="muted">No contacts yet — start a chat with someone first, then add them here.</p>') +
+    '<div class="modal-actions"><button class="btn-outline" onclick="openPrivacy()">Back</button>' +
+    '<button class="btn-primary" onclick="saveCloseFriends()">Save close friends</button></div>';
+  openModal(html);
+}
+function saveCloseFriends() {
+  var SU = window.KsriStatusUpgrades;
+  var picked = [];
+  if (typeof document !== 'undefined' && document.querySelectorAll) {
+    Array.prototype.forEach.call(document.querySelectorAll('.cf-check:checked'), function (box) {
+      picked.push(box.value);
+    });
+  }
+  var list = SU ? SU.sanitizeCloseFriends(picked, myUid()) : picked;
+  state.settings.closeFriends = list;
+  save();
+  openPrivacy(); renderSettings();
+  if (firebaseReady && window.KsriFirebase && window.KsriFirebase.user && window.KsriFirebase.setCloseFriends) {
+    window.KsriFirebase.setCloseFriends(list).then(function () {
+      toast('Close friends saved (' + list.length + ')');
+    }).catch(function (e) {
+      toastError('Saved on this phone, but could not sync the list: ' + plainError(e));
+    });
+  } else {
+    toast('Close friends saved on this phone (' + list.length + ')');
+  }
+}
+
+/* ---------- expense split overview ---------- */
+function openExpenseSplits(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  var EX = window.KsriExpenses;
+  var splitters = (chat.messages || []).filter(function (m) { return m.type === 'expenseSplit' && !m.deleted && !m._hiddenForMe; });
+  var rows = splitters.map(function (m) {
+    var d = EX ? EX.sanitizeExpenseSplit(m.expenseSplit) : null;
+    var title = d ? d.title : (m.text || 'Expense split');
+    return '<button class="menu-item" onclick="openExpenseSplit(\'' + chatId + '\',\'' + m.id + '\')">' +
+      ic('chart') + ' ' + esc(title) + '</button>';
+  }).join('');
+  openModal('<h3>' + ic('chart') + ' Expense split</h3>' +
+    '<p class="muted small">Shared expense tracking for this chat — who paid, who owes, and who should pay whom. Tracking only: no money moves in Ksri.</p>' +
+    (rows || '<p class="muted">No expense split in this chat yet.</p>') +
+    '<button class="btn-primary" style="width:100%" onclick="openExpenseSplitCreator(\'' + chatId + '\')">+ New expense split</button>' +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+}
+
+/* ---------- document scanner glue ---------- */
+function openDocScannerForChat(chatId) {
+  var chat = getChat(chatId); if (!chat) return;
+  if (restoredChatGuard(chat)) return;
+  if (!guardCanSend(chat)) return;
+  if (!window.KsriDocScanner) { toastError('Scanner unavailable in this build'); return; }
+  window.KsriDocScanner.open({ chatId: chatId }).then(function (result) {
+    if (result) sendScannedPdf(chat, result);
+  }).catch(function (e) { toastError('Scanner: ' + plainError(e)); });
+}
+function openDocScannerStandalone() {
+  if (!window.KsriDocScanner) { toastError('Scanner unavailable in this build'); return; }
+  window.KsriDocScanner.open({}).then(function (result) {
+    if (result) saveScannedPdf(result);
+  }).catch(function (e) { toastError('Scanner: ' + plainError(e)); });
+}
+function sendScannedPdf(chat, result) {
+  var meta = {
+    fileName: safeFileName(result.fileName || 'ksri-scan.pdf'),
+    fileSize: result.sizeBytes || 0,
+    fileType: 'application/pdf',
+    fileKind: 'pdf'
+  };
+  /* Small PDFs travel inline like any small file; bigger ones go
+     direct phone-to-phone (both phones online), same as attach. */
+  if (result.dataUrl && estimateDataUrlBytes(result.dataUrl) <= PHOTO_MAX_BYTES) {
+    sendFileMessage(chat, meta, result.dataUrl, null, null, false,
+      '📄 Scanned document (' + (result.pageCount || 1) + ' page' + ((result.pageCount || 1) === 1 ? '' : 's') + ')');
+    return;
+  }
+  if (typeof Blob !== 'undefined' && result.bytes) {
+    sendBigFile(chat, meta, new Blob([result.bytes], { type: 'application/pdf' }));
+    return;
+  }
+  toastError('This scan is too large to send inline — save it instead.');
+}
+/* The scanner's own "Save PDF" button calls this. */
+function saveScannedPdf(result) {
+  if (!result || !result.dataUrl) return Promise.resolve(null);
+  var name = safeFileName(result.fileName || 'ksri-scan.pdf');
+  return saveAttachmentBytes(null, { dataUrl: result.dataUrl, type: 'file' }, name, false).then(function (where) {
+    if (where === 'documents') toast('Saved to Documents/Ksri 📄');
+    else if (where === 'cache') toast('Saved to app storage 📄');
+    else if (where === 'download') { /* downloadDataUrl already toasted */ }
+    else toastError('Could not save the PDF');
+    return where;
+  });
+}
+if (typeof window !== 'undefined') window.saveScannedPdf = saveScannedPdf;
+
+/* ---------- data saver ---------- */
+var revealedMedia = {}; /* chatId/msgId -> true, this session only */
+var dataSaverNetListenerOn = false;
+function dataSaverSettings() {
+  var DS = window.KsriDataSaver;
+  if (!DS) return { dataSaver: false, autoDownload: { photos: 'always', videos: 'always', files: 'always', voice: 'always' } };
+  return DS.sanitizeDataSaverSettings(state.settings);
+}
+function dataSaverNetwork() {
+  var DS = window.KsriDataSaver;
+  if (!DS) return 'unknown';
+  return DS.networkFromNavigator(typeof navigator !== 'undefined' ? navigator : null);
+}
+function dataSaverDecision(chat, m) {
+  var DS = window.KsriDataSaver;
+  if (!DS || !chat || !m) return null;
+  if (!dataSaverNetListenerOn && typeof navigator !== 'undefined' && navigator.connection &&
+      navigator.connection.addEventListener) {
+    dataSaverNetListenerOn = true;
+    try {
+      navigator.connection.addEventListener('change', function () {
+        if (currentChatId) renderMessages();
+      });
+    } catch (e) { /* best effort */ }
+  }
+  return DS.downloadDecision(dataSaverSettings(), m, dataSaverNetwork(), {
+    own: m.from === 'me' || (!!m.senderId && m.senderId === myUid()),
+    revealed: !!revealedMedia[chat.id + '/' + m.id],
+    alreadyLocal: !!(typeof p2pBlobs !== 'undefined' && p2pBlobs[m.id])
+  });
+}
+function dataSaverPlaceholderHtml(chat, m) {
+  var DS = window.KsriDataSaver;
+  if (!DS) return '';
+  var dec = dataSaverDecision(chat, m);
+  if (!dec || dec.action !== 'placeholder') return '';
+  return DS.downloadPlaceholderHtml(chat, m, dec);
+}
+function revealMediaDownload(chatId, msgId) {
+  revealedMedia[chatId + '/' + msgId] = true;
+  if (currentChatId === chatId) renderMessages();
+  if (typeof floatChatId !== 'undefined' && floatChatId === chatId) renderFloatMessages();
+}
+function dataSaverSettingsValue() {
+  var s = dataSaverSettings();
+  if (s.dataSaver) return 'Data saver ON — videos/files wait for your tap';
+  var ad = s.autoDownload;
+  return 'Photos ' + ad.photos + ' · Videos ' + ad.videos + ' · Files ' + ad.files + ' · Voice ' + ad.voice;
+}
+function openDataSaverSettings() {
+  var DS = window.KsriDataSaver;
+  var s = dataSaverSettings();
+  var net = dataSaverNetwork();
+  var netLabel = { wifi: 'Wi-Fi', mobile: 'mobile data', unknown: 'unknown (treated as mobile data)', offline: 'offline' }[net] || net;
+  var kinds = [['photos', 'Photos'], ['videos', 'Videos'], ['files', 'Files'], ['voice', 'Voice notes']];
+  var opts = [['always', 'Always'], ['wifi', 'Wi-Fi only'], ['never', 'Never (tap to show)']];
+  var html = '<h3>' + ic('download') + ' Data saver &amp; auto-download</h3>' +
+    '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Data saver</div>' +
+    '<div class="val">Videos and files wait for your tap; photos and voice notes need Wi-Fi</div></div>' +
+    '<div class="toggle' + (s.dataSaver ? ' on' : '') + '" onclick="toggleDataSaverMaster()"></div></div>' +
+    kinds.map(function (k) {
+      return '<label>' + k[1] + ' auto-download</label><select id="ds-' + k[0] + '">' +
+        opts.map(function (o) {
+          return '<option value="' + o[0] + '"' + (s.autoDownload[k[0]] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select>';
+    }).join('') +
+    '<p class="muted small">Connection right now: <b>' + esc(netLabel) + '</b>. Android does not always tell Ksri the connection type, so an unknown connection is treated as mobile data.</p>' +
+    '<p class="muted small">Honest limits: photos, voice notes and small files travel inside the message itself, so they have already downloaded when the message arrives — hiding them only delays showing them. This setting genuinely saves data on large direct-transfer files and anything not yet fetched, and stops auto-saving those to Documents/Ksri until you tap.</p>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="saveDataSaverSettings()">Save</button></div>';
+  openModal(html);
+}
+function toggleDataSaverMaster() {
+  state.settings.dataSaver = !dataSaverSettings().dataSaver;
+  save(); openDataSaverSettings(); renderSettings();
+  if (currentChatId) renderMessages();
+}
+function saveDataSaverSettings() {
+  var DS = window.KsriDataSaver;
+  var raw = { dataSaver: dataSaverSettings().dataSaver, autoDownload: {} };
+  ['photos', 'videos', 'files', 'voice'].forEach(function (k) {
+    var el = $('ds-' + k);
+    raw.autoDownload[k] = el ? el.value : 'always';
+  });
+  var s = DS ? DS.sanitizeDataSaverSettings(raw) : raw;
+  state.settings.dataSaver = s.dataSaver;
+  state.settings.autoDownload = s.autoDownload;
+  save(); closeModal(); renderSettings();
+  if (currentChatId) renderMessages();
+  toast('Auto-download settings saved');
+}
+
+/* ---------- per-chat themes ---------- */
+function chatThemeOf(chat) {
+  var DS = window.KsriDataSaver;
+  if (DS) return DS.chatThemeForChat(chat);
+  return { wallpaperId: chat.wallpaper || 'default', bubbleId: 'default', wallpaperPhoto: false };
+}
+function applyChatTheme(chat) {
+  var el = $('chat-screen'); if (!el || !chat) return;
+  var DS = window.KsriDataSaver;
+  if (DS) {
+    /* Only override what the theme actually changes: the default
+       theme must leave the stylesheet (and dark mode) in charge,
+       not pin light-mode bubble colours inline. */
+    var t = chatThemeOf(chat);
+    var css = '';
+    if (t.wallpaperPhoto || t.wallpaperId !== 'default') css += DS.wallpaperCss(t, chat.wallpaperPhoto || null);
+    if (t.bubbleId !== 'default') css += DS.bubbleCssVars(t);
+    if (css) el.setAttribute('style', css);
+    else if (el.removeAttribute) el.removeAttribute('style');
+    else el.setAttribute('style', '');
+    return;
+  }
+  var wp = WALLPAPERS.find(function (w) { return w.id === chat.wallpaper; }) || WALLPAPERS[0];
+  el.style.background = wp.css;
+}
+function chatThemeLabel(chat) {
+  var DS = window.KsriDataSaver;
+  if (!DS) return chat.wallpaper && chat.wallpaper !== 'default' ? 'Wallpaper set' : '';
+  var t = chatThemeOf(chat);
+  if (DS.isDefaultChatTheme(t)) return '';
+  var wp = t.wallpaperPhoto ? 'Your photo' : ((DS.wallpaperById(t.wallpaperId) || {}).label || t.wallpaperId);
+  var bub = (DS.bubbleThemeById(t.bubbleId) || {}).label || t.bubbleId;
+  return 'Wallpaper: ' + wp + ' · Bubbles: ' + bub;
+}
+function setChatTheme(chat, theme) {
+  var DS = window.KsriDataSaver;
+  chat.theme = DS ? DS.sanitizeChatTheme(theme) : theme;
+  if (chat.theme && !chat.theme.wallpaperPhoto) chat.wallpaper = chat.theme.wallpaperId;
+  save();
+  if (currentChatId === chat.id) { applyChatTheme(chat); renderMessages(); }
+}
+function setChatBubble(id, bubbleId) {
+  var chat = getChat(id); if (!chat) return;
+  var t = chatThemeOf(chat); t.bubbleId = bubbleId;
+  setChatTheme(chat, t);
+  openWallpaperPicker(id);
+}
+function setChatWallpaperPhoto(id) {
+  var input = $('wallpaper-photo-input');
+  if (input) input.click();
+}
+function pickWallpaperPhoto(ev, id) {
+  var chat = getChat(id); if (!chat) return;
+  var file = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  if (!file.type || file.type.indexOf('image/') !== 0) { toastError('Choose an image file.'); return; }
+  var reader = new FileReader();
+  reader.onload = function () {
+    compressImageDataUrl(String(reader.result), function (dataUrl) {
+      var DS = window.KsriDataSaver;
+      if (DS && !DS.isValidWallpaperPhoto(dataUrl)) {
+        toastError('That photo is too large for a wallpaper — try a smaller one.');
+        return;
+      }
+      if (estimateDataUrlBytes(dataUrl) > 600000) {
+        toastError('That photo is too large for a wallpaper — try a smaller one.');
+        return;
+      }
+      chat.wallpaperPhoto = dataUrl;
+      var t = chatThemeOf(chat); t.wallpaperPhoto = true;
+      setChatTheme(chat, t);
+      openWallpaperPicker(id);
+      toast('Wallpaper photo set 🎨');
+    });
+  };
+  reader.onerror = function () { toastError('Could not read that photo — try another one.'); };
+  reader.readAsDataURL(file);
+}
+function resetChatTheme(id) {
+  var chat = getChat(id); if (!chat) return;
+  chat.theme = null;
+  chat.wallpaper = 'default';
+  delete chat.wallpaperPhoto;
+  save();
+  if (currentChatId === id) { applyChatTheme(chat); renderMessages(); }
+  openWallpaperPicker(id);
+  toast('Chat theme reset');
+}
+
+/* ---------- home-screen widget ---------- */
+var pendingWidgetAction = null;
+var handledWidgetActionIds = {};
+var widgetListenerOn = false;
+function getWidgetPlugin() { return getCapacitorPlugin('KsriWidget'); }
+function widgetContactsData() {
+  return (state.settings.widgetContacts || []).map(function (chatId) {
+    var c = getChat(chatId);
+    if (!c) return null;
+    return { chatId: c.id, name: c.name || 'Ksri chat', initials: initials(c.name || 'K') };
+  }).filter(Boolean).slice(0, 4);
+}
+function syncWidgetData() {
+  var plugin = getWidgetPlugin();
+  if (!plugin || !plugin.setWidgetData) return;
+  var item = null, streak = 0;
+  try { item = dailyWordForDate(new Date()); } catch (e) { item = null; }
+  try {
+    var P = practiceEngine();
+    if (P && P.streakInfo) streak = P.streakInfo(practiceState()).current || 0;
+  } catch (e) { streak = 0; }
+  try {
+    var r = plugin.setWidgetData({
+      word: item ? (item.term || '') : '',
+      meaning: item ? (item.meaning || '') : '',
+      streak: streak,
+      contacts: widgetContactsData()
+    });
+    if (r && r.catch) r.catch(function () { /* widget is best-effort */ });
+  } catch (e) { /* older build without the plugin */ }
+}
+function widgetSettingsValue() {
+  var n = widgetContactsData().length;
+  return n ? n + ' quick contact' + (n === 1 ? '' : 's') + ' · word of the day & practice streak'
+    : 'Word of the day, practice streak & up to 4 quick contacts';
+}
+function openWidgetSettings() {
+  var chosen = state.settings.widgetContacts || [];
+  var chats = state.chats.filter(function (c) { return c.real && !c.archived && !c.restored; });
+  var html = '<h3>' + ic('image') + ' Home-screen widget</h3>' +
+    '<p class="muted small">Add the Ksri widget from your home screen (long-press the home screen → Widgets → Ksri). It shows today\'s word, your practice streak, and up to 4 quick contacts. Tapping a contact opens that chat ready to call; tapping the word opens Learning.</p>' +
+    '<p class="muted small">The widget refreshes when you open Ksri (and after practising). After midnight it keeps yesterday\'s word until Ksri is opened — there is no background polling.</p>' +
+    '<label>Quick contacts (up to 4)</label>' +
+    (chats.length ? chats.map(function (c) {
+      return '<label class="settings-row" style="padding-left:0;padding-right:0;cursor:pointer">' +
+        '<span class="lbl">' + esc(c.name) + (c.isGroup ? ' (group)' : '') + '</span>' +
+        '<input type="checkbox" class="widget-check" value="' + esc(c.id) + '"' +
+        (chosen.indexOf(c.id) !== -1 ? ' checked' : '') + '></label>';
+    }).join('') : '<p class="muted">No chats yet — start a chat first.</p>') +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="saveWidgetSettings()">Save widget contacts</button></div>';
+  openModal(html);
+}
+function saveWidgetSettings() {
+  var picked = [];
+  if (typeof document !== 'undefined' && document.querySelectorAll) {
+    Array.prototype.forEach.call(document.querySelectorAll('.widget-check:checked'), function (box) {
+      picked.push(box.value);
+    });
+  }
+  if (picked.length > 4) { toast('Choose at most 4 quick contacts'); return; }
+  state.settings.widgetContacts = picked;
+  save(); closeModal(); renderSettings();
+  syncWidgetData();
+  toast('Widget contacts saved — add the Ksri widget from your home screen');
+}
+function handleWidgetAction(a) {
+  if (!a || !a.action) return;
+  if (a.id) {
+    if (handledWidgetActionIds[a.id]) return;
+    handledWidgetActionIds[a.id] = true;
+  }
+  /* Never navigate behind the app lock: stash and let unlock run it. */
+  if (typeof appLockNeedsUnlock === 'function' && appLockNeedsUnlock()) {
+    pendingWidgetAction = a;
+    return;
+  }
+  if (a.action === 'learning') { openLearningHub(); return; }
+  if (a.action === 'setup') { switchTab('settings'); openWidgetSettings(); return; }
+  if (a.action === 'chat' && a.chatId) {
+    var chat = getChat(a.chatId);
+    if (chat) { openChat(chat.id); toast('Tap the phone or video icon to call ' + (chat.name || '')); }
+    else toast('That chat is no longer on this phone');
+  }
+}
+function consumeWidgetAction() {
+  var plugin = getWidgetPlugin();
+  if (!plugin || !plugin.consumePendingWidgetAction) return;
+  try {
+    var r = plugin.consumePendingWidgetAction();
+    if (r && r.then) r.then(function (a) { if (a && a.action) handleWidgetAction(a); }).catch(function () {});
+  } catch (e) { /* ignore */ }
+}
+function setupWidgetDeepLinks() {
+  var plugin = getWidgetPlugin();
+  if (!plugin) return;
+  if (!widgetListenerOn && plugin.addListener) {
+    widgetListenerOn = true;
+    try {
+      var r = plugin.addListener('widgetAction', function (a) {
+        handleWidgetAction(a);
+        consumeWidgetAction(); /* clear the pending copy */
+      });
+      if (r && r.catch) r.catch(function () { widgetListenerOn = false; });
+    } catch (e) { widgetListenerOn = false; }
+  }
+  consumeWidgetAction();
+}
 
 /* ---------- PUBLISH HANDLERS ON window ---------- */
 /* The hosted preview serves this file's inline scripts bundled inside
@@ -20675,6 +21331,31 @@ try {
     openScreenShareSettings: openScreenShareSettings,
     openTodoCreator: openTodoCreator,
     openWallpaperPicker: openWallpaperPicker,
+    openCloseFriends: openCloseFriends,
+    saveCloseFriends: saveCloseFriends,
+    setStatusBg: setStatusBg,
+    setStatusFont: setStatusFont,
+    updateStatusPreview: updateStatusPreview,
+    openExpenseSplits: openExpenseSplits,
+    openDocScannerForChat: openDocScannerForChat,
+    openDocScannerStandalone: openDocScannerStandalone,
+    saveScannedPdf: saveScannedPdf,
+    sendScannedPdf: sendScannedPdf,
+    openDataSaverSettings: openDataSaverSettings,
+    saveDataSaverSettings: saveDataSaverSettings,
+    toggleDataSaverMaster: toggleDataSaverMaster,
+    revealMediaDownload: revealMediaDownload,
+    dataSaverDecision: dataSaverDecision,
+    setChatBubble: setChatBubble,
+    setChatWallpaperPhoto: setChatWallpaperPhoto,
+    pickWallpaperPhoto: pickWallpaperPhoto,
+    resetChatTheme: resetChatTheme,
+    applyChatTheme: applyChatTheme,
+    openWidgetSettings: openWidgetSettings,
+    saveWidgetSettings: saveWidgetSettings,
+    syncWidgetData: syncWidgetData,
+    handleWidgetAction: handleWidgetAction,
+    normalizeStatusVisibility: normalizeStatusVisibility,
     openViewOnce: openViewOnce,
     openVideoEditor: openVideoEditor,
     photoForUid: photoForUid,

@@ -992,3 +992,38 @@ body.dark .dial-side-btn{background:linear-gradient(180deg,#4A3826,#33241A); col
 .auto-backup-controls label{display:flex; align-items:center; gap:8px; margin:0; font-size:14px; color:var(--muted)}
 .auto-backup-controls select,.auto-backup-controls input{width:auto; padding:8px 10px}
 .auto-backup-controls .btn-outline{margin:0}
+
+/* Status upgrades: text status composer/viewer + seen-by */
+.status-text-preview{border-radius:14px;padding:22px 16px;text-align:center;font-size:20px;line-height:1.35;margin:10px 0;min-height:64px;display:flex;align-items:center;justify-content:center;word-break:break-word}
+.status-swatches{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.status-swatch{width:42px;height:42px;border-radius:50%;border:3px solid transparent;cursor:pointer;padding:0}
+.status-swatch.sel{border-color:var(--green);box-shadow:0 0 0 2px var(--card)}
+.status-fonts{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.status-font-btn{margin:0;width:auto;padding:8px 14px}
+.status-font-btn.sel{border-color:var(--green);color:var(--green)}
+.status-text-full{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;border-radius:16px;padding:28px 20px;font-size:30px;line-height:1.4;word-break:break-word;margin:10px 0;min-height:46vh}
+.status-viewers{margin-top:14px;text-align:left}
+.status-viewers-head{font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.status-viewer-row{display:flex;gap:10px;align-items:center;padding:6px 0}
+.status-viewer-row .avatar{width:36px;height:36px;font-size:14px}
+/* Data saver tap-to-download placeholder */
+.ds-placeholder{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:rgba(0,0,0,.05);border:1px dashed var(--border);border-radius:10px;padding:10px;cursor:pointer;color:inherit;font:inherit}
+body.dark .ds-placeholder{background:rgba(255,255,255,.06)}
+.ds-ph-icon{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:var(--card);flex:none}
+.ds-ph-body{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ds-ph-title{font-weight:700}
+.ds-ph-meta{font-size:12px;color:var(--muted)}
+.ds-ph-note{font-size:12px;color:var(--muted);line-height:1.35}
+.ds-ph-caption{font-size:13px;margin-top:2px;word-break:break-word}
+/* Per-chat bubble themes: text colours ride CSS vars set inline
+   on #chat-screen only when a non-default bubble theme is chosen */
+#chat-screen .msg.out{color:var(--ksri-bubble-out-text,inherit)}
+#chat-screen .msg.in{color:var(--ksri-bubble-in-text,inherit)}
+.bubble-swatches{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.bubble-swatch{display:flex;flex-direction:column;gap:3px;align-items:stretch;background:transparent;border:2px solid transparent;border-radius:12px;padding:6px;cursor:pointer;font:inherit}
+.bubble-swatch.sel{border-color:var(--green)}
+.bubble-swatch span{border-radius:8px;padding:3px 8px;font-size:12px;text-align:left}
+.bubble-swatch small{color:var(--muted);text-align:center}
+/* Expense split form bits (cards reuse .gl-*) */
+.ex-share{width:110px}
+label.settings-row input[type="checkbox"]{width:20px;height:20px;flex:none}

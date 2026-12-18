@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ksri home-screen widget layout, inflated by the launcher
+     as RemoteViews. Only RemoteViews-supported views are used
+     (LinearLayout / TextView) and every dynamic value — word,
+     meaning, streak, contact initials/names, row visibility,
+     tap PendingIntents — is set by KsriHomeWidgetProvider.
+     The text baked in here is placeholder copy for the widget
+     picker preview (previewLayout reuses this file); the
+     provider overwrites it on every render.
+
+     Ids carry the ksri_widget_ prefix so they can never
+     collide with app-module ids in the merged R class. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ksri_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/ksri_widget_background"
+    android:orientation="vertical"
+    android:paddingLeft="16dp"
+    android:paddingTop="12dp"
+    android:paddingRight="16dp"
+    android:paddingBottom="12dp">
+
+    <!-- Header: app name left, streak right. -->
+    <LinearLayout
+        android:id="@+id/ksri_widget_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:letterSpacing="0.12"
+            android:text="KSRI"
+            android:textColor="#8FC1B5"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/ksri_widget_streak"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:maxLines="1"
+            android:textColor="#F2C14E"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/ksri_widget_word"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/ksri_widget_placeholder_word"
+        android:textColor="#F4EFE6"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/ksri_widget_meaning"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:text="@string/ksri_widget_placeholder_meaning"
+        android:textColor="#C8D8D2"
+        android:textSize="13sp" />
+
+    <!-- Quick contacts: up to four slots, each an initials
+         circle over a one-line name. Unused slots are GONE;
+         the whole row is GONE when no contacts are chosen
+         (the hint below shows instead) and in the empty
+         state. -->
+    <LinearLayout
+        android:id="@+id/ksri_widget_contacts_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/ksri_widget_contact_1"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
+
+            <TextView
+                android:id="@+id/ksri_widget_contact_initials_1"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/ksri_widget_contact_background"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#F4EFE6"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/ksri_widget_contact_name_1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#E8E2D4"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ksri_widget_contact_2"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
+
+            <TextView
+                android:id="@+id/ksri_widget_contact_initials_2"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/ksri_widget_contact_background"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#F4EFE6"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/ksri_widget_contact_name_2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#E8E2D4"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ksri_widget_contact_3"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
+
+            <TextView
+                android:id="@+id/ksri_widget_contact_initials_3"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/ksri_widget_contact_background"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#F4EFE6"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/ksri_widget_contact_name_3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#E8E2D4"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ksri_widget_contact_4"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
+
+            <TextView
+                android:id="@+id/ksri_widget_contact_initials_4"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/ksri_widget_contact_background"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#F4EFE6"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/ksri_widget_contact_name_4"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#E8E2D4"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- No quick contacts chosen yet; tap opens Ksri setup.
+         GONE whenever the contact row shows, and in the
+         never-set-up empty state. -->
+    <TextView
+        android:id="@+id/ksri_widget_contacts_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:text="@string/ksri_widget_contacts_hint"
+        android:textColor="#8FC1B5"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</LinearLayout>

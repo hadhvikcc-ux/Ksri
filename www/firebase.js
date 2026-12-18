@@ -29,7 +29,12 @@
  *   users/{uid}                  { uid, displayName, bio, avatarColor,
  *                                  avatarPhoto (small data URL, ≤200 KB),
  *                                  photoVisibility ('Everyone' | 'My contacts'
- *                                  | 'Nobody'), phone, email, createdAt, lastSeen }
+ *                                  | 'Nobody'), statusVisibility (same, plus
+ *                                  'Close friends'), closeFriends ([uid],
+ *                                  cap 500 — NOTE: profile docs are readable
+ *                                  by any signed-in user, so this list is
+ *                                  not private; see docs/STATUS_UPGRADES.md),
+ *                                  phone, email, createdAt, lastSeen }
  *   chats/{chatId}               { participants: [uid, uid], type: 'dm' | 'group',
  *                                  name, createdAt, updatedAt, lastMessage,
  *                                  typing: { uid: true } }
@@ -56,12 +61,22 @@
  *     One doc per (chat + user) while that user shares live
  *     location; deleted on Stop / expiry / logout.
  *   statuses/{statusId}          { userId, text, dataUrl (small inline
- *                                  photo ≤200 KB, never Storage),
+ *                                  photo ≤200 KB, never Storage; null for
+ *                                  text statuses), statusKind ('photo' |
+ *                                  'text'), bg, font (allowlisted style ids
+ *                                  for text statuses, else null),
+ *                                  visibility ('Everyone' | 'My contacts' |
+ *                                  'Close friends' | 'Nobody'), visibleTo
+ *                                  ([uid] snapshot as of posting),
  *                                  createdAt (serverTimestamp),
  *                                  expiresAt (createdAt + 24h) }
  *     One doc per status; a live listener shows other phones' fresh
- *     statuses without reopening. Visibility lives on the owner's
- *     profile doc (statusVisibility) and is enforced in the rules.
+ *     statuses without reopening. Visibility is denormalised onto
+ *     the doc at posting and enforced in the rules.
+ *   statuses/{statusId}/views/{viewerUid}
+ *                                { uid, name, at (serverTimestamp) }
+ *     One doc per recorded viewer (read receipts on only). Only the
+ *     status owner can read the list; see docs/STATUS_UPGRADES.md.
  */
 'use strict';
 
@@ -289,8 +304,44 @@ window.KsriFirebase = (function () {
     if (profile.avatarPhoto !== undefined) data.avatarPhoto = profile.avatarPhoto;
     if (profile.photoVisibility !== undefined) data.photoVisibility = profile.photoVisibility;
     if (profile.statusVisibility !== undefined) data.statusVisibility = profile.statusVisibility;
+    /* Close-friends list rides the same way: only written when the
+       caller passes it, so an ordinary profile sync (merge: true,
+       key absent) can never wipe it. Sanitised to a deduped uid
+       list, self excluded, cap 500 (the rules cap it too). */
+    if (profile.closeFriends !== undefined) {
+      data.closeFriends = sanitizeUidList(profile.closeFriends, 500, F.user.uid);
+    }
     if (!data.displayName) data.displayName = data.phone || data.email || 'Ksri user';
     return fs.setDoc(fs.doc(F._db, 'users', F.user.uid), data, { merge: true });
+  };
+  /* Deduped list of non-empty uid strings, capped, `excludeUid`
+     dropped. Shared by profile closeFriends and status visibleTo. */
+  function sanitizeUidList(raw, cap, excludeUid) {
+    var out = [];
+    (Array.isArray(raw) ? raw : []).forEach(function (u) {
+      if (typeof u === 'string' && u && u !== excludeUid &&
+          out.indexOf(u) === -1 && out.length < cap) out.push(u);
+    });
+    return out;
+  }
+  /* Save the close-friends list on the own profile doc. updateDoc,
+     NOT upsertUserProfile/setDoc-merge: a bare { closeFriends }
+     write must never CREATE an identity-less profile doc (the
+     updateLastSeen lesson — an empty doc counts as "profile done"
+     and setup never shows), and upsert would rewrite name/bio
+     from whatever partial profile the caller holds. Resolves with
+     the sanitised list actually stored; rejects when signed out
+     or when no profile doc exists yet. Works under old, build-131
+     and new rules (own-profile write was always allowed) — but
+     note the list sits on a doc any signed-in user can read, so
+     it is not private (docs/STATUS_UPGRADES.md). */
+  F.setCloseFriends = function (uids) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to set close friends.'));
+    var fs = F._fns.fs;
+    var list = sanitizeUidList(uids, 500, F.user.uid);
+    return fs.updateDoc(fs.doc(F._db, 'users', F.user.uid), { closeFriends: list })
+      .then(function () { return list; });
   };
   F.getUserProfile = function (uid) {
     if (!F._fns) return notInitialised();
@@ -1152,6 +1203,8 @@ window.KsriFirebase = (function () {
        (not in the rules denylist, works under old and new rules). */
     if (extra && extra.groupList) data.groupList = extra.groupList;
     if (extra && extra.groupEvent) data.groupEvent = extra.groupEvent;
+    /* Family expense splitter: same one-custom-field pattern. */
+    if (extra && extra.expenseSplit) data.expenseSplit = extra.expenseSplit;
     /* File attachments: name/size/type/kind, and either an inline
        data URL (small files) or a Storage download URL (big files). */
     if (extra && extra.fileName) data.fileName = extra.fileName;
@@ -1520,43 +1573,78 @@ window.KsriFirebase = (function () {
      inline photo (same 200 KB compressor as the profile photo) in
      v1 — no Storage, which is blocked on the free Spark plan.
      Signalling model:
-       statuses/{statusId}  { userId, text, dataUrl,
-                              visibility, visibleTo,
+       statuses/{statusId}  { userId, text, dataUrl, statusKind,
+                              bg, font, visibility, visibleTo,
                               createdAt (serverTimestamp),
                               expiresAt (createdAt + 24h) }
-     Visibility (Everyone / My contacts / Nobody) is denormalised
-     onto the doc at write time (from the profile's
-     statusVisibility, with visibleTo = the DM contacts as of
-     posting) — the rules may only use resource.data, because a
-     list query cannot be evaluated against a rule that get()s a
-     document which varies per row. The listener runs one query
-     per rule branch (own / Everyone / My contacts), each carrying
+       statuses/{statusId}/views/{viewerUid}  { uid, name, at }
+     Visibility (Everyone / My contacts / Close friends / Nobody)
+     is denormalised onto the doc at write time (from the
+     profile's statusVisibility, with visibleTo = the DM contacts
+     — or the close-friends list — as of posting) — the rules may
+     only use resource.data, because a list query cannot be
+     evaluated against a rule that get()s a document which varies
+     per row. The listener runs one query per rule branch (own /
+     Everyone / My contacts / Close friends), each carrying
      filters that prove its branch — a single where('userId','in',
      …) query proved no branch and other people's statuses never
      synced. Expiry is enforced client-side (the app callback drops
      expired docs, pruneStatuses drops them from state): a time
      comparison is a range filter and would need a composite index.
-     canSeeStatus in app.js is the client-side half of the same rule. */
+     canSeeStatus in app.js is the client-side half of the same rule.
+     Text statuses (statusKind 'text', dataUrl null, bg/font style
+     ids) and view receipts are in docs/STATUS_UPGRADES.md. Until
+     the new rules are published, 'Close friends' posts are refused
+     by the old create rule and view writes/reads are denied —
+     callers must surface that honestly, never as success. */
   var STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+  /* Text-status style allowlists. These ids MUST match
+     www/status-upgrades.js (TEXT_STATUS_BACKGROUNDS /
+     TEXT_STATUS_FONTS) and firestore.rules; validated inline here
+     so postStatus never depends on script load order. */
+  var STATUS_BG_IDS = ['teal', 'sunset', 'violet', 'rose', 'ocean',
+    'forest', 'amber', 'crimson', 'slate', 'midnight'];
+  var STATUS_FONT_IDS = ['classic', 'serif', 'rounded', 'mono'];
+  /* opts: { visibility, visibleTo,
+             style: { kind: 'text', bg, font } } — or the flat
+     { statusKind: 'text', bg, font }. A text status stores
+     dataUrl null whatever photo was passed; anything else is a
+     photo status (bg/font null). Resolves with the status id. */
   F.postStatus = function (text, dataUrl, opts) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to post a status.'));
     var fs = F._fns.fs;
     /* Denormalised visibility (see the comment above): the caller
-       passes the current profile setting plus the DM contacts as
-       of posting. Sanitised here so a bad value can never widen
-       a status — unknown visibility falls back to Everyone, and
-       visibleTo is a deduped list of uids (cap 500). */
+       passes the current profile setting plus the audience as of
+       posting (KsriStatusUpgrades.audienceFor). Sanitised here so
+       a bad value can never widen a status — unknown visibility
+       falls back to Everyone (the long-standing behaviour), and
+       visibleTo is a deduped list of uids (cap 500, self dropped). */
     var o = opts || {};
-    var visibility = (o.visibility === 'My contacts' || o.visibility === 'Nobody') ? o.visibility : 'Everyone';
-    var visibleTo = [];
-    (Array.isArray(o.visibleTo) ? o.visibleTo : []).forEach(function (u) {
-      if (typeof u === 'string' && u && visibleTo.indexOf(u) === -1 && visibleTo.length < 500) visibleTo.push(u);
-    });
+    var visibility = (o.visibility === 'My contacts' ||
+      o.visibility === 'Close friends' || o.visibility === 'Nobody')
+      ? o.visibility : 'Everyone';
+    var visibleTo = sanitizeUidList(o.visibleTo, 500, F.user.uid);
+    var style = (o.style && typeof o.style === 'object') ? o.style : {};
+    /* No photo means a text status (the old text-only flow passes
+       no style at all) — it gets the default style rather than a
+       photo doc with nothing to show. */
+    var kind = (style.kind === 'text' || o.statusKind === 'text' || !dataUrl)
+      ? 'text' : 'photo';
+    var bg = null, font = null;
+    if (kind === 'text') {
+      var rawBg = style.bg || o.bg;
+      var rawFont = style.font || o.font;
+      bg = STATUS_BG_IDS.indexOf(rawBg) !== -1 ? rawBg : 'teal';
+      font = STATUS_FONT_IDS.indexOf(rawFont) !== -1 ? rawFont : 'classic';
+    }
     return fs.addDoc(fs.collection(F._db, 'statuses'), {
       userId: F.user.uid,
-      text: text || '',
-      dataUrl: dataUrl || null,
+      text: String(text == null ? '' : text).slice(0, 500),
+      dataUrl: kind === 'text' ? null : (dataUrl || null),
+      statusKind: kind,
+      bg: bg,
+      font: font,
       visibility: visibility,
       visibleTo: visibleTo,
       createdAt: fs.serverTimestamp(),
@@ -1576,7 +1664,7 @@ window.KsriFirebase = (function () {
        return, so one query per branch — the old single
        where('userId','in', …) query proved no visibility branch
        and other people's statuses never synced (posting worked;
-       sync did not). All three are equality filters only
+       sync did not). All are equality filters only
        (== / in / array-contains), so no composite index is needed:
        Firestore merges the single-field indexes, the same shape
        as the working groupCalls invites query. Expiry is enforced
@@ -1589,28 +1677,45 @@ window.KsriFirebase = (function () {
     var others = list.filter(function (u) { return u !== me; });
     var chunks = [];
     for (var i = 0; i < others.length; i += 30) chunks.push(others.slice(i, i + 30));
-    var queries = [fs.query(fs.collection(F._db, 'statuses'), fs.where('userId', '==', me))];
+    /* Each query is tagged with its rule branch. The Close friends
+       branch only exists in the new rules: under old/build-131
+       rules its query is denied, and that denial must degrade to
+       "no close-friends statuses yet" — never wipe the statuses
+       the other branches delivered. (Posting one is likewise
+       refused until the rules are published; the caller says so.)
+       Note the poster must be in `uids` for any branch to return
+       their status, close friends included. */
+    var queries = [{ kind: 'own',
+      q: fs.query(fs.collection(F._db, 'statuses'), fs.where('userId', '==', me)) }];
     chunks.forEach(function (chunk) {
-      queries.push(fs.query(fs.collection(F._db, 'statuses'),
-        fs.where('userId', 'in', chunk), fs.where('visibility', '==', 'Everyone')));
-      queries.push(fs.query(fs.collection(F._db, 'statuses'),
+      queries.push({ kind: 'everyone', q: fs.query(fs.collection(F._db, 'statuses'),
+        fs.where('userId', 'in', chunk), fs.where('visibility', '==', 'Everyone')) });
+      queries.push({ kind: 'contacts', q: fs.query(fs.collection(F._db, 'statuses'),
         fs.where('userId', 'in', chunk), fs.where('visibility', '==', 'My contacts'),
-        fs.where('visibleTo', 'array-contains', me)));
+        fs.where('visibleTo', 'array-contains', me)) });
+      queries.push({ kind: 'closeFriends', q: fs.query(fs.collection(F._db, 'statuses'),
+        fs.where('userId', 'in', chunk), fs.where('visibility', '==', 'Close friends'),
+        fs.where('visibleTo', 'array-contains', me)) });
     });
     var latest = {};
     var unsubs = [];
     function emit() {
       var all = [];
-      queries.forEach(function (q, idx) { (latest[idx] || []).forEach(function (d) { all.push(d); }); });
+      queries.forEach(function (entry, idx) {
+        (latest[idx] || []).forEach(function (d) { all.push(d); });
+      });
       cb(all);
     }
-    queries.forEach(function (q, idx) {
-      var unsub = fs.onSnapshot(q, function (snap) {
+    queries.forEach(function (entry, idx) {
+      var unsub = fs.onSnapshot(entry.q, function (snap) {
         var docs = [];
         snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
         latest[idx] = docs;
         emit();
-      }, function (err) { cb([], err); });
+      }, function (err) {
+        if (entry.kind === 'closeFriends') { latest[idx] = []; emit(); return; }
+        cb([], err);
+      });
       unsubs.push(unsub);
     });
     var stop = function () { unsubs.forEach(function (u) { try { u(); } catch (e) { /* ignore */ } }); };
@@ -1621,7 +1726,61 @@ window.KsriFirebase = (function () {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to delete a status.'));
     var fs = F._fns.fs;
+    /* Firestore deletes do not cascade: recorded views under
+       statuses/{id}/views are orphaned. They stay unreadable —
+       the views read rule get()s the (now missing) parent to find
+       its owner and denies when it cannot — but they are not
+       erased. See docs/STATUS_UPGRADES.md. */
     return fs.deleteDoc(fs.doc(F._db, 'statuses', statusId));
+  };
+  /* Record that I viewed a status: one doc per viewer at
+     statuses/{statusId}/views/{myUid}, merged so re-viewing just
+     refreshes `at`. The CALLER decides whether a view may be
+     recorded at all (KsriStatusUpgrades.canRecordView: never my
+     own status, never with read receipts off) — this only writes.
+     Rejects on failure and never swallows it: under old/build-131
+     rules there is no views match, so the write is denied until
+     the new rules are published; the caller catches and stays
+     silent (a failed receipt must never block viewing). */
+  F.recordStatusView = function (statusId, viewerName) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to record a status view.'));
+    if (!statusId || typeof statusId !== 'string') {
+      return Promise.reject(new Error('No status to record a view for.'));
+    }
+    var fs = F._fns.fs;
+    var name = String(viewerName || F.user.displayName || F.user.email || 'Ksri user')
+      .replace(/\s+/g, ' ').trim().slice(0, 100) || 'Ksri user';
+    return fs.setDoc(fs.doc(F._db, 'statuses', statusId, 'views', F.user.uid), {
+      uid: F.user.uid,
+      name: name,
+      at: fs.serverTimestamp()
+    }, { merge: true });
+  };
+  /* Live recorded-viewers list for MY status. cb(docs) with
+     { _id, uid, name, at } rows (feed them to
+     KsriStatusUpgrades.sanitizeViewers for display order);
+     cb([], err) on failure — under old/build-131 rules the read
+     is denied, which the caller shows as "not available yet",
+     never as "nobody viewed". Returns an unsubscribe function. */
+  F.listenToStatusViews = function (statusId, cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    if (!F.user) { cb([], new Error('Sign in first to see status views.')); return function () {}; }
+    if (!statusId || typeof statusId !== 'string') {
+      cb([], new Error('No status to listen to views for.'));
+      return function () {};
+    }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(
+      fs.collection(F._db, 'statuses', statusId, 'views'),
+      function (snap) {
+        var docs = [];
+        snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+        cb(docs);
+      },
+      function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
   };
   /* ---------- real group calls (mesh WebRTC over Firestore) ----------
      Same idea as the 1:1 calls, but one peer connection per pair of
