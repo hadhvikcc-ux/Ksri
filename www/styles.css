@@ -154,8 +154,17 @@ body.dark .info-note{background:#3A241A; color:#F2D3B8}
    user scrolls down a list and returns on an upward scroll — the
    hiding is transform + opacity only, so the list never jumps. */
 #space-pill{position:absolute; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom)); z-index:30; display:flex; align-items:center; gap:2px; padding:6px; border-radius:999px; background:var(--glass); backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3); border:1px solid var(--glass-border); box-shadow:var(--shadow); transition:transform .45s var(--spring), opacity .45s ease}
-.pill-btn{position:relative; width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:var(--muted); flex-shrink:0}
+.pill-btn{position:relative; width:34px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:var(--muted); flex-shrink:0}
 .pill-btn .ic{width:20px; height:20px}
+/* Labelled Learn button in the pill (user request 2026-12-19):
+   icon + word, accent-tinted so it reads as a button, not a tab.
+   The dot badge means "not practised today" (truthful, from the
+   practice streak state) — see updateLearnBadge. */
+.pill-learn{width:auto; border-radius:999px; padding:0 12px; gap:5px; color:var(--green); background:rgba(188,108,74,.14); font-size:13px; font-weight:700}
+.pill-learn .ic{width:17px; height:17px}
+.pill-learn.active{color:#fff; background:var(--green)}
+.pill-badge.pill-dot{min-width:9px; width:9px; height:9px; padding:0}
+@media (max-width:380px){.pill-btn{width:32px} .pill-learn{width:auto; padding:0 9px; font-size:12px}}
 .pill-btn.active{color:var(--green); background:rgba(188,108,74,.12); animation:pillPop .45s var(--spring)}
 .pill-btn.active .ic{filter:drop-shadow(0 0 6px rgba(var(--gold-rgb),.6))}
 @keyframes pillPop{0%{transform:scale(.8)} 100%{transform:scale(1)}}

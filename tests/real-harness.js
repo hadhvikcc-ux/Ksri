@@ -6863,6 +6863,37 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('widget contact tap opens that chat', ctx.currentChatId === dmChat.id);
   ctx.state.settings.widgetContacts = [];
 
+  // Learn button + widget Learn tap: hub opens, dedupe, app lock.
+  ctx.handleWidgetAction({ id: 'w-learn', action: 'learning', chatId: null });
+  check('widget Learn tap opens the Learning hub',
+    !els['learning-screen']._cls.has('hidden') &&
+    (els['learning-screen'].innerHTML || '').indexOf('Advanced Phrases') !== -1);
+  check('Learn pill button shows active while hub open',
+    els['pill-learn']._cls.has('active'));
+  ctx.closeLearningHub();
+  check('closing hub clears Learn active state', !els['pill-learn']._cls.has('active'));
+  ctx.handleWidgetAction({ id: 'w-learn', action: 'learning', chatId: null });
+  check('duplicate widget Learn tap is deduped', els['learning-screen']._cls.has('hidden'));
+  ctx.state.settings.appLockEnabled = true;
+  ctx.state.settings.appLockPin = '1234';
+  ctx.appLockUnlocked = false;
+  ctx.handleWidgetAction({ id: 'w-learn-locked', action: 'learning', chatId: null });
+  check('widget Learn tap never navigates behind app lock',
+    els['learning-screen']._cls.has('hidden') && !!ctx.pendingWidgetAction);
+  ctx.unlockAppLock();
+  check('unlock replays the stashed Learn tap into the hub',
+    !els['learning-screen']._cls.has('hidden'));
+  ctx.closeLearningHub();
+  ctx.state.settings.appLockEnabled = false;
+  ctx.state.settings.appLockPin = null;
+  ctx.appLockUnlocked = true;
+  // Learn dot: truthful practice state.
+  ctx.updateLearnBadge();
+  const practiced = ctx.practiceEngine() &&
+    ctx.practiceEngine().streakInfo(ctx.practiceEngine().loadState()).practicedToday;
+  check('Learn dot matches practiced-today state',
+    els['nav-learn']._cls.has('hidden') === !!practiced);
+
   // Scanner glue: small PDF sends inline as a file message.
   const sendBefore = calls.filter((c) => c[0] === 'sendChatMessage').length;
   ctx.sendScannedPdf(dmChat, { fileName: 'ksri-scan.pdf', sizeBytes: 1234, pageCount: 2,

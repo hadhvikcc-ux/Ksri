@@ -32,8 +32,19 @@ not used (the plugin Context is the activity).
 
 ## What the widget shows
 
-- Header: `KSRI` left, streak right (`No streak yet` /
-  `1-day streak` / `N-day streak`).
+- Header: `KSRI` left, streak, and an explicit labelled
+  **Learn** button chip right (added 2026-12-19 at the user's
+  request; a header chip rather than a new row or a second
+  widget variant, so the widget keeps its 4×2 height and
+  already-placed widgets and chosen contacts are untouched).
+  The Learn button opens the Learning hub — the same
+  `learning` action as the word tap, with its own
+  PendingIntent; in the never-set-up empty state it routes to
+  setup like every other tap there. There is also a labelled
+  **Learn** button in the app's bottom pill navigation
+  (book icon + "Learn", dot badge when today has no recorded
+  practice) opening the same hub; the Today entry and Settings
+  row remain.
 - Daily word (one line, ellipsised) and its meaning (two lines,
   ellipsised).
 - Up to four quick contacts: initials circle over a one-line

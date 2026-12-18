@@ -22,6 +22,8 @@
     <string name="ksri_widget_streak_one">1-day streak</string>
     <string name="ksri_widget_streak_days">%1$d-day streak</string>
 
+    <string name="ksri_widget_learn">Learn</string>
+
     <!-- Shown instead of the contact row when no quick
          contacts are chosen; tap opens Ksri setup. -->
     <string name="ksri_widget_contacts_hint">Add quick contacts in Ksri Settings</string>

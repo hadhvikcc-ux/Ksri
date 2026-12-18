@@ -48,6 +48,28 @@
             android:textColor="#F2C14E"
             android:textSize="12sp"
             android:textStyle="bold" />
+
+        <!-- Explicit Learn button (user request 2026-12-19):
+             labelled chip in the header so the widget keeps its
+             4x2 height and placed widgets/contacts are
+             untouched. Tap opens the Learning hub (setup in
+             the never-set-up empty state). -->
+        <TextView
+            android:id="@+id/ksri_widget_learn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="10dp"
+            android:background="@drawable/ksri_widget_learn_background"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingLeft="14dp"
+            android:paddingTop="5dp"
+            android:paddingRight="14dp"
+            android:paddingBottom="5dp"
+            android:text="@string/ksri_widget_learn"
+            android:textColor="#FFF7EE"
+            android:textSize="13sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <TextView

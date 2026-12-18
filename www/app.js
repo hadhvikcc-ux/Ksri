@@ -1407,6 +1407,7 @@ function enterApp() {
   }
   applyTheme(); applyFontSize();
   renderAll();
+  updateLearnBadge();
   /* Premium minimal: hide the header/pill while scrolling, swipe
      between spaces, stagger the chat rows in on first render. */
   wireChromeHideAndSwipe();
@@ -1452,8 +1453,23 @@ function enterApp() {
 }
 
 /* ---------- TABS & CHAT LIST ---------- */
+/* Learn button dot: shown only when today has no recorded
+   practice (flashcards/quiz) — the same streak state the hub
+   and widget read, so it can never claim a streak is at risk
+   falsely. Refreshed on enter, tab switch and hub close (the
+   hub covers the pill while open). */
+function updateLearnBadge() {
+  var dot = $('nav-learn'); if (!dot) return;
+  var show = false;
+  try {
+    var P = practiceEngine();
+    if (P) show = !P.streakInfo(P.loadState()).practicedToday;
+  } catch (e) { show = false; }
+  dot.classList.toggle('hidden', !show);
+}
 function switchTab(tab) {
   document.querySelectorAll('.pill-btn[data-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
+  updateLearnBadge();
   /* A tab switch brings the chrome back and replays the row stagger. */
   var app = $('app-screen'); if (app) app.classList.remove('chrome-hidden');
   if (tab === 'chats') armChatStagger();
@@ -7582,12 +7598,15 @@ function openLearningHub() {
   learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: null };
   var el = $('learning-screen'); if (!el) return;
   el.classList.remove('hidden');
+  var lb = $('pill-learn'); if (lb) lb.classList.add('active');
   renderLearningHub();
 }
 function closeLearningHub() {
   stopLearningSpeech();
   var el = $('learning-screen'); if (!el) return;
   el.classList.add('hidden'); el.innerHTML = '';
+  var lb = $('pill-learn'); if (lb) lb.classList.remove('active');
+  updateLearnBadge();
   learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: null };
 }
 function learningBack() {
@@ -21022,7 +21041,7 @@ function openWidgetSettings() {
   var chosen = state.settings.widgetContacts || [];
   var chats = state.chats.filter(function (c) { return c.real && !c.archived && !c.restored; });
   var html = '<h3>' + ic('image') + ' Home-screen widget</h3>' +
-    '<p class="muted small">Add the Ksri widget from your home screen (long-press the home screen → Widgets → Ksri). It shows today\'s word, your practice streak, and up to 4 quick contacts. Tapping a contact opens that chat ready to call; tapping the word opens Learning.</p>' +
+    '<p class="muted small">Add the Ksri widget from your home screen (long-press the home screen → Widgets → Ksri). It shows today\'s word, your practice streak, and up to 4 quick contacts. Tapping a contact opens that chat ready to call; tapping the word or the Learn button opens Learning.</p>' +
     '<p class="muted small">The widget refreshes when you open Ksri (and after practising). After midnight it keeps yesterday\'s word until Ksri is opened — there is no background polling.</p>' +
     '<label>Quick contacts (up to 4)</label>' +
     (chats.length ? chats.map(function (c) {
@@ -21050,14 +21069,17 @@ function saveWidgetSettings() {
 }
 function handleWidgetAction(a) {
   if (!a || !a.action) return;
-  if (a.id) {
-    if (handledWidgetActionIds[a.id]) return;
-    handledWidgetActionIds[a.id] = true;
-  }
-  /* Never navigate behind the app lock: stash and let unlock run it. */
+  /* Never navigate behind the app lock: stash and let unlock run
+     it. The dedupe mark must come AFTER this check — marking
+     first meant the unlock replay hit the dedupe and the tap
+     never navigated at all. */
   if (typeof appLockNeedsUnlock === 'function' && appLockNeedsUnlock()) {
     pendingWidgetAction = a;
     return;
+  }
+  if (a.id) {
+    if (handledWidgetActionIds[a.id]) return;
+    handledWidgetActionIds[a.id] = true;
   }
   if (a.action === 'learning') { openLearningHub(); return; }
   if (a.action === 'setup') { switchTab('settings'); openWidgetSettings(); return; }

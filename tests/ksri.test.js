@@ -7602,6 +7602,35 @@ test('home-screen widget: plugin, manifest, deep links, config', () => {
   assert.match(doc, /midnight|yesterday/i, 'doc states the refresh limit honestly');
 });
 
+test('Learn button: labelled pill button + widget Learn chip', () => {
+  // In-app: labelled button in the bottom pill, handler opens hub,
+  // existing Today/Settings entries untouched.
+  assert.match(indexHtml, /class="pill-btn pill-learn" id="pill-learn"[^>]*onclick="openLearningHub\(\)"/);
+  assert.match(indexHtml, /<span>Learn<\/span>/);
+  assert.match(indexHtml, /id="nav-learn"/);
+  assert.match(css, /\.pill-learn\{[^}]*border-radius:999px/);
+  for (const s of ['updateLearnBadge', 'practicedToday', "classList.add('active')"]) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // Widget: explicit Learn chip in the header (same 4x2 layout,
+  // placed widgets/contacts untouched), own PendingIntent,
+  // learning action; empty state routes to setup.
+  const pluginRoot = path.join(root, 'plugins', 'ksri-widget');
+  const layout = fs.readFileSync(path.join(pluginRoot,
+    'android/src/main/res/layout/ksri_widget_home.xml'), 'utf8');
+  assert.match(layout, /@\+id\/ksri_widget_learn/);
+  assert.match(layout, /@string\/ksri_widget_learn/);
+  assert.ok(fs.existsSync(path.join(pluginRoot,
+    'android/src/main/res/drawable/ksri_widget_learn_background.xml')));
+  const providerKt = fs.readFileSync(path.join(pluginRoot,
+    'android/src/main/java/com/hadhvik/ksri/widget/KsriHomeWidgetProvider.kt'), 'utf8');
+  assert.match(providerKt, /REQUEST_LEARN_BUTTON/);
+  assert.match(providerKt, /R\.id\.ksri_widget_learn, learnButtonTap/);
+  assert.match(providerKt, /R\.id\.ksri_widget_learn, setupTap/);
+  const doc = fs.readFileSync(path.join(root, 'docs', 'HOME_WIDGET.md'), 'utf8');
+  assert.match(doc, /Learn\*?\*? button/);
+});
+
 test('document scanner: corner maths, enhance, PDF page count', () => {
   const SC = require(path.join(root, 'www', 'doc-scanner.js'));
   const doc = fs.readFileSync(path.join(root, 'docs', 'DOC_SCANNER.md'), 'utf8');

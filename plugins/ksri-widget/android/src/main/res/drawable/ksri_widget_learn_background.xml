@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Explicit Learn button chip in the widget header
+     (user request 2026-12-19). Accent pill so it reads as a
+     button, not a label. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="999dp" />
+    <solid android:color="#C96F4A" />
+</shape>

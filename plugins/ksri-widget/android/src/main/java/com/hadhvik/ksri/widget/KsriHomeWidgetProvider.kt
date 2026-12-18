@@ -79,6 +79,7 @@ class KsriHomeWidgetProvider : AppWidgetProvider() {
         // independent separator.
         private const val REQUEST_LEARNING = 7100
         private const val REQUEST_SETUP = 7101
+        private const val REQUEST_LEARN_BUTTON = 7102
         private const val REQUEST_CONTACT_BASE = 7110
 
         private val CONTACT_SLOT_IDS = intArrayOf(
@@ -119,6 +120,13 @@ class KsriHomeWidgetProvider : AppWidgetProvider() {
                 context, REQUEST_SETUP, "setup",
                 action = KsriWidgetStore.ACTION_SETUP, chatId = null, tapAt = tapAt
             )
+            // Explicit Learn button in the header: same learning
+            // action as the word tap, distinct PendingIntent so
+            // it can never collapse into another target.
+            val learnButtonTap = tapIntent(
+                context, REQUEST_LEARN_BUTTON, "learn-button",
+                action = KsriWidgetStore.ACTION_LEARNING, chatId = null, tapAt = tapAt
+            )
 
             if (!data.hasData) {
                 // Never set up (fresh install, or after
@@ -136,6 +144,11 @@ class KsriHomeWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.ksri_widget_contacts_row, View.GONE)
                 views.setViewVisibility(R.id.ksri_widget_contacts_hint, View.GONE)
                 setMainTap(views, setupTap)
+                // Learn button too: signed out / never set up,
+                // setup is the honest destination.
+                if (setupTap != null) {
+                    views.setOnClickPendingIntent(R.id.ksri_widget_learn, setupTap)
+                }
                 return views
             }
 
@@ -164,6 +177,9 @@ class KsriHomeWidgetProvider : AppWidgetProvider() {
                 }
             )
             setMainTap(views, learningTap)
+            if (learnButtonTap != null) {
+                views.setOnClickPendingIntent(R.id.ksri_widget_learn, learnButtonTap)
+            }
 
             if (data.contacts.isEmpty()) {
                 views.setViewVisibility(R.id.ksri_widget_contacts_row, View.GONE)
