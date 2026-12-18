@@ -14,6 +14,8 @@ const practiceJs = fs.readFileSync(path.join(root, 'www', 'learning-practice.js'
 const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'www', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'www', 'styles.css'), 'utf8');
+const storageJs = fs.readFileSync(path.join(root, 'www', 'storage-manager.js'), 'utf8');
+const autoBackupJs = fs.readFileSync(path.join(root, 'www', 'auto-backup.js'), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const cap = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8'));
 
@@ -3818,8 +3820,8 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.ok(appJs.includes("localStorage.setItem('ksri_learning_progress'"), 'progress writes its own localStorage key');
   const course = ctx.KSRI_LEARNING_COURSE;
   assert.ok(course && Array.isArray(course.stages), 'course module exposes stages');
-  assert.equal(course.stages.map((s) => s.id).join(','), 'c1-foundations,c1-work,c1-advanced,c1-mastery,c1-us-vocab,c2-us-vocab,c1-articulation,c1-stories,c1-interview');
-  assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking | Module 5 — C1 US English Vocabulary | Module 6 — C2 US English Vocabulary | Module 7 — Articulation & Confident Speaking | Module 8 — Stories of Great Speakers | Module 9 — Interview Speaking');
+  assert.equal(course.stages.map((s) => s.id).join(','), 'c1-foundations,c1-work,c1-advanced,c1-mastery,c1-us-vocab,c2-us-vocab,c1-articulation,c1-stories,c1-interview,c1-daily-conversation');
+  assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking | Module 5 — C1 US English Vocabulary | Module 6 — C2 US English Vocabulary | Module 7 — Articulation & Confident Speaking | Module 8 — Stories of Great Speakers | Module 9 — Interview Speaking | Module 10 — Daily Conversation');
   const lessonIds = [];
   for (const st of course.stages) {
     assert.equal(st.lessons.length, (st.id === 'c1-us-vocab' || st.id === 'c2-us-vocab') ? 5 : 10, st.id + ' has its lessons');
@@ -3842,15 +3844,34 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
       lessonIds.push(l.id);
     }
   }
-  assert.equal(lessonIds.length, 80, '80 lessons in total');
-  assert.equal(new Set(lessonIds).size, 80, 'lesson ids are unique');
-  // The hub renders the C1 & C2 English course section with 0 of 80 complete.
+  assert.equal(lessonIds.length, 90, '90 lessons in total');
+  assert.equal(new Set(lessonIds).size, 90, 'lesson ids are unique');
+  // Module 10 appended after Module 9; the original 80 ids keep their
+  // order, so ksri_learning_progress carries over untouched.
+  assert.deepEqual(lessonIds.slice(80), ['c1-daily-greetings', 'c1-daily-shopping', 'c1-daily-travel-directions', 'c1-daily-doctor', 'c1-daily-office-small-talk', 'c1-daily-phone-calls', 'c1-daily-restaurants', 'c1-daily-weather-plans', 'c1-daily-family-home', 'c1-daily-emergencies'], 'Module 10 lesson ids in order');
+  assert.equal(lessonIds[0], 'c1-fluency-linking', 'original first lesson unchanged');
+  assert.equal(lessonIds[79], 'c1-int-closing-follow-up', 'original 80th lesson unchanged before Module 10');
+  for (const l of course.stages[9].lessons) {
+    assert.equal(l.items.length, 6, l.id + ' has 6 items');
+    assert.ok(l.dialogue && l.dialogue.title && l.dialogue.scene, l.id + ' dialogue carries title + scene');
+    assert.ok(l.dialogue.lines.length >= 7 && l.dialogue.lines.length <= 8, l.id + ' dialogue has 7-8 lines');
+    assert.ok(l.practice && l.practice.task && l.practice.tips.length === 3, l.id + ' carries practice task + 3 tips');
+  }
+  // The hub renders the C1 & C2 English course section with 0 of 90 complete.
   ctx.openLearningHub();
   hub = ctx.document.getElementById('learning-screen').innerHTML;
-  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 80 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 80');
-  for (const t of ['Module 1 — C1 Speaking Foundations', 'Module 2 — Speaking at Work', 'Module 3 — Advanced Speaking', 'Module 4 — Mastery Speaking', 'Module 5 — C1 US English Vocabulary', 'Module 6 — C2 US English Vocabulary', 'Module 7 — Articulation &amp; Confident Speaking', 'Module 8 — Stories of Great Speakers', 'Module 9 — Interview Speaking']) {
+  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 90 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 90');
+  for (const t of ['Module 1 — C1 Speaking Foundations', 'Module 2 — Speaking at Work', 'Module 3 — Advanced Speaking', 'Module 4 — Mastery Speaking', 'Module 5 — C1 US English Vocabulary', 'Module 6 — C2 US English Vocabulary', 'Module 7 — Articulation &amp; Confident Speaking', 'Module 8 — Stories of Great Speakers', 'Module 9 — Interview Speaking', 'Module 10 — Daily Conversation']) {
     assert.ok(hub.indexOf(t) !== -1, 'hub lists ' + t);
   }
+  assert.ok(hub.indexOf('Module 9') < hub.indexOf('Module 10'), 'hub lists Module 10 after Module 9');
+  ctx.showLearningStage('c1-daily-conversation');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Greetings') !== -1 && hub.indexOf('Emergencies') !== -1 && hub.indexOf('0 of 10 complete') !== -1, 'Module 10 lists its lessons at 0 of 10');
+  ctx.showLearningLesson('c1-daily-conversation', 'c1-daily-doctor');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('sore throat since Tuesday') !== -1 && hub.indexOf('Listen') !== -1 && hub.indexOf('Speaking practice') !== -1 && hub.indexOf('Mark complete') !== -1, 'Module 10 lesson renders items + dialogue + Listen + practice + Mark complete');
+  ctx.learningBack();
   ctx.showLearningStage('c1-foundations');
   hub = ctx.document.getElementById('learning-screen').innerHTML;
   assert.ok(hub.indexOf('Fluency') !== -1 && hub.indexOf('Agreeing') !== -1, 'module lists its lessons');
@@ -3884,11 +3905,11 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   const seedPath = path.join(root, 'content', 'learning-updates.json');
   assert.ok(fs.existsSync(seedPath), 'content/learning-updates.json exists');
   const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
-  // Batch 3 (2026-12-17): version 3, 226 items total — 34 in each
-  // English list (22 through batch 2, +12) and 45 Telugu / 45
-  // Hindi practice words (30 through batch 2, +15).
-  assert.equal(seed.version, 3, 'seed is batch 3 (version 3)');
-  const seedCounts = { phrases: 34, idioms: 34, words: 34, expressions: 34 };
+  // Batch 4 (2026-12-18): version 4, 304 items total — 46 in each
+  // English list (34 through batch 3, +12) and 60 Telugu / 60
+  // Hindi practice words (45 through batch 3, +15).
+  assert.equal(seed.version, 4, 'seed is batch 4 (version 4)');
+  const seedCounts = { phrases: 46, idioms: 46, words: 46, expressions: 46 };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
     assert.ok(Array.isArray(seed.english[id]), 'seed has english.' + id);
     assert.equal(seed.english[id].length, seedCounts[id], 'seed ' + id + ' has ' + seedCounts[id] + ' items');
@@ -3899,7 +3920,7 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   }
   for (const lang of ['telugu', 'hindi']) {
     assert.ok(Array.isArray(seed[lang]), 'seed has ' + lang);
-    assert.equal(seed[lang].length, 45, 'seed ' + lang + ' has 45 practice words');
+    assert.equal(seed[lang].length, 60, 'seed ' + lang + ' has 60 practice words');
     for (const e of seed[lang]) {
       assert.ok(e.letter && e.name && e.roman && e.hint && e.example, 'seed ' + lang + ' entries carry letter + name + roman + hint + example: ' + JSON.stringify(e));
     }
@@ -3935,9 +3956,44 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
       seen.add(e.letter);
     }
   }
+  {
+    const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").replace(/…/g, ' ').replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^to /, '');
+    const seq = (big, small) => small.length <= big.length && big.some((_, i) => small.every((w, j) => big[i + j] === w));
+    const existing = [];
+    for (const other of ['phrases', 'idioms', 'words', 'expressions']) {
+      for (const e of byId[other].entries) existing.push(e.title);
+      for (const e of seed.english[other].slice(0, 34)) existing.push(e.title); // batches 1-3
+    }
+    for (const w of ladderWords) existing.push(w);
+    for (const st of ctx.KSRI_LEARNING_COURSE.stages) for (const l of st.lessons) for (const it of l.items) existing.push(it.term);
+    const existingNorm = existing.map((raw) => ({ raw, n: norm(raw), t: norm(raw).split(' ').filter(Boolean) }));
+    const batch4 = [];
+    for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+      assert.equal(seed.english[id].slice(34).length, 12, 'batch 4 adds 12 ' + id);
+      for (const e of seed.english[id].slice(34)) batch4.push({ id, raw: e.title, n: norm(e.title), t: norm(e.title).split(' ').filter(Boolean) });
+    }
+    for (const c of batch4) {
+      for (const e of existingNorm) {
+        const clash = e.n === c.n
+          || (c.t.length === 1 && e.t.includes(c.t[0]))
+          || (c.t.length >= 2 && e.t.length >= 2 && (seq(c.t, e.t) || seq(e.t, c.t)));
+        assert.ok(!clash, 'batch 4 ' + c.id + ' item is not a near-duplicate: ' + c.raw + ' <> ' + e.raw);
+      }
+      for (const o of batch4) {
+        if (o === c) continue;
+        const clash = o.n === c.n
+          || (c.t.length >= 2 && o.t.length >= 2 && (seq(c.t, o.t) || seq(o.t, c.t)))
+          || (c.t.length === 1 && o.t.includes(c.t[0]));
+        assert.ok(!clash, 'batch 4 has no internal near-duplicates: ' + c.raw + ' <> ' + o.raw);
+      }
+    }
+    for (const lang of ['telugu', 'hindi']) {
+      assert.equal(seed[lang].slice(45).length, 15, 'batch 4 adds 15 ' + lang + ' words');
+    }
+  }
   const seedTotal = ['phrases', 'idioms', 'words', 'expressions']
     .reduce((n, id) => n + seed.english[id].length, 0) + seed.telugu.length + seed.hindi.length;
-  assert.equal(seedTotal, 226, 'seed carries 226 items in total');
+  assert.equal(seedTotal, 304, 'seed carries 304 items in total');
   // Simulated merges against the real seed file, through the real
   // merge code and a working localStorage.
   const mergeStore = {};
@@ -3946,28 +4002,28 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
     setItem: (k, v) => { mergeStore[k] = String(v); },
     removeItem: (k) => { delete mergeStore[k]; }
   };
-  // A phone that already fetched batches 1-2 (148 items: 22 per
-  // English list, 30 Telugu, 30 Hindi, version 2) gains exactly
-  // the 78 batch-3 items, then nothing on a repeat tap.
-  const batches12 = { version: 2, english: {}, telugu: seed.telugu.slice(0, 30), hindi: seed.hindi.slice(0, 30) };
+  // A phone that already fetched batches 1-3 (226 items: 34 per
+  // English list, 45 Telugu, 45 Hindi, version 3) gains exactly
+  // the 78 batch-4 items, then nothing on a repeat tap.
+  const batches123 = { version: 3, english: {}, telugu: seed.telugu.slice(0, 45), hindi: seed.hindi.slice(0, 45) };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    batches12.english[id] = seed.english[id].slice(0, 22);
+    batches123.english[id] = seed.english[id].slice(0, 34);
   }
-  mergeStore.ksri_learning_updates = JSON.stringify(batches12);
-  assert.equal(ctx.learningMergeUpdates(seed), 78, 'batches 1-2 phone gains the 78 batch-3 items');
-  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 3, 'stored version rises to 3');
-  assert.equal(ctx.learningMergeUpdates(seed), 0, 'repeat merge adds nothing');
-  // A fresh phone gains all 226, then nothing on a repeat tap.
+  mergeStore.ksri_learning_updates = JSON.stringify(batches123);
+  assert.equal(ctx.learningMergeUpdates(seed), 78, 'batches 1-3 phone gains the 78 batch-4 items');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 4, 'stored version rises to 4');
+  assert.equal(ctx.learningMergeUpdates(seed), 0, 'repeat merge adds nothing (already up to date)');
+  // A fresh phone gains all 304, then nothing on a repeat tap.
   delete mergeStore.ksri_learning_updates;
-  assert.equal(ctx.learningMergeUpdates(seed), 226, 'fresh phone gains all 226 items');
+  assert.equal(ctx.learningMergeUpdates(seed), 304, 'fresh phone gains all 304 items');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'fresh phone repeat merge adds nothing');
   const stored = JSON.parse(mergeStore.ksri_learning_updates);
-  assert.equal(stored.version, 3, 'fresh phone stores version 3');
+  assert.equal(stored.version, 4, 'fresh phone stores version 4');
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    assert.equal(stored.english[id].length, 34, 'stored extras hold 34 ' + id);
+    assert.equal(stored.english[id].length, 46, 'stored extras hold 46 ' + id);
   }
-  assert.equal(stored.telugu.length, 45, 'stored extras hold 45 Telugu words');
-  assert.equal(stored.hindi.length, 45, 'stored extras hold 45 Hindi words');
+  assert.equal(stored.telugu.length, 60, 'stored extras hold 60 Telugu words');
+  assert.equal(stored.hindi.length, 60, 'stored extras hold 60 Hindi words');
   delete mergeStore.ksri_learning_updates;
   // The Update button renders on the hub home, the English list
   // screens and the Telugu / Hindi screens.
@@ -4682,7 +4738,7 @@ test('video editor: script tag, menu row, handler export, plugin dep', () => {
   // The editor module loads before app.js (app.js calls
   // window.KsriVideoEditor at runtime).
   assert.ok(fs.existsSync(path.join(root, 'www', 'video-editor.js')), 'www/video-editor.js should exist');
-  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="learning-practice\.js"><\/script>\s*<script src="app\.js"><\/script>/);
+  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="learning-practice\.js"><\/script>\s*<script src="qrcode-gen\.js"><\/script>\s*<script src="jsqr\.js"><\/script>\s*<script src="qr-add\.js"><\/script>\s*<script src="storage-manager\.js"><\/script>\s*<script src="group-lists\.js"><\/script>\s*<script src="auto-backup\.js"><\/script>\s*<script src="app\.js"><\/script>/);
   // Chat ⋮ menu offers the entry point, with the existing video icon.
   assert.match(appJs, /Create video from photos/);
   assert.match(appJs, /closeModal\(\);openVideoEditor\(\\'/);
@@ -6719,3 +6775,622 @@ test('dial pad: recents persistence, contact match, call on Ksri', () => {
   assert.equal(store['ksri_dial_recents_v1'], '[]');
   assert.ok(!screen.innerHTML.includes('dial-recents'), 'recents section gone after clear');
 });
+
+// ---- QR add-contact ----
+const qrGenJs = fs.readFileSync(path.join(root, 'www', 'qrcode-gen.js'), 'utf8');
+const qrDecJs = fs.readFileSync(path.join(root, 'www', 'jsqr.js'), 'utf8');
+const qrAddJs = fs.readFileSync(path.join(root, 'www', 'qr-add.js'), 'utf8');
+
+test('qr: modules exist, licence/provenance headers, script order', () => {
+  for (const f of ['www/qrcode-gen.js', 'www/jsqr.js', 'www/qr-add.js', 'docs/QR_ADD.md']) {
+    assert.ok(fs.existsSync(path.join(root, f)), f + ' should exist');
+  }
+  assert.match(qrGenJs, /Licence: MIT/);
+  assert.match(qrDecJs, /NOT the jsQR library/);
+  assert.match(qrDecJs, /Licence: MIT/);
+  const genAt = indexHtml.indexOf('qrcode-gen.js');
+  const decAt = indexHtml.indexOf('jsqr.js');
+  const addAt = indexHtml.indexOf('qr-add.js');
+  const appAt = indexHtml.indexOf('app.js');
+  assert.ok(genAt !== -1 && decAt !== -1 && addAt !== -1, 'qr script tags present');
+  assert.ok(genAt < appAt && decAt < appAt && addAt < appAt, 'qr scripts load before app.js');
+  for (const handler of ['openQrAdd', 'openMyQr', 'openQrScanner', 'openQrPaste',
+    'openGroupInviteQr', 'qrAddConfirm', 'qrAddUnblockAndAdd', 'qrConfirmJoin',
+    'qrStopCamera']) {
+    assert.ok(qrAddJs.includes('global.' + handler + ' ='), handler + ' published on window');
+  }
+  assert.ok(appJs.includes("onclick=\"openQrAdd()\""), 'New chat / Settings entry point wired');
+  assert.ok(appJs.includes('openGroupInviteQr('), 'group invite QR button wired');
+});
+
+test('qr: payload build/parse round-trip and strict rejection', () => {
+  const qrAdd = require(path.join(root, 'www', 'qr-add.js'));
+  const payload = qrAdd.buildAddPayload('friendUid1234567', 'Fr iend', '');
+  assert.equal(payload, 'ksri://add/v1/friendUid1234567?n=Fr%20iend');
+  assert.deepEqual(qrAdd.parseAnyPayload(payload),
+    { kind: 'add', uid: 'friendUid1234567', name: 'Fr iend', contact: '' });
+  const withContact = qrAdd.buildAddPayload('friendUid1234567', 'Friend', '+91 98765');
+  assert.equal(qrAdd.parseAnyPayload(withContact).contact, '+91 98765');
+  assert.equal(qrAdd.parseAnyPayload('https://example.com').kind, 'foreign');
+  assert.equal(qrAdd.parseAnyPayload('WIFI:S:Home;T:WPA;P:secret;;').kind, 'foreign');
+  assert.equal(qrAdd.parseAnyPayload('ksri://add/v2/friendUid1234567').kind, 'add-unsupported');
+  assert.equal(qrAdd.parseAnyPayload('ksri://add/v1/!!').kind, 'foreign');
+  assert.equal(qrAdd.parseAnyPayload('').kind, 'foreign');
+  const invite = qrAdd.parseAnyPayload(
+    'ksri://join/chat123/0123456789abcdef0123456789abcdef');
+  assert.equal(invite.kind, 'invite');
+  assert.equal(invite.chatId, 'chat123');
+});
+
+test('qr: encode -> render pixels -> decode round-trip', () => {
+  const gen = require(path.join(root, 'www', 'qrcode-gen.js'));
+  const dec = require(path.join(root, 'www', 'jsqr.js'));
+  const payloads = [
+    'ksri://add/v1/AbC123xYz987QwErTyUiOpAsDfGh?n=Hadhvik',
+    'ksri://join/a1b2c3d4e5f6a7b8c9d0/0123456789abcdef0123456789abcdef'
+  ];
+  for (const text of payloads) {
+    for (const ecLevel of ['L', 'M', 'Q', 'H']) {
+      const qr = gen.encode(text, { ecLevel });
+      assert.equal(dec.decodeMatrix(qr.modules).text, text);
+      const scale = 6, quiet = 4, dim = (qr.size + quiet * 2) * scale;
+      const data = new Uint8ClampedArray(dim * dim * 4);
+      for (let py = 0; py < dim; py++) {
+        for (let px = 0; px < dim; px++) {
+          const ix = Math.floor(px / scale) - quiet;
+          const iy = Math.floor(py / scale) - quiet;
+          const dark = ix >= 0 && iy >= 0 && ix < qr.size && iy < qr.size &&
+            qr.modules[iy][ix];
+          const p = (py * dim + px) * 4;
+          data[p] = data[p + 1] = data[p + 2] = dark ? 0 : 255;
+          data[p + 3] = 255;
+        }
+      }
+      const decoded = dec.decodeImageData(data, dim, dim);
+      assert.ok(decoded, 'image decode should succeed at ' + ecLevel);
+      assert.equal(decoded.text, text);
+    }
+  }
+  assert.equal(dec.decodeImageData(new Uint8ClampedArray(200 * 200 * 4).fill(255), 200, 200), null);
+  assert.throws(() => gen.encode('y'.repeat(500), { ecLevel: 'Q' }), /too long/);
+});
+
+test('chat storage: module wired, entry points, wording pins', () => {
+  assert.ok(fs.existsSync(path.join(root, 'www', 'storage-manager.js')));
+  assert.ok(indexHtml.indexOf('storage-manager.js') !== -1 && indexHtml.indexOf('storage-manager.js') < indexHtml.indexOf('app.js'), 'storage-manager.js loads before app.js');
+  assert.match(appJs, /Chat storage[\s\S]{0,200}openStorageManager\(\)/);
+  assert.match(appJs, /storageManagerIsOpen\(\)[\s\S]{0,120}storageManagerBack\(\)/);
+  assert.match(css, /\.storage-screen/);
+  for (const s of ['openStorageManager', 'closeStorageManager', 'storageToggleItem',
+    'storageSelectType', 'storageShowClearPlan', 'storageExecuteMove',
+    'storageExecuteRemove', 'storageScanOlder', 'storageEnableAllFiles',
+    'moveToDeleteFolder', 'loadChatMedia', 'deleteMessageForMe',
+    'Pictures/KsriDelete', 'Documents/Ksri']) {
+    assert.ok(storageJs.includes(s), 'storage-manager.js should contain ' + s);
+  }
+  // Truthfulness wording is load-bearing — pin it.
+  assert.match(storageJs, /only this phone/);
+  assert.match(storageJs, /people keep their copies/);
+  assert.match(storageJs, /Nothing is permanently deleted here/);
+  assert.match(storageJs, /delete for me/i);
+  assert.match(storageJs, /not counted/);
+  // No delete-for-everyone storage claim, no permanent-delete call.
+  assert.doesNotMatch(storageJs, /deleteMessageForEveryone/);
+  assert.doesNotMatch(storageJs, /deleteFromDeleteFolder|deleteFile\(/);
+  assert.ok(fs.existsSync(path.join(root, 'docs', 'STORAGE_MANAGER.md')));
+});
+
+test('chat storage: aggregation, breakdown, biggest-first (pure)', () => {
+  const SM = require(path.join(root, 'www', 'storage-manager.js'));
+  const b64 = (n) => 'data:image/jpeg;base64,' + Buffer.alloc(n, 7).toString('base64');
+  const chats = [
+    { id: 'c1', name: 'Family', real: true, isGroup: true, messages: [
+      { id: 'm1', type: 'image', dataUrl: b64(3000), from: 'other', time: 10 },
+      { id: 'm2', type: 'voice', dataUrl: 'data:audio/webm;base64,' + Buffer.alloc(900, 1).toString('base64'), voiceSecs: 4, from: 'me', time: 20 },
+      { id: 'm3', type: 'file', fileName: 'big.zip', fileSize: 9000000, fileKind: 'zip', p2pTransferId: 't1', from: 'other', time: 30 },
+      { id: 'm4', type: 'image', dataUrl: b64(100), viewOnce: true, time: 40 },
+      { id: 'm5', type: 'file', fileName: 'remote.pdf', fileSize: 50000, fileKind: 'pdf', fileUrl: 'https://x/remote.pdf', from: 'other', time: 50 },
+    ] },
+    { id: 'c2', name: 'Chandu', real: true, messages: [
+      { id: 'm6', type: 'video', fileName: 'clip.mp4', fileSize: 2000000, fileKind: 'video', from: 'me', time: 60 },
+    ] },
+  ];
+  const items = SM.buildItems(chats, {
+    inventory: [
+      { name: 'photo.jpg', size: 3000, mtime: 11 },
+      { name: 'big.zip', size: 9000000, mtime: 31 },
+      { name: 'orphan.mp4', size: 123456, mtime: 32 },
+      { name: 'ksri-backup-20261218.json', size: 777, mtime: 33 },
+    ],
+    mediaItems: [{ id: 101, kind: 'image', name: 'photo.jpg', size: 3000, path: 'Documents/Ksri/' }],
+    myUid: 'me1',
+  });
+  const rows = SM.aggregateChats(chats, items);
+  assert.equal(rows[0].chatId, 'c1', 'biggest chat first');
+  assert.equal(rows[0].breakdown.photos.count, 1, 'view-once excluded');
+  assert.equal(rows[0].breakdown.voice.count, 1);
+  assert.equal(rows[0].breakdown.files.count, 2);
+  assert.equal(rows[0].breakdown.files.onPhoneBytes, 9000000);
+  assert.equal(rows[0].remoteBytes, 50000, 'remote size shown, not phone storage');
+  const unmatched = rows.find((r) => r.chatId === SM.UNMATCHED_ID);
+  assert.equal(unmatched.itemCount, 1, 'orphan file unattributed, backup excluded');
+  const photo = items.find((i) => i.msgId === 'm1');
+  assert.equal(photo.copies.length, 2, 'inline + saved are distinct copies');
+  assert.equal(photo.onPhoneBytes, b64(3000).length + 3000);
+  assert.equal(photo.copies.find((c) => c.kind === 'saved').mediaRef.id, 101);
+  // Ambiguous saved name is never attributed to a chat.
+  const dup = SM.buildItems([{ id: 'cx', name: 'X', real: true, messages: [
+    { id: 'a', type: 'image', dataUrl: b64(3000), time: 1 },
+    { id: 'b', type: 'image', dataUrl: b64(3000), time: 2 },
+  ] }], { inventory: [{ name: 'photo.jpg', size: 3000 }] });
+  assert.ok(dup.filter((i) => i.msgId).every((i) => !i.copies.some((c) => c.kind === 'saved')));
+  assert.equal(dup.filter((i) => i.source === 'saved-file').length, 1);
+});
+
+test('chat storage: selection totals + clear plan modes (pure)', () => {
+  const SM = require(path.join(root, 'www', 'storage-manager.js'));
+  const b64 = (n) => 'data:image/jpeg;base64,' + Buffer.alloc(n, 7).toString('base64');
+  const chats = [{ id: 'c1', name: 'Family', real: true, messages: [
+    { id: 'm1', type: 'image', dataUrl: b64(3000), from: 'other', time: 10 },
+    { id: 'm2', type: 'file', fileName: 'big.zip', fileSize: 9000000, fileKind: 'zip', p2pTransferId: 't1', from: 'other', time: 20 },
+  ] }];
+  const items = SM.buildItems(chats, {
+    inventory: [{ name: 'photo.jpg', size: 3000 }, { name: 'big.zip', size: 9000000 }],
+    mediaItems: [{ id: 101, kind: 'image', name: 'photo.jpg', size: 3000, path: 'Documents/Ksri/' }],
+  });
+  const sel = {}; items.forEach((i) => { sel[i.key] = true; });
+  const totals = SM.selectionTotals(items, sel);
+  assert.equal(totals.count, 2);
+  assert.equal(totals.onPhoneBytes, b64(3000).length + 3000 + 9000000);
+  // All-files off: gallery file moves via one approval dialog,
+  // non-media saved file is blocked (never silently skipped).
+  let plan = SM.buildClearPlan(items, sel,
+    { allFilesAccess: false, hasMediaCleaner: true, hasFilesystem: true });
+  assert.equal(plan.mode, 'approval');
+  assert.equal(plan.moveMedia.length, 1);
+  assert.equal(plan.blockedMove.length, 1);
+  assert.match(plan.blockedMove[0].reason, /All-files access/);
+  assert.equal(plan.removeForMe.length, 2);
+  assert.equal(plan.removeBytes, b64(3000).length, 'only local inline bytes claimed freed');
+  assert.match(SM.planModeText(plan), /one dialog/);
+  // All-files on: automatic, rename path for the ZIP.
+  plan = SM.buildClearPlan(items, sel,
+    { allFilesAccess: true, hasMediaCleaner: true, hasFilesystem: true });
+  assert.equal(plan.mode, 'automatic');
+  assert.equal(plan.moveDocuments.length, 1);
+  assert.equal(plan.blockedMove.length, 0);
+  // Scanned older media: measured, stripped, not phone total, 0 freed.
+  const m = SM.normalizeScannedDoc(
+    { _id: 'old1', type: 'image', dataUrl: b64(4000), senderId: 'u2', createdAt: { toMillis: () => 5 } }, 'me1');
+  assert.equal(m.dataUrl, undefined);
+  assert.equal(SM.normalizeScannedDoc({ _id: 'v', type: 'image', viewOnce: true, dataUrl: b64(10) }, 'me1'), null);
+  const withScan = SM.buildItems(chats, { inventory: [], scannedByChat: { c1: [m] } });
+  const old = withScan.find((i) => i.msgId === 'old1');
+  assert.equal(old.onPhoneBytes, 0);
+  assert.equal(old.scannedBytes, b64(4000).length);
+});
+
+
+// ---- Shared group lists & events ----
+const GL = require(path.join(root, 'www', 'group-lists.js'));
+const ANN = { uid: 'u1', name: 'Ann' };
+const BOB = { uid: 'u2', name: 'Bob' };
+const T0 = 1766000000000;
+function fixtureList() { const r = GL.createListData({ title: 'Shopping', itemTexts: ['Milk', 'Eggs', 'Rice'], actor: ANN, now: T0, idGen: (i) => 'item' + i }); assert.equal(r.ok, true); return r.data; }
+function fixtureEvent() { const r = GL.createEventData({ title: 'Family dinner', startsAt: T0 + 7 * 86400000, place: 'Home', note: 'Bring sweets', actor: ANN, now: T0 }); assert.equal(r.ok, true); return r.data; }
+/* ==================================================================
+   SECTION B — logic tests (paste into tests/ksri.test.js;
+   in that file replace the GL require with:
+   const GL = require(path.join(root, 'www', 'group-lists.js')); )
+   ================================================================== */
+
+test('group lists: create, summary text for old clients, progress', () => {
+  const data = fixtureList();
+  assert.equal(data.title, 'Shopping');
+  assert.deepEqual(GL.visibleItems(data).map((i) => i.text), ['Milk', 'Eggs', 'Rice']);
+  assert.deepEqual(GL.listProgress(data), { total: 3, done: 0, open: 3 });
+  // The `text` field old builds (≤132) render as a plain bubble:
+  assert.equal(GL.listSummaryText(data), '📋 Shopping — shared list (3 items)');
+  assert.equal(GL.createListData({ title: '  ', actor: ANN, now: T0 }).ok, false);
+  // Initial items are capped and blank lines dropped.
+  const many = GL.createListData({
+    title: 'Big', itemTexts: Array.from({ length: 80 }, (_, i) => 'x' + i).concat(['', '  ']),
+    actor: ANN, now: T0
+  });
+  assert.equal(GL.listProgress(many.data).total, 50);
+});
+
+test('group lists: tick records who + when, untick clears, patch is per-item', () => {
+  const data = fixtureList();
+  const ticked = GL.toggleListItem(data, 'item0', BOB, T0 + 60000);
+  assert.equal(ticked.ok, true);
+  const item = ticked.data.items.item0;
+  assert.equal(item.done, true);
+  assert.equal(item.doneByUid, 'u2');
+  assert.equal(item.doneByName, 'Bob');
+  assert.equal(item.doneAt, T0 + 60000);
+  // Dotted-path patch touches ONLY this item (+ updated stamps), so a
+  // concurrent tick of another item on another phone also survives.
+  assert.deepEqual(Object.keys(ticked.patch).sort(), [
+    'groupList.items.item0', 'groupList.updatedAt',
+    'groupList.updatedByName', 'groupList.updatedByUid'
+  ]);
+  assert.equal(ticked.patch['groupList.items.item0'].doneByName, 'Bob');
+  // Input never mutated.
+  assert.equal(data.items.item0.done, false);
+  const unticked = GL.toggleListItem(ticked.data, 'item0', ANN, T0 + 120000);
+  assert.equal(unticked.data.items.item0.done, false);
+  assert.equal(unticked.data.items.item0.doneByName, '');
+  assert.equal(unticked.data.items.item0.doneAt, 0);
+  assert.equal(GL.toggleListItem(data, 'nope', BOB, T0).ok, false);
+});
+
+test('group lists: add / delete (tombstone) / clear completed / rename / close', () => {
+  let data = fixtureList();
+  const added = GL.addListItem(data, '  Tea  ', BOB, T0 + 1000, () => 'itemTea');
+  assert.equal(added.ok, true);
+  assert.equal(added.data.items.itemTea.text, 'Tea');
+  assert.equal(added.data.items.itemTea.addedByName, 'Bob');
+  assert.ok(added.patch['groupList.items.itemTea']);
+  data = added.data;
+  data = GL.toggleListItem(data, 'item0', BOB, T0 + 2000).data;
+  data = GL.toggleListItem(data, 'itemTea', ANN, T0 + 3000).data;
+  const cleared = GL.clearCompletedItems(data, ANN, T0 + 4000);
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.cleared, 2);
+  assert.deepEqual(GL.visibleItems(cleared.data).map((i) => i.text), ['Eggs', 'Rice']);
+  // Cleared items are tombstones in the patch, never hard-deleted,
+  // so a racing tick cannot resurrect them.
+  assert.equal(cleared.patch['groupList.items.item0'].deleted, true);
+  assert.equal(GL.clearCompletedItems(cleared.data, ANN, T0 + 5000).ok, false);
+  const deleted = GL.deleteListItem(cleared.data, 'item1', ANN, T0 + 6000);
+  assert.deepEqual(GL.visibleItems(deleted.data).map((i) => i.text), ['Rice']);
+  const renamed = GL.renameList(deleted.data, 'Weekly shopping', ANN, T0 + 7000);
+  assert.equal(renamed.data.title, 'Weekly shopping');
+  assert.equal(renamed.patch['groupList.title'], 'Weekly shopping');
+  const closed = GL.setListClosed(renamed.data, true, ANN, T0 + 8000);
+  assert.equal(closed.data.closed, true);
+  assert.equal(closed.data.closedByName, 'Ann');
+  assert.equal(GL.toggleListItem(closed.data, 'item2', BOB, T0 + 9000).ok, false);
+  assert.equal(GL.addListItem(closed.data, 'More', BOB, T0 + 9000).ok, false);
+  const reopened = GL.setListClosed(closed.data, false, ANN, T0 + 10000);
+  assert.equal(GL.toggleListItem(reopened.data, 'item2', BOB, T0 + 11000).ok, true);
+});
+
+test('group lists: concurrent edits merge by item id, tombstone wins ties', () => {
+  const base = fixtureList();
+  // Phone A ticks Milk; phone B (from the same base) ticks Eggs and
+  // adds Tea. Merged: all three changes present.
+  const a = GL.toggleListItem(base, 'item0', ANN, T0 + 1000).data;
+  let b = GL.toggleListItem(base, 'item1', BOB, T0 + 2000).data;
+  b = GL.addListItem(b, 'Tea', BOB, T0 + 3000, () => 'itemTea').data;
+  const merged = GL.mergeListData(a, b);
+  assert.deepEqual(GL.listProgress(merged), { total: 4, done: 2, open: 2 });
+  assert.equal(merged.items.item0.doneByName, 'Ann');
+  assert.equal(merged.items.item1.doneByName, 'Bob');
+  // Same item, same timestamp: delete beats tick (no resurrection).
+  const ticked = GL.toggleListItem(base, 'item2', ANN, T0 + 5000).data;
+  const deleted = GL.deleteListItem(base, 'item2', BOB, T0 + 5000).data;
+  assert.equal(GL.mergeListData(ticked, deleted).items.item2.deleted, true);
+  assert.equal(GL.mergeListData(deleted, ticked).items.item2.deleted, true);
+});
+
+test('group lists: sanitiser drops hostile / malformed data', () => {
+  const clean = GL.sanitizeGroupList({
+    title: '  <b>Shop</b>  ', closed: 'yes',
+    items: {
+      good1: { text: 'Milk', done: true, doneByName: 'Bob', addedAt: T0 },
+      'bad.key': { text: 'dotted key must drop', addedAt: T0 },
+      'bad-key': { text: 'hyphen key must drop (field path)', addedAt: T0 },
+      empty: { text: '   ', addedAt: T0 },
+      junk: 'not an object'
+    }
+  });
+  assert.equal(clean.title, '<b>Shop</b>'); // escaped at render, not here
+  assert.deepEqual(Object.keys(clean.items), ['good1']);
+  assert.equal(GL.sanitizeGroupList(null), null);
+  assert.equal(GL.sanitizeGroupList({ items: {} }), null); // no title
+  assert.equal(GL.sanitizeGroupEvent({ title: 'X' }), null); // no startsAt
+});
+
+test('group events: create validation, summary, RSVP tally + clear', () => {
+  assert.equal(GL.createEventData({ title: '', startsAt: T0 + 1000, actor: ANN, now: T0 }).ok, false);
+  assert.equal(GL.createEventData({ title: 'Past', startsAt: T0 - 1000, actor: ANN, now: T0 }).ok, false);
+  let data = fixtureEvent();
+  assert.match(GL.eventSummaryText(data), /^📅 Family dinner — .* · Home$/);
+  let r = GL.rsvpEvent(data, 'yes', BOB, T0 + 1000);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.patch['groupEvent.rsvps.u2'], { status: 'yes', name: 'Bob', at: T0 + 1000 });
+  data = r.data;
+  data = GL.rsvpEvent(data, 'maybe', ANN, T0 + 2000).data;
+  data = GL.rsvpEvent(data, 'no', { uid: 'u3', name: 'Cid' }, T0 + 3000).data;
+  const tally = GL.rsvpTally(data);
+  assert.deepEqual(tally.counts, { yes: 1, no: 1, maybe: 1 });
+  assert.equal(tally.yes[0].name, 'Bob');
+  // Changing your mind overwrites only your own entry.
+  data = GL.rsvpEvent(data, 'yes', ANN, T0 + 4000).data;
+  assert.deepEqual(GL.rsvpTally(data).counts, { yes: 2, no: 1, maybe: 0 });
+  // Tapping the same answer again clears it (tombstone in patch).
+  r = GL.rsvpEvent(data, 'yes', ANN, T0 + 5000);
+  assert.equal(r.cleared, true);
+  assert.equal(r.patch['groupEvent.rsvps.u1'].status, 'cleared');
+  assert.deepEqual(GL.rsvpTally(r.data).counts, { yes: 1, no: 1, maybe: 0 });
+  // A newer cleared tombstone beats an older Yes when merging.
+  assert.equal(GL.mergeEventData(data, r.data).rsvps.u1, undefined);
+  assert.equal(GL.rsvpEvent(data, 'perhaps', BOB, T0).ok, false);
+});
+
+test('group events: edit keeps RSVPs, cancel blocks RSVP, past renders past', () => {
+  let data = fixtureEvent();
+  data = GL.rsvpEvent(data, 'yes', BOB, T0 + 1000).data;
+  const edited = GL.editEventData(data, {
+    title: 'Family lunch', startsAt: T0 + 8 * 86400000, place: 'Park', note: ''
+  }, ANN, T0 + 2000);
+  assert.equal(edited.ok, true);
+  assert.equal(edited.data.title, 'Family lunch');
+  assert.equal(GL.rsvpTally(edited.data).counts.yes, 1);
+  assert.equal(edited.patch['groupEvent.startsAt'], T0 + 8 * 86400000);
+  assert.equal(GL.editEventData(data, { title: 'X', startsAt: T0 - 1 }, ANN, T0).ok, false);
+  const cancelled = GL.cancelEventData(edited.data, ANN, T0 + 3000);
+  assert.equal(cancelled.data.cancelled, true);
+  assert.equal(cancelled.data.cancelledByName, 'Ann');
+  assert.equal(GL.rsvpEvent(cancelled.data, 'yes', BOB, T0 + 4000).ok, false);
+  assert.equal(GL.isPastEvent(data, data.startsAt + 1), true);
+  assert.equal(GL.rsvpEvent(data, 'yes', BOB, data.startsAt + 1).ok, false);
+});
+
+test('group events: reminder plan computation', () => {
+  const data = fixtureEvent();
+  const plan = GL.reminderPlan(data, 60, T0);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.at, data.startsAt - 3600000);
+  assert.equal(plan.immediate, false);
+  assert.equal(GL.reminderPlan(data, 0, T0).at, data.startsAt);
+  assert.equal(GL.reminderPlan(data, 1440, T0).at, data.startsAt - 86400000);
+  // Lead time already passed but event has not: remind in ~1 minute.
+  const late = GL.reminderPlan(data, 60, data.startsAt - 30 * 60000);
+  assert.equal(late.ok, true);
+  assert.equal(late.immediate, true);
+  assert.equal(late.at, data.startsAt - 30 * 60000 + 60000);
+  assert.equal(GL.reminderPlan(data, 60, data.startsAt + 1).ok, false);
+  const cancelled = GL.cancelEventData(data, ANN, T0).data;
+  assert.equal(GL.reminderPlan(cancelled, 60, T0).ok, false);
+  // Notification ids live in their own band and dodge collisions.
+  const id = GL.reminderNotifId('g1', 'm1', []);
+  assert.ok(id >= 760000 && id < 850000, 'id in 760000 band: ' + id);
+  assert.equal(GL.reminderNotifId('g1', 'm1', [id]), id + 1);
+  assert.equal(GL.leadLabel(60), '1 hour before');
+});
+
+/* ---- rendered cards + handlers, with stubbed app globals ----
+   (standalone only; in tests/ksri.test.js keep these too — they
+   stub window globals the module reads at call time) */
+function stubAppGlobals() {
+  const calls = [];
+  const store = {};
+  global.localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; }
+  };
+  global.state = { user: { name: 'Ann' }, chats: [] };
+  global.currentChatId = 'g1';
+  global.firebaseReady = true;
+  global.esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  global.ic = (n) => '<svg data-ic="' + n + '"></svg>';
+  global.toast = (m) => calls.push(['toast', m]);
+  global.toastError = (m) => calls.push(['toastError', m]);
+  global.openModal = (h) => calls.push(['openModal', h]);
+  global.closeModal = () => calls.push(['closeModal']);
+  global.save = () => {};
+  global.renderMessages = () => calls.push(['renderMessages']);
+  global.renderChats = () => {};
+  global.myUid = () => 'u1';
+  global.isBlockedUid = () => false;
+  global.isGroupAdmin = (chat) => !!chat._iAmAdmin;
+  global.sendBlockedReason = (chat) =>
+    (chat.onlyAdminsCanMessage && !chat._iAmAdmin)
+      ? 'Only admins can send messages in this group. You can still react and vote in polls.'
+      : null;
+  global.guardCanSend = (chat) => !global.sendBlockedReason(chat);
+  global.restoredChatGuard = (chat) => !!chat.restored;
+  global.plainError = (e) => (e && e.message) || 'error';
+  global.isPermissionDenied = (e) => !!(e && e.code === 'permission-denied');
+  global.KsriFirebase = {
+    user: { uid: 'u1' },
+    sendChatMessage: (chatId, text, extra) => {
+      calls.push(['sendChatMessage', chatId, text, extra]);
+      return Promise.resolve('mNew');
+    },
+    updateMessageFields: (chatId, msgId, patch) => {
+      calls.push(['updateMessageFields', chatId, msgId, patch]);
+      return Promise.resolve();
+    }
+  };
+  const chat = {
+    id: 'g1', name: 'Family', real: true, isGroup: true,
+    participants: ['u1', 'u2'], onlyAdminsCanMessage: false,
+    _iAmAdmin: true, messages: []
+  };
+  global.state.chats = [chat];
+  global.getChat = (id) => global.state.chats.find((c) => c.id === id) || null;
+  return { calls, chat, store };
+}
+
+test('group lists: card renders tick handlers, who/when, escaped text', () => {
+  stubAppGlobals();
+  let data = GL.createListData({
+    title: 'Shop <script>', itemTexts: ['Milk & eggs'], actor: ANN, now: T0, idGen: () => 'item0'
+  }).data;
+  data = GL.toggleListItem(data, 'item0', BOB, T0 + 60000).data;
+  const chat = global.getChat('g1');
+  const m = { id: 'm1', type: 'groupList', from: 'me', senderId: 'u1', text: 'x', groupList: data };
+  const html = GL.groupListsMessageHtml(chat, m);
+  assert.match(html, /groupListToggleItem\('m1','item0'\)/);
+  assert.match(html, /Ticked by Bob/);
+  assert.match(html, /1 of 1 done/);
+  assert.match(html, /Shop &lt;script&gt;/);
+  assert.match(html, /Milk &amp; eggs/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.match(html, /id="gl-add-m1"/); // inline add-item box
+  assert.equal(GL.groupListsMessageHtml(chat, { id: 'm2', type: 'text', text: 'hi' }), null);
+  assert.match(GL.groupListsPreview(m), /1\/1 done/);
+});
+
+test('group events: card renders RSVP handlers, names, reminder + edit for creator', () => {
+  stubAppGlobals();
+  let data = { ...fixtureEvent(), startsAt: Date.now() + 7 * 86400000 };
+  data = GL.rsvpEvent(data, 'yes', BOB, T0 + 1000).data;
+  const chat = global.getChat('g1');
+  const m = { id: 'm9', type: 'groupEvent', from: 'me', senderId: 'u1', text: 'x', groupEvent: data };
+  const html = GL.groupListsMessageHtml(chat, m);
+  assert.match(html, /groupEventRsvp\('m9','yes'\)/);
+  assert.match(html, /groupEventRsvp\('m9','maybe'\)/);
+  assert.match(html, /<b>Yes:<\/b> Bob/);
+  assert.match(html, /groupEventReminderPrompt\('m9'\)/);
+  assert.match(html, /groupEventEditPrompt\('m9'\)/); // creator sees Edit
+  const past = { ...m, groupEvent: { ...data, startsAt: Date.now() - 1000 } };
+  assert.match(GL.groupListsMessageHtml(chat, past), /Past event/);
+  const cancelled = { ...m, groupEvent: GL.cancelEventData(data, ANN, T0).data };
+  assert.match(GL.groupListsMessageHtml(chat, cancelled), /Cancelled/);
+});
+
+test('group lists: only-admins member can tick/RSVP but not add/create', () => {
+  const { chat } = stubAppGlobals();
+  chat.onlyAdminsCanMessage = true;
+  chat._iAmAdmin = false;
+  const listMsg = {
+    id: 'm1', type: 'groupList', from: 'Bob', senderId: 'u2',
+    text: 'x', groupList: fixtureList()
+  };
+  const p = GL.permissions(chat, listMsg);
+  assert.equal(p.canCreate, false);       // creating is a send
+  assert.equal(p.canParticipate, true);   // ticking is participation
+  assert.equal(p.canAddItem, false);      // adding is content
+  assert.equal(p.canManage, false);
+  const html = GL.groupListsMessageHtml(chat, listMsg);
+  assert.match(html, /Only admins can add items in this group — everyone can tick them off/);
+  assert.doesNotMatch(html, /id="gl-add-m1"/);
+  const evMsg = {
+    id: 'm9', type: 'groupEvent', from: 'Bob', senderId: 'u2',
+    text: 'x', groupEvent: { ...fixtureEvent(), startsAt: Date.now() + 7 * 86400000 }
+  };
+  assert.match(GL.groupListsMessageHtml(chat, evMsg),
+    /everyone can still RSVP/);
+});
+
+test('group lists: tick handler writes dotted patch via updateMessageFields', async () => {
+  const { calls, chat } = stubAppGlobals();
+  chat.messages = [{
+    id: 'm1', type: 'groupList', from: 'Bob', senderId: 'u2',
+    text: '📋 Shopping — shared list (3 items)', groupList: fixtureList()
+  }];
+  global.groupListToggleItem('m1', 'item1');
+  const write = calls.find((c) => c[0] === 'updateMessageFields');
+  assert.ok(write, 'updateMessageFields called');
+  assert.equal(write[1], 'g1');
+  assert.equal(write[2], 'm1');
+  assert.equal(write[3]['groupList.items.item1'].done, true);
+  assert.equal(write[3]['groupList.items.item1'].doneByName, 'Ann');
+  // Optimistic local state updated before the write resolves.
+  assert.equal(chat.messages[0].groupList.items.item1.done, true);
+  await new Promise((r) => setTimeout(r, 5));
+});
+
+test('group events: reminder scheduling stores entry only on success', async () => {
+  const { calls, chat, store } = stubAppGlobals();
+  const scheduled = [];
+  global.getCapacitorPlugin = (name) => name === 'LocalNotifications' ? {
+    checkPermissions: () => Promise.resolve({ display: 'granted' }),
+    requestPermissions: () => Promise.resolve({ display: 'granted' }),
+    cancel: () => Promise.resolve(),
+    schedule: (opts) => { scheduled.push(opts); return Promise.resolve({}); }
+  } : null;
+  global.registerNotifTapListener = () => {};
+  const data = { ...fixtureEvent(), startsAt: Date.now() + 86400000 };
+  chat.messages = [{
+    id: 'm9', type: 'groupEvent', from: 'me', senderId: 'u1', text: 'x', groupEvent: data
+  }];
+  global.setGroupEventReminder('m9', 60);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(scheduled.length, 1);
+  const notif = scheduled[0].notifications[0];
+  assert.equal(notif.extra.kind, 'group-event');
+  assert.equal(notif.extra.chatId, 'g1');
+  assert.ok(Math.abs(notif.schedule.at.getTime() - (data.startsAt - 3600000)) < 1000);
+  const saved = JSON.parse(store['ksri_group_event_reminders_v1']);
+  assert.equal(saved['g1:m9'].leadMins, 60);
+  assert.ok(calls.some((c) => c[0] === 'toast' && /this phone only/.test(c[1])));
+  delete global.getCapacitorPlugin;
+});
+
+/* ==================================================================
+   SECTION A — static integration tests (paste into
+   tests/ksri.test.js; add these two consts beside the others:
+     const groupListsJs = fs.readFileSync(path.join(root, 'www', 'group-lists.js'), 'utf8');
+   and reuse appJs / firebaseJs / indexHtml / css already defined)
+   Skipped standalone unless KSRI_INTEGRATED=1.
+   ================================================================== */
+const integrated = true; const ROOT = root;
+test('group lists & events: module + integration hooks', { skip: !integrated }, () => {
+  const appJs = fs.readFileSync(path.join(ROOT, 'www', 'app.js'), 'utf8');
+  const firebaseJs = fs.readFileSync(path.join(ROOT, 'www', 'firebase.js'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'www', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'www', 'styles.css'), 'utf8');
+  const groupListsJs = fs.readFileSync(path.join(ROOT, 'www', 'group-lists.js'), 'utf8');
+  // Module: types, handlers, honest wording.
+  for (const s of ['groupList', 'groupEvent', 'openGroupListCreator', 'openGroupEventCreator',
+    'groupListToggleItem', 'groupEventRsvp', 'openGroupListsOverview',
+    'everyone can tick them off', 'everyone can still RSVP',
+    'on this phone only', 'will sync when you are back online']) {
+    assert.ok(groupListsJs.includes(s), 'group-lists.js should contain ' + s);
+  }
+  // Script tag loads before app.js.
+  assert.ok(indexHtml.indexOf('group-lists.js') !== -1 &&
+    indexHtml.indexOf('group-lists.js') < indexHtml.indexOf('app.js'),
+    'group-lists.js script tag before app.js');
+  assert.ok(indexHtml.includes('openGroupListsMenu()'), 'composer entry point');
+  // Render hook + mapRealMessage fields + chat-menu entry + notif tap.
+  assert.ok(appJs.includes('groupListsMessageHtml(chat, m)'), 'messageHtml render hook');
+  assert.ok(appJs.includes('groupList: d.groupList'), 'mapRealMessage carries groupList');
+  assert.ok(appJs.includes('groupEvent: d.groupEvent'), 'mapRealMessage carries groupEvent');
+  assert.ok(appJs.includes('openGroupListsOverview'), 'chat menu / info entry');
+  assert.ok(appJs.includes("x.kind === 'group-event'"), 'notification tap route');
+  // firebase.js passes the custom fields through on create.
+  assert.ok(firebaseJs.includes('extra.groupList'), 'sendChatMessage groupList pass-through');
+  assert.ok(firebaseJs.includes('extra.groupEvent'), 'sendChatMessage groupEvent pass-through');
+  // CSS present.
+  for (const s of ['.gl-card', '.gl-item', '.gl-rsvp', '.gl-progress']) {
+    assert.ok(css.includes(s), 'styles.css should contain ' + s);
+  }
+});
+
+
+test('auto-backup: wiring, honesty copy, pure scheduling/rotation', async () => {
+  const A = require('../www/auto-backup.js');
+  assert.ok(indexHtml.includes('<script src="auto-backup.js"></script>'), 'module loaded');
+  assert.ok(indexHtml.indexOf('auto-backup.js') < indexHtml.indexOf('app.js'), 'loads before app.js');
+  for (const fn of ['backupCollectExport: backupCollectExport,',
+    'backupEncryptText: backupEncryptText,', 'esc: esc,', 'ic: ic,', 'openModal: openModal,'])
+    assert.ok(appJs.includes(fn), fn + ' published for auto-backup module');
+  assert.ok(appJs.includes('autoBackupCardHtml'), 'card inserted in openBackup');
+  assert.ok(appJs.includes("maybeAutoBackup('enter')"), 'due-check on enter');
+  assert.match(autoBackupJs, /Runs when you open Ksri after the scheduled time/);
+  assert.match(autoBackupJs, /cannot run while Ksri is closed or the phone is off/);
+  assert.doesNotMatch(autoBackupJs, /runs in the background/i);
+  assert.match(css, /\.auto-backup-card/);
+  const s = A.defaultSettings();
+  assert.equal(s.on, false); assert.equal(s.keep, 4); assert.equal(s.passwordMode, 'unset');
+  const daily = A.normalizeSettings({ on: true, time: '09:00', anchorAt: new Date(2026,11,1).getTime(), lastSuccessAt: new Date(2026,11,17,9,5).getTime() });
+  assert.equal(A.dueInfo(daily, new Date(2026,11,18,8,59).getTime()).due, false);
+  assert.equal(A.dueInfo(daily, new Date(2026,11,18,9,0).getTime()).due, true);
+  const plan = A.planRotation(['ksri-auto-backup-20261210-0200.json',
+    'ksri-auto-backup-20261218-0200.json', 'ksri-backup-20260101-0000.json'], 1,
+    'ksri-auto-backup-20261218-0200.json');
+  assert.deepEqual(plan.remove, ['ksri-auto-backup-20261210-0200.json']);
+  assert.equal(A.passwordDecision(A.normalizeSettings({})).action, 'block');
+  const html = A.cardHtml();
+  assert.ok(html.includes('onclick="toggleAutoBackup()"') && html.includes('Back up now'));
+});
+

@@ -273,6 +273,12 @@ ctx.KsriFirebase = {
 run('www/learning-content.js');
 run('www/learning-course.js');
 run('www/learning-practice.js');
+run('www/qrcode-gen.js');
+run('www/jsqr.js');
+run('www/qr-add.js');
+run('www/storage-manager.js');
+run('www/group-lists.js');
+run('www/auto-backup.js');
 run('www/app.js');
 
 // Boot waits up to 6s for Auth to restore a session in production;
@@ -3554,11 +3560,11 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('learning: closing the hub hides it', els['learning-screen']._cls.has('hidden'));
 
   // ---- Structured course path + bigger lists ----
-  // (a) Hub shows the C1 & C2 English course with 9 modules in order, progress bar at 0 of 80.
+  // (a) Hub shows the C1 & C2 English course with 10 modules in order, progress bar at 0 of 90.
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: hub shows Your course as C1 & C2 English with 9 modules in order', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('C1 & C2 English') !== -1 && hubHtml.indexOf('Module 1') !== -1 && hubHtml.indexOf('Module 1') < hubHtml.indexOf('Module 2') && hubHtml.indexOf('Module 2') < hubHtml.indexOf('Module 3') && hubHtml.indexOf('Module 3') < hubHtml.indexOf('Module 4') && hubHtml.indexOf('Module 4') < hubHtml.indexOf('Module 5') && hubHtml.indexOf('Module 5') < hubHtml.indexOf('Module 6') && hubHtml.indexOf('Module 6') < hubHtml.indexOf('Module 7') && hubHtml.indexOf('Module 7') < hubHtml.indexOf('Module 8') && hubHtml.indexOf('Module 8') < hubHtml.indexOf('Module 9') && ['Speaking Foundations', 'Speaking at Work', 'Advanced Speaking', 'Mastery Speaking', 'C1 US English Vocabulary', 'C2 US English Vocabulary', 'Articulation', 'Confident Speaking', 'Stories of Great Speakers', 'Interview Speaking'].every((t) => hubHtml.indexOf(t) !== -1));
-  check('course: progress bar starts at 0 of 80 with a Continue entry', hubHtml.indexOf('0 of 80 lessons complete') !== -1 && hubHtml.indexOf('Continue:') !== -1 && hubHtml.indexOf('Fluency') !== -1);
+  check('course: hub shows Your course as C1 & C2 English with 10 modules in order', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('C1 & C2 English') !== -1 && hubHtml.indexOf('Module 1') !== -1 && hubHtml.indexOf('Module 1') < hubHtml.indexOf('Module 2') && hubHtml.indexOf('Module 2') < hubHtml.indexOf('Module 3') && hubHtml.indexOf('Module 3') < hubHtml.indexOf('Module 4') && hubHtml.indexOf('Module 4') < hubHtml.indexOf('Module 5') && hubHtml.indexOf('Module 5') < hubHtml.indexOf('Module 6') && hubHtml.indexOf('Module 6') < hubHtml.indexOf('Module 7') && hubHtml.indexOf('Module 7') < hubHtml.indexOf('Module 8') && hubHtml.indexOf('Module 8') < hubHtml.indexOf('Module 9') && hubHtml.indexOf('Module 9') < hubHtml.indexOf('Module 10') && ['Speaking Foundations', 'Speaking at Work', 'Advanced Speaking', 'Mastery Speaking', 'C1 US English Vocabulary', 'C2 US English Vocabulary', 'Articulation', 'Confident Speaking', 'Stories of Great Speakers', 'Interview Speaking', 'Daily Conversation'].every((t) => hubHtml.indexOf(t) !== -1));
+  check('course: progress bar starts at 0 of 90 with a Continue entry', hubHtml.indexOf('0 of 90 lessons complete') !== -1 && hubHtml.indexOf('Continue:') !== -1 && hubHtml.indexOf('Fluency') !== -1);
   // (b) Each module lists its 10 lessons in order — the 5 originals first, then the 5 new ones.
   ctx.showLearningStage('c1-foundations');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3622,7 +3628,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('course: marking a lesson complete shows it completed', hubHtml.indexOf('Completed') !== -1);
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress bar shows 1 of 80 and the module shows 1 of 10', hubHtml.indexOf('1 of 80 lessons complete') !== -1 && hubHtml.indexOf('1 of 10 complete') !== -1);
+  check('course: progress bar shows 1 of 90 and the module shows 1 of 10', hubHtml.indexOf('1 of 90 lessons complete') !== -1 && hubHtml.indexOf('1 of 10 complete') !== -1);
   check('course: progress persists in localStorage under ksri_learning_progress', (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1);
   // (e) Continue jumps to the next uncompleted lesson.
   ctx.continueLearning();
@@ -3650,7 +3656,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-foundations', 'c1-active-listening');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the original + the new lesson (2 of 80, module 2 of 10)', hubHtml.indexOf('2 of 80 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1);
+  check('course: progress counts the original + the new lesson (2 of 90, module 2 of 10)', hubHtml.indexOf('2 of 90 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1);
   // (e3) The two new US vocabulary modules list their 5 lessons in order.
   ctx.showLearningStage('c1-us-vocab');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3682,7 +3688,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-us-vocab', 'c1-us-everyday-expressions');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the originals + the US lesson (3 of 80, module 1 of 5)', hubHtml.indexOf('3 of 80 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1);
+  check('course: progress counts the originals + the US lesson (3 of 90, module 1 of 5)', hubHtml.indexOf('3 of 90 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1);
   // (e4) The two new modules list their lessons in order.
   ctx.showLearningStage('c1-articulation');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3719,7 +3725,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-stories', 'c1-story-jobs');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the originals + the US lesson + the story (4 of 80, module 1 of 5)', hubHtml.indexOf('4 of 80 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-jobs') !== -1);
+  check('course: progress counts the originals + the US lesson + the story (4 of 90, module 1 of 5)', hubHtml.indexOf('4 of 90 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-jobs') !== -1);
   // (e5) The five new story lessons: Malala renders fully, its Listen goes native-first,
   // and marking it complete counts toward the 70 and the module's 10.
   ctx.showLearningLesson('c1-stories', 'c1-story-malala');
@@ -3739,7 +3745,13 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-stories', 'c1-story-malala');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the originals + the US lesson + the stories (5 of 80, module 2 of 10)', hubHtml.indexOf('5 of 80 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-jobs') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-malala') !== -1);
+  check('course: progress counts the originals + the US lesson + the stories (5 of 90, module 2 of 10)', hubHtml.indexOf('5 of 90 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-jobs') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-malala') !== -1);
+  ctx.showLearningStage('c1-daily-conversation');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Module 10 lists Daily Conversation lessons', hubHtml.indexOf('Daily Conversation') !== -1 && hubHtml.indexOf('Greetings') !== -1 && hubHtml.indexOf('Emergencies') !== -1);
+  ctx.showLearningLesson('c1-daily-conversation', 'c1-daily-greetings');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('course: Module 10 lesson renders items + dialogue + Listen + practice', hubHtml.indexOf('lovely to finally meet you') !== -1 && hubHtml.indexOf('Listen') !== -1 && hubHtml.indexOf('Speaking practice') !== -1 && hubHtml.indexOf('Mark complete') !== -1);
   // (f) The four bigger lists render their grown counts with meaning + example, no duplicate titles.
   const bigger = ['phrases', 'idioms', 'words', 'expressions'].map((id) => ctx.KSRI_LEARNING_CONTENT.categories.find((c) => c.id === id));
   const biggerCounts = { phrases: 171, idioms: 136, words: 281, expressions: 40 };
@@ -6143,6 +6155,324 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   els['modal'].classList.add('hidden');
   ctx.handleBackButton();
   check('dialpad: back closes pad', ctx.dialPadOpen === false);
+
+  // ---- QR add-contact ----
+  if (!ctx.KsriQrAdd) {
+    run('www/qrcode-gen.js');
+    run('www/jsqr.js');
+    run('www/qr-add.js');
+  }
+  check('qr: handlers published', typeof ctx.openQrAdd === 'function' &&
+    typeof ctx.openMyQr === 'function' && typeof ctx.openQrScanner === 'function' &&
+    typeof ctx.openGroupInviteQr === 'function');
+  check('qr: payload parse foreign/unsupported rejected',
+    ctx.KsriQrAdd.parseAnyPayload('https://example.com').kind === 'foreign' &&
+    ctx.KsriQrAdd.parseAnyPayload('ksri://add/v2/friendUid1234567').kind === 'add-unsupported');
+  // My QR code: needs a realistic-length uid (harness user is 'u1').
+  const qrSavedUser = ctx.KsriFirebase.user;
+  const qrSavedStateUid = ctx.state.user && ctx.state.user.uid;
+  ctx.KsriFirebase.user = { uid: 'meQrUid1234567', email: 'guser@gmail.com' };
+  if (ctx.state.user) ctx.state.user.uid = 'meQrUid1234567';
+  ctx.openMyQr();
+  const qrMyHtml = els['modal-card'].innerHTML || '';
+  check('qr: my QR renders SVG payload without contact by default',
+    qrMyHtml.indexOf('<svg') !== -1 &&
+    qrMyHtml.indexOf('ksri://add/v1/meQrUid1234567') !== -1 &&
+    qrMyHtml.indexOf('&amp;c=') === -1 && qrMyHtml.indexOf('?n=') !== -1);
+  // Own code and foreign code get honest messages, add nothing.
+  ctx.KsriQrAdd.handleScannedText('ksri://add/v1/meQrUid1234567?n=Me', 'add');
+  check('qr: own code honest', (els['modal-card'].innerHTML || '').indexOf('your own code') !== -1);
+  ctx.KsriQrAdd.handleScannedText('https://example.com/x', 'add');
+  check('qr: foreign code honest', (els['modal-card'].innerHTML || '').indexOf('Not a Ksri code') !== -1);
+  ctx.KsriFirebase.user = qrSavedUser;
+  if (ctx.state.user) ctx.state.user.uid = qrSavedStateUid;
+  // Confirm-add: profile name wins over the name inside the code.
+  const qrOrigProfile = ctx.KsriFirebase.getUserProfile;
+  ctx.KsriFirebase.getUserProfile = (uid) => Promise.resolve(
+    uid === 'friendQrUid12345' ? { displayName: 'Real Friend', avatarPhoto: null }
+    : uid === 'blockedQrUid123' ? { displayName: 'Blocked QR', avatarPhoto: null }
+    : null);
+  const qrEnsureBefore = calls.filter((c) => c[0] === 'ensureDM' && c[1] === 'friendQrUid12345').length;
+  ctx.KsriQrAdd.handleScannedText('ksri://add/v1/friendQrUid12345?n=Fake%20Name', 'add');
+  await sleep(10);
+  const qrConfirmHtml = els['modal-card'].innerHTML || '';
+  check('qr: confirm shows verified profile name + Add button',
+    qrConfirmHtml.indexOf('Real Friend') !== -1 &&
+    qrConfirmHtml.indexOf('Fake Name') === -1 &&
+    qrConfirmHtml.indexOf('onclick="qrAddConfirm()"') !== -1);
+  ctx.qrAddConfirm();
+  await sleep(10);
+  check('qr: Add opens DM via existing startRealChatWith/ensureDM flow',
+    calls.filter((c) => c[0] === 'ensureDM' && c[1] === 'friendQrUid12345').length ===
+      qrEnsureBefore + 1);
+  // Blocked person: plain message, no silent add/unblock.
+  ctx.state.blockedUsers = (ctx.state.blockedUsers || [])
+    .concat([{ uid: 'blockedQrUid123', name: 'Blocked QR', at: Date.now() }]);
+  ctx.KsriQrAdd.handleScannedText('ksri://add/v1/blockedQrUid123?n=Blocked%20QR', 'add');
+  await sleep(10);
+  const qrBlockedHtml = els['modal-card'].innerHTML || '';
+  check('qr: blocked code respected (explicit unblock only)',
+    qrBlockedHtml.indexOf('You blocked') !== -1 &&
+    qrBlockedHtml.indexOf('qrAddUnblockAndAdd') !== -1 &&
+    qrBlockedHtml.indexOf('onclick="qrAddConfirm()"') === -1 &&
+    !calls.some((c) => c[0] === 'ensureDM' && c[1] === 'blockedQrUid123'));
+  ctx.qrAddCancel();
+  ctx.state.blockedUsers = ctx.state.blockedUsers
+    .filter((b) => b.uid !== 'blockedQrUid123');
+  // Unknown profile: refused, no Add button.
+  ctx.KsriQrAdd.handleScannedText('ksri://add/v1/unknownQrUid123?n=Ghost', 'add');
+  await sleep(10);
+  check('qr: unknown profile refused',
+    (els['modal-card'].innerHTML || '').indexOf('No Ksri profile') !== -1 &&
+    (els['modal-card'].innerHTML || '').indexOf('onclick="qrAddConfirm()"') === -1);
+  ctx.KsriFirebase.getUserProfile = qrOrigProfile;
+  // Invite code in add context: join confirm, then existing flow.
+  const qrJoinBefore = calls.filter((c) => c[0] === 'requestGroupJoin').length;
+  ctx.KsriQrAdd.handleScannedText(
+    'ksri://join/qrGroup123/0123456789abcdef0123456789abcdef', 'add');
+  check('qr: invite code routes to join confirm',
+    (els['modal-card'].innerHTML || '').indexOf('Join this group?') !== -1);
+  ctx.qrConfirmJoin();
+  await sleep(10);
+  check('qr: join uses existing invite flow',
+    calls.filter((c) => c[0] === 'requestGroupJoin').length === qrJoinBefore + 1);
+  ctx.closeModal();
+
+
+{
+  // ---- Per-chat storage manager: rendered list/drill/confirm,
+  // move via media-cleaner + verified rename, delete-for-me. ----
+  const storageCalls = [];
+  const storageB64 = 'data:image/jpeg;base64,' + Buffer.alloc(3000, 7).toString('base64');
+  ctx.Capacitor = {
+    Plugins: {
+      Filesystem: {
+        readdir: ({ path: p }) => {
+          storageCalls.push(['readdir', p]);
+          if (p === 'Ksri') return Promise.resolve({ files: [
+            { name: 'photo.jpg', type: 'file', size: 3000, mtime: 1 },
+            { name: 'big.zip', type: 'file', size: 9000000, mtime: 2 },
+          ] });
+          return Promise.resolve({ files: [] });
+        },
+        mkdir: () => Promise.resolve(),
+        rename: (o) => { storageCalls.push(['rename', o]); return Promise.resolve(); },
+        stat: ({ path: p }) => p.indexOf('Pictures/KsriDelete') === 0
+          ? Promise.resolve({ size: 9000000 }) : Promise.reject(new Error('gone')),
+      },
+      KsriMediaCleaner: {
+        checkAllFilesAccess: () => Promise.resolve({ granted: true, supported: true }),
+        checkPhotoAccess: () => Promise.resolve({ state: 'granted' }),
+        listBiggest: () => Promise.resolve({ items: [
+          { id: 101, kind: 'image', name: 'photo.jpg', size: 3000, path: 'Documents/Ksri/' },
+        ] }),
+        moveToDeleteFolder: ({ items }) => {
+          storageCalls.push(['moveToDeleteFolder', items]);
+          return Promise.resolve({ moved: [101], movedItems: [{ id: 101, kind: 'image' }],
+            failed: [], cancelled: false, mode: 'automatic' });
+        },
+        openAllFilesAccessSettings: () => Promise.resolve({ opened: true }),
+      },
+    },
+    isNativePlatform: () => true,
+    registerPlugin: (name) => ctx.Capacitor.Plugins[name],
+  };
+  // Isolate the chat list so row order is deterministic; restored after.
+  const storageSavedChats = ctx.state.chats;
+  ctx.state.chats = [{ id: 'storage-dm', name: 'Storage Friend', color: '#000',
+    real: true, isGroup: false, otherUid: 'uStorage', unread: 0, messages: [
+      { id: 'sm1', type: 'image', dataUrl: storageB64, from: 'other', time: Date.now() },
+      { id: 'sm2', type: 'file', fileName: 'big.zip', fileSize: 9000000, fileKind: 'zip',
+        p2pTransferId: 't1', from: 'other', time: Date.now() },
+    ] }];
+  const storageDeleteForMe = [];
+  ctx.KsriFirebase.deleteMessageForMe = (chatId, msgId) => {
+    storageDeleteForMe.push([chatId, msgId]); return Promise.resolve();
+  };
+  ctx.openStorageManager();
+  await sleep(20);
+  let storageHtml = els['storage-screen'].innerHTML || '';
+  check('storage: list renders biggest-first with scope + this-phone wording',
+    storageHtml.indexOf('Chat storage') !== -1 &&
+    storageHtml.indexOf('Storage Friend') !== -1 &&
+    storageHtml.indexOf('only this phone') !== -1 &&
+    storageHtml.indexOf('storageOpenChatIdx(') !== -1);
+  const storageRowIdx = (storageHtml.match(/storageOpenChatIdx\((\d+)\)/) || [])[1];
+  ctx.storageOpenChatIdx(Number(storageRowIdx));
+  storageHtml = els['storage-screen'].innerHTML || '';
+  check('storage: drill-down rows show copies + clear tags + handlers',
+    storageHtml.indexOf('storageToggleItem(') !== -1 &&
+    storageHtml.indexOf('Move to Pictures/KsriDelete') !== -1 &&
+    storageHtml.indexOf('Delete for me') !== -1);
+  ctx.storageSetTab('photos');
+  ctx.storageSelectType();
+  ctx.storageSetTab('all');
+  ctx.storageSelectShown();
+  storageHtml = els['storage-screen'].innerHTML || '';
+  check('storage: selection footer shows running total',
+    storageHtml.indexOf('Clear 2 selected') !== -1);
+  ctx.storageShowClearPlan();
+  storageHtml = els['storage-screen'].innerHTML || '';
+  check('storage: confirm separates move vs delete-for-me, others keep copies',
+    storageHtml.indexOf('Move saved files to Pictures/KsriDelete') !== -1 &&
+    storageHtml.indexOf('Remove messages for me') !== -1 &&
+    storageHtml.indexOf('Other people keep their copies') !== -1 &&
+    storageHtml.indexOf('storageExecuteMove()') !== -1 &&
+    storageHtml.indexOf('storageExecuteRemove()') !== -1);
+  ctx.storageExecuteMove();
+  await sleep(30);
+  storageHtml = els['storage-screen'].innerHTML || '';
+  check('storage: move uses media-cleaner for gallery file + rename for ZIP',
+    storageCalls.some((c) => c[0] === 'moveToDeleteFolder') &&
+    storageCalls.some((c) => c[0] === 'rename') &&
+    storageHtml.indexOf('Move finished') !== -1);
+  // Older-history scan is bounded and labelled.
+  ctx._mediaPage = { docs: [{ _id: 'sm-old', type: 'image', dataUrl: storageB64,
+    senderId: 'uStorage', createdAt: { toMillis: () => 5 } }],
+    hasMore: false, nextBefore: null, scanned: 42 };
+  ctx.storageBackToList();
+  ctx.storageOpenChatIdx(Number(storageRowIdx));
+  ctx.storageSetTab('photos');
+  ctx.storageScanOlder();
+  await sleep(20);
+  storageHtml = els['storage-screen'].innerHTML || '';
+  check('storage: older scan bounded + scanned count shown',
+    calls.some((c) => c[0] === 'loadChatMedia' && c[1] === 'storage-dm') &&
+    storageHtml.indexOf('Scanned 42 older messages') !== -1);
+  ctx.storageSelectShown();
+  ctx.storageShowClearPlan();
+  ctx.storageExecuteRemove();
+  await sleep(20);
+  check('storage: delete-for-me removes locally + syncs, result honest',
+    storageDeleteForMe.some((c) => c[0] === 'storage-dm' && c[1] === 'sm1') &&
+    ctx.state.chats[0].messages.length === 0 &&
+    (els['storage-screen'].innerHTML || '').indexOf('Removed for you') !== -1);
+  ctx.handleBackButton();
+  check('storage: back steps to list, then closes',
+    ctx.storageManagerIsOpen() === true);
+  ctx.handleBackButton();
+  check('storage: back from list closes screen',
+    ctx.storageManagerIsOpen() === false);
+  ctx.state.chats = storageSavedChats;
+}
+
+  // ---- Shared group lists & events ----
+  ctx.state.chats.push({
+    id: 'gl-group', name: 'GL Family', color: '#000', real: true, isGroup: true,
+    participants: ['u1', 'u2'], admins: ['u1'], ownerUid: 'u1',
+    onlyAdminsCanMessage: false, unread: 0, messages: []
+  });
+  ctx.currentChatId = 'gl-group';
+  const glCallsBefore = calls.length;
+  // Creator posts a list: summary text + groupList field via sendChatMessage.
+  ctx.openGroupListCreator();
+  check('group list creator modal renders',
+    (els['modal-card'].innerHTML || '').indexOf('New shared list') !== -1);
+  ctx.document.getElementById('gl-new-title').value = 'Shopping';
+  ctx.document.getElementById('gl-new-items').value = 'Milk\nEggs';
+  ctx.saveGroupList();
+  await sleep(10);
+  const glSend = calls.slice(glCallsBefore).find((c) => c[0] === 'sendChatMessage' && c[3] === 'groupList');
+  check('group list posted with summary text + items',
+    !!glSend && /Shopping — shared list \(2 items\)/.test(glSend[2]) &&
+    Object.keys(glSend[7].groupList.items).length === 2);
+  // Listener echo: card renders in the stream with tick handlers.
+  const glData = glSend[7].groupList;
+  const glItemId = Object.keys(glData.items)[0];
+  ctx.getChat('gl-group').messages = [{
+    id: 'gl-m1', type: 'groupList', from: 'me', senderId: 'u1',
+    text: glSend[2], time: Date.now(), ticks: 1, reactions: {}, groupList: glData
+  }];
+  ctx.renderMessages();
+  check('group list card renders with tick handler',
+    (els['messages'].innerHTML || '').indexOf("groupListToggleItem('gl-m1','" + glItemId + "')") !== -1);
+  // Ticking writes a per-item dotted patch, not the whole list.
+  ctx.groupListToggleItem('gl-m1', glItemId);
+  await sleep(10);
+  const glTick = calls.find((c) => c[0] === 'updateMessageFields' && c[2] === 'gl-m1');
+  check('tick writes dotted per-item patch with who/when',
+    !!glTick && glTick[3]['groupList.items.' + glItemId].done === true &&
+    !!glTick[3]['groupList.items.' + glItemId].doneByName &&
+    glTick[3]['groupList.items.' + glItemId].doneAt > 0 &&
+    !('groupList' in glTick[3]));
+  // Event: create + RSVP.
+  ctx.openGroupEventCreator();
+  ctx.document.getElementById('ge-new-title').value = 'Family dinner';
+  const glWhen = new Date(Date.now() + 86400000);
+  const glPad = (n) => ('0' + n).slice(-2);
+  ctx.document.getElementById('ge-new-when').value = glWhen.getFullYear() + '-' + glPad(glWhen.getMonth() + 1) + '-' +
+    glPad(glWhen.getDate()) + 'T19:00';
+  ctx.document.getElementById('ge-new-place').value = 'Home';
+  ctx.document.getElementById('ge-new-note').value = '';
+  ctx.document.getElementById('ge-new-lead').value = '-1';
+  ctx.saveGroupEvent();
+  await sleep(10);
+  const geSend = calls.find((c) => c[0] === 'sendChatMessage' && c[3] === 'groupEvent');
+  check('group event posted with summary text',
+    !!geSend && /Family dinner/.test(geSend[2]) && geSend[7].groupEvent.place === 'Home');
+  ctx.getChat('gl-group').messages.push({
+    id: 'ge-m1', type: 'groupEvent', from: 'Friend', senderId: 'u2',
+    text: geSend[2], time: Date.now(), ticks: 1, reactions: {},
+    groupEvent: geSend[7].groupEvent
+  });
+  ctx.renderMessages();
+  check('group event card renders RSVP handlers',
+    (els['messages'].innerHTML || '').indexOf("groupEventRsvp('ge-m1','yes')") !== -1);
+  ctx.groupEventRsvp('ge-m1', 'yes');
+  await sleep(10);
+  const geRsvp = calls.find((c) => c[0] === 'updateMessageFields' && c[2] === 'ge-m1');
+  const geRsvpKey = geRsvp && Object.keys(geRsvp[3]).find((k) => k.indexOf('groupEvent.rsvps.') === 0);
+  check('RSVP writes per-uid dotted patch',
+    !!geRsvpKey && geRsvp[3][geRsvpKey].status === 'yes');
+  // Overview lists both and offers jump-to-message.
+  ctx.openGroupListsOverview('gl-group');
+  const glOverview = els['modal-card'].innerHTML || '';
+  check('overview shows list + event with jump handlers',
+    glOverview.indexOf('Shopping') !== -1 && glOverview.indexOf('Family dinner') !== -1 &&
+    glOverview.indexOf("jumpToMessage('gl-group','gl-m1')") !== -1);
+  // Only-admins: member cannot create, but the card still ticks.
+  const glChat = ctx.getChat('gl-group');
+  const glOtherUid = ctx.myUid() === 'u2' ? 'u1' : 'u2';
+  glChat.onlyAdminsCanMessage = true;
+  glChat.participants = [ctx.myUid(), glOtherUid];
+  glChat.admins = [glOtherUid]; glChat.ownerUid = glOtherUid; glChat.admin = glOtherUid;
+  check('only-admins member blocked from creating (send guard)',
+    ctx.KsriGroupLists.permissions(glChat, null).canCreate === false &&
+    ctx.KsriGroupLists.permissions(glChat, glChat.messages[0]).canParticipate === true);
+  glChat.onlyAdminsCanMessage = false;
+  glChat.admins = [ctx.myUid()]; glChat.ownerUid = ctx.myUid(); glChat.admin = ctx.myUid();
+
+// ---- Automatic backup ----
+{
+  const store2 = {};
+  ctx.localStorage = { getItem: k => (k in store2 ? store2[k] : null),
+    setItem: (k, v) => { store2[k] = String(v); }, removeItem: k => { delete store2[k]; } };
+  const abFiles = new Map(); const abNotifs = [];
+  ctx.Capacitor = { isNativePlatform: () => true, Plugins: {
+    Filesystem: {
+      writeFile: o => { abFiles.set(o.path, o.data); return Promise.resolve({ uri: 'file:///' + o.path }); },
+      stat: o => abFiles.has(o.path)
+        ? Promise.resolve({ size: Buffer.byteLength(abFiles.get(o.path)) })
+        : Promise.reject(new Error('nf')),
+      rename: o => { abFiles.set(o.to, abFiles.get(o.from)); abFiles.delete(o.from); return Promise.resolve(); },
+      readdir: () => Promise.resolve({ files: [...abFiles.keys()].map(p => ({ name: p.slice(5) })) }),
+      deleteFile: o => { abFiles.delete(o.path); return Promise.resolve(); } },
+    LocalNotifications: { checkPermissions: () => Promise.resolve({ display: 'granted' }),
+      requestPermissions: () => Promise.resolve({ display: 'granted' }),
+      schedule: o => { abNotifs.push(o.notifications[0]); return Promise.resolve(); },
+      cancel: () => Promise.resolve() } } };
+  const AB = ctx.KsriAutoBackup;
+  check('auto-backup off by default', AB.loadSettings().on === false);
+  ctx.openBackup();
+  check('auto-backup card in backup screen',
+    ctx.document.getElementById('modal-card').innerHTML.includes('Automatic backup: off'));
+  AB.saveSettings(AB.normalizeSettings({ on: true, passwordMode: 'none', keep: 2, anchorAt: 1 }));
+  const r1 = await AB.runAutoBackup('manual');
+  check('auto-backup manual run writes Documents/Ksri file',
+    r1.ok && abFiles.has('Ksri/' + r1.fileName) && !ctx.backupBusy);
+  check('auto-backup reminder armed (760001)',
+    abNotifs.some(n => n.id === 760001 && n.extra.kind === 'auto-backup'));
+}
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

@@ -954,6 +954,9 @@ function enterApp() {
   requestNotifPermissionOnEnter();
   /* Daily word: top the scheduled horizon back up on entry. */
   refreshDailyWordSchedule();
+  /* Auto-backup: runs on open/foreground/unlock when due (it cannot
+     run while Ksri is closed — the card says so plainly). */
+  if (window.maybeAutoBackup) maybeAutoBackup('enter');
   /* Fetch fresh TURN credentials for your own relay, if configured
      in turn-config.js (fire-and-forget — calls use direct STUN until
      the fetch lands). */
@@ -1153,6 +1156,7 @@ function chatRow(c) {
     else if (lm.type === 'image') preview = ic('image') + ' Photo';
     else if (lm.type === 'voice') preview = ic('mic') + ' Voice message';
     else if (lm.type === 'poll') preview = ic('chart') + ' ' + esc(lm.poll.question);
+    else if ((lm.type === 'groupList' || lm.type === 'groupEvent') && window.KsriGroupLists) preview = window.KsriGroupLists.groupListsPreview(lm);
     else preview = (c.isGroup && lm.from !== 'me' ? esc(lm.from) + ': ' : '') + esc(lm.text);
   }
   if (c.draft) { preview = '<span class="draft-label">Draft:</span> ' + esc(c.draft); }
@@ -1371,6 +1375,7 @@ function messageHtml(chat, m, isNew) {
     body = voiceNoteHtml(chat, m);
   }
   else if (m.type === 'poll') body = pollHtml(chat, m);
+  else if ((m.type === 'groupList' || m.type === 'groupEvent') && window.KsriGroupLists) body = window.KsriGroupLists.groupListsMessageHtml(chat, m);
   else if (m.type === 'live-location') body = liveLocationHtml(chat, m);
   else body = linkPreviewCardHtml(m.text) + linkifyHtml(esc(m.text));
   if (m.translated) body += '<div class="translated">' + ic('globe') + ' ' + esc(LANG_NAMES[m.translated.lang]) + ': ' + esc(m.translated.text) + '</div>';
@@ -4355,8 +4360,8 @@ function openMessageMenu(mid) {
     '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + ic('star') + ' ' + (m.starred ? 'Unstar message' : 'Star message') + '</button>' +
     '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">' + ic('globe') + ' Translate…</button>' +
     '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">' + ic('bell') + ' Remind me about this</button>' +
-    '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\')">' + ic('forward') + ' Forward…</button>' +
-    (own && !m.deleted && !m.sticker ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\')">' + ic('edit') + ' Edit message</button>' : '') +
+    (m.type !== 'groupList' && m.type !== 'groupEvent' ? '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\')">' + ic('forward') + ' Forward…</button>' : '') +
+    (own && !m.deleted && !m.sticker && m.type !== 'groupList' && m.type !== 'groupEvent' ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\')">' + ic('edit') + ' Edit message</button>' : '') +
     (own && !m.deleted ? '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',true)">' + ic('trash') + ' Delete for everyone</button>' : '') +
     '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',false)">' + ic('trash') + ' Delete for me</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
@@ -4887,6 +4892,7 @@ function openModal(html) {
   c.classList.remove('modal-in'); void c.offsetWidth; c.classList.add('modal-in');
 }
 function closeModal() {
+  if (window.qrStopCamera) qrStopCamera(); /* never leave the QR scanner camera running */
   /* Closing the view-once viewer marks the media viewed — whichever
      way it closes (Close button, backdrop tap, Android Back): the
      viewer is gone, so the one view is spent. */
@@ -4942,6 +4948,7 @@ function openChatMenuFor(id) {
     (chat.real && chat.isGroup ? '<button class="menu-item" onclick="closeModal();openScheduledCallReminders(\'' + id + '\')">' + ic('bell') + ' Schedule a call reminder</button>' : '') +
     '<button class="menu-item" onclick="closeModal();openEventCreator(\'' + id + '\')">' + ic('calendar') + ' Add calendar event</button>' +
     '<button class="menu-item" onclick="closeModal();openTodoCreator(\'' + id + '\')">' + ic('check-square') + ' Add a task for this chat</button>' +
+    '<button class="menu-item" onclick="closeModal();openGroupListsOverview(\'' + id + '\')">' + ic('check-square') + ' Lists &amp; events</button>' +
     '<button class="menu-item" onclick="closeModal();switchTab(\'calendar\')">' + ic('calendar') + ' Open calendar</button>' +
     '<button class="menu-item" onclick="closeModal();switchTab(\'tasks\')">' + ic('check-square') + ' Open to-do list</button>' +
     '<button class="menu-item" onclick="togglePin(\'' + id + '\')">' + ic('bookmark') + ' ' + (chat.pinned ? 'Unpin chat' : 'Pin chat') + '</button>' +
@@ -5124,6 +5131,7 @@ function unlockAppLock() {
   appLockBackgroundedAt = 0;
   appLockShown = false;
   var el = $('app-lock'); if (el) el.classList.add('hidden');
+  if (window.maybeAutoBackup) maybeAutoBackup('unlock');
 }
 function lockAppNow() {
   if (!appLockEnabled()) return;
@@ -5255,7 +5263,7 @@ function openChatInfoFor(id) {
   var media = chat.messages.filter(function (m) { return m.type === 'image'; }).length;
   var starred = chat.messages.filter(function (m) { return m.starred; }).length;
   var counts = '<div class="muted small">' + ic('image') + ' ' + media + ' photos shared · ' + ic('star') + ' ' + starred + ' starred</div>';
-  var closeBtn = chatMediaButtons(chat) + '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
+  var closeBtn = chatMediaButtons(chat) + (chat.real ? '<button class="btn-outline" onclick="openGroupListsOverview(\'' + id + '\')">' + ic('check-square') + ' Lists &amp; events</button>' : '') + '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
   /* REAL 1:1 — the other person's LIVE profile (name, bio, phone /
      email) from the profile subscription, so the name shown is the
      name they have right now, not the one from when the chat was
@@ -5979,7 +5987,8 @@ function renderGroupInvite(chatId) {
       ? '<p class="small">Anyone with this link can ask to join. They paste it in Ksri under New chat → Join a group with invite link.</p>' +
         '<p class="small" style="word-break:break-all"><b>' + esc(link) + '</b></p>' +
         '<button class="btn-primary" onclick="copyGroupInviteLink(\'' + chatId + '\')">Copy invite link</button>' +
-        '<button class="btn-outline" style="width:100%" onclick="shareGroupInviteLink(\'' + chatId + '\')">Share invite link</button>'
+        '<button class="btn-outline" style="width:100%" onclick="shareGroupInviteLink(\'' + chatId + '\')">Share invite link</button>' +
+        '<button class="btn-outline" style="width:100%" onclick="openGroupInviteQr(\'' + chatId + '\')">' + ic('qr') + ' Show invite QR code</button>'
       : '<p class="muted small">No invite link yet. Create one to let people join without you adding them one by one.</p>' +
         '<button class="btn-primary" onclick="createGroupInviteLink(\'' + chatId + '\')">Create invite link</button>') +
     '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Admin approval</div>' +
@@ -6110,6 +6119,7 @@ function openJoinGroup() {
   openModal('<h3>' + ic('link') + ' Join a group with invite link</h3>' +
     '<p class="muted small">Paste the invite link an admin shared with you. If the group needs admin approval, your request waits for an admin.</p>' +
     '<label>Invite link</label><input id="join-group-link" type="text" placeholder="ksri://join/…">' +
+    '<button class="menu-item" onclick="openQrScanner(\'join\')">' + ic('camera') + ' Scan invite QR code</button>' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="submitJoinGroup()">Join group</button></div>');
 }
@@ -6819,18 +6829,19 @@ function closeStatusViewer() { $('status-viewer').classList.add('hidden'); $('st
    Letters are text only — no per-letter
    audio. On top of the categories sits the structured C1 & C2
    English course (www/learning-course.js, window.
-   KSRI_LEARNING_COURSE): nine modules — the first four teach C1
+   KSRI_LEARNING_COURSE): ten modules — the first four teach C1
    speaking, ten lessons each; the next two teach C1 and C2 US
    vocabulary, five lessons each; Module 7 teaches articulation and
    confident speaking in ten lessons, Module 8 tells ten
-   great-speaker stories, and Module 9 teaches interview speaking
+   great-speaker stories, Module 9 teaches interview speaking
+   in ten lessons, and Module 10 teaches everyday conversation
    in ten lessons — six expressions or vocabulary items, a
    model dialogue with a Listen button (same native-first
    TTS as conversations), a speaking practice task, and a takeaway
    — with mark-complete progress saved in localStorage under
    ksri_learning_progress — a small map of completed lesson ids,
    separate from the ksri_v1 app state. Lesson ids carry the c1-
-   or c2- prefix, so the course starts clean at 0 of 80. Story
+   or c2- prefix, so the course starts clean at 0 of 90. Story
    lessons carry a story instead of a dialogue: the full story text
    with its own Listen button (speakLearningStory), key phrases
    drawn from the story, and a reference to the source. */
@@ -8956,6 +8967,7 @@ function handleBackButton() {
   if (appLockIsShowing()) return;
   if (isModalOpen()) { closeModal(); return; }
   if (dialPadOpen) { closeDialPad(); return; }
+  if (typeof storageManagerIsOpen === 'function' && storageManagerIsOpen()) { storageManagerBack(); return; }
   if (dupClean) { if (dupClean.tool && dupClean.tool !== 'hub') backToCleanupHub(); else closeDupCleaner(); return; }
   if (floatChatId) { closeFloatingChat(); return; }
   /* A floated call comes back to full screen first (the call keeps
@@ -13072,6 +13084,7 @@ function renderSettings() {
     row(ic('wifi') + ' Connection', 'Connected' + (state.user && state.user.value ? ' · ' + esc(state.user.value) : ''), 'openModeInfo()') +
     row(ic('phone') + ' Test call connection', 'Checks the direct path and your Metered relay (STUN/TURN)', 'runIceDiagnostics()') +
     row(ic('user') + ' Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
+    row(ic('qr') + ' QR code', 'My code, scan to add people', 'openQrAdd()') +
     row(ic('shield') + ' Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
     row(ic('shield') + ' Blocked people', blockedUsersList().length + ' blocked · ' + reportRecords().length + ' report' + (reportRecords().length === 1 ? '' : 's') + ' on this phone', 'openBlockedPeople()') +
     tog(ic('lock') + ' App Lock', appLockEnabled() ? 'Ksri asks for your PIN on open and after 30 s away' : 'Lock Ksri behind a PIN when you open it', appLockEnabled(), 'toggleAppLock()') +
@@ -13092,6 +13105,7 @@ function renderSettings() {
     row(ic('bell') + ' Scheduled call reminders', scheduledCallReminders().length + ' scheduled · this phone only', 'openScheduledCallReminders()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Chat backup', 'Back up or restore chats, notes & tasks', 'openBackup()') +
+    row(ic('database') + ' Chat storage', 'See which chats use space on this phone and clear media', 'openStorageManager()') +
     row(ic('image') + ' Clean up photos', 'Duplicates, chat media, blurry & dark photos, screenshots, biggest files & more', 'openPhotoCleanup()') +
     row(ic('download') + ' Check for updates', updateSettingsValue(), 'openUpdateSettings()') +
     row(ic('info') + ' About Ksri', updateState.currentVersion ? 'Version ' + updateState.currentVersion : 'Version 1.0.0', 'openAbout()');
@@ -13985,6 +13999,7 @@ function openBackup() {
     '<p class="small">Restore adds the backup back as <b>read-only copies on this phone</b> (“… (restored)”). ' +
     'Nothing is sent to anyone, and your current chats are never wiped or changed.</p>' +
     '<button class="btn-primary" onclick="exportBackup()">' + ic('download') + ' Export backup</button>' +
+    (window.autoBackupCardHtml ? autoBackupCardHtml() : '') +
     '<label style="margin-top:14px">Restore from a backup file</label>' +
     '<input id="backup-import-file" type="file" accept=".json,application/json" onchange="importBackup(event)">' +
     '<button class="btn-danger-outline" onclick="clearAllData()">Erase all Ksri data on this phone</button>' +
@@ -14490,6 +14505,7 @@ function backupVerifyPersisted(report) {
 function clearAllData() {
   confirmModal('Erase ALL Ksri data on this device (chats, statuses, settings)?', function () {
     localStorage.removeItem(KEY);
+    try { localStorage.removeItem('ksri_auto_backup'); } catch (e) { /* ignore */ }
     location.reload();
   });
 }
@@ -18543,6 +18559,7 @@ function mapRealMessage(d) {
     starred: false, reactions: {},
     edited: !!d.edited, deleted: !!d.deleted, replyTo: d.replyTo || null,
     dataUrl: d.dataUrl || null, poll: d.poll || null,
+    groupList: d.groupList || null, groupEvent: d.groupEvent || null,
     fileName: d.fileName || null, fileSize: d.fileSize || 0,
     fileType: d.fileType || '', fileKind: d.fileKind || null,
     fileUrl: d.fileUrl || null, voiceSecs: d.voiceSecs || null,
@@ -18848,6 +18865,8 @@ function registerNotifTapListener() {
       if (x && x.kind === 'cleanup' && state.user) openPhotoCleanup();
       else if (x && x.kind === 'call-reminder' && state.user) openScheduledCallReminder(x);
       else if (x && x.kind === 'daily-word') openDailyWord(x);
+      else if (x && x.kind === 'group-event' && state.user && window.KsriGroupLists) window.KsriGroupLists.openGroupEventReminder(x);
+      else if (x && x.kind === 'auto-backup' && state.user) openBackup();
       else if (x && x.chatId && state.user) openChat(x.chatId);
     });
   } catch (e) { notifTapListenerOn = false; }
@@ -19064,6 +19083,7 @@ function startRealMessages(chatId) {
       });
     }
     mergeChatMessages(chat, mapped);
+    if (window.KsriGroupLists) window.KsriGroupLists.refreshGroupEventRemindersForChat(chat);
     if (!blockEntry && window.KsriFirebase.markChatDelivered) window.KsriFirebase.markChatDelivered(chatId);
     if (!blockEntry && currentChatId === chatId && state.settings.readReceipts !== false && window.KsriFirebase.markChatRead) window.KsriFirebase.markChatRead(chatId);
     /* A direct transfer in progress stamps its live % back onto the
@@ -19339,6 +19359,7 @@ function openRealNewChat() {
     '<div id="real-search-results"></div>' +
     '<button class="menu-item" onclick="closeModal();createGroupFlow()">' + ic('users') + ' New group</button>' +
     '<button class="menu-item" onclick="openJoinGroup()">' + ic('link') + ' Join a group with invite link</button>' +
+    '<button class="menu-item" onclick="openQrAdd()">' + ic('qr') + ' QR code — add by scanning</button>' +
     '<button class="menu-item" onclick="closeModal();openNotesChat()">' + ic('note') + ' Notes to Self</button>';
   openModal(html);
 }
@@ -19569,7 +19590,7 @@ document.addEventListener('DOMContentLoaded', function () {
      clock, returning after it re-locks. */
   if (document.addEventListener) document.addEventListener('visibilitychange', function () {
     if (document.hidden) { markPresenceOffline(); appLockWentBackground(); if (voicePlayer.mid && voicePlayer.audio) { var vf = findVoiceMessage(voicePlayer.mid); setVoiceResume(voicePlayer.mid, voicePosOf(vf ? vf.m : { id: voicePlayer.mid }), vf ? voiceDurationOf(vf.m) : null); } }
-    else { startPresenceHeartbeat(); appLockCameForeground(); maybeResumeUpdateInstall(); }
+    else { startPresenceHeartbeat(); appLockCameForeground(); maybeResumeUpdateInstall(); if (window.maybeAutoBackup) maybeAutoBackup('foreground'); }
   });
   onTypingInput();
   var booted = false;
@@ -20237,6 +20258,12 @@ try {
     tryInstallDownloadedUpdate: tryInstallDownloadedUpdate,
     openUpdateInstallSettings: openUpdateInstallSettings,
     dismissUpdateBanner: dismissUpdateBanner,
+    backupCollectExport: backupCollectExport,
+    backupEncryptText: backupEncryptText,
+    esc: esc,
+    ic: ic,
+    openModal: openModal,
+    myUid: myUid,
   };
   Object.keys(KSRI_HANDLERS).forEach(function (name) {
     try { window[name] = KSRI_HANDLERS[name]; } catch (e) { /* ignore */ }
@@ -20263,6 +20290,17 @@ if (!('activeReminderId' in window)) {
       configurable: true, enumerable: true,
       get: function () { return activeReminderId; },
       set: function (v) { activeReminderId = v; }
+    });
+  } catch (e) { /* ignore */ }
+}
+/* Auto-backup (www/auto-backup.js) shares the manual backup busy
+   flag so the two can never run at once, in either serving mode. */
+if (!('backupBusy' in window)) {
+  try {
+    Object.defineProperty(window, 'backupBusy', {
+      configurable: true, enumerable: true,
+      get: function () { return backupBusy; },
+      set: function (v) { backupBusy = v; }
     });
   } catch (e) { /* ignore */ }
 }

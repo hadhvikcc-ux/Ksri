@@ -53,6 +53,7 @@
     <symbol id="i-type" viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
     <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></symbol>
@@ -328,6 +329,7 @@
       <input id="attach-input" type="file" class="hidden" onchange="attachFile(event)">
       <button class="icon-btn" title="Schedule message" onclick="openSchedulePicker()"><svg class="ic"><use href="#i-clock"/></svg></button>
       <button class="icon-btn" title="Poll" onclick="openPollCreator()"><svg class="ic"><use href="#i-chart"/></svg></button>
+      <button class="icon-btn" title="Lists and events" onclick="openGroupListsMenu()"><svg class="ic"><use href="#i-check-square"/></svg></button>
       <button id="send-btn" class="send-btn" onclick="sendMessage()"><svg class="ic"><use href="#i-send"/></svg></button>
       <button id="mic-btn" class="mic-btn" title="Hold to record voice note — slide left to cancel, slide up to lock" onpointerdown="startVoiceNote(event)" onpointermove="voiceMicMove(event)" onpointerup="stopVoiceNote(event)" onpointercancel="voiceMicCancel(event)" oncontextmenu="event.preventDefault()"><svg class="ic"><use href="#i-mic"/></svg></button>
     </footer>
@@ -396,6 +398,12 @@
 <script src="learning-content.js"></script>
 <script src="learning-course.js"></script>
 <script src="learning-practice.js"></script>
+<script src="qrcode-gen.js"></script>
+<script src="jsqr.js"></script>
+<script src="qr-add.js"></script>
+<script src="storage-manager.js"></script>
+<script src="group-lists.js"></script>
+<script src="auto-backup.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

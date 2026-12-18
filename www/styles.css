@@ -945,3 +945,50 @@ body.dark .dial-side-btn{background:linear-gradient(180deg,#4A3826,#33241A); col
 @media (prefers-reduced-motion:reduce){
   .dial-key,.dial-call-btn,.dial-side-btn,.dial-back,.dial-ksri-call,.dial-recent-call{transition:none}
 }
+
+/* Per-chat storage manager (www/storage-manager.js) */
+.storage-screen .cleanup-row{align-items:flex-start}
+.storage-screen .btn-outline{margin-right:8px}
+.storage-screen button[disabled]{opacity:.45}
+/* Shared group lists & events (www/group-lists.js) */
+.gl-card{min-width:min(260px,72vw)}
+.gl-head{display:flex; align-items:center; gap:6px}
+.gl-head b{flex:1; min-width:0}
+.gl-chip{font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:2px 8px; white-space:nowrap}
+.gl-chip.danger{color:var(--danger); border-color:var(--danger)}
+.gl-icon-btn{color:var(--muted); padding:4px; display:inline-flex; flex-shrink:0}
+.gl-progress{height:8px; background:var(--border); border-radius:4px; overflow:hidden; margin:6px 0 4px}
+.gl-progress i{display:block; height:100%; background:var(--green); transition:width .3s var(--ease-out)}
+.gl-empty{color:var(--muted); font-size:14px; padding:8px 0 2px}
+.gl-item{display:flex; align-items:flex-start; gap:8px; padding:7px 0; border-bottom:1px solid var(--border)}
+.gl-tick{padding:2px; flex-shrink:0}
+.gl-tick:disabled{opacity:.55; cursor:default}
+.gl-box{display:flex; align-items:center; justify-content:center; width:22px; height:22px; border:2px solid var(--green); border-radius:6px; color:#fff; font-size:14px; font-weight:700; line-height:1}
+.gl-item.done .gl-box{background:var(--green)}
+.gl-item-body{flex:1; min-width:0; display:flex; flex-direction:column}
+.gl-item.done .gl-item-text{text-decoration:line-through; color:var(--muted)}
+.gl-item-meta{font-size:12px; color:var(--muted)}
+.gl-add{display:flex; gap:6px; margin-top:8px}
+.gl-add input{flex:1; min-width:0; padding:8px 10px; border-radius:16px; font-size:14px}
+.gl-add-btn{color:var(--green); font-weight:600; display:inline-flex; align-items:center; gap:2px; padding:0 6px; white-space:nowrap}
+.gl-event-when{font-weight:600; margin-top:4px}
+.gl-event-place{margin-top:2px}
+.gl-event-note{margin-top:2px; color:var(--muted); font-size:14px}
+.gl-event.cancelled .gl-head b,.gl-event.cancelled .gl-event-when{text-decoration:line-through; color:var(--muted)}
+.gl-rsvp-row{display:flex; gap:6px; margin:8px 0 4px; flex-wrap:wrap}
+.gl-rsvp{flex:1; min-width:72px; padding:8px 6px; border:1px solid var(--border); border-radius:16px; font-size:14px; font-weight:600; background:transparent}
+.gl-rsvp.mine{border-color:var(--green); color:var(--green); background:rgba(188,108,74,.10)}
+.gl-rsvp:disabled{opacity:.55; cursor:default}
+.gl-rsvp-names{font-size:13px; margin-top:3px}
+.gl-event-actions{display:flex; gap:14px; flex-wrap:wrap; margin-top:6px}
+.gl-action{width:auto; margin:0; text-align:left; font-size:14px; display:inline-flex; align-items:center; gap:4px}
+.gl-action.danger{color:var(--danger)}
+/* Automatic scheduled backups (www/auto-backup.js) */
+.auto-backup-card{border:1px solid var(--border); border-radius:14px; padding:14px; margin:14px 0}
+.auto-backup-card .t{font-weight:600; font-size:var(--fs-17); display:flex; gap:8px; align-items:center}
+.auto-backup-card .t .ic{width:18px; height:18px; color:var(--green)}
+.auto-backup-card .m{color:var(--muted); font-size:14px; margin-top:6px; line-height:1.45}
+.auto-backup-controls{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:12px}
+.auto-backup-controls label{display:flex; align-items:center; gap:8px; margin:0; font-size:14px; color:var(--muted)}
+.auto-backup-controls select,.auto-backup-controls input{width:auto; padding:8px 10px}
+.auto-backup-controls .btn-outline{margin:0}

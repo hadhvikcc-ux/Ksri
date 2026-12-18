@@ -1147,6 +1147,11 @@ window.KsriFirebase = (function () {
     };
     if (extra && extra.dataUrl) data.dataUrl = extra.dataUrl;
     if (extra && extra.poll) data.poll = extra.poll;
+    /* Shared group lists & events: state lives in one custom field,
+       updated by participants via updateMessageFields dotted paths
+       (not in the rules denylist, works under old and new rules). */
+    if (extra && extra.groupList) data.groupList = extra.groupList;
+    if (extra && extra.groupEvent) data.groupEvent = extra.groupEvent;
     /* File attachments: name/size/type/kind, and either an inline
        data URL (small files) or a Storage download URL (big files). */
     if (extra && extra.fileName) data.fileName = extra.fileName;
@@ -1205,7 +1210,7 @@ window.KsriFirebase = (function () {
         lastMessageBy: F.user.uid,
         lastMessageId: ref && ref.id ? ref.id : null,
         updatedAt: fs.serverTimestamp()
-      });
+      }).then(function () { return ref && ref.id ? ref.id : null; });
     });
   };
   /* ---------- real 1:1 calls (WebRTC signalling over Firestore) ----------

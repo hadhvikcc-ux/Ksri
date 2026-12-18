@@ -170,6 +170,66 @@
         "example": "Take an umbrella — better safe than sorry.",
         "meaning": "It is wiser to be careful than to risk regret later.",
         "title": "Better safe than sorry."
+      },
+      {
+        "example": "Lovely to see you again — it has been far too long.",
+        "meaning": "A warm greeting for someone you have met before.",
+        "title": "Lovely to see you again."
+      },
+      {
+        "example": "How are things with you? Still enjoying the new job?",
+        "meaning": "A friendly way to ask how someone’s life is going.",
+        "title": "How are things with you?"
+      },
+      {
+        "example": "Take care of yourself, and message me when you reach home.",
+        "meaning": "A kind closing, wishing someone health and safety.",
+        "title": "Take care of yourself."
+      },
+      {
+        "example": "See you around — probably at the market on Saturday.",
+        "meaning": "A casual goodbye, expecting to meet again sometime.",
+        "title": "See you around."
+      },
+      {
+        "example": "Thanks for having me; dinner was wonderful.",
+        "meaning": "Thanking a host for inviting and welcoming you.",
+        "title": "Thanks for having me."
+      },
+      {
+        "example": "Sorry to bother you, but could you show me where the library is?",
+        "meaning": "A polite way to interrupt someone with a request.",
+        "title": "Sorry to bother you, but…"
+      },
+      {
+        "example": "You stayed late to help me — I really appreciate it.",
+        "meaning": "Expressing strong, sincere thanks.",
+        "title": "I really appreciate it."
+      },
+      {
+        "example": "“Thank you for the lift.” — “Don’t mention it.”",
+        "meaning": "A friendly reply to thanks, meaning it was no trouble.",
+        "title": "Don’t mention it."
+      },
+      {
+        "example": "After you — please, go through the door first.",
+        "meaning": "Politely letting someone go before you.",
+        "title": "After you."
+      },
+      {
+        "example": "Mind if I join you? Every other table is full.",
+        "meaning": "Asking politely whether you may sit or come along.",
+        "title": "Mind if I join you?"
+      },
+      {
+        "example": "“Lunch at one, then the museum?” — “That sounds like a plan.”",
+        "meaning": "Agreeing happily with a suggested idea.",
+        "title": "That sounds like a plan."
+      },
+      {
+        "example": "Keep me posted about the interview result.",
+        "meaning": "Asking someone to keep you informed of news.",
+        "title": "Keep me posted."
       }
     ],
     "idioms": [
@@ -342,6 +402,66 @@
         "example": "He got cold feet the night before the presentation and asked me to present instead.",
         "meaning": "To suddenly become too nervous to do something you had planned.",
         "title": "To get cold feet"
+      },
+      {
+        "example": "It is past midnight — time to hit the sack.",
+        "meaning": "To go to bed.",
+        "title": "To hit the sack"
+      },
+      {
+        "example": "Take an umbrella; it is raining cats and dogs outside.",
+        "meaning": "To rain very heavily.",
+        "title": "To rain cats and dogs"
+      },
+      {
+        "example": "I had butterflies in my stomach before my first big presentation.",
+        "meaning": "To feel nervous and fluttery before something important.",
+        "title": "To have butterflies in your stomach"
+      },
+      {
+        "example": "Take a deep breath and pull yourself together — we can fix this.",
+        "meaning": "To calm down and regain control of your feelings.",
+        "title": "To pull yourself together"
+      },
+      {
+        "example": "Burning the candle at both ends will exhaust you within a month.",
+        "meaning": "To work or play too hard, late at night and early in the morning.",
+        "title": "To burn the candle at both ends"
+      },
+      {
+        "example": "He was caught red-handed copying the answers.",
+        "meaning": "To be discovered in the act of doing something wrong.",
+        "title": "To be caught red-handed"
+      },
+      {
+        "example": "I am a night owl — my best ideas come after ten.",
+        "meaning": "A person who naturally stays up late and works best at night.",
+        "title": "To be a night owl"
+      },
+      {
+        "example": "She is an early bird and finishes her walk before sunrise.",
+        "meaning": "A person who wakes up early and starts the day energetically.",
+        "title": "To be an early bird"
+      },
+      {
+        "example": "Break a leg tonight — the audience will love the play.",
+        "meaning": "A way to wish someone good luck, especially before a performance.",
+        "title": "To break a leg"
+      },
+      {
+        "example": "He has a sweet tooth and never refuses cake.",
+        "meaning": "To love sweet food and desserts.",
+        "title": "To have a sweet tooth"
+      },
+      {
+        "example": "I am all thumbs with chopsticks, but I keep practising.",
+        "meaning": "To be clumsy with your hands, dropping or fumbling things.",
+        "title": "To be all thumbs"
+      },
+      {
+        "example": "Do not jump the gun — wait for the official announcement.",
+        "meaning": "To start something too early, before the right moment.",
+        "title": "To jump the gun"
       }
     ],
     "phrases": [
@@ -514,6 +634,66 @@
         "example": "We are short on time, so let us circle back to the budget at the end.",
         "meaning": "To return to a topic later in a discussion.",
         "title": "To circle back to something"
+      },
+      {
+        "example": "I finally got it off my chest and told her I needed a break.",
+        "meaning": "To say something that has been worrying you, so you feel relieved.",
+        "title": "To get something off your chest"
+      },
+      {
+        "example": "Keep an open mind — the new method might actually work better.",
+        "meaning": "To stay willing to consider new ideas or opinions.",
+        "title": "To keep an open mind"
+      },
+      {
+        "example": "I set aside an hour every morning for reading.",
+        "meaning": "To reserve time specially for a purpose.",
+        "title": "To set aside time for something"
+      },
+      {
+        "example": "She went out of her way to help me move house.",
+        "meaning": "To make a special effort, more than is expected.",
+        "title": "To go out of your way"
+      },
+      {
+        "example": "Make allowances for him — he has just joined and is still learning.",
+        "meaning": "To be understanding because of someone’s situation.",
+        "title": "To make allowances for someone"
+      },
+      {
+        "example": "We were chatting and completely lost track of time.",
+        "meaning": "To forget what time it is because you are absorbed in something.",
+        "title": "To lose track of time"
+      },
+      {
+        "example": "I need to run an errand before lunch — back in twenty minutes.",
+        "meaning": "To go out briefly to do a small task, like buying or delivering something.",
+        "title": "To run an errand"
+      },
+      {
+        "example": "If the workload is unfair, speak up for yourself politely.",
+        "meaning": "To state your needs or opinions clearly and confidently.",
+        "title": "To speak up for yourself"
+      },
+      {
+        "example": "The children take turns choosing the story each night.",
+        "meaning": "To do something one after another, each person in order.",
+        "title": "To take turns"
+      },
+      {
+        "example": "Let me make myself clear: safety comes before speed.",
+        "meaning": "To express your meaning so others understand it exactly.",
+        "title": "To make yourself clear"
+      },
+      {
+        "example": "He always keeps his word, so people trust him.",
+        "meaning": "To do what you promised to do.",
+        "title": "To keep your word"
+      },
+      {
+        "example": "I am looking forward to seeing my family this weekend.",
+        "meaning": "To feel pleased and excited about a future event.",
+        "title": "To look forward to something"
       }
     ],
     "words": [
@@ -686,6 +866,66 @@
         "example": "Our unflappable team lead handled the outage without raising her voice.",
         "meaning": "Calm and unworried even in a crisis.",
         "title": "Unflappable"
+      },
+      {
+        "example": "The apathetic response from the team worried the manager.",
+        "meaning": "Showing little interest or concern.",
+        "title": "Apathetic"
+      },
+      {
+        "example": "She wore a conspicuous red jacket in the crowd.",
+        "meaning": "Easy to notice; standing out clearly.",
+        "title": "Conspicuous"
+      },
+      {
+        "example": "Our eccentric neighbour keeps a garden full of painted stones.",
+        "meaning": "Unusual or slightly strange in behaviour or style.",
+        "title": "Eccentric"
+      },
+      {
+        "example": "His frugal habits helped him save for a house.",
+        "meaning": "Careful with money; avoiding waste.",
+        "title": "Frugal"
+      },
+      {
+        "example": "The files were kept in a haphazard pile on the desk.",
+        "meaning": "Without order or planning; random.",
+        "title": "Haphazard"
+      },
+      {
+        "example": "The jubilant fans celebrated long after the final whistle.",
+        "meaning": "Feeling or showing great happiness and triumph.",
+        "title": "Jubilant"
+      },
+      {
+        "example": "After the heavy lunch, everyone felt lethargic.",
+        "meaning": "Lacking energy; feeling slow and tired.",
+        "title": "Lethargic"
+      },
+      {
+        "example": "Old songs make her nostalgic for her school days.",
+        "meaning": "Longing for happy times in the past.",
+        "title": "Nostalgic"
+      },
+      {
+        "example": "There was a peculiar smell coming from the kitchen.",
+        "meaning": "Strange or unusual, in a way that draws attention.",
+        "title": "Peculiar"
+      },
+      {
+        "example": "We stayed in a quaint little cottage by the river.",
+        "meaning": "Attractively old-fashioned.",
+        "title": "Quaint"
+      },
+      {
+        "example": "I was sceptical at first, but the results convinced me.",
+        "meaning": "Doubting whether something is true or will work.",
+        "title": "Sceptical"
+      },
+      {
+        "example": "Despite his success, he remains unassuming and kind.",
+        "meaning": "Modest and not trying to impress others.",
+        "title": "Unassuming"
       }
     ]
   },
@@ -1004,6 +1244,111 @@
       "letter": "दुकान",
       "name": "Practice word",
       "roman": "dukān"
+    },
+    {
+      "example": "कु + र्सी = कुर्सी",
+      "hint": "Chair.",
+      "letter": "कुर्सी",
+      "name": "Practice word",
+      "roman": "kursī"
+    },
+    {
+      "example": "मे + ज़ = मेज़",
+      "hint": "Table.",
+      "letter": "मेज़",
+      "name": "Practice word",
+      "roman": "mez"
+    },
+    {
+      "example": "दर + वा + ज़ा = दरवाज़ा",
+      "hint": "Door.",
+      "letter": "दरवाज़ा",
+      "name": "Practice word",
+      "roman": "darvāzā"
+    },
+    {
+      "example": "र + सो + ई = रसोई",
+      "hint": "Kitchen.",
+      "letter": "रसोई",
+      "name": "Practice word",
+      "roman": "rasoī"
+    },
+    {
+      "example": "द + वा = दवा",
+      "hint": "Medicine.",
+      "letter": "दवा",
+      "name": "Practice word",
+      "roman": "davā"
+    },
+    {
+      "example": "ब + स = बस",
+      "hint": "Bus.",
+      "letter": "बस",
+      "name": "Practice word",
+      "roman": "bas"
+    },
+    {
+      "example": "का + र = कार",
+      "hint": "Car.",
+      "letter": "कार",
+      "name": "Practice word",
+      "roman": "kār"
+    },
+    {
+      "example": "वि + मा + न = विमान",
+      "hint": "Aeroplane.",
+      "letter": "विमान",
+      "name": "Practice word",
+      "roman": "vimān"
+    },
+    {
+      "example": "सा + इ + कि + ल = साइकिल",
+      "hint": "Bicycle.",
+      "letter": "साइकिल",
+      "name": "Practice word",
+      "roman": "sāikil"
+    },
+    {
+      "example": "छा + ता = छाता",
+      "hint": "Umbrella.",
+      "letter": "छाता",
+      "name": "Practice word",
+      "roman": "chātā"
+    },
+    {
+      "example": "थै + ला = थैला",
+      "hint": "Bag.",
+      "letter": "थैला",
+      "name": "Practice word",
+      "roman": "thailā"
+    },
+    {
+      "example": "शी + शा = शीशा",
+      "hint": "Mirror.",
+      "letter": "शीशा",
+      "name": "Practice word",
+      "roman": "śīśā"
+    },
+    {
+      "example": "दी + प + क = दीपक",
+      "hint": "Lamp.",
+      "letter": "दीपक",
+      "name": "Practice word",
+      "roman": "dīpak"
+    },
+    {
+      "example": "बि + स्त + र = बिस्तर",
+      "hint": "Bed.",
+      "letter": "बिस्तर",
+      "name": "Practice word",
+      "roman": "bistar"
+    },
+    {
+      "example": "ची + नी = चीनी",
+      "hint": "Sugar.",
+      "letter": "चीनी",
+      "name": "Practice word",
+      "roman": "cīnī"
     }
   ],
   "note": "Extra Learning hub content for Ksri. The app fetches this file from GitHub when the user taps Update in the Learning hub and merges new items into the lists on the phone. To grow the lists further, add items here and raise the version number. English entries carry title + meaning + example. Telugu and Hindi entries are reading-practice words in the same shape as the Level 5 entries in www/learning-content.js (letter + name + roman + hint + example). Items already in the app are skipped automatically, so nothing is ever duplicated.",
@@ -1322,8 +1667,113 @@
       "letter": "దుకాణం",
       "name": "Practice word",
       "roman": "dukāṇaṁ"
+    },
+    {
+      "example": "కు + ర్చీ = కుర్చీ",
+      "hint": "Chair.",
+      "letter": "కుర్చీ",
+      "name": "Practice word",
+      "roman": "kurcī"
+    },
+    {
+      "example": "బ + ల్ల = బల్ల",
+      "hint": "Table.",
+      "letter": "బల్ల",
+      "name": "Practice word",
+      "roman": "balla"
+    },
+    {
+      "example": "త + లు + పు = తలుపు",
+      "hint": "Door.",
+      "letter": "తలుపు",
+      "name": "Practice word",
+      "roman": "talupu"
+    },
+    {
+      "example": "వం + ట + గ + ది = వంటగది",
+      "hint": "Kitchen.",
+      "letter": "వంటగది",
+      "name": "Practice word",
+      "roman": "vaṇṭagadi"
+    },
+    {
+      "example": "మం + దు = మందు",
+      "hint": "Medicine.",
+      "letter": "మందు",
+      "name": "Practice word",
+      "roman": "mandu"
+    },
+    {
+      "example": "బ + స్సు = బస్సు",
+      "hint": "Bus.",
+      "letter": "బస్సు",
+      "name": "Practice word",
+      "roman": "bassu"
+    },
+    {
+      "example": "కా + రు = కారు",
+      "hint": "Car.",
+      "letter": "కారు",
+      "name": "Practice word",
+      "roman": "kāru"
+    },
+    {
+      "example": "వి + మా + నం = విమానం",
+      "hint": "Aeroplane.",
+      "letter": "విమానం",
+      "name": "Practice word",
+      "roman": "vimānaṁ"
+    },
+    {
+      "example": "సై + కి + లు = సైకిలు",
+      "hint": "Bicycle.",
+      "letter": "సైకిలు",
+      "name": "Practice word",
+      "roman": "saikilu"
+    },
+    {
+      "example": "గొ + డు + గు = గొడుగు",
+      "hint": "Umbrella.",
+      "letter": "గొడుగు",
+      "name": "Practice word",
+      "roman": "goḍugu"
+    },
+    {
+      "example": "సం + చి = సంచి",
+      "hint": "Bag.",
+      "letter": "సంచి",
+      "name": "Practice word",
+      "roman": "sañci"
+    },
+    {
+      "example": "అ + ద్దం = అద్దం",
+      "hint": "Mirror.",
+      "letter": "అద్దం",
+      "name": "Practice word",
+      "roman": "addaṁ"
+    },
+    {
+      "example": "దీ + పం = దీపం",
+      "hint": "Lamp.",
+      "letter": "దీపం",
+      "name": "Practice word",
+      "roman": "dīpaṁ"
+    },
+    {
+      "example": "మం + చం = మంచం",
+      "hint": "Bed.",
+      "letter": "మంచం",
+      "name": "Practice word",
+      "roman": "mañcaṁ"
+    },
+    {
+      "example": "చ + క్కె + ర = చక్కెర",
+      "hint": "Sugar.",
+      "letter": "చక్కెర",
+      "name": "Practice word",
+      "roman": "cakkera"
     }
   ],
-  "updated": "2026-12-17",
-  "version": 3
+  "updated": "2026-12-18",
+  "version": 4
 }

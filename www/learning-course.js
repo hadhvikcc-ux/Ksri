@@ -1,18 +1,21 @@
 /* Ksri — C1 & C2 English course (local only, works offline).
    Rendered by the Learning hub in app.js (openLearningHub).
-   Nine modules: the first four teach C1 speaking, ten lessons
+   Ten modules: the first four teach C1 speaking, ten lessons
    each; the next two teach C1 and C2 US vocabulary, five
    lessons each; Module 7 teaches articulation and confident
    speaking in ten lessons, Module 8 tells ten great-speaker
-   stories in ten lessons, and Module 9 teaches interview
-   speaking in ten lessons. Every lesson teaches six expressions
-   or vocabulary items, a model dialogue you can listen to and
-   shadow (or, for story lessons, the full story text you can
-   listen to), a speaking practice task, and one takeaway.
-   Progress lives in localStorage under ksri_learning_progress
-   — a map of completed lesson ids. Lesson ids carry the c1-
-   or c2- prefix, so this course starts clean at 0 of 80 even
-   if an older course was completed. */
+   stories in ten lessons, Module 9 teaches interview
+   speaking in ten lessons, and Module 10 teaches daily
+   conversation in ten lessons. Every lesson teaches six
+   expressions or vocabulary items, a model dialogue you can
+   listen to and shadow (or, for story lessons, the full story
+   text you can listen to), a speaking practice task, and one
+   takeaway. Progress lives in localStorage under
+   ksri_learning_progress — a map of completed lesson ids.
+   Lesson ids carry the c1- or c2- prefix, so this course
+   starts clean at 0 of 90 even if an older course was
+   completed; the original 80 ids and their order are
+   unchanged, so existing progress carries over. */
 window.KSRI_LEARNING_COURSE = {
   stages: [
     {
@@ -1881,6 +1884,261 @@ window.KSRI_LEARNING_COURSE = {
             ] },
           practice: { task: 'Speak for 60 seconds: close an interview — sum up your fit, invite final questions, thank them, and state your follow-up.', tips: ['On video, look at the camera when you make your key point, not at your own face.', 'Send the follow-up within 24 hours: thanks, one line restating fit, no new demands.', 'Test camera, microphone, and background ten minutes before a virtual interview.'] },
           takeaway: 'Close with your fit in one sentence, follow up within a day, and control your video room like a real one.'
+        }
+      ]
+    },
+    {
+      id: 'c1-daily-conversation', title: 'Module 10 — Daily Conversation', subtitle: 'Everyday talk, naturally',
+      lessons: [
+        {
+          id: 'c1-daily-greetings', title: 'Greetings & Introductions',
+          intro: 'Warm, natural ways to meet people, ask how they are, and close a first conversation well.',
+          items: [
+            { term: 'It’s lovely to finally meet you.', meaning: 'A warm greeting when you have heard about someone before meeting them.', example: 'It’s lovely to finally meet you — Priya talks about you all the time.' },
+            { term: 'How have you been keeping?', meaning: 'A friendly way to ask how someone’s life and health have been.', example: 'How have you been keeping? I haven’t seen you since the wedding.' },
+            { term: 'What have you been up to lately?', meaning: 'Asking what someone has been doing recently.', example: 'What have you been up to lately? Still working in Hyderabad?' },
+            { term: 'Please, call me …', meaning: 'Inviting someone to use your first name or a shorter name.', example: 'Please, call me Ravi — everyone at work does.' },
+            { term: 'I don’t think we’ve been introduced.', meaning: 'A polite way to introduce yourself to a stranger in a group.', example: 'I don’t think we’ve been introduced. I’m Meena, Arun’s sister.' },
+            { term: 'We must get together again soon.', meaning: 'A warm closing that suggests meeting again, without fixing a date.', example: 'This was lovely. We must get together again soon.' }
+          ],
+          dialogue: { title: 'Meeting a friend’s colleague', scene: 'Meena meets Ravi at a small house party and they introduce themselves properly.',
+            lines: [
+              { who: 'Meena', text: 'I don’t think we’ve been introduced. I’m Meena, Arun’s sister.' },
+              { who: 'Ravi', text: 'It’s lovely to finally meet you, Meena. Arun mentions you often.' },
+              { who: 'Meena', text: 'Please, call me Meenu — that’s what family calls me.' },
+              { who: 'Ravi', text: 'Meenu it is. So, what have you been up to lately?' },
+              { who: 'Meena', text: 'Mostly work, and a lot of cooking at weekends. How have you been keeping?' },
+              { who: 'Ravi', text: 'Very well, thanks — busy, but good busy.' },
+              { who: 'Meena', text: 'I’m glad. We must get together again soon, properly this time.' },
+              { who: 'Ravi', text: 'I’d like that. Let’s not leave it another year.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: introduce yourself to a friend of a friend — your name, what you do, and one friendly question back.', tips: ['Smile with your voice; a warm tone matters more than perfect grammar.', 'Ask one follow-up question about their answer, not five new questions.', 'Close warmly with “we must get together again soon”.'] },
+          takeaway: 'A good introduction is short, warm, and curious about the other person.'
+        },
+        {
+          id: 'c1-daily-shopping', title: 'Shopping & Bargaining',
+          intro: 'Browse without pressure, ask about sizes, and bargain politely without sounding rude.',
+          items: [
+            { term: 'I’m just browsing for now, thanks.', meaning: 'Telling a shop assistant you are looking, not ready to buy.', example: 'I’m just browsing for now, thanks — I’ll call you if I need help.' },
+            { term: 'Do you have this in a smaller size?', meaning: 'Asking for the same item in a different size.', example: 'I like this shirt. Do you have this in a smaller size?' },
+            { term: 'Is that your best price?', meaning: 'A polite way to ask whether the price can come down.', example: 'Nine hundred is a bit much for me. Is that your best price?' },
+            { term: 'Could you do it for …?', meaning: 'Offering the price you are willing to pay.', example: 'Could you do it for seven hundred? I’ll pay in cash right now.' },
+            { term: 'I’ll take it — could you wrap it, please?', meaning: 'Agreeing to buy, and asking for gift wrapping.', example: 'I’ll take it — could you wrap it, please? It’s a birthday gift.' },
+            { term: 'Can I pay by card, or is cash better?', meaning: 'Asking which payment method the shop prefers.', example: 'Can I pay by card, or is cash better for you?' }
+          ],
+          dialogue: { title: 'Buying a gift at the market', scene: 'Kavya finds a scarf she likes and negotiates gently with the seller.',
+            lines: [
+              { who: 'Seller', text: 'Good morning! Looking for anything special today?' },
+              { who: 'Kavya', text: 'I’m just browsing for now, thanks. Actually, this scarf is lovely.' },
+              { who: 'Seller', text: 'Good choice. That one is nine hundred rupees.' },
+              { who: 'Kavya', text: 'That’s a bit more than I planned. Is that your best price?' },
+              { who: 'Seller', text: 'For you, eight hundred — final price.' },
+              { who: 'Kavya', text: 'Could you do it for seven hundred? I’ll pay in cash right now.' },
+              { who: 'Seller', text: 'Seven fifty, and we have a deal.' },
+              { who: 'Kavya', text: 'Done. I’ll take it — could you wrap it, please?' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: role-play buying a gift — browse, ask the price, bargain once politely, then agree and pay.', tips: ['Soften every request with “could you” and “please”.', 'Name your price once, then be ready to meet in the middle.', 'Smile while you bargain; tone keeps it friendly, not a fight.'] },
+          takeaway: 'Polite bargaining is simple: ask, offer, meet in the middle, and thank them.'
+        },
+        {
+          id: 'c1-daily-travel-directions', title: 'Travel & Directions',
+          intro: 'Ask the way clearly, check how far it is, and recover gracefully when you take a wrong turn.',
+          items: [
+            { term: 'Excuse me, am I heading the right way for …?', meaning: 'Checking your direction with a stranger, politely.', example: 'Excuse me, am I heading the right way for the railway station?' },
+            { term: 'How long does it take on foot?', meaning: 'Asking the walking time, not the distance.', example: 'How long does it take on foot — ten minutes, or more?' },
+            { term: 'Is it within walking distance?', meaning: 'Asking whether you can walk there comfortably.', example: 'Is the museum within walking distance, or should we take a bus?' },
+            { term: 'Which stop should I get off at?', meaning: 'Asking where to leave a bus or train.', example: 'Which stop should I get off at for the university?' },
+            { term: 'Could you point it out on the map?', meaning: 'Asking someone to show the place, not just describe it.', example: 'Could you point it out on the map? I’m not from around here.' },
+            { term: 'I seem to have taken a wrong turn.', meaning: 'Admitting you went the wrong way, calmly.', example: 'I seem to have taken a wrong turn — this street looks unfamiliar.' }
+          ],
+          dialogue: { title: 'Finding the station in a new town', scene: 'Arun stops a passer-by to check he is walking towards the station.',
+            lines: [
+              { who: 'Arun', text: 'Excuse me, am I heading the right way for the railway station?' },
+              { who: 'Passer-by', text: 'Almost — you want the second left, not this one.' },
+              { who: 'Arun', text: 'I seem to have taken a wrong turn, then. How long does it take on foot?' },
+              { who: 'Passer-by', text: 'About fifteen minutes from here. It’s within walking distance, easily.' },
+              { who: 'Arun', text: 'Could you point it out on the map, just so I’m sure?' },
+              { who: 'Passer-by', text: 'Of course. Here — follow this road, and the station is on your right.' },
+              { who: 'Arun', text: 'Perfect, thank you. And if I take the bus instead, which stop should I get off at?' },
+              { who: 'Passer-by', text: 'Station Road. But honestly, walking is quicker at this hour.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: ask a stranger the way to a place you know — check the direction, the walking time, and the nearest stop.', tips: ['Start with “excuse me” and name the place clearly.', 'Repeat the directions back once to check you understood.', 'Always thank them, even if the answer is “I don’t know”.'] },
+          takeaway: 'Ask, repeat back, and thank — three small steps that get you anywhere.'
+        },
+        {
+          id: 'c1-daily-doctor', title: 'At the Doctor',
+          intro: 'Describe symptoms clearly — what hurts, since when, and what you need before you leave.',
+          items: [
+            { term: 'I’ve had a sore throat since Tuesday.', meaning: 'Naming the symptom and how long you have had it.', example: 'I’ve had a sore throat since Tuesday, and it’s getting worse.' },
+            { term: 'It hurts when I swallow.', meaning: 'Saying exactly when the pain happens.', example: 'It hurts when I swallow, even when I drink water.' },
+            { term: 'I’m allergic to penicillin.', meaning: 'Telling the doctor about a medicine allergy before treatment.', example: 'Before you prescribe anything — I’m allergic to penicillin.' },
+            { term: 'How often should I take this?', meaning: 'Checking the dose schedule for a medicine.', example: 'How often should I take this — twice a day, or three times?' },
+            { term: 'Should I come back if it doesn’t clear up?', meaning: 'Asking what to do if you do not get better.', example: 'Should I come back if it doesn’t clear up in a few days?' },
+            { term: 'Could I have a note for work, please?', meaning: 'Asking for a medical certificate for your employer.', example: 'Could I have a note for work, please? They’ll ask for one.' }
+          ],
+          dialogue: { title: 'A visit to the clinic', scene: 'Divya sees Dr Khan about a sore throat that is not improving.',
+            lines: [
+              { who: 'Dr Khan', text: 'Come in, Divya. What seems to be the problem?' },
+              { who: 'Divya', text: 'I’ve had a sore throat since Tuesday, and it hurts when I swallow.' },
+              { who: 'Dr Khan', text: 'Any fever? And are you allergic to any medicines?' },
+              { who: 'Divya', text: 'A slight fever last night. And yes — I’m allergic to penicillin.' },
+              { who: 'Dr Khan', text: 'Noted. This syrup should help. Take it after food.' },
+              { who: 'Divya', text: 'How often should I take this?' },
+              { who: 'Dr Khan', text: 'Three times a day for five days. Rest your voice, too.' },
+              { who: 'Divya', text: 'Should I come back if it doesn’t clear up? And could I have a note for work, please?' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: describe an illness to a doctor — the symptom, since when, any allergy, and two questions before you leave.', tips: ['Say since when in the first sentence; doctors always ask.', 'Mention allergies before the prescription, not after.', 'Repeat the dose back: “three times a day, after food”.'] },
+          takeaway: 'Symptom, since when, allergies, dose — say those four and the visit goes smoothly.'
+        },
+        {
+          id: 'c1-daily-office-small-talk', title: 'Office Small Talk',
+          intro: 'The short, friendly exchanges that make a workplace feel human — before meetings and over coffee.',
+          items: [
+            { term: 'Did you have a good weekend?', meaning: 'The classic Monday-morning opener at work.', example: 'Morning! Did you have a good weekend?' },
+            { term: 'How’s your morning going so far?', meaning: 'A light check-in during the working day.', example: 'How’s your morning going so far — busy, or manageable?' },
+            { term: 'Fancy a coffee before the meeting?', meaning: 'Inviting a colleague for coffee, casually.', example: 'Fancy a coffee before the meeting? We have ten minutes.' },
+            { term: 'I’ll let you get on with your day.', meaning: 'A polite way to end a chat and free the other person.', example: 'Anyway, I’ll let you get on with your day. See you at three.' },
+            { term: 'Give me a shout if you need a hand.', meaning: 'Offering help in a relaxed, informal way.', example: 'Give me a shout if you need a hand with those slides.' },
+            { term: 'Let’s catch up properly later.', meaning: 'Suggesting a longer chat when you both have time.', example: 'I have to run, but let’s catch up properly later this week.' }
+          ],
+          dialogue: { title: 'Monday morning by the coffee machine', scene: 'Nikhil and Sara swap weekend news before the team meeting.',
+            lines: [
+              { who: 'Sara', text: 'Morning, Nikhil. Did you have a good weekend?' },
+              { who: 'Nikhil', text: 'Lovely, thanks — mostly family and too much food. You?' },
+              { who: 'Sara', text: 'Quiet one. How’s your morning going so far?' },
+              { who: 'Nikhil', text: 'Busy already. Fancy a coffee before the meeting?' },
+              { who: 'Sara', text: 'Please. I need one before I face that spreadsheet.' },
+              { who: 'Nikhil', text: 'Give me a shout if you need a hand with it later.' },
+              { who: 'Sara', text: 'I might take you up on that. Let’s catch up properly later, yes?' },
+              { who: 'Nikhil', text: 'Deal. I’ll let you get on with your day — see you in the meeting.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: a Monday-morning chat with a colleague — weekend, coffee, an offer of help, and a friendly close.', tips: ['Keep answers short and throw the question back: “You?”', 'Offer help specifically — “with those slides” beats a vague offer.', 'End cleanly with “I’ll let you get on with your day”.'] },
+          takeaway: 'Small talk is not small — it is how colleagues become people you trust.'
+        },
+        {
+          id: 'c1-daily-phone-calls', title: 'Phone Calls',
+          intro: 'Answer, ask for someone, take a message, and handle a bad line — all without panic.',
+          items: [
+            { term: 'Hello, this is … speaking.', meaning: 'Introducing yourself when you answer or make a call.', example: 'Hello, this is Ananya speaking. How can I help?' },
+            { term: 'Could I speak to …, please?', meaning: 'Asking for a specific person, politely.', example: 'Could I speak to Mr Verma, please? It’s about tomorrow’s delivery.' },
+            { term: 'I’m afraid she’s not available right now.', meaning: 'Saying someone cannot come to the phone, softly.', example: 'I’m afraid she’s not available right now — she’s in a meeting.' },
+            { term: 'Could you ask him to call me back?', meaning: 'Leaving a message asking for a return call.', example: 'Could you ask him to call me back this evening, please?' },
+            { term: 'Sorry, the line is breaking up.', meaning: 'Saying the sound keeps cutting out.', example: 'Sorry, the line is breaking up — could you say that again?' },
+            { term: 'Let me just grab a pen.', meaning: 'Buying a moment to write down a number or message.', example: 'Let me just grab a pen. Right — go ahead, I’m listening.' }
+          ],
+          dialogue: { title: 'Calling the office', scene: 'Rohan phones to reach Mr Verma and leaves a message instead.',
+            lines: [
+              { who: 'Ananya', text: 'Good afternoon, Verma Traders. This is Ananya speaking.' },
+              { who: 'Rohan', text: 'Hello, Ananya. Could I speak to Mr Verma, please?' },
+              { who: 'Ananya', text: 'I’m afraid he’s not available right now — he’s with a client.' },
+              { who: 'Rohan', text: 'No problem. Could you ask him to call me back this evening?' },
+              { who: 'Ananya', text: 'Of course. Let me just grab a pen — your number, please?' },
+              { who: 'Rohan', text: 'It’s nine eight … sorry, can you hear me?' },
+              { who: 'Ananya', text: 'Sorry, the line is breaking up. Could you repeat the last digits?' },
+              { who: 'Rohan', text: 'Four five. Thank you — I’ll wait for his call.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: make a call, ask for someone who is unavailable, and leave a clear message with your number.', tips: ['Say your name first, then who you want and why.', 'Spell difficult names slowly, letter by letter.', 'Repeat phone numbers back in small groups of digits.'] },
+          takeaway: 'Name, reason, message, number — a good phone call covers all four in a minute.'
+        },
+        {
+          id: 'c1-daily-restaurants', title: 'Restaurants',
+          intro: 'Book the table, order with confidence, and close the meal with a compliment and the bill.',
+          items: [
+            { term: 'A table for two, please — by the window if possible.', meaning: 'Asking for a table, with a soft preference added.', example: 'A table for two, please — by the window if possible.' },
+            { term: 'Could we see the menu, please?', meaning: 'Asking for the menu politely.', example: 'Could we see the menu, please? And some water, when you have a moment.' },
+            { term: 'What would you recommend?', meaning: 'Asking the waiter for their best suggestion.', example: 'Everything looks good. What would you recommend for a first visit?' },
+            { term: 'I’ll go for the …, please.', meaning: 'Choosing your dish in a natural, relaxed way.', example: 'I’ll go for the grilled fish, please — with rice instead of fries.' },
+            { term: 'Could we have the bill, please?', meaning: 'Asking to pay at the end of the meal.', example: 'That was wonderful. Could we have the bill, please?' },
+            { term: 'That was delicious — compliments to the chef.', meaning: 'Praising the food and the cook who made it.', example: 'That was delicious — compliments to the chef, especially the dessert.' }
+          ],
+          dialogue: { title: 'Dinner for two', scene: 'Priya and Sam are seated, order on the waiter’s recommendation, and finish happily.',
+            lines: [
+              { who: 'Priya', text: 'Good evening. A table for two, please — by the window if possible.' },
+              { who: 'Waiter', text: 'Of course, this way. Here is your table.' },
+              { who: 'Sam', text: 'Thank you. Could we see the menu, please?' },
+              { who: 'Waiter', text: 'Certainly. Would you like anything to drink first?' },
+              { who: 'Priya', text: 'Just water for now. What would you recommend for a first visit?' },
+              { who: 'Waiter', text: 'The grilled fish is our most loved dish.' },
+              { who: 'Sam', text: 'Then I’ll go for the grilled fish, please. Priya?' },
+              { who: 'Priya', text: 'The same for me. And later, could we have the bill with dessert? We’re in no hurry.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: a full restaurant visit — table, menu, recommendation, your order, a compliment, and the bill.', tips: ['Add “if possible” to preferences; it sounds polite, not demanding.', 'Ask “what would you recommend?” — waiters know the kitchen best.', 'Say “I’ll go for…” instead of pointing and saying “this one”.'] },
+          takeaway: 'Please, a recommendation, and a compliment — ordering well is mostly good manners.'
+        },
+        {
+          id: 'c1-daily-weather-plans', title: 'Weather & Plans',
+          intro: 'Talk about the weather like a local — and adjust plans gracefully when the sky changes its mind.',
+          items: [
+            { term: 'It looks like it’s going to pour.', meaning: 'Saying heavy rain is clearly on its way.', example: 'Take an umbrella — it looks like it’s going to pour.' },
+            { term: 'It’s turned quite chilly, hasn’t it?', meaning: 'Noticing the cold and inviting agreement.', example: 'It’s turned quite chilly, hasn’t it? I should have brought a jacket.' },
+            { term: 'The forecast says rain later.', meaning: 'Reporting what the weather report predicts.', example: 'The forecast says rain later, so let’s leave early.' },
+            { term: 'Let’s make the most of the sunshine.', meaning: 'Enjoying good weather while it lasts.', example: 'Let’s make the most of the sunshine and eat outside today.' },
+            { term: 'We could always move it indoors.', meaning: 'Offering a backup plan if the weather turns.', example: 'If it rains, we could always move it indoors — no problem.' },
+            { term: 'It should clear up by the afternoon.', meaning: 'Saying the bad weather will probably pass.', example: 'Don’t cancel yet — it should clear up by the afternoon.' }
+          ],
+          dialogue: { title: 'A picnic under a grey sky', scene: 'Latha and Imran decide whether to keep their picnic plans.',
+            lines: [
+              { who: 'Latha', text: 'Look at those clouds. It looks like it’s going to pour.' },
+              { who: 'Imran', text: 'The forecast says rain later, but only after four.' },
+              { who: 'Latha', text: 'And it’s turned quite chilly, hasn’t it?' },
+              { who: 'Imran', text: 'A little. But it should clear up by the afternoon, honestly.' },
+              { who: 'Latha', text: 'So we keep the picnic?' },
+              { who: 'Imran', text: 'Let’s make the most of the sunshine while we have it.' },
+              { who: 'Latha', text: 'Agreed — and if the rain arrives early, we could always move it indoors.' },
+              { who: 'Imran', text: 'Exactly. I’ll bring the umbrella, just in case.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: plan a day out with a friend, react to a changing forecast, and agree a backup plan.', tips: ['Use “it looks like…” for what you can see, “the forecast says…” for reports.', 'Add “hasn’t it?” to invite the other person to agree.', 'Always offer a backup: “we could always…” keeps plans alive.'] },
+          takeaway: 'Weather talk is really plan talk — notice, predict, and keep a backup ready.'
+        },
+        {
+          id: 'c1-daily-family-home', title: 'Family & Home',
+          intro: 'The warm language of home — welcoming guests, sharing chores, and everyday family routines.',
+          items: [
+            { term: 'Make yourself at home.', meaning: 'Telling a guest to relax and feel comfortable.', example: 'Come in, sit down — make yourself at home.' },
+            { term: 'Help yourself to tea.', meaning: 'Inviting someone to take food or drink freely.', example: 'Help yourself to tea and biscuits; the kettle’s just boiled.' },
+            { term: 'I’ll put the kettle on.', meaning: 'Offering to make tea or coffee for everyone.', example: 'You look tired. Sit down, I’ll put the kettle on.' },
+            { term: 'Whose turn is it to wash up?', meaning: 'Asking who should clean the dishes this time.', example: 'Dinner’s done. Whose turn is it to wash up tonight?' },
+            { term: 'The children are fast asleep.', meaning: 'Saying the children are deeply asleep.', example: 'Keep your voice down — the children are fast asleep.' },
+            { term: 'We usually get together on Sundays.', meaning: 'Describing a regular family routine.', example: 'We usually get together on Sundays for lunch at Amma’s house.' }
+          ],
+          dialogue: { title: 'A guest at home', scene: 'Auntie Lakshmi welcomes her nephew home and the family settles in for tea.',
+            lines: [
+              { who: 'Lakshmi', text: 'Come in, come in! Make yourself at home.' },
+              { who: 'Varun', text: 'Thank you, Auntie. The house smells wonderful.' },
+              { who: 'Lakshmi', text: 'Sit down. I’ll put the kettle on — help yourself to tea when it’s ready.' },
+              { who: 'Varun', text: 'You spoil me. Where are the little ones?' },
+              { who: 'Lakshmi', text: 'The children are fast asleep, thank goodness. Peace at last.' },
+              { who: 'Varun', text: 'We usually get together on Sundays, but I couldn’t wait this week.' },
+              { who: 'Lakshmi', text: 'You’re welcome any day. Now — whose turn is it to wash up after lunch?' },
+              { who: 'Varun', text: 'Mine, Auntie. It’s the least I can do.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: welcome a guest to your home — offer tea, describe your family routine, and share one chore.', tips: ['Use “make yourself at home” in the first minute; guests relax at once.', 'Offer, don’t ask vaguely: “I’ll put the kettle on” is warmer.', 'Describe routines with “usually” and a day of the week.'] },
+          takeaway: 'Home English is hospitality English — welcome, offer, and share the work.'
+        },
+        {
+          id: 'c1-daily-emergencies', title: 'Emergencies & Help',
+          intro: 'Stay calm and be clear when something goes wrong — the sentences that get help fast.',
+          items: [
+            { term: 'Please call an ambulance.', meaning: 'Asking someone to phone for emergency medical help.', example: 'He’s collapsed. Please call an ambulance, quickly.' },
+            { term: 'There’s been an accident.', meaning: 'Reporting that an accident has just happened.', example: 'There’s been an accident on the main road — two cars are involved.' },
+            { term: 'Stay calm — help is on the way.', meaning: 'Reassuring someone while help is coming.', example: 'Stay calm — help is on the way. I’ll stay with you.' },
+            { term: 'I’m locked out of the house.', meaning: 'Saying you cannot get in because the door is locked.', example: 'I’m locked out of the house and my keys are inside.' },
+            { term: 'My bag has been stolen.', meaning: 'Reporting a theft clearly and directly.', example: 'My bag has been stolen — my phone and wallet were in it.' },
+            { term: 'Is there a pharmacy nearby that’s still open?', meaning: 'Asking for a chemist that has not closed yet.', example: 'Is there a pharmacy nearby that’s still open at this hour?' }
+          ],
+          dialogue: { title: 'Helping after a fall', scene: 'Sunita finds an elderly neighbour who has fallen and organises help calmly.',
+            lines: [
+              { who: 'Sunita', text: 'Mr Rao, are you hurt? Don’t try to get up yet.' },
+              { who: 'Mr Rao', text: 'My ankle… I slipped on the steps.' },
+              { who: 'Sunita', text: 'Stay calm — help is on the way. I’m calling your son now.' },
+              { who: 'Passer-by', text: 'What happened here?' },
+              { who: 'Sunita', text: 'There’s been an accident — he’s fallen. Please call an ambulance.' },
+              { who: 'Passer-by', text: 'Calling now. Do you need anything else?' },
+              { who: 'Sunita', text: 'Is there a pharmacy nearby that’s still open? We may need a bandage.' },
+              { who: 'Mr Rao', text: 'Thank you, both of you. I feel safer already.' }
+            ] },
+          practice: { task: 'Speak for 60 seconds: report an emergency — what happened, where, who needs help, and what you need right now.', tips: ['Lead with what happened and where; details come second.', 'Speak slowly and clearly — calm voices get faster help.', 'Reassure the person: “stay calm, help is on the way”.'] },
+          takeaway: 'In an emergency, short clear sentences save time — what, where, and what you need.'
         }
       ]
     }
