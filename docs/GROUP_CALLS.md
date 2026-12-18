@@ -14,6 +14,11 @@ groupCalls/{groupCallId}
   status: 'ringing' | 'ended',
   participants: [uids],            # incl. the host, max 5
   members: { uid: 'ringing' | 'joined' | 'declined' | 'left' },
+  hands: { uid: true | false },               # raise hand
+  micStates: { uid: 'muted' | 'on' },         # mic icon per tile
+  reactions: { uid: { emoji, at, seq } },     # last reaction per user
+  muteRequests: { uid: { by, at, seq } },     # host asks, user chooses
+  muteResponses: { uid: { seq, status, at } },
   createdAt, endedAt
 
 groupCalls/{id}/pairs/{pairId}     # pairId = 'pair_<a>_<b>', uids sorted
@@ -81,11 +86,55 @@ candidate subcollection, no glare — only the larger uid ever offers.
    call for everyone. Missed group calls are logged in Calls history
    as Missed; answered ones as Outgoing (host) / Incoming (member).
 
+## In-call upgrades
+
+- **Raise hand** — any participant toggles ✋; it shows on their tile
+  and in the People list for everyone. The host can lower anyone's
+  hand. A hand clears when its owner leaves/declines and dies with
+  the call when the host ends it. Rapid toggles coalesce into one
+  write at a time.
+- **Reactions** — ❤️ 👍 👏 😂 🎉 float on the sender's tile on every
+  screen for ~3s. One per 2s per user; `seq` (send time in ms)
+  dedupes, and stale reactions are never replayed to a late joiner.
+- **Pin / spotlight** — purely local: the pinned tile spans the top
+  row on your screen only, no signalling. Unpin returns to the grid;
+  a pinned participant leaving unpins automatically.
+- **Request-mute** — host-only, and only ever a request: the
+  participant gets a prompt and chooses Mute or Keep mic on. Nobody
+  is force-muted. Mic state (🔇) shows on tiles and in People.
+- **Add someone mid-call** — host-only. Candidates are group members
+  not in the call (blocked people are never offered; contacts
+  outside the group are not offered, as the rules require invitees
+  to belong to the group chat). Re-inviting someone who declined or
+  left flips them back to `ringing` and works under either ruleset.
+  Adding a brand-new participant appends them (or swaps out someone
+  who already left/declined, so the array never exceeds the mesh
+  cap of 5) and needs the updated `firestore.rules`; until those are
+  published the app says so plainly instead of pretending the invite
+  went out. The invitee gets the normal incoming prompt; decline and
+  no-answer (45s, invite stays open) are reported to the host.
+  Existing peer connections are never restarted.
+- **Scheduled call reminder** — Settings → Scheduled call reminders
+  (or the group chat menu): pick a group, date/time, optional note.
+  It is a local notification on your phone only — other members are
+  not notified by the reminder. Tapping opens the group with a
+  one-tap Start button. Permission denied means nothing is
+  scheduled, and the UI says so.
+
+All in-call signals ride the existing `groupCalls` doc as tiny
+dotted-key patches, so they work under the live rules and the
+prepared rules alike, need no new listener, and old clients ignore
+the unknown fields. Only the mid-call add of a brand-new participant
+changes `participants` and needs the rules publish (host-only, cap
+5, group membership, blocked check, and a joined/ringing member can
+never be swapped out).
+
 ## Screen
 
 A tile per participant on the `#call-screen` overlay: remote video
 tiles for video calls, avatar + name for voice calls, local preview,
-mute / video-off / End controls, and a "N of M in the call" count.
+mute / video-off / Hand / React / People / Add (host) / Chat / End
+controls, and a "N of M in the call" count.
 Tiles show who is ringing, who declined, who is connecting, and who
 couldn't connect. A joined member whose pair is not set up yet shows
 Connecting… — never a blank tile. Re-rendering re-attaches every live
