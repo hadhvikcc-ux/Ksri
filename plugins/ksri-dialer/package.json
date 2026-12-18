@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"Retro dial pad phone calls for Ksri — places real cellular calls (ACTION_CALL) with the CALL_PHONE runtime permission, falling back to the system dialer (ACTION_DIAL)","files":["android/src/main/","android/build.gradle","index.js"],"license":"MIT","main":"index.js","name":"ksri-dialer","version":"1.0.0"}

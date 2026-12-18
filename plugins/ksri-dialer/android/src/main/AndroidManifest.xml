@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Retro dial pad: placing a real cellular call directly
+         (ACTION_CALL) needs the CALL_PHONE runtime permission.
+         Declaring it here merges it into the app manifest — no
+         workflow change is needed, and no component is declared,
+         so there is nothing for the manifest merger to clash with
+         (the #125-#127 lesson was re-declaring an existing
+         component name). The permission is requested at runtime
+         only when the user taps Call on the dial pad; if it is
+         denied, Ksri falls back to ACTION_DIAL (system dialer,
+         number prefilled), which needs no permission. Deliberately
+         NOT declared: READ_CALL_LOG / READ_CONTACTS — the dial
+         pad keeps its own local recent-numbers list and never
+         reads the phone's call log or contacts book. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+</manifest>

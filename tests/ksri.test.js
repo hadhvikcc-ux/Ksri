@@ -6422,3 +6422,300 @@ test('markup: share-target staged image path', async () => {
   assert.ok(ctx.pendingSharedFiles[0].dataUrl.startsWith('data:image/jpeg'));
   assert.ok(bar.innerHTML.includes('sendPendingSharedFiles()'), 'staged bar re-rendered after markup');
 });
+
+/* ---------- Retro dial pad (real phone calls) ---------- */
+
+function dialTestCtx() {
+  const ctx = loadAppVm();
+  const store = {};
+  ctx.localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; }
+  };
+  ctx.state.settings.ringtone = true;
+  const vibrations = [];
+  ctx.navigator.vibrate = (ms) => { vibrations.push(ms); return true; };
+  return { ctx, store, vibrations };
+}
+function fakeDialerPlugin(opts) {
+  opts = opts || {};
+  const calls = [];
+  return {
+    calls,
+    checkCallPermission: () => { calls.push(['check']); return Promise.resolve({ state: opts.checkState || 'granted', asked: !!opts.asked }); },
+    requestCallPermission: () => { calls.push(['request']); return Promise.resolve({ state: opts.requestState || 'granted', asked: true }); },
+    placeCall: (arg) => { calls.push(['placeCall', arg.number]); return Promise.resolve(opts.placeResult || { placed: true, mode: 'call' }); },
+    openDialer: (arg) => { calls.push(['openDialer', arg.number]); return Promise.resolve(opts.dialResult || { opened: true, mode: 'dial' }); }
+  };
+}
+function installDialer(ctx, plugin) {
+  ctx.Capacitor = {
+    Plugins: plugin ? { KsriDialer: plugin } : {},
+    isNativePlatform: () => true,
+    registerPlugin: () => plugin
+  };
+}
+const dialTick = () => new Promise((r) => setTimeout(r, 0));
+
+test('dial pad: wiring, native plugin, permission scope, published globals', () => {
+  // Entry point on the Calls tab + overlay + icons; no new top tab.
+  assert.match(indexHtml, /onclick="openDialPad\(\)"/);
+  assert.match(indexHtml, /Phone dial pad/);
+  assert.match(indexHtml, /id="dialpad-screen" class="dialpad-screen hidden"/);
+  assert.match(indexHtml, /id="i-dialpad"/);
+  assert.match(indexHtml, /id="i-backspace"/);
+  assert.match(indexHtml, /real phone call through your SIM/);
+  // Retro CSS: bakelite shell, cream keys, LCD display, dark variant.
+  for (const cls of ['.dialpad-screen', '.dial-shell', '.dial-display', '.dial-keys', '.dial-key',
+    '.dial-key-letters', '.dial-call-btn', '.dial-call-disabled', '.dial-recents', 'body.dark .dial-shell',
+    'body.dark .dial-key']) {
+    assert.ok(css.includes(cls), 'css ' + cls);
+  }
+  assert.match(css, /\.dial-key\{[^}]*border-radius:50%/);
+  assert.match(css, /\.dial-key:active\{transform:translateY\(4px\)/);
+  // Plugin package + lockfile wiring, like every local plugin.
+  const pluginRoot = path.join(root, 'plugins', 'ksri-dialer');
+  const pluginPkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
+  assert.equal(pluginPkg.capacitor.android.src, 'android');
+  assert.equal(pkg.dependencies['ksri-dialer'], 'file:plugins/ksri-dialer');
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(lock.packages[''].dependencies['ksri-dialer'], 'file:plugins/ksri-dialer');
+  assert.equal(lock.packages['node_modules/ksri-dialer'].resolved, 'plugins/ksri-dialer');
+  assert.equal(lock.packages['plugins/ksri-dialer'].version, '1.0.0');
+  // Native side: ACTION_CALL + ACTION_DIAL, CALL_PHONE alias, strict
+  // number re-validation, no androidx, no call-log/contacts scope.
+  const kt = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'java', 'com', 'hadhvik', 'ksri', 'dialer', 'KsriDialerPlugin.kt'), 'utf8');
+  assert.match(kt, /^package com\.hadhvik\.ksri\.dialer/m);
+  assert.match(kt, /@CapacitorPlugin\([\s\S]*?name = "KsriDialer"[\s\S]*?Permission\(strings = \[Manifest\.permission\.CALL_PHONE\], alias = "callPhone"\)[\s\S]*?class KsriDialerPlugin/);
+  assert.match(kt, /Intent\(Intent\.ACTION_CALL, Uri\.fromParts\("tel", number, null\)\)/);
+  assert.match(kt, /Intent\(Intent\.ACTION_DIAL, Uri\.fromParts\("tel", number, null\)\)/);
+  assert.match(kt, /requestPermissionForAlias\("callPhone", call, "callPermissionCallback"\)/);
+  assert.match(kt, /@PermissionCallback/);
+  assert.match(kt, /Regex\("\^\\\\\+\?\[0-9\*#\]\{3,32\}\$"\)/);
+  assert.doesNotMatch(kt, /import androidx/);
+  assert.doesNotMatch(kt, /= getActivity\(\)/, 'getActivity only mentioned in the comment, never called');
+  const manifest = fs.readFileSync(path.join(pluginRoot, 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(manifest, /android\.permission\.CALL_PHONE/);
+  assert.doesNotMatch(manifest, /uses-permission[^>]*READ_CALL_LOG|uses-permission[^>]*READ_CONTACTS/, 'no call-log/contacts permission declared (comment mentions them only)');
+  assert.doesNotMatch(manifest, /<activity|<provider|<service|<receiver/);
+  const gradle = fs.readFileSync(path.join(pluginRoot, 'android', 'build.gradle'), 'utf8');
+  assert.match(gradle, /namespace = "com\.hadhvik\.ksri\.dialer"/);
+  assert.match(gradle, /implementation project\(':capacitor-android'\)/);
+  const readme = fs.readFileSync(path.join(pluginRoot, 'README.md'), 'utf8');
+  for (const s of ['ACTION_CALL', 'ACTION_DIAL', 'dual-SIM', 'READ_CALL_LOG', 'Honest limits']) {
+    assert.ok(readme.includes(s), 'dialer README mentions ' + s);
+  }
+  // Every rendered handler is published for IIFE serving.
+  const { ctx: pub } = runAppJs();
+  for (const fn of ['openDialPad', 'closeDialPad', 'dialKeyDown', 'dialKeyUp', 'dialKeyClick',
+    'dialBackspaceDown', 'dialBackspaceUp', 'dialBackspaceClick', 'dialPaste', 'pasteDialNumber',
+    'dialDisplayKey', 'fillDialNumber', 'callDialRecent', 'clearDialRecents', 'callMatchedOnKsri',
+    'placePhoneCall', 'confirmDialPermission', 'openSystemDialerInstead']) {
+    assert.equal(typeof pub[fn], 'function', fn + ' published on window');
+  }
+});
+
+test('dial pad: number normalising, formatting, validity', () => {
+  const { ctx } = dialTestCtx();
+  assert.equal(ctx.normalizeDialNumber('+91 98765-43210'), '+919876543210');
+  assert.equal(ctx.normalizeDialNumber('tel:+1 (415) 555-0132'), '+14155550132');
+  assert.equal(ctx.normalizeDialNumber('98+765'), '98765', 'plus only at the front');
+  assert.equal(ctx.normalizeDialNumber('call me maybe'), '');
+  assert.equal(ctx.normalizeDialNumber('*#06#'), '*#06#');
+  assert.equal(ctx.formatDialNumber('+919876543210'), '+91 98765 43210');
+  assert.equal(ctx.formatDialNumber('+14155550132'), '+1 415 555 0132');
+  assert.equal(ctx.formatDialNumber('9876543210'), '98765 43210');
+  assert.equal(ctx.formatDialNumber('09876543210'), '098765 43210');
+  assert.equal(ctx.formatDialNumber('*#06#'), '*#06#', 'service codes ungrouped');
+  assert.equal(ctx.formatDialNumber(''), '');
+  assert.equal(ctx.isValidDialNumber('112'), true, 'emergency number callable');
+  assert.equal(ctx.isValidDialNumber('+919876543210'), true);
+  assert.equal(ctx.isValidDialNumber('*#06#'), true);
+  assert.equal(ctx.isValidDialNumber('12'), false);
+  assert.equal(ctx.isValidDialNumber('+91'), false);
+  assert.equal(ctx.isValidDialNumber(''), false);
+  assert.equal(ctx.isValidDialNumber('+919876543210123456'), false, 'too many digits');
+  assert.equal(ctx.isValidDialNumber('98abc543210'), false);
+});
+
+test('dial pad: rendered keys, entry, long-press plus, backspace/clear, paste, DTMF', () => {
+  const { ctx, vibrations } = dialTestCtx();
+  ctx.openDialPad();
+  const screen = ctx.document.getElementById('dialpad-screen');
+  assert.equal(screen.classList.contains('hidden'), false, 'dial pad shown');
+  // Every key rendered with pointer handlers + letters under digits.
+  for (const k of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#']) {
+    assert.ok(screen.innerHTML.includes("dialKeyDown('" + k + "',event)"), 'key down ' + k);
+    assert.ok(screen.innerHTML.includes("dialKeyUp('" + k + "',event)"), 'key up ' + k);
+    assert.ok(screen.innerHTML.includes("dialKeyClick('" + k + "',event)"), 'key click ' + k);
+  }
+  for (const letters of ['ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ']) {
+    assert.ok(screen.innerHTML.includes(letters), 'letters ' + letters);
+  }
+  assert.ok(screen.innerHTML.includes('Type a number'), 'empty-state hint');
+  assert.ok(screen.innerHTML.includes('dial-call-disabled'), 'call button disabled-looking when empty');
+  assert.ok(screen.innerHTML.includes('onclick="placePhoneCall()"'), 'call handler rendered');
+  assert.ok(screen.innerHTML.includes('dialBackspaceDown(event)'), 'backspace handler rendered');
+  assert.ok(screen.innerHTML.includes('onclick="pasteDialNumber()"'), 'paste handler rendered');
+  assert.ok(screen.innerHTML.includes('onpaste="dialPaste(event)"'), 'display paste handler rendered');
+  assert.ok(screen.innerHTML.includes('onclick="closeDialPad()"'), 'back handler rendered');
+  assert.ok(screen.innerHTML.includes('Long-press 0 for +'), 'plus hint shown');
+  // Pointer entry: down enters, the following click must not double.
+  ctx.dialKeyDown('9', { preventDefault: () => {} });
+  ctx.dialKeyUp('9');
+  ctx.dialKeyClick('9', { detail: 1 });
+  assert.equal(ctx.dialPadNumber, '9');
+  // Keyboard activation (click detail 0) still enters.
+  ctx.dialKeyClick('8', { detail: 0 });
+  assert.equal(ctx.dialPadNumber, '98');
+  assert.ok(vibrations.length >= 2, 'haptic tick on key press');
+  // DTMF: key 5 is 770 + 1336 Hz through the shared AudioContext.
+  ctx.dialKeyDown('5', { preventDefault: () => {} });
+  ctx.dialKeyUp('5');
+  const freqs = ctx.ringtoneCtx.createdOscs.map((o) => o.frequency.value);
+  assert.ok(freqs.includes(770) && freqs.includes(1336), 'DTMF pair for 5: ' + freqs.join(','));
+  // Backspace tap deletes one; long-press clears all.
+  ctx.dialBackspaceDown({ preventDefault: () => {} });
+  ctx.dialBackspaceUp();
+  assert.equal(ctx.dialPadNumber, '98');
+  const timers = [];
+  ctx.setTimeout = (fn, ms) => { timers.push([fn, ms]); return timers.length; };
+  ctx.clearTimeout = () => {};
+  ctx.dialBackspaceDown({ preventDefault: () => {} });
+  assert.equal(ctx.dialPadNumber, '9', 'tap part of long-press deletes one first');
+  timers[timers.length - 1][0]();
+  assert.equal(ctx.dialPadNumber, '', 'long-press backspace clears');
+  ctx.dialBackspaceUp();
+  // Long-press 0 becomes + at the front, then digits append.
+  ctx.dialKeyDown('0', { preventDefault: () => {} });
+  assert.equal(ctx.dialPadNumber, '0');
+  timers[timers.length - 1][0]();
+  assert.equal(ctx.dialPadNumber, '+', 'long-press 0 for plus');
+  ctx.dialKeyUp('0');
+  ctx.dialKeyDown('9', { preventDefault: () => {} });
+  ctx.dialKeyUp('9');
+  assert.equal(ctx.dialPadNumber, '+9');
+  // Paste replaces with the normalised number; display keys work.
+  ctx.dialPaste({ preventDefault: () => {}, clipboardData: { getData: () => '+91 98765 43210' } });
+  assert.equal(ctx.dialPadNumber, '+919876543210');
+  assert.ok(screen.innerHTML.includes('+91 98765 43210'), 'formatted display rendered');
+  assert.ok(!screen.innerHTML.includes('dial-call-disabled'), 'call button enabled for valid number');
+  ctx.dialDisplayKey({ key: 'Backspace', preventDefault: () => {} });
+  assert.equal(ctx.dialPadNumber, '+91987654321');
+  // Back button closes the pad (fake DOM modal starts unhidden).
+  ctx.document.getElementById('modal').classList.add('hidden');
+  ctx.handleBackButton();
+  assert.equal(ctx.dialPadOpen, false);
+  assert.equal(screen.classList.contains('hidden'), true);
+});
+
+test('dial pad: call flow — granted, prompt, denied fallback, dialer choice, no plugin', async () => {
+  const { ctx, store } = dialTestCtx();
+  // No native plugin (web/preview): honest wording, no dead button.
+  installDialer(ctx, null);
+  ctx.openDialPad('9876543210');
+  ctx.placePhoneCall();
+  assert.match(ctx.dialPadStatus, /installed Ksri Android app/);
+  // Empty and invalid numbers never reach the plugin.
+  const granted = fakeDialerPlugin({ checkState: 'granted' });
+  installDialer(ctx, granted);
+  ctx.fillDialNumber('');
+  ctx.placePhoneCall();
+  assert.match(ctx.dialPadStatus, /Type a number first/);
+  ctx.fillDialNumber('12');
+  ctx.placePhoneCall();
+  assert.match(ctx.dialPadStatus, /incomplete/);
+  assert.equal(granted.calls.length, 0, 'plugin untouched for empty/invalid');
+  // Granted: direct ACTION_CALL via plugin, recent recorded.
+  ctx.fillDialNumber('+919876543210');
+  ctx.placePhoneCall();
+  await dialTick(); await dialTick();
+  assert.deepEqual(granted.calls, [['check'], ['placeCall', '+919876543210']]);
+  assert.match(ctx.dialPadStatus, /Calling \+91 98765 43210/);
+  assert.ok((store['ksri_dial_recents_v1'] || '').includes('+919876543210'), 'recent persisted');
+  // Prompt: explanation modal first, Allow & call requests then dials.
+  const prompt = fakeDialerPlugin({ checkState: 'prompt', requestState: 'granted' });
+  installDialer(ctx, prompt);
+  ctx.fillDialNumber('9876543210');
+  ctx.placePhoneCall();
+  await dialTick();
+  const modal = ctx.document.getElementById('modal-card');
+  assert.ok(modal.innerHTML.includes('Allow Ksri to make phone calls?'), 'permission explained first');
+  assert.ok(modal.innerHTML.includes('onclick="confirmDialPermission()"'), 'allow handler rendered');
+  assert.ok(modal.innerHTML.includes('onclick="openSystemDialerInstead()"'), 'dialer choice rendered');
+  assert.ok(modal.innerHTML.includes('carrier charges may apply'), 'charges stated');
+  ctx.confirmDialPermission();
+  await dialTick(); await dialTick();
+  assert.deepEqual(prompt.calls, [['check'], ['request'], ['placeCall', '9876543210']]);
+  // Denied: falls back to the system dialer with honest wording.
+  const denied = fakeDialerPlugin({ checkState: 'denied', requestState: 'denied', asked: true });
+  installDialer(ctx, denied);
+  ctx.fillDialNumber('9876543210');
+  ctx.placePhoneCall();
+  await dialTick();
+  assert.ok(modal.innerHTML.includes('Permission was denied before'), 'denied state explained');
+  ctx.confirmDialPermission();
+  await dialTick(); await dialTick();
+  assert.deepEqual(denied.calls, [['check'], ['request'], ['openDialer', '9876543210']]);
+  assert.match(ctx.dialPadStatus, /Call permission denied — opening your phone dialer/);
+  assert.match(ctx.dialPadStatus, /Tap Call there/);
+  assert.match(ctx.document.getElementById('toast').textContent, /phone dialer/);
+  // Choosing the dialer instead never requests permission.
+  const choice = fakeDialerPlugin({ checkState: 'prompt' });
+  installDialer(ctx, choice);
+  ctx.placePhoneCall();
+  await dialTick();
+  ctx.openSystemDialerInstead();
+  await dialTick();
+  assert.deepEqual(choice.calls, [['check'], ['openDialer', '9876543210']]);
+  // Native placeCall refusing (permission race) also falls back.
+  const race = fakeDialerPlugin({ checkState: 'granted', placeResult: { placed: false, mode: 'call', reason: 'permission' } });
+  installDialer(ctx, race);
+  ctx.placePhoneCall();
+  await dialTick(); await dialTick(); await dialTick();
+  assert.deepEqual(race.calls, [['check'], ['placeCall', '9876543210'], ['openDialer', '9876543210']]);
+  assert.match(ctx.dialPadStatus, /does not have call permission/);
+});
+
+test('dial pad: recents persistence, contact match, call on Ksri', () => {
+  const { ctx, store } = dialTestCtx();
+  // A real DM contact whose profile phone matches country-code-free.
+  ctx.state.chats.push({ id: 'dm-dial', name: 'Dial Friend', color: '#000', real: true, isGroup: false, otherUid: 'uDial', unread: 0, messages: [] });
+  ctx.realUserCache.uDial = { displayName: 'Dial Friend', phone: '+919876543210' };
+  const match = ctx.dialPadContactMatch('9876543210');
+  assert.equal(match.chatId, 'dm-dial');
+  assert.equal(match.name, 'Dial Friend');
+  assert.equal(ctx.dialPadContactMatch('1234567'), null, 'short numbers never match');
+  assert.equal(ctx.dialPadContactMatch('9000000000'), null);
+  ctx.openDialPad('9876543210');
+  const screen = ctx.document.getElementById('dialpad-screen');
+  assert.ok(screen.innerHTML.includes("callMatchedOnKsri('dm-dial')"), 'Ksri call offer rendered');
+  assert.ok(screen.innerHTML.includes('Call Dial Friend on Ksri (internet)'), 'offer labelled as internet call');
+  // Tapping it closes the pad and starts the existing VoIP call.
+  const started = [];
+  ctx.startCall = (name, type, opts) => { started.push([name, type, opts && opts.chatId]); };
+  ctx.callMatchedOnKsri('dm-dial');
+  assert.deepEqual(started, [['Dial Friend', 'voice', 'dm-dial']]);
+  assert.equal(ctx.dialPadOpen, false);
+  // Recents: dedupe, newest first, capped, named, clearable.
+  ctx.recordDialRecent('9876543210');
+  ctx.recordDialRecent('+14155550132');
+  ctx.recordDialRecent('9876543210');
+  let recents = ctx.loadDialRecents();
+  assert.equal(recents.length, 2);
+  assert.equal(recents[0].number, '9876543210');
+  assert.equal(recents[0].name, 'Dial Friend');
+  for (let i = 0; i < 20; i++) ctx.recordDialRecent('90000000' + String(10 + i));
+  recents = ctx.loadDialRecents();
+  assert.equal(recents.length, 12, 'recents capped');
+  ctx.openDialPad();
+  assert.ok(screen.innerHTML.includes('Recent numbers'), 'recents section rendered');
+  assert.ok(screen.innerHTML.includes("fillDialNumber('"), 'recent refill handler rendered');
+  assert.ok(screen.innerHTML.includes("callDialRecent('"), 'recent call handler rendered');
+  assert.ok(screen.innerHTML.includes('onclick="clearDialRecents()"'), 'clear handler rendered');
+  ctx.clearDialRecents();
+  assert.equal(ctx.loadDialRecents().length, 0);
+  assert.equal(store['ksri_dial_recents_v1'], '[]');
+  assert.ok(!screen.innerHTML.includes('dial-recents'), 'recents section gone after clear');
+});

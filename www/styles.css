@@ -834,3 +834,114 @@ body.dark .markup-tool.active{color:var(--green)}
 .creator-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .creator-row label{margin:0}
 input[type=range].creator-range{flex:1;min-width:120px}
+
+/* ===== Retro dial pad =====
+   A deliberate themed screen: bakelite-and-cream desk phone meets
+   a 70s push-button pad, built from pure CSS (no image assets —
+   the push route is text-only). It borrows Ksri's ink/terracotta/
+   brass palette so it reads as a designed room in the same house,
+   not a costume. Chunky round keys with letters under digits, a
+   pale-green LCD number card, speaker-grille dots and corner
+   screws in the panel, tactile press travel on every key. */
+.dialpad-entry{background:linear-gradient(180deg,#54402F,#43302A)}
+.dialpad-screen{position:absolute; inset:0; z-index:55; overflow-y:auto; color:var(--text);
+  background:radial-gradient(120% 80% at 50% 0%, #EFE3CB 0%, var(--bg) 58%);
+  padding:calc(12px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom))}
+body.dark .dialpad-screen{background:radial-gradient(120% 80% at 50% 0%, #241A13 0%, var(--bg) 58%)}
+.dial-shell{position:relative; max-width:430px; margin:0 auto; border-radius:30px; padding:18px 18px 20px;
+  background:
+    radial-gradient(circle at 16px 16px, rgba(var(--gold-rgb),.55) 0 3px, rgba(67,48,42,.55) 3px 5px, transparent 6px),
+    radial-gradient(circle at calc(100% - 16px) 16px, rgba(var(--gold-rgb),.55) 0 3px, rgba(67,48,42,.55) 3px 5px, transparent 6px),
+    radial-gradient(circle at 16px calc(100% - 16px), rgba(var(--gold-rgb),.55) 0 3px, rgba(67,48,42,.55) 3px 5px, transparent 6px),
+    radial-gradient(circle at calc(100% - 16px) calc(100% - 16px), rgba(var(--gold-rgb),.55) 0 3px, rgba(67,48,42,.55) 3px 5px, transparent 6px),
+    linear-gradient(165deg,#FBF3DF 0%,#F1E4C8 55%,#E7D5B4 100%);
+  border:1px solid rgba(67,48,42,.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.75), inset 0 -14px 28px rgba(67,48,42,.16), 0 18px 42px rgba(67,48,42,.28)}
+body.dark .dial-shell{
+  background:
+    radial-gradient(circle at 16px 16px, rgba(var(--gold-rgb),.6) 0 3px, rgba(0,0,0,.65) 3px 5px, transparent 6px),
+    radial-gradient(circle at calc(100% - 16px) 16px, rgba(var(--gold-rgb),.6) 0 3px, rgba(0,0,0,.65) 3px 5px, transparent 6px),
+    radial-gradient(circle at 16px calc(100% - 16px), rgba(var(--gold-rgb),.6) 0 3px, rgba(0,0,0,.65) 3px 5px, transparent 6px),
+    radial-gradient(circle at calc(100% - 16px) calc(100% - 16px), rgba(var(--gold-rgb),.6) 0 3px, rgba(0,0,0,.65) 3px 5px, transparent 6px),
+    linear-gradient(165deg,#3A2A1E 0%,#2B1E15 55%,#1E140E 100%);
+  border-color:rgba(var(--gold-rgb),.35); color:#F1EBDD;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14), inset 0 -14px 28px rgba(0,0,0,.5), 0 18px 42px rgba(0,0,0,.55)}
+.dial-head{display:flex; align-items:center; gap:10px}
+.dial-back{width:42px; height:42px; border-radius:50%; flex:0 0 auto; display:flex; align-items:center; justify-content:center;
+  background:linear-gradient(180deg,#FFFDF8,#EFE3CB); color:#43302A; border:1px solid rgba(67,48,42,.35);
+  box-shadow:0 3px 0 rgba(67,48,42,.45), inset 0 1px 0 #fff}
+.dial-back:active{transform:translateY(2px); box-shadow:0 1px 0 rgba(67,48,42,.45)}
+body.dark .dial-back{background:linear-gradient(180deg,#4A3826,#33241A); color:#F1EBDD; border-color:rgba(var(--gold-rgb),.4)}
+.dial-title{flex:1; min-width:0; display:flex; flex-direction:column}
+.dial-title b{font-family:Georgia,'Times New Roman',serif; font-size:22px; letter-spacing:.01em}
+.dial-title span{font-size:12px; opacity:.75}
+.dial-badge{font-size:10px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:#8A6A2F;
+  border:1px solid rgba(138,106,47,.55); border-radius:999px; padding:5px 8px; white-space:nowrap}
+body.dark .dial-badge{color:var(--gold); border-color:rgba(var(--gold-rgb),.55)}
+/* Speaker grille: rows of punched dots above the display. */
+.dial-display-card{margin-top:16px; border-radius:18px; padding:14px 16px 12px; position:relative;
+  background:linear-gradient(180deg,rgba(67,48,42,.10),rgba(67,48,42,.04));
+  border:1px solid rgba(67,48,42,.28); box-shadow:inset 0 2px 8px rgba(67,48,42,.22)}
+body.dark .dial-display-card{background:linear-gradient(180deg,rgba(0,0,0,.4),rgba(0,0,0,.2)); border-color:rgba(var(--gold-rgb),.3)}
+.dial-display-card::before{content:''; position:absolute; top:8px; right:14px; width:54px; height:12px; opacity:.5;
+  background-image:radial-gradient(circle, currentColor 1.2px, transparent 1.6px); background-size:9px 6px}
+.dial-display-label{font-size:10px; font-weight:700; letter-spacing:.22em; text-transform:uppercase; opacity:.65}
+.dial-display{margin-top:6px; min-height:58px; display:flex; align-items:center; justify-content:center; text-align:center;
+  border-radius:10px; padding:8px 10px; outline:none; word-break:break-all;
+  font-family:'Courier New',ui-monospace,monospace; font-size:30px; font-weight:700; letter-spacing:.06em;
+  color:#22301C; background:linear-gradient(180deg,#E4EFC9,#CBDFA8);
+  border:1px solid rgba(67,48,42,.45); box-shadow:inset 0 3px 10px rgba(34,48,28,.35), inset 0 -1px 0 rgba(255,255,255,.5)}
+.dial-display:focus{box-shadow:inset 0 3px 10px rgba(34,48,28,.35), 0 0 0 2px var(--gold)}
+.dial-display-empty{color:rgba(34,48,28,.45); font-size:20px; letter-spacing:.02em}
+.dial-display-sub{margin-top:8px; font-size:12px; text-align:center; opacity:.8; min-height:16px}
+.dial-ksri-call{width:100%; margin-top:12px; padding:12px; border-radius:999px; font-weight:700; font-size:15px;
+  color:#fff; background:linear-gradient(180deg,#C97B55,#BC6C4A); border:1px solid rgba(67,48,42,.4);
+  box-shadow:0 4px 0 rgba(67,48,42,.5), inset 0 1px 0 rgba(255,255,255,.45)}
+.dial-ksri-call:active{transform:translateY(3px); box-shadow:0 1px 0 rgba(67,48,42,.5)}
+.dial-ksri-call .ic{width:18px; height:18px}
+.dial-recents{margin-top:14px; border-top:1px dashed rgba(67,48,42,.35); padding-top:10px}
+body.dark .dial-recents{border-top-color:rgba(var(--gold-rgb),.35)}
+.dial-recents-head{display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700;
+  letter-spacing:.16em; text-transform:uppercase; opacity:.75}
+.dial-recents-clear{font-size:12px; font-weight:700; color:var(--danger); padding:4px 2px}
+.dial-recent-row{display:flex; align-items:center; gap:8px; padding:6px 0}
+.dial-recent-main{flex:1; min-width:0; text-align:left; display:flex; flex-direction:column; padding:4px 2px; color:inherit}
+.dial-recent-number{font-family:Georgia,'Times New Roman',serif; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.dial-recent-meta{font-size:12px; opacity:.7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.dial-recent-call{width:42px; height:42px; border-radius:50%; flex:0 0 auto; display:flex; align-items:center; justify-content:center;
+  color:#fff; background:linear-gradient(180deg,#43A047,#2E7D32); border:1px solid rgba(27,67,50,.6);
+  box-shadow:0 3px 0 rgba(27,67,50,.65), inset 0 1px 0 rgba(255,255,255,.45)}
+.dial-recent-call:active{transform:translateY(2px); box-shadow:0 1px 0 rgba(27,67,50,.65)}
+.dial-recent-call .ic{width:19px; height:19px}
+.dial-keys{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:18px; padding:0 8px}
+.dial-key{min-height:68px; border-radius:50%; aspect-ratio:1.35; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  color:#43302A; background:radial-gradient(circle at 35% 28%, #FFFDF8 0%, #F6ECD4 58%, #E8D8B8 100%);
+  border:1px solid rgba(67,48,42,.42);
+  box-shadow:0 5px 0 rgba(67,48,42,.5), 0 9px 16px rgba(67,48,42,.22), inset 0 1px 0 #fff, inset 0 -6px 10px rgba(67,48,42,.14);
+  touch-action:manipulation; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none}
+.dial-key:active{transform:translateY(4px); box-shadow:0 1px 0 rgba(67,48,42,.5), inset 0 3px 8px rgba(67,48,42,.28)}
+.dial-key:focus-visible{outline:2px solid var(--gold); outline-offset:2px}
+body.dark .dial-key{color:#2E2015; background:radial-gradient(circle at 35% 28%, #FFF6E0 0%, #EBD9B4 58%, #D9C08E 100%);
+  border-color:rgba(0,0,0,.6); box-shadow:0 5px 0 rgba(0,0,0,.65), 0 9px 16px rgba(0,0,0,.45), inset 0 1px 0 #fff, inset 0 -6px 10px rgba(67,48,42,.25)}
+.dial-key-digit{font-family:Georgia,'Times New Roman',serif; font-size:29px; font-weight:700; line-height:1}
+.dial-key-letters{font-size:10px; font-weight:700; letter-spacing:.28em; margin-top:3px; opacity:.62; min-height:12px}
+.dial-actions{display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px; margin-top:18px; padding:0 8px}
+.dial-side-btn{justify-self:center; min-width:74px; min-height:48px; padding:10px 14px; border-radius:999px; font-weight:700; font-size:14px;
+  color:#43302A; background:linear-gradient(180deg,#FFFDF8,#EFE3CB); border:1px solid rgba(67,48,42,.38);
+  box-shadow:0 4px 0 rgba(67,48,42,.45), inset 0 1px 0 #fff}
+.dial-side-btn:active{transform:translateY(3px); box-shadow:0 1px 0 rgba(67,48,42,.45)}
+body.dark .dial-side-btn{background:linear-gradient(180deg,#4A3826,#33241A); color:#F1EBDD; border-color:rgba(var(--gold-rgb),.4)}
+.dial-backspace .ic{width:24px; height:24px}
+.dial-call-btn{width:82px; height:82px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff;
+  background:radial-gradient(circle at 35% 28%, #66BB6A 0%, #43A047 55%, #2E7D32 100%);
+  border:1px solid rgba(27,67,50,.7);
+  box-shadow:0 6px 0 rgba(27,67,50,.75), 0 14px 26px rgba(46,125,50,.4), inset 0 2px 0 rgba(255,255,255,.5), inset 0 -8px 14px rgba(0,0,0,.22)}
+.dial-call-btn .ic{width:34px; height:34px}
+.dial-call-btn:active{transform:translateY(5px); box-shadow:0 1px 0 rgba(27,67,50,.75), inset 0 3px 10px rgba(0,0,0,.3)}
+.dial-call-btn:focus-visible{outline:2px solid var(--gold); outline-offset:3px}
+.dial-call-disabled{filter:grayscale(.55); opacity:.62}
+.dial-status{margin-top:14px; min-height:20px; text-align:center; font-size:13px; line-height:1.45}
+.dial-footnote{margin-top:6px; text-align:center; font-size:12px; line-height:1.5; opacity:.72}
+@media (prefers-reduced-motion:reduce){
+  .dial-key,.dial-call-btn,.dial-side-btn,.dial-back,.dial-ksri-call,.dial-recent-call{transition:none}
+}

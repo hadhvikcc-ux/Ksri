@@ -6086,6 +6086,64 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.renderSharedFilesBar();
   ctx.document.createElement = mkOrigCreateElement;
 
+  // ---- Retro dial pad: real phone calls from the Calls tab ----
+  const dialCalls = [];
+  let dialPermState = 'granted';
+  let dialRequestState = 'granted';
+  ctx.Capacitor = {
+    Plugins: {
+      KsriDialer: {
+        checkCallPermission: () => { dialCalls.push(['check']); return Promise.resolve({ state: dialPermState, asked: dialPermState !== 'prompt' }); },
+        requestCallPermission: () => { dialCalls.push(['request']); return Promise.resolve({ state: dialRequestState, asked: true }); },
+        placeCall: (arg) => { dialCalls.push(['placeCall', arg.number]); return Promise.resolve({ placed: true, mode: 'call' }); },
+        openDialer: (arg) => { dialCalls.push(['openDialer', arg.number]); return Promise.resolve({ opened: true, mode: 'dial' }); }
+      }
+    },
+    isNativePlatform: () => true,
+    registerPlugin: (name) => ctx.Capacitor.Plugins[name]
+  };
+  ctx.state.chats.push({ id: 'dial-dm', name: 'Dial Friend', color: '#000', real: true, isGroup: false, otherUid: 'uDial', unread: 0, messages: [] });
+  ctx.openDialPad();
+  // Seed after open: openDialPad subscribes to DM profiles and the
+  // fake listener answers unknown uids with the u1 profile.
+  ctx.realUserCache.uDial = { displayName: 'Dial Friend', phone: '+919876543210' };
+  const dialHtml = els['dialpad-screen'].innerHTML || '';
+  check('dialpad: retro screen renders keys with letters + handlers',
+    dialHtml.indexOf("dialKeyDown('5',event)") !== -1 && dialHtml.indexOf('JKL') !== -1 &&
+    dialHtml.indexOf('onclick="placePhoneCall()"') !== -1 && dialHtml.indexOf('Type a number') !== -1);
+  // Type the contact's number without country code: match + Ksri offer.
+  '9876543210'.split('').forEach((k) => { ctx.dialKeyDown(k, { preventDefault: () => {} }); ctx.dialKeyUp(k); });
+  check('dialpad: typed number formatted + contact matched',
+    ctx.dialPadNumber === '9876543210' &&
+    (els['dialpad-screen'].innerHTML || '').indexOf('98765 43210') !== -1 &&
+    (els['dialpad-screen'].innerHTML || '').indexOf("callMatchedOnKsri('dial-dm')") !== -1);
+  // Granted permission: direct phone call + recent persisted locally.
+  ctx.placePhoneCall();
+  await sleep(10);
+  check('dialpad: granted permission places real phone call',
+    dialCalls.some((c) => c[0] === 'placeCall' && c[1] === '9876543210') &&
+    (store['ksri_dial_recents_v1'] || '').indexOf('9876543210') !== -1 &&
+    (els['dialpad-screen'].innerHTML || '').indexOf('Recent numbers') !== -1);
+  // Denied permission: explanation first, then system-dialer fallback.
+  dialPermState = 'denied'; dialRequestState = 'denied';
+  ctx.fillDialNumber('9000000001');
+  ctx.placePhoneCall();
+  await sleep(10);
+  check('dialpad: permission explained before requesting',
+    (els['modal-card'].innerHTML || '').indexOf('Allow Ksri to make phone calls?') !== -1 &&
+    (els['modal-card'].innerHTML || '').indexOf('onclick="confirmDialPermission()"') !== -1);
+  ctx.confirmDialPermission();
+  await sleep(10);
+  check('dialpad: denied falls back to system dialer prefilled',
+    dialCalls.some((c) => c[0] === 'openDialer' && c[1] === '9000000001') &&
+    ctx.dialPadStatus.indexOf('Call permission denied — opening your phone dialer') !== -1);
+  // Recents clearable; back closes the pad without touching VoIP state.
+  ctx.clearDialRecents();
+  check('dialpad: recents cleared from this phone', ctx.loadDialRecents().length === 0);
+  els['modal'].classList.add('hidden');
+  ctx.handleBackButton();
+  check('dialpad: back closes pad', ctx.dialPadOpen === false);
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

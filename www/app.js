@@ -7956,6 +7956,466 @@ function renderCalls() {
       '<button class="icon-btn" style="color:var(--green)">' + (c.type === 'video' ? ic('video') : ic('phone')) + '</button></div>';
   }).join('') || '<p class="muted center" style="padding:20px">No calls yet</p>';
 }
+/* ---------- RETRO DIAL PAD (real phone calls) ----------
+   A deliberate themed screen — bakelite/cream desk phone meets a
+   70s push-button pad — for REAL cellular calls through the SIM,
+   separate from Ksri's internet (VoIP) calls above, which are
+   untouched. Pure CSS/SVG look (no image assets: the push route
+   is text-only) and WebAudio DTMF key tones (no sound files, same
+   reason). The native half is plugins/ksri-dialer: ACTION_CALL
+   when the CALL_PHONE permission is granted, ACTION_DIAL (system
+   dialer, number prefilled, no permission needed) as the honest
+   fallback — the call button is never a dead end. Recents are
+   Ksri's own local list; the phone's call log and contacts book
+   are never read. */
+var DIAL_RECENTS_KEY = 'ksri_dial_recents_v1';
+var DIAL_RECENTS_MAX = 12;
+var dialPadOpen = false;
+var dialPadNumber = '';
+var dialPadStatus = '';
+var dialPadBusy = false;
+var dialKeyTimers = {};
+var dialKeyLongDone = {};
+var DIAL_KEYS = [
+  { key: '1', letters: '' }, { key: '2', letters: 'ABC' }, { key: '3', letters: 'DEF' },
+  { key: '4', letters: 'GHI' }, { key: '5', letters: 'JKL' }, { key: '6', letters: 'MNO' },
+  { key: '7', letters: 'PQRS' }, { key: '8', letters: 'TUV' }, { key: '9', letters: 'WXYZ' },
+  { key: '*', letters: '' }, { key: '0', letters: '+' }, { key: '#', letters: '' }
+];
+/* Standard DTMF pairs (row + column frequencies). */
+var DIAL_DTMF = {
+  '1': [697, 1209], '2': [697, 1336], '3': [697, 1477],
+  '4': [770, 1209], '5': [770, 1336], '6': [770, 1477],
+  '7': [852, 1209], '8': [852, 1336], '9': [852, 1477],
+  '*': [941, 1209], '0': [941, 1336], '#': [941, 1477]
+};
+/* Keep only what can be dialled: an optional leading +, digits, *
+   and #. Spaces, dashes and brackets from a pasted number are
+   dropped; a + anywhere but the front is dropped too. */
+function normalizeDialNumber(input) {
+  var s = String(input == null ? '' : input).trim();
+  if (/^tel:/i.test(s)) s = s.slice(4);
+  var out = '';
+  for (var i = 0; i < s.length && out.length < 32; i++) {
+    var ch = s[i];
+    if (ch >= '0' && ch <= '9' || ch === '*' || ch === '#') out += ch;
+    else if (ch === '+' && out === '') out = '+';
+  }
+  return out;
+}
+function dialDigits(number) { return String(number || '').replace(/[^0-9]/g, ''); }
+/* Callable = a real number (3-15 digits, optional leading +) or a
+   star/hash service code like *#06# (at least 2 digits among symbols).
+   The native plugin re-checks the same shape before any intent. */
+function isValidDialNumber(number) {
+  var n = String(number || '');
+  if (!/^\+?[0-9*#]{3,32}$/.test(n)) return false;
+  var digits = dialDigits(n).length;
+  if (n.indexOf('*') !== -1 || n.indexOf('#') !== -1) return n[0] !== '+' && digits >= 2;
+  return digits >= 3 && digits <= 15;
+}
+/* Readable grouping without mangling the number: the stored value
+   stays raw, only the display groups. +91 and +1 get their usual
+   shapes, a bare 10-digit number groups 5-5, everything else
+   groups in threes. Service codes show exactly as typed. */
+function formatDialNumber(number) {
+  var n = String(number || '');
+  if (!n) return '';
+  if (n.indexOf('*') !== -1 || n.indexOf('#') !== -1) return n;
+  var d = dialDigits(n);
+  if (n[0] === '+') {
+    if (d.indexOf('91') === 0 && d.length === 12) return '+91 ' + d.slice(2, 7) + ' ' + d.slice(7);
+    if (d.indexOf('1') === 0 && d.length === 11) return '+1 ' + d.slice(1, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+    var rest = d.replace(/(\d{3})(?=\d)/g, '$1 ');
+    return '+' + rest;
+  }
+  if (d.length === 10) return d.slice(0, 5) + ' ' + d.slice(5);
+  if (d.length === 11 && d[0] === '0') return d.slice(0, 6) + ' ' + d.slice(6);
+  return d.replace(/(\d{3})(?=\d)/g, '$1 ');
+}
+/* Does this number belong to someone already on Ksri? Compares
+   against the phone on real DM contacts' profiles (already in the
+   app — no contacts-book access). Country-code tolerant: equal
+   digits, or the same last 10 digits. */
+function dialPadContactMatch(number) {
+  var digits = dialDigits(number);
+  if (digits.length < 7) return null;
+  var found = null;
+  (state.chats || []).forEach(function (c) {
+    if (found || !c || c.isGroup || c.isNotes || c.restored) return;
+    var phone = '';
+    if (c.otherUid && realUserCache[c.otherUid]) phone = realUserCache[c.otherUid].phone || '';
+    if (!phone && c.phone) phone = c.phone;
+    var other = dialDigits(phone);
+    if (other.length < 7) return;
+    if (other === digits || (digits.length >= 10 && other.length >= 10 && other.slice(-10) === digits.slice(-10))) {
+      found = { chatId: c.id, name: c.name || 'Ksri contact', phone: phone };
+    }
+  });
+  return found;
+}
+function loadDialRecents() {
+  try {
+    var raw = (typeof localStorage !== 'undefined') ? localStorage.getItem(DIAL_RECENTS_KEY) : null;
+    var list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (r) { return r && isValidDialNumber(r.number); }).slice(0, DIAL_RECENTS_MAX);
+  } catch (e) { return []; }
+}
+function saveDialRecents(list) {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(DIAL_RECENTS_KEY, JSON.stringify(list.slice(0, DIAL_RECENTS_MAX)));
+  } catch (e) { /* recents are a convenience, never fatal */ }
+}
+function recordDialRecent(number) {
+  var n = normalizeDialNumber(number);
+  if (!isValidDialNumber(n)) return loadDialRecents();
+  var match = dialPadContactMatch(n);
+  var list = loadDialRecents().filter(function (r) { return r.number !== n; });
+  list.unshift({ number: n, name: match ? match.name : '', at: Date.now() });
+  saveDialRecents(list);
+  return list;
+}
+function clearDialRecents() {
+  saveDialRecents([]);
+  dialPadStatus = 'Recent numbers cleared from this phone.';
+  renderDialPad();
+  toast('Recent numbers cleared');
+}
+function getDialerPlugin() { return getCapacitorPlugin('KsriDialer'); }
+function openDialPad(initialNumber) {
+  dialPadOpen = true;
+  if (typeof initialNumber === 'string' && initialNumber) dialPadNumber = normalizeDialNumber(initialNumber);
+  dialPadStatus = '';
+  /* Warm the profile cache for DM contacts so a typed number can
+     be matched to "Call on Ksri" without opening each chat. */
+  (state.chats || []).forEach(function (c) {
+    if (c && c.real && !c.isGroup && c.otherUid) subscribeToProfile(c.otherUid);
+  });
+  var el = $('dialpad-screen');
+  if (el) el.classList.remove('hidden');
+  renderDialPad();
+}
+function closeDialPad() {
+  dialPadOpen = false;
+  Object.keys(dialKeyTimers).forEach(function (k) { clearTimeout(dialKeyTimers[k]); });
+  dialKeyTimers = {};
+  var el = $('dialpad-screen');
+  if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
+}
+function dialPadHtml() {
+  var valid = isValidDialNumber(dialPadNumber);
+  var match = valid ? dialPadContactMatch(dialPadNumber) : null;
+  var recents = loadDialRecents();
+  var keys = DIAL_KEYS.map(function (k) {
+    return '<button type="button" class="dial-key" aria-label="' + (k.key === '0' ? '0, long press for plus' : k.key) + '" ' +
+      'onpointerdown="dialKeyDown(\'' + k.key + '\',event)" onpointerup="dialKeyUp(\'' + k.key + '\',event)" ' +
+      'onpointerleave="dialKeyUp(\'' + k.key + '\',event)" onpointercancel="dialKeyUp(\'' + k.key + '\',event)" ' +
+      'onclick="dialKeyClick(\'' + k.key + '\',event)" oncontextmenu="event.preventDefault()">' +
+      '<span class="dial-key-digit">' + k.key + '</span>' +
+      '<span class="dial-key-letters">' + (k.letters || '&nbsp;') + '</span></button>';
+  }).join('');
+  var recentHtml = recents.length
+    ? '<div class="dial-recents"><div class="dial-recents-head"><span>Recent numbers</span>' +
+      '<button type="button" class="dial-recents-clear" onclick="clearDialRecents()">Clear</button></div>' +
+      recents.slice(0, 5).map(function (r) {
+        return '<div class="dial-recent-row">' +
+          '<button type="button" class="dial-recent-main" onclick="fillDialNumber(\'' + esc(r.number) + '\')">' +
+          '<span class="dial-recent-number">' + esc(formatDialNumber(r.number)) + '</span>' +
+          '<span class="dial-recent-meta">' + esc(r.name ? r.name + ' · ' : '') + esc(todayLabel(r.at) + ' ' + nowTime(r.at)) + '</span></button>' +
+          '<button type="button" class="dial-recent-call" aria-label="Call ' + esc(formatDialNumber(r.number)) + '" onclick="callDialRecent(\'' + esc(r.number) + '\')">' + ic('phone') + '</button></div>';
+      }).join('') + '</div>'
+    : '';
+  return '<div class="dial-shell">' +
+    '<div class="dial-head"><button type="button" class="dial-back" aria-label="Back to calls" onclick="closeDialPad()">' + ic('back') + '</button>' +
+    '<div class="dial-title"><b>Retro dial pad</b><span>Real phone call through your SIM</span></div>' +
+    '<span class="dial-badge">Ksri Telephone</span></div>' +
+    '<div class="dial-display-card"><div class="dial-display-label">Number</div>' +
+    '<div id="dial-display" class="dial-display' + (dialPadNumber ? '' : ' dial-display-empty') + '" tabindex="0" role="textbox" aria-label="Phone number" ' +
+    'onpaste="dialPaste(event)" onkeydown="dialDisplayKey(event)">' +
+    (dialPadNumber ? esc(formatDialNumber(dialPadNumber)) : 'Type a number') + '</div>' +
+    '<div class="dial-display-sub">' +
+    (match ? esc(match.name) + ' is on Ksri — you can call free over the internet instead.' :
+      dialPadNumber && !valid ? 'Keep typing — this number is not complete yet.' :
+      'Long-press 0 for +. Paste works too.') + '</div></div>' +
+    (match ? '<button type="button" class="dial-ksri-call" onclick="callMatchedOnKsri(\'' + esc(match.chatId).replace(/'/g, "\\'") + '\')">' +
+      ic('phone') + ' Call ' + esc(match.name) + ' on Ksri (internet)</button>' : '') +
+    recentHtml +
+    '<div class="dial-keys">' + keys + '</div>' +
+    '<div class="dial-actions">' +
+    '<button type="button" class="dial-side-btn" onclick="pasteDialNumber()">Paste</button>' +
+    '<button type="button" id="dial-call-btn" class="dial-call-btn' + (valid ? '' : ' dial-call-disabled') + '" aria-label="Call ' +
+    esc(formatDialNumber(dialPadNumber) || 'number') + '" aria-disabled="' + (valid ? 'false' : 'true') + '" onclick="placePhoneCall()">' + ic('phone') + '</button>' +
+    '<button type="button" class="dial-side-btn dial-backspace" aria-label="Delete last digit, long press to clear" ' +
+    'onpointerdown="dialBackspaceDown(event)" onpointerup="dialBackspaceUp(event)" onpointerleave="dialBackspaceUp(event)" ' +
+    'onpointercancel="dialBackspaceUp(event)" onclick="dialBackspaceClick(event)" oncontextmenu="event.preventDefault()">' + ic('backspace') + '</button>' +
+    '</div>' +
+    '<p class="dial-status" id="dial-status">' + esc(dialPadStatus) + '</p>' +
+    '<p class="dial-footnote">Uses your phone SIM and carrier — charges may apply. On dual-SIM phones, Android or your default-SIM setting chooses the SIM.</p>' +
+    '</div>';
+}
+function renderDialPad() {
+  if (!dialPadOpen) return;
+  var el = $('dialpad-screen');
+  if (el) el.innerHTML = dialPadHtml();
+}
+function setDialPadNumber(number) {
+  dialPadNumber = normalizeDialNumber(number);
+  renderDialPad();
+}
+function fillDialNumber(number) {
+  dialPadStatus = '';
+  setDialPadNumber(number);
+}
+function appendDialKey(key) {
+  if (dialPadNumber.length >= 32) return;
+  dialPadStatus = '';
+  dialPadNumber = normalizeDialNumber(dialPadNumber + key);
+  renderDialPad();
+}
+function playDialTone(key) {
+  try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { /* ignore */ }
+  if (!ringtoneOn()) return;
+  var freqs = DIAL_DTMF[key];
+  if (!freqs) return;
+  var actx = primeAudio();
+  if (!actx || !actx.createOscillator || !actx.createGain) return;
+  try {
+    var t0 = actx.currentTime || 0;
+    var gain = actx.createGain();
+    var g = gain.gain;
+    if (g.setValueAtTime) g.setValueAtTime(0, t0);
+    if (g.linearRampToValueAtTime) {
+      g.linearRampToValueAtTime(0.07, t0 + 0.012);
+      g.linearRampToValueAtTime(0, t0 + 0.16);
+    }
+    if (gain.connect) gain.connect(actx.destination);
+    freqs.forEach(function (f) {
+      var o = actx.createOscillator();
+      o.type = 'sine';
+      if (o.frequency) o.frequency.value = f;
+      if (o.connect) o.connect(gain);
+      if (o.start) o.start();
+      setTimeout(function () { try { if (o.stop) o.stop(); } catch (e) { /* ignore */ } }, 190);
+    });
+  } catch (e) { /* a silent key is fine */ }
+}
+function dialKeyDown(key, event) {
+  if (event && event.preventDefault) event.preventDefault();
+  dialKeyLongDone[key] = false;
+  playDialTone(key);
+  appendDialKey(key);
+  if (key === '0') {
+    clearTimeout(dialKeyTimers[key]);
+    dialKeyTimers[key] = setTimeout(function () {
+      /* Long-press 0 = + (only where + belongs: at the front). */
+      if (dialPadNumber === '0') {
+        dialKeyLongDone[key] = true;
+        dialPadNumber = '+';
+        playDialTone('0');
+        renderDialPad();
+      }
+    }, 450);
+  }
+}
+function dialKeyUp(key) {
+  clearTimeout(dialKeyTimers[key]);
+  delete dialKeyTimers[key];
+}
+function dialKeyClick(key, event) {
+  /* Pointer taps already entered the digit on pointerdown; a click
+     with detail 0 is keyboard activation (Enter/Space), which has
+     no pointerdown — that one still needs to enter the digit. */
+  if (event && event.detail === 0) { playDialTone(key); appendDialKey(key); }
+}
+function dialBackspace() {
+  if (!dialPadNumber) return;
+  dialPadStatus = '';
+  dialPadNumber = dialPadNumber.slice(0, -1);
+  renderDialPad();
+}
+function dialClear() {
+  dialPadStatus = '';
+  dialPadNumber = '';
+  renderDialPad();
+}
+function dialBackspaceDown(event) {
+  if (event && event.preventDefault) event.preventDefault();
+  dialKeyLongDone.backspace = false;
+  try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { /* ignore */ }
+  dialBackspace();
+  clearTimeout(dialKeyTimers.backspace);
+  dialKeyTimers.backspace = setTimeout(function () {
+    dialKeyLongDone.backspace = true;
+    dialClear();
+  }, 500);
+}
+function dialBackspaceUp() {
+  clearTimeout(dialKeyTimers.backspace);
+  delete dialKeyTimers.backspace;
+}
+function dialBackspaceClick(event) {
+  if (event && event.detail === 0) dialBackspace();
+}
+function dialPaste(event) {
+  if (event && event.preventDefault) event.preventDefault();
+  var text = '';
+  try {
+    text = (event && event.clipboardData && event.clipboardData.getData('text')) || '';
+  } catch (e) { text = ''; }
+  if (text) { dialPadStatus = ''; setDialPadNumber(text); }
+}
+function pasteDialNumber() {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
+    navigator.clipboard.readText().then(function (text) {
+      if (text && normalizeDialNumber(text)) { dialPadStatus = ''; setDialPadNumber(text); }
+      else toast('Nothing diallable on the clipboard');
+    }).catch(function () { toast('Clipboard paste is blocked here — long-press the number display to paste'); });
+  } else {
+    toast('Long-press the number display to paste');
+  }
+}
+function dialDisplayKey(event) {
+  if (!event) return;
+  var k = event.key;
+  if (/^[0-9*#]$/.test(k)) { if (event.preventDefault) event.preventDefault(); playDialTone(k); appendDialKey(k); }
+  else if (k === '+') { if (event.preventDefault) event.preventDefault(); if (!dialPadNumber) setDialPadNumber('+'); }
+  else if (k === 'Backspace') { if (event.preventDefault) event.preventDefault(); dialBackspace(); }
+  else if (k === 'Enter') { if (event.preventDefault) event.preventDefault(); placePhoneCall(); }
+}
+function callMatchedOnKsri(chatId) {
+  var chat = getChat(chatId);
+  if (!chat) return;
+  closeDialPad();
+  startCall(chat.name, 'voice', { chatId: chat.id });
+}
+function callDialRecent(number) {
+  fillDialNumber(number);
+  placePhoneCall();
+}
+/* The call flow: validate -> plugin present? -> permission granted?
+   -> ACTION_CALL. Anything else lands on the system dialer with the
+   number prefilled, with wording that says exactly that. */
+function placePhoneCall() {
+  if (dialPadBusy) return;
+  var number = normalizeDialNumber(dialPadNumber);
+  if (!number) {
+    dialPadStatus = 'Type a number first, then tap the green call button.';
+    renderDialPad();
+    toast('Type a number first');
+    return;
+  }
+  if (!isValidDialNumber(number)) {
+    dialPadStatus = 'That number looks incomplete — check it and try again.';
+    renderDialPad();
+    toastError('That number looks incomplete');
+    return;
+  }
+  var plugin = getDialerPlugin();
+  if (!plugin || !plugin.placeCall) {
+    dialPadStatus = 'Phone calls need the installed Ksri Android app — this preview cannot dial ' + formatDialNumber(number) + '.';
+    renderDialPad();
+    toastError('Phone calls need the installed Ksri app');
+    return;
+  }
+  dialPadBusy = true;
+  dialPadStatus = 'Checking call permission…';
+  renderDialPad();
+  var checked = plugin.checkCallPermission ? plugin.checkCallPermission() : Promise.resolve({ state: 'prompt' });
+  Promise.resolve(checked).then(function (res) {
+    dialPadBusy = false;
+    if (res && res.state === 'granted') { doPlacePhoneCall(plugin, number); return; }
+    openDialPermissionPrompt(plugin, number, res && res.state);
+  }).catch(function () {
+    dialPadBusy = false;
+    openDialPermissionPrompt(plugin, number, 'prompt');
+  });
+}
+function openDialPermissionPrompt(plugin, number, state) {
+  dialPadStatus = '';
+  renderDialPad();
+  openModal('<h3>' + ic('phone') + ' Allow Ksri to make phone calls?</h3>' +
+    '<p class="small">The dial pad places a <b>real phone call</b> to <b>' + esc(formatDialNumber(number)) + '</b> through your SIM and carrier, so carrier charges may apply. Android asks for the phone-call permission before Ksri can dial directly.</p>' +
+    '<p class="muted small">' + (state === 'denied'
+      ? 'Permission was denied before. You can allow it now, or open your phone dialer with the number filled in and tap Call there — that needs no permission.'
+      : 'If you would rather not allow it, Ksri can open your phone dialer with the number filled in instead — that needs no permission.') + '</p>' +
+    '<button class="btn-primary" style="width:100%" onclick="confirmDialPermission()">Allow &amp; call</button>' +
+    '<button class="btn-outline" style="width:100%" onclick="openSystemDialerInstead()">Open system dialer instead</button>' +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>');
+}
+function confirmDialPermission() {
+  var plugin = getDialerPlugin();
+  var number = normalizeDialNumber(dialPadNumber);
+  closeModal();
+  if (!plugin || !isValidDialNumber(number)) { placePhoneCall(); return; }
+  dialPadBusy = true;
+  dialPadStatus = 'Waiting for permission…';
+  renderDialPad();
+  var asked = plugin.requestCallPermission ? plugin.requestCallPermission() : Promise.resolve({ state: 'denied' });
+  Promise.resolve(asked).then(function (res) {
+    dialPadBusy = false;
+    if (res && res.state === 'granted') { doPlacePhoneCall(plugin, number); return; }
+    fallbackToSystemDialer(plugin, number, 'Call permission denied — opening your phone dialer with the number filled in. Tap Call there to ring.');
+  }).catch(function () {
+    dialPadBusy = false;
+    fallbackToSystemDialer(plugin, number, 'Call permission was not granted — opening your phone dialer with the number filled in. Tap Call there to ring.');
+  });
+}
+function openSystemDialerInstead() {
+  var plugin = getDialerPlugin();
+  var number = normalizeDialNumber(dialPadNumber);
+  closeModal();
+  if (!plugin || !isValidDialNumber(number)) return;
+  fallbackToSystemDialer(plugin, number, 'Opening your phone dialer with the number filled in. Tap Call there to ring.');
+}
+function doPlacePhoneCall(plugin, number) {
+  if (dialPadBusy) return;
+  dialPadBusy = true;
+  dialPadStatus = 'Calling ' + formatDialNumber(number) + ' through your SIM…';
+  renderDialPad();
+  Promise.resolve(plugin.placeCall({ number: number })).then(function (res) {
+    dialPadBusy = false;
+    if (res && res.placed) {
+      recordDialRecent(number);
+      dialPadStatus = 'Calling ' + formatDialNumber(number) + ' — when the call ends you will come back to Ksri.';
+      renderDialPad();
+      return;
+    }
+    if (res && res.reason === 'permission') {
+      fallbackToSystemDialer(plugin, number, 'Ksri does not have call permission — opening your phone dialer with the number filled in. Tap Call there to ring.');
+      return;
+    }
+    fallbackToSystemDialer(plugin, number, 'Ksri could not place that call directly — opening your phone dialer with the number filled in instead.');
+  }).catch(function () {
+    dialPadBusy = false;
+    fallbackToSystemDialer(plugin, number, 'Ksri could not place that call directly — opening your phone dialer with the number filled in instead.');
+  });
+}
+function fallbackToSystemDialer(plugin, number, message) {
+  dialPadStatus = message;
+  renderDialPad();
+  toast(message);
+  if (!plugin || !plugin.openDialer) {
+    dialPadStatus = 'No phone dialer is available on this device for ' + formatDialNumber(number) + '.';
+    renderDialPad();
+    toastError('No phone dialer available on this device');
+    return;
+  }
+  Promise.resolve(plugin.openDialer({ number: number })).then(function (res) {
+    if (res && res.opened) {
+      recordDialRecent(number);
+      renderDialPad();
+      return;
+    }
+    dialPadStatus = 'No phone dialer could be opened for ' + formatDialNumber(number) + '.';
+    renderDialPad();
+    toastError('No phone dialer could be opened');
+  }).catch(function () {
+    dialPadStatus = 'No phone dialer could be opened for ' + formatDialNumber(number) + '.';
+    renderDialPad();
+    toastError('No phone dialer could be opened');
+  });
+}
 /* ---------- RINGTONES (Web Audio, no sound file) ----------
    There was NO ringtone code at all — no Audio, no Web Audio, no
    vibrate, no sound asset — so calls were silent on both sides. The
@@ -8495,6 +8955,7 @@ function handleBackButton() {
      dismiss anything behind the overlay or exit into unlocked UI. */
   if (appLockIsShowing()) return;
   if (isModalOpen()) { closeModal(); return; }
+  if (dialPadOpen) { closeDialPad(); return; }
   if (dupClean) { if (dupClean.tool && dupClean.tool !== 'hub') backToCleanupHub(); else closeDupCleaner(); return; }
   if (floatChatId) { closeFloatingChat(); return; }
   /* A floated call comes back to full screen first (the call keeps
@@ -19486,6 +19947,34 @@ try {
     starMessage: starMessage,
     startCall: startCall,
     startCallPrompt: startCallPrompt,
+    openDialPad: openDialPad,
+    closeDialPad: closeDialPad,
+    renderDialPad: renderDialPad,
+    dialKeyDown: dialKeyDown,
+    dialKeyUp: dialKeyUp,
+    dialKeyClick: dialKeyClick,
+    dialBackspace: dialBackspace,
+    dialClear: dialClear,
+    dialBackspaceDown: dialBackspaceDown,
+    dialBackspaceUp: dialBackspaceUp,
+    dialBackspaceClick: dialBackspaceClick,
+    dialPaste: dialPaste,
+    pasteDialNumber: pasteDialNumber,
+    dialDisplayKey: dialDisplayKey,
+    fillDialNumber: fillDialNumber,
+    callDialRecent: callDialRecent,
+    clearDialRecents: clearDialRecents,
+    callMatchedOnKsri: callMatchedOnKsri,
+    placePhoneCall: placePhoneCall,
+    confirmDialPermission: confirmDialPermission,
+    openSystemDialerInstead: openSystemDialerInstead,
+    normalizeDialNumber: normalizeDialNumber,
+    formatDialNumber: formatDialNumber,
+    isValidDialNumber: isValidDialNumber,
+    dialPadContactMatch: dialPadContactMatch,
+    loadDialRecents: loadDialRecents,
+    recordDialRecent: recordDialRecent,
+    getDialerPlugin: getDialerPlugin,
     startChatCall: startChatCall,
     startChatGroupCall: startChatGroupCall,
     startChatGroupCallPrompt: startChatGroupCallPrompt,

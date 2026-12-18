@@ -89,6 +89,8 @@
     <symbol id="i-sticker" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01M9 14c1 1 5 1 6 0"/></symbol>
     <symbol id="i-pen" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-dialpad" viewBox="0 0 24 24"><circle cx="5" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="5" cy="19" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="19" r="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M20 5H9L2 12l7 7h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></symbol>
   </defs></svg>
   <!-- Shown while boot waits for Firebase Auth to restore a saved
        session, so a returning user never sees the sign-in screen
@@ -200,7 +202,9 @@
         <button class="btn-primary" onclick="startCallPrompt(false)"><svg class="ic"><use href="#i-phone"/></svg> Voice call</button>
         <button class="btn-primary" onclick="startCallPrompt(true)"><svg class="ic"><use href="#i-video"/></svg> Video call</button>
         <button class="btn-primary" onclick="startScreenShareCallPrompt()"><svg class="ic"><use href="#i-screen"/></svg> Share screen</button>
+        <button class="btn-primary dialpad-entry" onclick="openDialPad()"><svg class="ic"><use href="#i-dialpad"/></svg> Phone dial pad</button>
       </div>
+      <p class="muted small" style="padding:0 14px">Voice and video above call over the internet on Ksri. The dial pad makes a real phone call through your SIM.</p>
       <h3 class="section-title">Recent</h3>
       <div id="call-list" class="list"></div>
     </main>
@@ -382,6 +386,7 @@
   <div id="status-viewer" class="status-viewer hidden"></div>
   <div id="learning-screen" class="learning-screen hidden"></div>
   <div id="dupclean-screen" class="dupclean-screen hidden"></div>
+  <div id="dialpad-screen" class="dialpad-screen hidden"></div>
   <div id="toast" class="toast hidden"></div>
 </div>
 <script src="firebase-config.js"></script>
