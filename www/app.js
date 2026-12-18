@@ -640,6 +640,410 @@ var incomingGroupCallUnsub = null;
 var incomingGroupCallShown = null; /* groupCallId of the incoming prompt */
 var incomingGroupCallDoc = null; /* the ringing doc, for the group name */
 var incomingGroupRingTimeout = null; /* 45s incoming-group-call ringtone-silence timer */
+var incomingGroupCallReconciling = {}; /* ids with a stale-state check in flight */
+
+/* ---------- CALL LIFECYCLE SAFETY NET ----------
+   A call object used to be the only proof that a call existed, and
+   several setup paths assigned it before anything could time out:
+   a hung offer/create/join, a double-tap race, a 1:1 call started
+   over a group call, a deleted group-call doc, or an ICE state
+   stuck at 'disconnected' after media flowed could therefore leave
+   an invisible call behind. Every later tap then hit the dead-end
+   toast "You are already in a call" (reported on a real phone,
+   2026-12-18). The rules now are:
+   - setup is reserved synchronously, so double taps and cross-kind
+     starts cannot create two competing calls;
+   - setup/connecting phases have deadlines and a watchdog;
+   - local state is reconciled with the Firestore call doc on a
+     call tap and on foregrounding;
+   - a genuinely live call offers Return / End instead of a toast;
+   - cleanup is identity-safe and finally-style, so a stale async
+     callback cannot kill (or resurrect) a newer call. */
+var callSetupReservation = null; /* { id, kind, label, startedAt, stream, pc, call, groupCall, callId, groupCallId, timer, cancelled } */
+var callSetupSeq = 0;
+var pendingCallRetry = null; /* action to run after End/Cancel in the active-call modal */
+function callSetupTimeoutMs() {
+  var v = (typeof window !== 'undefined' && window.KSRI_CALL_SETUP_TIMEOUT_MS) || 0;
+  return v > 0 ? v : 25000;
+}
+function callWatchdogMs() {
+  var v = (typeof window !== 'undefined' && window.KSRI_CALL_WATCHDOG_MS) || 0;
+  return v > 0 ? v : 5000;
+}
+function callDisconnectedGraceMs() {
+  var v = (typeof window !== 'undefined' && window.KSRI_CALL_DISCONNECTED_GRACE_MS) || 0;
+  return v > 0 ? v : 20000;
+}
+function callDocCheckTimeoutMs() {
+  var v = (typeof window !== 'undefined' && window.KSRI_CALL_DOC_CHECK_TIMEOUT_MS) || 0;
+  return v > 0 ? v : 4000;
+}
+function stampCallLifecycle(call, phase) {
+  if (!call) return call;
+  var now = Date.now();
+  if (!call.lifecycleStartedAt) call.lifecycleStartedAt = now;
+  if (phase) { call.phase = phase; call.phaseStartedAt = now; }
+  if (!call.phaseStartedAt) call.phaseStartedAt = now;
+  call.lastSignalAt = now;
+  return call;
+}
+function touchCallSignal(call, doc) {
+  if (!call) return;
+  call.lastSignalAt = Date.now();
+  if (doc && doc.status) call.docStatus = doc.status;
+  if (doc && doc.createdAt && !call.docCreatedAt) call.docCreatedAt = doc.createdAt;
+}
+function stopStreamTracks(stream) {
+  if (!stream) return;
+  try {
+    var tracks = stream.getTracks ? stream.getTracks() : [];
+    tracks.forEach(function (t) { try { t.stop(); } catch (e) { /* ignore */ } });
+  } catch (e) { /* ignore */ }
+}
+function reserveCallSetup(kind, label) {
+  if (callSetupReservation) return null;
+  var token = {
+    id: ++callSetupSeq, kind: kind, label: label || 'Call',
+    startedAt: Date.now(), stream: null, pc: null, call: null,
+    groupCall: null, callId: null, groupCallId: null,
+    timer: null, cancelled: false
+  };
+  callSetupReservation = token;
+  token.timer = setTimeout(function () {
+    if (callSetupReservation !== token || token.cancelled) return;
+    /* The active object, if setup got that far, has its own phase
+       deadline in the watchdog. This timer is for the invisible
+       half: media/offer/create/join promises that never settle. */
+    if ((token.kind === 'real' && realCall && realCall.setupToken === token && realCall.phase !== 'setup') ||
+        (token.kind === 'group' && realGroupCall && realGroupCall.setupToken === token && realGroupCall.phase !== 'setup')) {
+      releaseCallSetup(token);
+      return;
+    }
+    cancelCallSetup('Call could not start. Check your connection and try again.');
+  }, callSetupTimeoutMs());
+  return token;
+}
+function releaseCallSetup(token) {
+  if (!token) return;
+  if (token.timer) { try { clearTimeout(token.timer); } catch (e) { /* ignore */ } token.timer = null; }
+  if (callSetupReservation === token) callSetupReservation = null;
+}
+function cancelCallSetup(reason) {
+  var token = callSetupReservation;
+  if (!token) return false;
+  token.cancelled = true;
+  releaseCallSetup(token);
+  stopRingtone();
+  /* End whichever half of setup exists. Identity-safe end functions
+     make sure this cannot touch a different, newer call. */
+  if (token.call) endRealCall(null, token.call, { silent: true, noHistory: true });
+  else if (token.groupCall) endGroupCallLocal('setup-cancelled', token.groupCall, { silent: true, noHistory: true });
+  else {
+    if (token.pc) { try { token.pc.close(); } catch (e) { /* ignore */ } }
+    stopStreamTracks(token.stream);
+    if (token.callId && window.KsriFirebase && window.KsriFirebase.endCall) {
+      window.KsriFirebase.endCall(token.callId).catch(function () { /* best effort */ });
+    }
+    if (token.groupCallId && window.KsriFirebase && window.KsriFirebase.endGroupCall) {
+      window.KsriFirebase.endGroupCall(token.groupCallId).catch(function () { /* best effort */ });
+    }
+  }
+  hideCallFloat();
+  exitPipMode();
+  var cs = $('call-screen');
+  if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+  if (reason) toastError(reason);
+  return true;
+}
+/* Immediate setup screen: from the first tap there is always a
+   visible call with a working End button, even while media or the
+   Firestore write is still pending. The old flow showed nothing
+   until createCall resolved, so a hung write looked like "nothing
+   happens" and the next tap hit "You are already in a call". */
+function showCallSetupScreen(label, type, statusText) {
+  var cs = $('call-screen');
+  if (!cs) return;
+  cs.innerHTML = '<div class="avatar call-avatar">' + esc(initials(label || 'Call')) + '</div>' +
+    '<h2 style="margin-top:14px">' + esc(label || 'Call') + '</h2>' +
+    '<div class="muted" style="color:#F2D3B8">' + (type === 'video' ? ic('video') + ' Video call' : ic('phone') + ' Voice call') + '</div>' +
+    '<div class="call-timer" id="call-timer">' + esc(statusText || 'Starting call…') + '</div>' +
+    '<div class="call-controls"><button class="call-ctrl end" onclick="cancelCallSetupFromScreen()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
+  cs.classList.remove('video-on');
+  cs.classList.add('ringing');
+  cs.classList.remove('hidden');
+}
+function cancelCallSetupFromScreen() {
+  if (cancelCallSetup(null)) toast('Call cancelled');
+  else endActiveCall();
+}
+function hideCallSetupScreen() {
+  var cs = $('call-screen');
+  if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+}
+function clearCallWatchdog(call) {
+  if (call && call.watchdogInt) {
+    try { clearInterval(call.watchdogInt); } catch (e) { /* ignore */ }
+    call.watchdogInt = null;
+  }
+}
+function startCallWatchdog(call, kind) {
+  if (!call || call.watchdogInt) return;
+  stampCallLifecycle(call, call.phase || 'setup');
+  call.watchdogInt = setInterval(function () {
+    try { callWatchdogTick(call, kind); } catch (e) { /* watchdog must never break the call */ }
+  }, callWatchdogMs());
+}
+function callWatchdogTick(call, kind) {
+  if (!call || call.ended) { clearCallWatchdog(call); return; }
+  if (kind === 'real' && realCall !== call) { clearCallWatchdog(call); return; }
+  if (kind === 'group' && realGroupCall !== call) { clearCallWatchdog(call); return; }
+  var stale = localCallStaleReason(kind, call);
+  if (stale) {
+    if (kind === 'real') endRealCall(stale === 'remote-ended' ? null : 'Call ended — the connection was lost.', call);
+    else endGroupCallLocal(stale, call);
+    return;
+  }
+  /* A PiP layout with no call behind it is the known stuck-body.pip
+     gap: the poll error paths used to stop polling and leave the
+     class on forever. The watchdog is the backstop. */
+  if (!realCall && !realGroupCall && !demoCallName) exitPipMode();
+}
+function pcStateOf(pc) {
+  if (!pc) return '';
+  return pc.connectionState || pc.iceConnectionState || '';
+}
+function localCallStaleReason(kind, call) {
+  if (!call) return 'missing';
+  if (call.ended) return 'ended';
+  if (call.docStatus === 'ended' || call.docStatus === 'declined') return 'remote-ended';
+  var now = Date.now();
+  var phaseAge = now - (call.phaseStartedAt || call.lifecycleStartedAt || now);
+  if (kind === 'real') {
+    var pcState = pcStateOf(call.pc);
+    if (pcState === 'closed' || (call.pc && call.pc.signalingState === 'closed')) return 'pc-closed';
+    if (pcState === 'failed') {
+      var restarting = call.mediaConnected && call.iceRestarting &&
+        (!call.iceFailedAt || now - call.iceFailedAt < iceRestartTimeoutMs() + callWatchdogMs());
+      if (!restarting) return 'pc-failed';
+    }
+    if (pcState === 'disconnected') {
+      if (!call.disconnectedSince) call.disconnectedSince = now;
+      else if (now - call.disconnectedSince > callDisconnectedGraceMs()) return 'pc-disconnected';
+    } else if (pcState === 'connected') {
+      call.disconnectedSince = null;
+      call.lastMediaAt = now;
+    }
+    if (!call.connected) {
+      if (call.phase === 'setup' && phaseAge > callSetupTimeoutMs()) return 'setup-timeout';
+      if (call.phase === 'connecting' && phaseAge > callSetupTimeoutMs()) return 'connect-timeout';
+      if (call.role === 'caller' && call.phase === 'ringing' && phaseAge > ringTimeoutMs() + 15000) return 'ring-timeout';
+      if (call.role === 'callee' && phaseAge > callSetupTimeoutMs() && call.phase !== 'ringing') return 'connect-timeout';
+    }
+    return null;
+  }
+  /* Group call. */
+  var me = (typeof myUid === 'function') ? myUid() : null;
+  if (me && call.members && (call.members[me] === 'left' || call.members[me] === 'declined')) return 'member-left';
+  if (call.phase === 'setup' && phaseAge > callSetupTimeoutMs()) return 'setup-timeout';
+  var peers = Object.keys(call.peers || {}).map(function (u) { return call.peers[u]; });
+  var joinedOthers = (call.participants || []).filter(function (u) {
+    return u !== me && call.members && call.members[u] === 'joined';
+  });
+  if (joinedOthers.length && peers.length && peers.every(function (p) { return !p || !p.pc || pcStateOf(p.pc) === 'closed'; })) {
+    return 'peers-closed';
+  }
+  /* A host alone in a ringing doc beyond the group freshness gate
+     is the dead-host shape: nobody can still legitimately join it
+     through the prompt, so it must not block calls forever. A call
+     with anyone joined is never aged out here. */
+  if (!joinedOthers.length && !call.connected &&
+      now - (call.lifecycleStartedAt || now) > RINGING_GROUP_CALL_FRESH_MS) return 'group-stale';
+  return null;
+}
+function activeCallInfo() {
+  if (realCall) return { kind: 'real', label: realCall.peerName || 'Call', call: realCall };
+  if (realGroupCall) return { kind: 'group', label: realGroupCall.groupName || 'Group call', call: realGroupCall };
+  if (callSetupReservation) return { kind: 'setup', label: callSetupReservation.label || 'Call', call: null };
+  if (typeof demoCallName !== 'undefined' && demoCallName) return { kind: 'demo', label: demoCallName, call: null };
+  return null;
+}
+function cleanupStaleActiveCall() {
+  var changed = false;
+  if (callSetupReservation && Date.now() - callSetupReservation.startedAt > callSetupTimeoutMs()) {
+    cancelCallSetup(null);
+    changed = true;
+  }
+  if (realCall && localCallStaleReason('real', realCall)) {
+    endRealCall(null, realCall, { silent: true });
+    changed = true;
+  }
+  if (realGroupCall && localCallStaleReason('group', realGroupCall)) {
+    endGroupCallLocal('stale', realGroupCall, { silent: true });
+    changed = true;
+  }
+  if (!realCall && !realGroupCall && typeof demoCallName !== 'undefined' && demoCallName) {
+    var cs = $('call-screen');
+    var screenUp = !!(cs && !cs.classList.contains('hidden'));
+    if (!screenUp && !callFloated) {
+      demoCallName = null; demoCallType = null; demoCallChatId = null;
+      hideCallFloat(); exitPipMode();
+      changed = true;
+    }
+  }
+  if (!activeCallInfo()) exitPipMode();
+  return changed;
+}
+function withCallDocTimeout(promise) {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise(function (resolve) { setTimeout(function () { resolve({ __timeout: true }); }, callDocCheckTimeoutMs()); })
+  ]);
+}
+/* Reconcile local state with Firestore. Resolves true when an
+   active/setup call is genuinely still there, false when there is
+   none (including after cleaning a dead one up). Fetch failures and
+   timeouts resolve true: never kill a possibly-live call on a
+   network error — the Return/End modal is the user's way out. */
+function reconcileActiveCall(reason) {
+  cleanupStaleActiveCall();
+  var info = activeCallInfo();
+  if (!info) return Promise.resolve(false);
+  var F = window.KsriFirebase;
+  if (!F) return Promise.resolve(true);
+  if (info.kind === 'real' && info.call.callId && F.getCallDoc) {
+    var call = info.call;
+    return withCallDocTimeout(F.getCallDoc(call.callId)).then(function (doc) {
+      if (realCall !== call) return !!activeCallInfo();
+      if (doc && doc.__timeout) return true;
+      if (!doc || doc.status === 'ended' || doc.status === 'declined') {
+        call.remoteEnded = true;
+        endRealCall(null, call, { silent: reason !== 'foreground' });
+        return !!activeCallInfo();
+      }
+      touchCallSignal(call, doc);
+      if (!call.connected && doc.status === 'ringing' && !ringingDocFresh(doc, RINGING_CALL_FRESH_MS)) {
+        endRealCall(null, call, { silent: reason !== 'foreground' });
+        return !!activeCallInfo();
+      }
+      if (localCallStaleReason('real', call)) {
+        endRealCall(null, call, { silent: reason !== 'foreground' });
+        return !!activeCallInfo();
+      }
+      return true;
+    }).catch(function () { return !!activeCallInfo(); });
+  }
+  if (info.kind === 'group' && info.call.groupCallId && F.getGroupCallDoc) {
+    var gcall = info.call;
+    return withCallDocTimeout(F.getGroupCallDoc(gcall.groupCallId)).then(function (doc) {
+      if (realGroupCall !== gcall) return !!activeCallInfo();
+      if (doc && doc.__timeout) return true;
+      if (!doc || doc.status === 'ended') {
+        endGroupCallLocal('remote-ended', gcall, { silent: reason !== 'foreground' });
+        return !!activeCallInfo();
+      }
+      touchCallSignal(gcall, doc);
+      if (doc.members) gcall.members = doc.members;
+      if (doc.participants) gcall.participants = doc.participants;
+      if (localCallStaleReason('group', gcall)) {
+        endGroupCallLocal('stale', gcall, { silent: reason !== 'foreground' });
+        return !!activeCallInfo();
+      }
+      return true;
+    }).catch(function () { return !!activeCallInfo(); });
+  }
+  if (info.kind === 'setup') {
+    var token = callSetupReservation;
+    var check = null;
+    if (token && token.callId && F.getCallDoc) check = withCallDocTimeout(F.getCallDoc(token.callId));
+    else if (token && token.groupCallId && F.getGroupCallDoc) check = withCallDocTimeout(F.getGroupCallDoc(token.groupCallId));
+    if (check) {
+      return check.then(function (doc) {
+        if (callSetupReservation !== token) return !!activeCallInfo();
+        if (doc && doc.__timeout) return true;
+        if (!doc || doc.status === 'ended' || doc.status === 'declined') {
+          cancelCallSetup(null);
+          return !!activeCallInfo();
+        }
+        return true;
+      }).catch(function () { return !!activeCallInfo(); });
+    }
+  }
+  return Promise.resolve(true);
+}
+function returnToActiveCall() {
+  pendingCallRetry = null;
+  closeModal();
+  exitPipMode();
+  if (callFloated) { restoreCallFloat(); return; }
+  var cs = $('call-screen');
+  if (cs) cs.classList.remove('hidden');
+  if (realGroupCall) renderGroupCallScreen();
+  if (realCall) {
+    /* Re-render: the screen may have been hidden, floated, or
+       overwritten while the call stayed live. Preserve the timer. */
+    var secs = callSeconds;
+    showRealCallScreen(realCall, realCall.connected ? 'Connected' : (realCall.role === 'callee' ? 'Connecting…' : 'Calling…'));
+    callSeconds = secs;
+    if (realCall.connected) {
+      var m = ('0' + Math.floor(secs / 60)).slice(-2), s = ('0' + (secs % 60)).slice(-2);
+      setCallTimerText(m + ':' + s);
+    }
+  }
+  if (realCall && realCall.remoteStream) {
+    playRemoteMedia($('remote-video'), realCall.remoteStream);
+    playRemoteMedia($('remote-audio'), realCall.remoteStream);
+  }
+}
+function endActiveCall() {
+  if (realCall) { endRealCall(); return true; }
+  if (realGroupCall) { endGroupCall(); return true; }
+  if (callSetupReservation) return cancelCallSetup(null);
+  if (typeof demoCallName !== 'undefined' && demoCallName) {
+    endCall(demoCallName, demoCallType || 'voice');
+    return true;
+  }
+  hideCallFloat(); exitPipMode();
+  return false;
+}
+function endActiveCallAndRetry() {
+  var retry = pendingCallRetry;
+  pendingCallRetry = null;
+  closeModal();
+  endActiveCall();
+  if (retry) setTimeout(retry, 0);
+}
+function cancelActiveCallRetry() {
+  pendingCallRetry = null;
+  closeModal();
+}
+function showActiveCallModal(retry) {
+  var info = activeCallInfo();
+  if (!info) { if (retry) retry(); return; }
+  pendingCallRetry = retry || null;
+  var starting = info.kind === 'setup';
+  openModal('<h3>' + ic('phone') + ' ' + (starting ? 'A call is starting' : 'You are in a call') + '</h3>' +
+    '<p class="muted small">' + esc(info.label) + (starting
+      ? ' is still connecting. You can wait for it, or cancel it and start the new call.'
+      : ' is still live. Return to it, or end it and start the new call.') + '</p>' +
+    '<div class="modal-actions">' +
+    '<button class="btn-outline" onclick="cancelActiveCallRetry()">Cancel</button>' +
+    (starting ? '' : '<button class="btn-outline" onclick="returnToActiveCall()">Return to call</button>') +
+    '<button class="btn-primary" onclick="endActiveCallAndRetry()">' + (starting ? 'Cancel it &amp; call' : 'End call &amp; call') + '</button>' +
+    '</div>');
+}
+/* Gate for every call start/accept/join. Returns true only when the
+   caller may proceed synchronously. When something is active, this
+   reconciles first: dead state is cleaned and the retry runs by
+   itself; a live call gets Return/End choices. */
+function ensureNoActiveCall(retry) {
+  cleanupStaleActiveCall();
+  if (!activeCallInfo()) return true;
+  reconcileActiveCall('call-tap').then(function (stillActive) {
+    if (!stillActive || !activeCallInfo()) { if (retry) retry(); return; }
+    showActiveCallModal(retry);
+  }).catch(function () { showActiveCallModal(retry); });
+  return false;
+}
 
 /* ---------- persistence helpers ---------- */
 function getChat(id) { return state.chats.find(function (c) { return c.id === id; }); }
@@ -862,8 +1266,13 @@ function signOutNow() {
   /* REAL MODE: sign out of Firebase and stop live listeners. */
   if (realCall) endRealCall();
   if (realGroupCall) endGroupCall();
-  /* A floated demo call is not ended above — hide its float (and
-     leave PiP) so nothing floats over the sign-in screen. */
+  if (callSetupReservation) cancelCallSetup(null);
+  /* A demo call must not survive sign-out either: clear it fully so
+     it cannot block the next session's first call. */
+  demoCallName = null; demoCallType = null; demoCallChatId = null;
+  clearInterval(callTimerInt);
+  var callCs = $('call-screen');
+  if (callCs) { callCs.classList.add('hidden'); callCs.innerHTML = ''; }
   hideCallFloat();
   exitPipMode();
   stopIncomingCallListener();
@@ -924,6 +1333,21 @@ function markPresenceOffline() {
   writePresence(false);
 }
 function enterApp() {
+  /* Boot reconciliation: no active-call state is persisted, so a
+     fresh launch starts clean — but a WebView reload / activity
+     restore can re-enter with stale globals, a stuck body.pip, or a
+     call screen with no call behind it. Clear dead state against
+     Firestore instead of resurrecting it; a genuinely live call
+     (reload mid-call is not possible for WebRTC media) is left to
+     the Return/End gate on the next call tap. */
+  cleanupStaleActiveCall();
+  reconcileActiveCall('boot');
+  if (!activeCallInfo() && !incomingCallShown && !incomingGroupCallShown) {
+    hideCallFloat();
+    exitPipMode();
+    var bootCs = $('call-screen');
+    if (bootCs) { bootCs.classList.add('hidden'); bootCs.innerHTML = ''; }
+  }
   $('auth-screen').classList.add('hidden');
   $('chat-screen').classList.add('hidden');
   $('app-screen').classList.remove('hidden');
@@ -5154,7 +5578,13 @@ function setupAppStateListener() {
   try {
     var r = plugin.addListener('appStateChange', function (s) {
       if (s && s.isActive === false) appLockWentBackground();
-      else if (s && s.isActive === true) appLockCameForeground();
+      else if (s && s.isActive === true) {
+        appLockCameForeground();
+        /* Timers/listeners may have been throttled or dropped while
+           backgrounded: reconcile call state with Firestore so a
+           call that ended meanwhile cannot block new calls. */
+        reconcileActiveCall('foreground');
+      }
     });
     if (r && r.catch) r.catch(function () { /* ignore */ });
   } catch (e) { /* older build without the plugin */ }
@@ -8643,6 +9073,10 @@ function startCall(name, type, opts) {
   if (firebaseReady && realMode && chat && chat.real && chat.isGroup && !opts.demo) {
     if (realGroupMembers(chat).length >= 1) { startRealGroupCall(chat, type); return; }
   }
+  /* A simulated call must not paper over a live real/group/setup
+     call (or another demo call): same Return/End gate as real
+     starts, with stale state recovering by itself. */
+  if (!ensureNoActiveCall(function () { startCall(name, type, opts); })) return;
   /* Remember the chat for the in-call Chat button (real calls carry
      their chatId on the call object; the simulated screen has only
      this local). */
@@ -8974,8 +9408,17 @@ function handleBackButton() {
      going — Back never ends it); only then is Back ignored during
      a call, as before. */
   if (callFloated) { restoreCallFloat(); return; }
-  if (typeof realCall !== 'undefined' && realCall) return;
-  if (typeof realGroupCall !== 'undefined' && realGroupCall) return;
+  if (activeCallInfo()) {
+    /* In a call, Back never ends it. But if the call screen is
+       hidden (the invisible stuck-call shape), Back brings it back
+       instead of being swallowed — always a way out. */
+    var callScreen = $('call-screen');
+    if (callScreen && callScreen.classList.contains('hidden')) {
+      if (callSetupReservation && !realCall && !realGroupCall) showActiveCallModal(null);
+      else returnToActiveCall();
+    }
+    return;
+  }
   var cs = $('chat-screen');
   if (cs && !cs.classList.contains('hidden')) { closeChat(); return; }
   var now = Date.now();
@@ -9364,14 +9807,16 @@ function enterPipFromFloat() {
 }
 function startPipPoll() {
   stopPipPoll();
-  var plugin = getPipPlugin(); if (!plugin || !plugin.isInPip) return;
+  /* Every failure here must also drop body.pip: the old code stopped
+     polling and left the PiP layout class on until relaunch. */
+  var plugin = getPipPlugin(); if (!plugin || !plugin.isInPip) { exitPipMode(); return; }
   pipPollInt = setInterval(function () {
-    var p = getPipPlugin(); if (!p || !p.isInPip) { stopPipPoll(); return; }
+    var p = getPipPlugin(); if (!p || !p.isInPip) { exitPipMode(); return; }
     var r;
-    try { r = p.isInPip(); } catch (e) { stopPipPoll(); return; }
+    try { r = p.isInPip(); } catch (e) { exitPipMode(); return; }
     Promise.resolve(r).then(function (res) {
       if (!res || !res.inPip) exitPipMode();
-    }).catch(function () { stopPipPoll(); });
+    }).catch(function () { exitPipMode(); });
   }, 1000);
 }
 function stopPipPoll() { if (pipPollInt) { clearInterval(pipPollInt); pipPollInt = null; } }
@@ -9505,17 +9950,25 @@ function endCall(name, type) {
   if (realCall) { endRealCall(); return; }
   /* A real group call ends through endGroupCall (host ends for all). */
   if (realGroupCall) { endGroupCall(); return; }
-  stopScreenShare(true);
-  demoCallChatId = null;
-  demoCallName = null; demoCallType = null;
-  hideCallFloat();
-  exitPipMode();
-  clearInterval(callTimerInt);
-  $('call-screen').classList.add('hidden'); $('call-screen').innerHTML = '';
+  /* A call still starting has no screen End button yet; this is its
+     escape hatch too. */
+  if (callSetupReservation) { cancelCallSetup(null); return; }
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
-  var chat = state.chats.find(function (c) { return c.name === name; });
-  state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#BC6C4A', otherUid: chat ? chat.otherUid : null, type: type, dir: 'outgoing', time: Date.now(), duration: callSeconds > 2 ? dur : 'Missed' });
-  save(); renderCalls();
+  try {
+    stopScreenShare(true);
+    var chat = state.chats.find(function (c) { return c.name === name; });
+    state.calls.unshift({ id: uid(), name: name, color: chat ? chat.color : '#BC6C4A', otherUid: chat ? chat.otherUid : null, type: type, dir: 'outgoing', time: Date.now(), duration: callSeconds > 2 ? dur : 'Missed' });
+    save(); renderCalls();
+  } catch (e) { /* history/render must never strand the call UI */ }
+  finally {
+    demoCallChatId = null;
+    demoCallName = null; demoCallType = null;
+    hideCallFloat();
+    exitPipMode();
+    clearInterval(callTimerInt);
+    var cs = $('call-screen');
+    if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+  }
   toast('Call ended · ' + dur);
 }
 /* ---------- REAL 1:1 CALLS (WebRTC over Firestore signalling) ----------
@@ -9695,57 +10148,118 @@ function startRealCall(chat, type, opts) {
     toastError('Calling is not supported in this WebView — use the installed app.');
     return;
   }
-  if (realCall) { toast('You are already in a call'); return; }
+  /* Any live call — 1:1, group, demo, or one still starting — goes
+     through the reconcile/Return/End gate. Stale state recovers and
+     this same call is placed; it never dead-ends on a toast. */
+  if (!ensureNoActiveCall(function () { startRealCall(chat, type, opts); })) return;
   var peerUid = chat.otherUid, peerName = chat.name;
+  /* Reserve setup synchronously: a double-tap (or voice+video tap)
+     during media/offer/create can no longer create a second call
+     that overwrites and orphans the first. */
+  var token = reserveCallSetup('real', peerName);
+  if (!token) { ensureNoActiveCall(function () { startRealCall(chat, type, opts); }); return; }
+  showCallSetupScreen(peerName, type, 'Starting call…');
+  var call = null;
+  var mediaGranted = false;
   /* Get the microphone/camera FIRST: if permission is denied the call
      must not start at all — showing "Calling…" with no media was the
-     old failure. */
+     old failure. The reservation above is what makes this wait safe:
+     it times out, and tapping call again offers to cancel it. */
   requestMedia(type === 'video' ? 'both' : 'audio').then(function (stream) {
+    mediaGranted = true;
+    if (token.cancelled) { stopStreamTracks(stream); return null; }
+    token.stream = stream;
     var pc = newPeerConnection();
-    if (!pc) {
-      stream.getTracks().forEach(function (t) { t.stop(); });
-      toastError('Calling is not supported in this WebView — use the installed app.');
-      return;
-    }
-    var call = {
+    if (!pc) throw new Error('Calling is not supported in this WebView — use the installed app.');
+    token.pc = pc;
+    call = {
       callId: null, chatId: chat.id, peerUid: peerUid, peerName: peerName,
       type: type, pc: pc, localStream: stream, remoteStream: null,
       unsubs: [], seenCandidates: {}, role: 'caller',
       connected: false, mediaConnected: false, mediaTimeout: null, ringTimeout: null, ended: false, remoteEnded: false,
+      setupToken: token,
       /* Screen share requested with the call (e.g. "Video call +
          share screen"): start it once the call connects. */
       shareOnConnect: !!opts.share,
       sharingScreen: false, cameraTrack: null, screenStream: null
     };
+    token.call = call;
     realCall = call;
+    stampCallLifecycle(call, 'setup');
+    startCallWatchdog(call, 'real');
+    /* Show the call screen (with a working End button) BEFORE the
+       offer/create round-trip: a hung Firestore write used to leave
+       an invisible call with no way out. */
+    showRealCallScreen(call, 'Calling…');
     stream.getTracks().forEach(function (t) { try { pc.addTrack(t, stream); } catch (e) { /* old WebView */ } });
     wirePeerConnection(call);
-    pc.createOffer().then(function (offer) {
+    return pc.createOffer().then(function (offer) {
       return pc.setLocalDescription(offer).then(function () { return offer; });
     }).then(function (offer) {
+      if (token.cancelled || call.ended) return null;
+      /* Client-generated id: do NOT await the Firestore write ack.
+         A stalled mutation queue survives force-stop, and awaiting
+         it hung setup invisibly on every launch. The listener below
+         delivers the doc when it commits; a real write failure
+         (blocked/rules) still ends the call plainly via `written`. */
+      if (window.KsriFirebase.startCallDoc) {
+        var started = window.KsriFirebase.startCallDoc(peerUid, type, offer);
+        if (!started || !started.callId) throw new Error('Could not start the call.');
+        Promise.resolve(started.written).catch(function (e) {
+          if (realCall === call && !call.connected && !call.ended) {
+            endRealCall(isPermissionDenied(e)
+              ? 'Call not started — this person may have blocked you.'
+              : 'Could not start the call: ' + plainError(e), call);
+          }
+        });
+        return started.callId;
+      }
       return window.KsriFirebase.createCall(peerUid, type, offer);
-    }).then(function (callId) {
-      call.callId = callId;
-      showRealCallScreen(call, 'Calling…');
-      startRingtone('ringback');
-      /* Ringing only: the media timeout starts when the other side
-         answers (see onRealCallDoc) — starting it here killed
-         unanswered calls after 15s with a misleading error. */
-      startRingTimeout(call);
-      call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
-        if (err) { endRealCall('Call failed: ' + plainError(err)); return; }
-        onRealCallDoc(call, doc);
-      }));
-      call.unsubs.push(window.KsriFirebase.listenToIceCandidates(callId, function (docs) {
-        addRemoteCandidates(call, docs);
-      }));
-    }).catch(function (e) {
+    });
+  }).then(function (callId) {
+    if (!callId || !call) return;
+    if (token.cancelled || call.ended || realCall !== call) {
+      /* Setup was cancelled while createCall was in flight: end the
+         doc we just created so the other phone never rings for a
+         call this phone has already abandoned. */
+      if (window.KsriFirebase && window.KsriFirebase.endCall) {
+        window.KsriFirebase.endCall(callId).catch(function () { /* best effort */ });
+      }
+      return;
+    }
+    call.callId = callId;
+    token.callId = callId;
+    stampCallLifecycle(call, 'ringing');
+    showRealCallScreen(call, 'Calling…');
+    startRingtone('ringback');
+    /* Ringing only: the media timeout starts when the other side
+       answers (see onRealCallDoc) — starting it here killed
+       unanswered calls after 15s with a misleading error. */
+    startRingTimeout(call);
+    call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
+      if (realCall !== call) return;
+      if (err) { endRealCall('Call failed: ' + plainError(err), call); return; }
+      onRealCallDoc(call, doc);
+    }));
+    call.unsubs.push(window.KsriFirebase.listenToIceCandidates(callId, function (docs) {
+      if (realCall === call) addRemoteCandidates(call, docs);
+    }));
+    releaseCallSetup(token);
+  }).catch(function (e) {
+    if (token.cancelled) return;
+    releaseCallSetup(token);
+    if (call) {
       endRealCall(isPermissionDenied(e)
         ? 'Call not started — this person may have blocked you.'
-        : 'Could not start the call: ' + plainError(e));
-    });
-  }).catch(function (err) {
-    showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+        : 'Could not start the call: ' + plainError(e), call);
+    } else if (!mediaGranted) {
+      hideCallSetupScreen();
+      showMediaDenied(type === 'video' ? 'both' : 'audio', e && e.message ? e.message : 'Microphone/camera unavailable.');
+    } else {
+      stopStreamTracks(token.stream);
+      hideCallSetupScreen();
+      toastError('Could not start the call: ' + plainError(e));
+    }
   });
 }
 /* ---------- MEDIA CONNECTION (is the call actually carrying media?) ----------
@@ -9777,7 +10291,7 @@ function startMediaConnectTimeout(call) {
   clearMediaConnectTimeout(call);
   call.mediaTimeout = setTimeout(function () {
     if (call.ended || realCall !== call || call.mediaConnected) return;
-    endRealCall('Call could not connect. Check your connection and try again.');
+    endRealCall('Call could not connect. Check your connection and try again.', call);
   }, mediaConnectTimeoutMs());
 }
 function clearMediaConnectTimeout(call) {
@@ -9796,7 +10310,7 @@ function startRingTimeout(call) {
   clearRingTimeout(call);
   call.ringTimeout = setTimeout(function () {
     if (call.ended || realCall !== call || call.connected) return;
-    endRealCall('No answer. The other person did not pick up.');
+    endRealCall('No answer. The other person did not pick up.', call);
   }, ringTimeoutMs());
 }
 function clearRingTimeout(call) {
@@ -9841,7 +10355,7 @@ function wirePeerConnection(call) {
      new offer travels through the call doc (updateCallOffer) for the
      other side to answer — see handleCalleeOffer / onRealCallDoc. */
   pc.onnegotiationneeded = function () {
-    if (!call || call.ended || !call.callId || !call.iceRestarting) return;
+    if (!call || call.ended || realCall !== call || !call.callId || !call.iceRestarting) return;
     if (!window.KsriFirebase || !window.KsriFirebase.updateCallOffer) return;
     pc.createOffer().then(function (offer) {
       return pc.setLocalDescription(offer).then(function () { return offer; });
@@ -9850,8 +10364,11 @@ function wirePeerConnection(call) {
     }).catch(function () { /* the restart timer ends the call if it never lands */ });
   };
   pc.onconnectionstatechange = function () {
-    if (!pc || call.ended) return;
+    if (!pc || call.ended || realCall !== call) return;
     if (pc.connectionState === 'connected') {
+      call.disconnectedSince = null;
+      call.lastMediaAt = Date.now();
+      stampCallLifecycle(call, 'connected');
       /* Media is actually flowing now — the call is really up. A
          restart that recovered clears its timer and flag. */
       call.mediaConnected = true;
@@ -9872,25 +10389,34 @@ function wirePeerConnection(call) {
          a working call. */
       if (call.mediaConnected && !call.iceRestarting) {
         call.iceRestarting = true;
+        call.iceFailedAt = Date.now();
         if (call.role === 'caller' && pc.restartIce) { try { pc.restartIce(); } catch (e) { /* older WebView */ } }
         call.iceFailedTimer = setTimeout(function () {
           call.iceFailedTimer = null;
-          if (!call.ended && call.pc && call.pc.connectionState === 'failed') {
-            endRealCall('Call could not connect. Check your connection and try again.');
+          if (!call.ended && realCall === call && call.pc && call.pc.connectionState === 'failed') {
+            endRealCall('Call could not connect. Check your connection and try again.', call);
           }
         }, iceRestartTimeoutMs());
         return;
       }
-      endRealCall('Call could not connect. Check your connection and try again.');
+      endRealCall('Call could not connect. Check your connection and try again.', call);
       return;
     }
-    if (pc.connectionState === 'disconnected' && !call.connected) {
-      /* The peer connection died before connecting — say so instead of
-         leaving "Calling…" on screen forever. */
-      endRealCall('Call could not connect. Check your connection and try again.');
+    if (pc.connectionState === 'disconnected') {
+      if (!call.disconnectedSince) call.disconnectedSince = Date.now();
+      if (!call.connected) {
+        /* The peer connection died before connecting — say so instead
+           of leaving "Calling…" on screen forever. */
+        endRealCall('Call could not connect. Check your connection and try again.', call);
+      }
+      /* 'disconnected' after media connected: give the network a
+         bounded grace to recover (the watchdog ends the call after
+         it) — ICE does NOT always move on to 'failed', and waiting
+         for it forever was a stuck-call path. */
     }
-    /* 'disconnected' after media connected: leave the call up — the
-       network may recover, and ICE moves to 'failed' if it does not. */
+    if (pc.connectionState === 'closed') {
+      endRealCall('Call ended — the connection was lost.', call);
+    }
   };
 }
 function addRemoteCandidates(call, docs) {
@@ -9908,10 +10434,11 @@ function addRemoteCandidates(call, docs) {
 }
 /* One shared state machine for both sides of a call doc. */
 function onRealCallDoc(call, doc) {
-  if (call.ended) return;
-  if (!doc) { endRealCall('Call ended'); return; }
-  if (doc.status === 'ended') { call.remoteEnded = true; endRealCall(null); return; }
-  if (doc.status === 'declined') { call.remoteEnded = true; endRealCall(call.peerName + ' declined the call'); return; }
+  if (call.ended || realCall !== call) return;
+  if (!doc) { call.remoteEnded = true; endRealCall(null, call); return; }
+  touchCallSignal(call, doc);
+  if (doc.status === 'ended') { call.remoteEnded = true; endRealCall(null, call); return; }
+  if (doc.status === 'declined') { call.remoteEnded = true; endRealCall(call.peerName + ' declined the call', call); return; }
   if (call.role === 'callee') { handleCalleeOffer(call, doc); return; }
   if (doc.status === 'connected' && doc.answer) {
     /* A fresh answer also arrives here: the callee's answer to an
@@ -9922,14 +10449,15 @@ function onRealCallDoc(call, doc) {
     if (!call.connected || call._lastAnswerSdp !== ansSdp) {
       var firstConnect = !call.connected;
       call.connected = true;
+      stampCallLifecycle(call, 'connected');
       call._lastAnswerSdp = ansSdp;
       /* They picked up — stop the ring timer and start the media
          timeout so ICE gets a fresh window to connect after signalling. */
       if (firstConnect) { clearRingTimeout(call); startMediaConnectTimeout(call); }
       try {
         var p = call.pc.setRemoteDescription(doc.answer);
-        if (p && p.catch) p.catch(function () { endRealCall('Call failed — could not connect.'); });
-      } catch (e) { endRealCall('Call failed — could not connect.'); return; }
+        if (p && p.catch) p.catch(function () { if (realCall === call) endRealCall('Call failed — could not connect.', call); });
+      } catch (e) { endRealCall('Call failed — could not connect.', call); return; }
       if (!firstConnect) return;
       setCallStatus('Connected');
       stopRingtone();
@@ -9943,6 +10471,7 @@ function onRealCallDoc(call, doc) {
   }
 }
 function handleCalleeOffer(call, doc) {
+  if (call.ended || realCall !== call) return;
   /* The first offer starts the call; a LATER offer with a different
      SDP is an ICE-restart re-offer from the caller — answer it the
      same way, but skip the connect UI (call screen, timer, candidate
@@ -9968,21 +10497,32 @@ function handleCalleeOffer(call, doc) {
        call doc already says 'connected', so answerCall (which also
        writes status) would be harmless — but the plain update keeps
        the doc's shape exact for the caller's re-answer check. */
-    if (reoffer && window.KsriFirebase.updateCallAnswer) return window.KsriFirebase.updateCallAnswer(call.callId, answer);
-    return window.KsriFirebase.answerCall(call.callId, answer);
+    /* Do not await the write ack for the connect UI: a stalled
+       mutation queue would strand the callee on "Connecting…"
+       while media could already flow. A real failure still ends
+       the call plainly. */
+    var written = (reoffer && window.KsriFirebase.updateCallAnswer)
+      ? window.KsriFirebase.updateCallAnswer(call.callId, answer)
+      : window.KsriFirebase.answerCall(call.callId, answer);
+    Promise.resolve(written).catch(function (e) {
+      if (realCall === call && !call.ended) endRealCall('Could not answer the call: ' + plainError(e), call);
+    });
+    return null;
   }).then(function () {
-    if (reoffer) { call.connected = true; return; }
+    if (call.ended || realCall !== call) return;
+    if (reoffer) { call.connected = true; stampCallLifecycle(call, 'connected'); return; }
     call.connected = true;
+    stampCallLifecycle(call, 'connected');
     stopRingtone();
     showRealCallScreen(call, 'Connected');
     startCallTimer();
     /* Bound the wait for media, same as the caller side. */
     startMediaConnectTimeout(call);
     call.unsubs.push(window.KsriFirebase.listenToIceCandidates(call.callId, function (docs) {
-      addRemoteCandidates(call, docs);
+      if (realCall === call) addRemoteCandidates(call, docs);
     }));
   }).catch(function (e) {
-    endRealCall('Could not answer the call: ' + plainError(e));
+    if (realCall === call && !call.ended) endRealCall('Could not answer the call: ' + plainError(e), call);
   });
 }
 function showRealCallScreen(call, statusText) {
@@ -10044,42 +10584,60 @@ function startCallTimer() {
     setCallTimerText(m + ':' + s);
   }, 1000);
 }
-function endRealCall(reason) {
+function cleanupRealCallObject(call, writeEnded) {
+  if (!call) return;
+  call.ended = true;
+  clearCallWatchdog(call);
+  clearMediaConnectTimeout(call);
+  clearRingTimeout(call);
+  if (call.iceFailedTimer) { try { clearTimeout(call.iceFailedTimer); } catch (e) { /* ignore */ } call.iceFailedTimer = null; }
+  (call.unsubs || []).forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
+  call.unsubs = [];
+  if (call.pc) { try { call.pc.close(); } catch (e) { /* ignore */ } }
+  stopStreamTracks(call.localStream);
+  /* A screen share outlives the camera tracks above — stop it too,
+     or the browser keeps showing "sharing" after the call ends. */
+  stopStreamTracks(call.screenStream);
+  if (writeEnded && call.callId && window.KsriFirebase && window.KsriFirebase.endCall && !call.remoteEnded) {
+    window.KsriFirebase.endCall(call.callId).catch(function () { /* best effort */ });
+  }
+}
+function endRealCall(reason, expectedCall, opts) {
+  opts = opts || {};
+  /* Identity-safe: a stale listener/timer/ICE handler for an old
+     call cleans up only its own object. It must never end, hide or
+     log history for a newer call that replaced it. */
+  if (expectedCall && realCall !== expectedCall) {
+    cleanupRealCallObject(expectedCall, true);
+    return false;
+  }
   /* Central safety net: the ringtone stops on EVERY end path —
      connected, declined, failed, hung up — never left ringing. */
   stopRingtone();
   var call = realCall; realCall = null;
-  hideCallFloat();
-  exitPipMode();
-  /* The media-connect timeout belongs to this call: clear it here so
-     a stale timer can never end a later call. Same for the
-     ICE-restart grace timer. */
-  if (call) clearMediaConnectTimeout(call);
-  if (call && call.iceFailedTimer) { clearTimeout(call.iceFailedTimer); call.iceFailedTimer = null; }
-  if (call) clearRingTimeout(call);
-  clearInterval(callTimerInt);
+  if (call && call.setupToken) releaseCallSetup(call.setupToken);
   var dur = ('0' + Math.floor(callSeconds / 60)).slice(-2) + ':' + ('0' + (callSeconds % 60)).slice(-2);
-  if (call) {
-    call.ended = true;
-    (call.unsubs || []).forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
-    if (call.pc) { try { call.pc.close(); } catch (e) { /* ignore */ } }
-    if (call.localStream) { try { call.localStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
-    /* A screen share outlives the camera tracks above — stop it too,
-       or the browser keeps showing "sharing" after the call ends. */
-    if (call.screenStream) { try { call.screenStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
-    /* Tell the other side — unless they already ended it (writing
-       'ended' again would just re-trigger their listener). */
-    if (call.callId && window.KsriFirebase && !call.remoteEnded) {
-      window.KsriFirebase.endCall(call.callId).catch(function () { /* best effort */ });
+  try {
+    if (call) {
+      cleanupRealCallObject(call, true);
+      if (!opts.noHistory) {
+        var chat = call.chatId ? getChat(call.chatId) : null;
+        state.calls.unshift({ id: uid(), name: call.peerName, color: chat ? chat.color : '#BC6C4A', otherUid: chat ? chat.otherUid : null, type: call.type, dir: call.role === 'callee' ? 'incoming' : 'outgoing', time: Date.now(), duration: call.connected && callSeconds > 2 ? dur : 'Missed' });
+        save(); renderCalls();
+      }
     }
-    var chat = call.chatId ? getChat(call.chatId) : null;
-    state.calls.unshift({ id: uid(), name: call.peerName, color: chat ? chat.color : '#BC6C4A', otherUid: chat ? chat.otherUid : null, type: call.type, dir: call.role === 'callee' ? 'incoming' : 'outgoing', time: Date.now(), duration: call.connected && callSeconds > 2 ? dur : 'Missed' });
-    save(); renderCalls();
+  } catch (e) { /* history/render must never strand the call UI */ }
+  finally {
+    hideCallFloat();
+    exitPipMode();
+    clearInterval(callTimerInt);
+    var cs = $('call-screen');
+    if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
   }
-  var cs = $('call-screen');
-  if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+  if (opts.silent) return true;
   if (reason) toastError(reason);
   else if (call) toast('Call ended' + (call.connected && callSeconds > 2 ? ' · ' + dur : ''));
+  return true;
 }
 function toggleRealCallMute(btn) {
   if (!realCall || !realCall.localStream) return;
@@ -10252,6 +10810,7 @@ function ringingDocFresh(doc, maxAgeMs) {
    nothing back), so without this the next snapshot change would
    re-show the same dead prompt. */
 var incomingCallDismissed = {};
+var incomingCallReconciling = {}; /* ids with a stale-state check in flight */
 function startIncomingCallListener() {
   if (!firebaseReady || !window.KsriFirebase || !window.KsriFirebase.user) return;
   stopIncomingCallListener();
@@ -10295,7 +10854,24 @@ function startIncomingCallListener() {
         }
         if (incomingCallDismissed[doc._id]) return; /* already timed out unanswered */
         if (!ringingDocFresh(doc, RINGING_CALL_FRESH_MS)) return; /* dead call, doc stuck ringing */
-        if (realCall || realGroupCall) return; /* already in a call — the caller keeps ringing */
+        if (activeCallInfo()) {
+          /* Already in a call — the caller keeps ringing. But if the
+             local state is stale (dead call, live-looking globals),
+             reconcile it and show this prompt instead of silently
+             swallowing a genuine incoming call forever. */
+          if (!incomingCallReconciling[doc._id]) {
+            incomingCallReconciling[doc._id] = true;
+            reconcileActiveCall('incoming').then(function (stillActive) {
+              delete incomingCallReconciling[doc._id];
+              if (stillActive || activeCallInfo()) return;
+              if (incomingCallShown || incomingCallDismissed[doc._id]) return;
+              if (!ringingDocFresh(doc, RINGING_CALL_FRESH_MS)) return;
+              incomingCallShown = doc._id;
+              showIncomingRealCall(doc);
+            }).catch(function () { delete incomingCallReconciling[doc._id]; });
+          }
+          return;
+        }
         incomingCallShown = doc._id;
         showIncomingRealCall(doc);
       });
@@ -10367,39 +10943,90 @@ function declineRealCall(callId) {
   toast('Call declined');
 }
 function acceptRealCall(callId, type) {
+  if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
+  /* Same gate as outgoing: a live group/demo/setup call offers
+     Return/End; stale state recovers and the accept proceeds. The
+     incoming prompt stays up behind the modal either way. */
+  if (!ensureNoActiveCall(function () { acceptRealCall(callId, type); })) return;
   stopRingtone();
   withdrawIncomingCallNotification(callId);
-  if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
-  if (realCall) { toast('You are already in a call'); return; }
-  incomingCallShown = null;
-  incomingCallDoc = null;
+  var promptDoc = (incomingCallDoc && incomingCallDoc._id === callId) ? incomingCallDoc : null;
+  var token = reserveCallSetup('real', promptDoc ? 'Incoming call' : 'Call');
+  if (!token) { ensureNoActiveCall(function () { acceptRealCall(callId, type); }); return; }
+  token.callId = callId;
+  showCallSetupScreen(promptDoc ? 'Incoming call' : 'Call', type, 'Connecting…');
+  var call = null;
+  var mediaGranted = false;
   requestMedia(type === 'video' ? 'both' : 'audio').then(function (stream) {
-    var pc = newPeerConnection();
-    if (!pc) {
-      stream.getTracks().forEach(function (t) { t.stop(); });
-      toastError('Calling is not supported in this WebView — use the installed app.');
+    mediaGranted = true;
+    if (token.cancelled) {
+      stopStreamTracks(stream);
+      /* Cancelled to place another call: let the listener re-show
+         this prompt once that call ends, instead of losing it. */
+      if (incomingCallShown === callId) incomingCallShown = null;
+      if (!activeCallInfo() && promptDoc && ringingDocFresh(promptDoc, RINGING_CALL_FRESH_MS)) {
+        incomingCallShown = callId;
+        showIncomingRealCall(promptDoc);
+      }
       return;
     }
-    var call = {
+    token.stream = stream;
+    var pc = newPeerConnection();
+    if (!pc) throw new Error('Calling is not supported in this WebView — use the installed app.');
+    token.pc = pc;
+    call = {
       callId: callId, chatId: null, peerUid: null, peerName: 'Unknown caller',
       type: type, pc: pc, localStream: stream, remoteStream: null,
       unsubs: [], seenCandidates: {}, role: 'callee',
       connected: false, mediaConnected: false, mediaTimeout: null, ringTimeout: null, ended: false, remoteEnded: false, _offerHandled: false,
+      setupToken: token,
       shareOnConnect: false, sharingScreen: false, cameraTrack: null, screenStream: null
     };
+    token.call = call;
     realCall = call;
+    stampCallLifecycle(call, 'connecting');
+    startCallWatchdog(call, 'real');
+    incomingCallShown = null;
+    incomingCallDoc = null;
     stream.getTracks().forEach(function (t) { try { pc.addTrack(t, stream); } catch (e) { /* old WebView */ } });
     wirePeerConnection(call);
     /* The offer lives on the call doc — the first snapshot delivers it,
-       then this same listener watches for the caller hanging up. */
+       then this same listener watches for the caller hanging up. If
+       no offer/answer lands, the connecting-phase watchdog ends the
+       call instead of stranding it on "Connecting…" forever. */
     call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
-      if (err) { endRealCall('Call failed: ' + plainError(err)); return; }
-      if (!doc) { endRealCall('Call ended'); return; }
+      if (realCall !== call) return;
+      if (err) { endRealCall('Call failed: ' + plainError(err), call); return; }
       onRealCallDoc(call, doc);
     }));
     showRealCallScreen(call, 'Connecting…');
+    releaseCallSetup(token);
   }).catch(function (err) {
-    showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+    if (token.cancelled) return;
+    releaseCallSetup(token);
+    if (call) {
+      /* A throw after the call object exists (listener attach, screen
+         render) must still clean it up — the old catch treated every
+         failure as media denial and stranded the call. */
+      endRealCall('Could not answer the call: ' + plainError(err), call);
+      return;
+    }
+    if (!mediaGranted) {
+      /* Media denied: the caller is still ringing, so bring the
+         prompt back instead of leaving a ringing doc with no UI. */
+      if (promptDoc && ringingDocFresh(promptDoc, RINGING_CALL_FRESH_MS)) {
+        incomingCallShown = callId;
+        showIncomingRealCall(promptDoc);
+      } else {
+        incomingCallShown = null;
+        incomingCallDoc = null;
+        hideCallSetupScreen();
+      }
+      showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+    } else {
+      stopStreamTracks(token.stream);
+      toastError('Could not answer the call: ' + plainError(err));
+    }
   });
 }
 /* ---------- DIRECT (P2P) FILE TRANSFERS ----------
@@ -11838,6 +12465,9 @@ function handleGroupCallSignals(data) {
 function startRealGroupCall(chat, type) {
   pauseVoicePlayback(); cancelVoiceRecording();
   if (!chat || !chat.real || !chat.isGroup) return;
+  /* Same reconcile/Return/End gate as 1:1 — including a live 1:1,
+     demo or still-starting call, which the old check missed. */
+  if (!ensureNoActiveCall(function () { startRealGroupCall(chat, type); })) return;
   var allOthers = realGroupMembers(chat);
   /* People I blocked are not invited to a group call I start
      (shared-group messages still show — calls are 1:1 contact). */
@@ -11845,42 +12475,88 @@ function startRealGroupCall(chat, type) {
   if (allOthers.length && !others.length) { toastError('Everyone else in this group is blocked — unblock someone to start a group call.'); return; }
   if (others.length < allOthers.length) toast('Blocked members were not invited to this call.');
   if (!others.length) { startCall(chat.name, type, { group: true }); return; }
-  if (realGroupCall || realCall) { toast('You are already in a call.'); return; }
   if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
   var me = myUid(); if (!me) return;
   var participants = [me].concat(others).slice(0, GROUP_CALL_MAX);
   if (participants.length < 2) { toast('This group has no other members to call.'); return; }
+  var token = reserveCallSetup('group', chat.name);
+  if (!token) { ensureNoActiveCall(function () { startRealGroupCall(chat, type); }); return; }
+  showCallSetupScreen(chat.name, type, 'Starting group call…');
+  var call = null;
+  var mediaGranted = false;
   /* Get the microphone/camera FIRST: if permission is denied the call
      must not start at all — showing "Calling…" with no media was the
-     old 1:1 failure. */
+     old 1:1 failure. The reservation bounds the wait. */
   requestMedia(type === 'video' ? 'both' : 'audio').then(function (stream) {
+    mediaGranted = true;
+    if (token.cancelled) { stopStreamTracks(stream); return null; }
+    token.stream = stream;
+    /* Client-generated id, ack not awaited (see startRealCall). */
+    if (window.KsriFirebase.startGroupCallDoc) {
+      var started = window.KsriFirebase.startGroupCallDoc({
+        participants: participants, groupChatId: chat.id,
+        groupName: chat.name, type: type
+      });
+      if (!started || !started.groupCallId) throw new Error('Could not start the group call.');
+      Promise.resolve(started.written).catch(function (e) {
+        if (realGroupCall === call && call && !call.connected && !call.ended) {
+          endGroupCallLocal('failed', call, { silent: true, noHistory: true });
+          toast(isPermissionDenied(e)
+            ? 'Group call not started — someone in the group may have blocked you.'
+            : 'Could not start the group call. ' + plainError(e));
+        }
+      });
+      return { stream: stream, groupCallId: started.groupCallId };
+    }
     return window.KsriFirebase.createGroupCall({
       participants: participants, groupChatId: chat.id,
       groupName: chat.name, type: type
-    }).then(function (groupCallId) {
-      var members = {};
-      participants.forEach(function (u) { members[u] = (u === me) ? 'joined' : 'ringing'; });
-      realGroupCall = {
-        groupCallId: groupCallId, chatId: chat.id, groupName: chat.name,
-        type: type, participants: participants, members: members,
-        peers: {}, localStream: stream, unsubs: [], role: 'host', hostUid: me,
-        connected: false, ended: false, remoteEnded: false,
-        ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
-      };
-      initGroupCallExtras(realGroupCall, null);
-      resolveGroupPeerNames(participants);
-      showGroupCallScreen();
-      startRingtone('ringback');
-      startGroupCallRingTimeout();
-      attachGroupCallListeners();
-    }).catch(function (e) {
-      stream.getTracks().forEach(function (t) { t.stop(); });
+    }).then(function (groupCallId) { return { stream: stream, groupCallId: groupCallId }; });
+  }).then(function (res) {
+    if (!res) return;
+    if (token.cancelled) {
+      stopStreamTracks(res.stream);
+      if (window.KsriFirebase.endGroupCall) window.KsriFirebase.endGroupCall(res.groupCallId).catch(function () { /* best effort */ });
+      return;
+    }
+    var members = {};
+    participants.forEach(function (u) { members[u] = (u === me) ? 'joined' : 'ringing'; });
+    call = {
+      groupCallId: res.groupCallId, chatId: chat.id, groupName: chat.name,
+      type: type, participants: participants, members: members,
+      peers: {}, localStream: res.stream, unsubs: [], role: 'host', hostUid: me,
+      connected: false, ended: false, remoteEnded: false, setupToken: token,
+      ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
+    };
+    token.groupCall = call;
+    token.groupCallId = res.groupCallId;
+    realGroupCall = call;
+    stampCallLifecycle(call, 'setup');
+    startCallWatchdog(call, 'group');
+    initGroupCallExtras(call, null);
+    resolveGroupPeerNames(participants);
+    showGroupCallScreen();
+    startRingtone('ringback');
+    startGroupCallRingTimeout();
+    attachGroupCallListeners();
+    stampCallLifecycle(call, 'ringing');
+    releaseCallSetup(token);
+  }).catch(function (e) {
+    if (token.cancelled) return;
+    releaseCallSetup(token);
+    if (call) {
+      endGroupCallLocal('failed', call, { silent: true, noHistory: true });
+      toastError('Could not start the group call. ' + plainError(e));
+    } else if (!mediaGranted) {
+      hideCallSetupScreen();
+      showMediaDenied(type === 'video' ? 'both' : 'audio', e && e.message ? e.message : 'Microphone/camera unavailable.');
+    } else {
+      stopStreamTracks(token.stream);
+      hideCallSetupScreen();
       toast(isPermissionDenied(e)
         ? 'Group call not started — someone in the group may have blocked you.'
         : 'Could not start the group call. ' + plainError(e));
-    });
-  }).catch(function (err) {
-    showMediaDenied(type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+    }
   });
 }
 
@@ -11893,7 +12569,7 @@ function startGroupCallRingTimeout() {
   clearGroupCallRingTimeout();
   var call = realGroupCall; if (!call) return;
   call.ringTimeout = setTimeout(function () {
-    if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    if (realGroupCall !== call) return;
     stopRingtone();
   }, ringTimeoutMs());
 }
@@ -11906,10 +12582,21 @@ function attachGroupCallListeners() {
   var call = realGroupCall; if (!call || !window.KsriFirebase) return;
   var F = window.KsriFirebase;
   call.unsubs.push(F.listenToGroupCall(call.groupCallId, function (data, err) {
-    if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
-    if (err) { endGroupCallLocal('failed'); toast('Group call failed: ' + plainError(err)); return; }
-    if (!data) return;
-    if (data.status === 'ended') { endGroupCallLocal('remote-ended'); return; }
+    if (realGroupCall !== call) return;
+    if (err) { endGroupCallLocal('failed', call); toast('Group call failed: ' + plainError(err)); return; }
+    /* A deleted doc is an ended call. Ignoring it (the old code)
+       left the local group call alive forever, blocking every
+       later call — the 1:1 listener already ended on deletion. */
+    if (!data) { endGroupCallLocal('remote-ended', call); return; }
+    touchCallSignal(call, data);
+    if (data.status === 'ended') { endGroupCallLocal('remote-ended', call); return; }
+    var meNow = myUid();
+    if (meNow && data.members && (data.members[meNow] === 'left' || data.members[meNow] === 'declined')) {
+      /* I was removed/swapped out, or another device marked me out:
+         local state must yield to the doc. */
+      endGroupCallLocal('member-left', call);
+      return;
+    }
     /* Participants first (a mid-call add must be in the list before
        pair creation runs), then hands/mic/reactions/mute signals. */
     var sigChanged = handleGroupCallSignals(data);
@@ -11955,7 +12642,7 @@ function attachGroupCallListeners() {
     }
   }));
   call.unsubs.push(F.listenToGroupPairs(call.groupCallId, function (pairs, err) {
-    if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    if (realGroupCall !== call) return;
     /* A dead pairs listener used to fail silently: the old rules
        denied the pairs list query, so no answerer ever saw an
        offer and every pair failed with no message at all. Say so
@@ -11994,7 +12681,7 @@ function maybeCreateGroupPairs() {
     peer.pc.createOffer().then(function (offer) {
       return peer.pc.setLocalDescription(offer).then(function () { return offer; });
     }).then(function (offer) {
-      if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+      if (realGroupCall !== call) return;
       return window.KsriFirebase.createGroupPair(call.groupCallId, groupPairId(me, peerUid), me, peerUid, offer, peer.attempt || 1);
     }).catch(function () { /* best effort — the pair may arrive from the other side */ });
   });
@@ -12040,7 +12727,7 @@ function ensureGroupPeer(peerUid, opts) {
     retryGroupPeer(peerUid);
   };
   pc.onconnectionstatechange = function () {
-    if (!pc || !realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    if (!pc || realGroupCall !== call) return;
     if (call.peers[peerUid] !== peer) return; /* stale pc after a retry */
     if (pc.connectionState === 'connected') {
       peer.connected = true;
@@ -12052,7 +12739,7 @@ function ensureGroupPeer(peerUid, opts) {
       peer.iceRestarting = false;
       if (peer.timeout) { clearTimeout(peer.timeout); peer.timeout = null; }
       if (peer.graceTimer) { clearTimeout(peer.graceTimer); peer.graceTimer = null; }
-      if (!call.connected) { call.connected = true; call.startedAt = Date.now(); startCallTimer(); stopRingtone(); }
+      if (!call.connected) { call.connected = true; call.startedAt = Date.now(); stampCallLifecycle(call, 'connected'); startCallTimer(); stopRingtone(); }
       renderGroupCallScreen();
       return;
     }
@@ -12091,7 +12778,7 @@ function ensureGroupPeer(peerUid, opts) {
   }, groupMediaTimeoutMs());
   if (window.KsriFirebase) {
     peer.candUnsub = window.KsriFirebase.listenToGroupPairCandidates(call.groupCallId, pairId, function (docs) {
-      if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+      if (realGroupCall !== call) return;
       if (call.peers[peerUid] !== peer) return; /* stale pc after a retry */
       (docs || []).forEach(function (d) {
         if (!d || d.from === myUid() || peer.seenCandidates[d._id]) return;
@@ -12149,7 +12836,7 @@ function retryGroupPeer(peerUid) {
   peer.pc.createOffer().then(function (offer) {
     return peer.pc.setLocalDescription(offer).then(function () { return offer; });
   }).then(function (offer) {
-    if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+    if (realGroupCall !== call) return;
     return window.KsriFirebase.createGroupPair(call.groupCallId, groupPairId(me, peerUid), me, peerUid, offer, attempt);
   }).catch(function () { /* best effort — the pair may arrive from the other side */ });
   return true;
@@ -12195,7 +12882,7 @@ function handleGroupPairDoc(doc) {
     }).then(function (answer) {
       return peer.pc.setLocalDescription(answer).then(function () { return answer; });
     }).then(function (answer) {
-      if (!realGroupCall || realGroupCall.groupCallId !== call.groupCallId) return;
+      if (realGroupCall !== call) return;
       return window.KsriFirebase.answerGroupPair(call.groupCallId, pairId, answer, attempt);
     }).catch(function () { /* best effort */ });
     return;
@@ -12461,7 +13148,13 @@ function flipGroupCallCamera() {
 /* Host ends for everyone (status 'ended'); a member just leaves
    (their own state 'left') and the rest continue. */
 function endGroupCall() {
-  var call = realGroupCall; if (!call) return;
+  var call = realGroupCall;
+  if (!call) {
+    /* No group call object: still clear any setup reservation so
+       End is never a dead button. */
+    if (callSetupReservation && callSetupReservation.kind === 'group') cancelCallSetup(null);
+    return;
+  }
   stopRingtone();
   if (call.role === 'host' && window.KsriFirebase) {
     /* Status 'ended' ends it for everyone — hands and reactions die
@@ -12478,27 +13171,52 @@ function endGroupCall() {
       window.KsriFirebase.updateGroupCallMember(call.groupCallId, myUid(), 'left').catch(function () { /* best effort */ });
     }
   }
-  endGroupCallLocal('ended');
+  endGroupCallLocal('ended', call);
 }
-function endGroupCallLocal(reason) {
-  var call = realGroupCall; if (!call) return;
-  stopRingtone();
-  clearGroupCallRingTimeout();
-  realGroupCall = null;
-  hideCallFloat();
-  exitPipMode();
-  clearInterval(callTimerInt);
+function cleanupGroupCallObject(call) {
+  if (!call) return;
+  call.ended = true;
+  clearCallWatchdog(call);
+  if (call.ringTimeout) { try { clearTimeout(call.ringTimeout); } catch (e) { /* ignore */ } call.ringTimeout = null; }
   (call.unsubs || []).forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
+  call.unsubs = [];
   Object.keys(call.addTimers || {}).forEach(function (u) { try { clearTimeout(call.addTimers[u]); } catch (e) { /* ignore */ } });
   Object.keys(call.reactionTimers || {}).forEach(function (u) { try { clearTimeout(call.reactionTimers[u]); } catch (e) { /* ignore */ } });
   call.pinnedUid = null; call.mutePrompt = null; call.reactionFx = {};
   Object.keys(call.peers || {}).forEach(function (uid) { closeGroupPeer(uid, call); });
-  if (call.localStream) { try { call.localStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ } }
-  var cs = $('call-screen');
-  if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
-  var dur = call.startedAt ? Math.floor((Date.now() - call.startedAt) / 1000) : 0;
-  if (reason === 'no-answer') logGroupCallHistory(call.groupName, call.type, 'missed', 0);
-  else logGroupCallHistory(call.groupName, call.type, call.role === 'host' ? 'outgoing' : 'incoming', dur);
+  stopStreamTracks(call.localStream);
+}
+function endGroupCallLocal(reason, expectedCall, opts) {
+  opts = opts || {};
+  /* Identity-safe, like endRealCall: a stale group callback cleans
+     up only its own call object, never a newer call's UI/history. */
+  if (expectedCall && realGroupCall !== expectedCall) {
+    cleanupGroupCallObject(expectedCall);
+    return false;
+  }
+  var call = realGroupCall;
+  stopRingtone();
+  realGroupCall = null;
+  if (call && call.setupToken) releaseCallSetup(call.setupToken);
+  try {
+    if (call) {
+      cleanupGroupCallObject(call);
+      if (!opts.noHistory) {
+        var dur = call.startedAt ? Math.floor((Date.now() - call.startedAt) / 1000) : 0;
+        if (reason === 'no-answer') logGroupCallHistory(call.groupName, call.type, 'missed', 0);
+        else logGroupCallHistory(call.groupName, call.type, call.role === 'host' ? 'outgoing' : 'incoming', dur);
+      }
+    }
+  } catch (e) { /* history/render must never strand the call UI */ }
+  finally {
+    hideCallFloat();
+    exitPipMode();
+    clearInterval(callTimerInt);
+    var cs = $('call-screen');
+    if (cs) { cs.classList.add('hidden'); cs.innerHTML = ''; }
+  }
+  if (!opts.silent && reason === 'member-left') toast('You are no longer in that group call.');
+  return true;
 }
 
 /* ---------- INCOMING GROUP CALLS ---------- */
@@ -12527,9 +13245,24 @@ function startIncomingGroupCallListener() {
         }
         if (!doc.members || doc.members[me] !== 'ringing') return;
         if (!ringingDocFresh(doc, RINGING_GROUP_CALL_FRESH_MS)) return; /* dead host, doc stuck ringing */
-        if (realGroupCall || realCall) {
-          /* Already in a call: decline quietly so the host sees it. */
-          window.KsriFirebase.updateGroupCallMember(doc._id, me, 'declined').catch(function () { /* best effort */ });
+        if (activeCallInfo()) {
+          /* Already in a call: decline quietly so the host sees it —
+             but only after reconciling: stale local state must not
+             decline a genuine group invite. */
+          if (!incomingGroupCallReconciling[doc._id]) {
+            incomingGroupCallReconciling[doc._id] = true;
+            reconcileActiveCall('incoming-group').then(function (stillActive) {
+              delete incomingGroupCallReconciling[doc._id];
+              if (stillActive || activeCallInfo()) {
+                window.KsriFirebase.updateGroupCallMember(doc._id, me, 'declined').catch(function () { /* best effort */ });
+                return;
+              }
+              if (incomingGroupCallShown) return;
+              if (!ringingDocFresh(doc, RINGING_GROUP_CALL_FRESH_MS)) return;
+              incomingGroupCallShown = doc._id;
+              showIncomingGroupCall(doc);
+            }).catch(function () { delete incomingGroupCallReconciling[doc._id]; });
+          }
           return;
         }
         incomingGroupCallShown = doc._id;
@@ -12596,8 +13329,10 @@ function declineGroupCall(silent) {
 function acceptGroupCall() {
   var doc = incomingGroupCallDoc;
   if (!doc) return;
-  dismissIncomingGroupCall();
-  joinGroupCall(doc);
+  /* Do not dismiss the prompt yet: joinGroupCall's gate may need to
+     offer Return/End first, and a media denial should bring the
+     prompt back. joinGroupCall dismisses it once setup is reserved. */
+  joinGroupCall(doc, { fromPrompt: true });
 }
 /* Delay between 'joined'-write retries when joining a group call:
    the first attempt usually lands at once; a short wait covers a
@@ -12626,43 +13361,94 @@ function writeGroupMemberWithRetry(groupCallId, uid, state, triesLeft) {
     });
   });
 }
-function joinGroupCall(doc) {
+function joinGroupCall(doc, opts) {
   pauseVoicePlayback(); cancelVoiceRecording();
+  opts = opts || {};
   if (!doc) return;
-  if (realGroupCall || realCall) { toast('You are already in a call.'); return; }
+  if (!ensureNoActiveCall(function () { joinGroupCall(doc, opts); })) return;
   if (!realCallSupported()) { toastError('Calling is not supported in this WebView — use the installed app.'); return; }
   var me = myUid(); if (!me) return;
+  if (doc.hostUid && isBlockedUid(doc.hostUid)) { toastError('You blocked the host of this call — unblock them to join.'); return; }
+  var token = reserveCallSetup('group', doc.groupName || 'Group call');
+  if (!token) { ensureNoActiveCall(function () { joinGroupCall(doc, opts); }); return; }
+  token.groupCallId = doc._id;
+  if (opts.fromPrompt) dismissIncomingGroupCall();
+  showCallSetupScreen(doc.groupName || 'Group call', doc.type || 'voice', 'Joining the call…');
+  var call = null;
+  var mediaGranted = false;
+  var joinedWritten = false;
+  function restorePrompt() {
+    if (!opts.fromPrompt || activeCallInfo()) return;
+    if (!ringingDocFresh(doc, RINGING_GROUP_CALL_FRESH_MS)) return;
+    incomingGroupCallShown = doc._id;
+    showIncomingGroupCall(doc);
+  }
   requestMedia(doc.type === 'video' ? 'both' : 'audio').then(function (stream) {
+    mediaGranted = true;
+    if (token.cancelled) { stopStreamTracks(stream); return null; }
+    token.stream = stream;
     /* Confirm the 'joined' write before opening the screen: the
        screen alone proves nothing — only the write tells the host
        we are in. On failure, stop the media we just acquired and
        say so plainly instead of joining a call that is not a call. */
     toast('Joining the call…');
     return writeGroupMemberWithRetry(doc._id, me, 'joined').then(function () {
-      realGroupCall = {
-        groupCallId: doc._id, chatId: doc.groupChatId || null, groupName: doc.groupName || 'Group',
-        type: doc.type || 'voice', participants: doc.participants || [me],
-        members: doc.members || {}, peers: {}, localStream: stream, unsubs: [],
-        role: 'member', hostUid: doc.hostUid || null, connected: false, ended: false, remoteEnded: false,
-        ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
-      };
-      initGroupCallExtras(realGroupCall, doc);
-      realGroupCall.members[me] = 'joined';
-      /* A rejoin after leaving with a hand up must not resurrect it,
-         and the mic starts on: publish both, best effort. */
-      var joinPatch = {};
-      joinPatch['hands.' + me] = false;
-      joinPatch['micStates.' + me] = 'on';
-      writeGroupSignal(joinPatch).catch(function () { /* icons only */ });
-      resolveGroupPeerNames(realGroupCall.participants);
-      showGroupCallScreen();
-      attachGroupCallListeners();
-    }, function (err) {
-      stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { /* ignore */ } });
-      toastError('Could not join the call: ' + plainError(err));
+      joinedWritten = true;
+      return stream;
     });
+  }).then(function (stream) {
+    if (!stream) return;
+    if (token.cancelled) {
+      stopStreamTracks(stream);
+      /* The joined write landed after cancellation: mark me left so
+         the group does not wait on a ghost member. */
+      if (joinedWritten && window.KsriFirebase.updateGroupCallMember) {
+        window.KsriFirebase.updateGroupCallMember(doc._id, me, 'left').catch(function () { /* best effort */ });
+      }
+      return;
+    }
+    call = {
+      groupCallId: doc._id, chatId: doc.groupChatId || null, groupName: doc.groupName || 'Group',
+      type: doc.type || 'voice', participants: doc.participants || [me],
+      members: doc.members || {}, peers: {}, localStream: stream, unsubs: [],
+      role: 'member', hostUid: doc.hostUid || null, connected: false, ended: false, remoteEnded: false,
+      setupToken: token,
+      ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
+    };
+    token.groupCall = call;
+    realGroupCall = call;
+    stampCallLifecycle(call, 'setup');
+    startCallWatchdog(call, 'group');
+    initGroupCallExtras(call, doc);
+    call.members[me] = 'joined';
+    /* A rejoin after leaving with a hand up must not resurrect it,
+       and the mic starts on: publish both, best effort. */
+    var joinPatch = {};
+    joinPatch['hands.' + me] = false;
+    joinPatch['micStates.' + me] = 'on';
+    writeGroupSignal(joinPatch).catch(function () { /* icons only */ });
+    resolveGroupPeerNames(call.participants);
+    showGroupCallScreen();
+    attachGroupCallListeners();
+    stampCallLifecycle(call, 'ringing');
+    releaseCallSetup(token);
   }).catch(function (err) {
-    showMediaDenied(doc.type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+    if (token.cancelled) return;
+    releaseCallSetup(token);
+    if (call) {
+      endGroupCallLocal('failed', call, { silent: true, noHistory: true });
+      if (joinedWritten && window.KsriFirebase.updateGroupCallMember) {
+        window.KsriFirebase.updateGroupCallMember(doc._id, me, 'left').catch(function () { /* best effort */ });
+      }
+      toastError('Could not join the call: ' + plainError(err));
+    } else if (!mediaGranted) {
+      restorePrompt();
+      showMediaDenied(doc.type === 'video' ? 'both' : 'audio', err && err.message ? err.message : 'Microphone/camera unavailable.');
+    } else {
+      stopStreamTracks(token.stream);
+      hideCallSetupScreen();
+      toastError('Could not join the call: ' + plainError(err));
+    }
   });
 }
 function simulateIncomingCall() {
@@ -17760,6 +18546,10 @@ function openScheduledCallReminder(extra) {
   var entry = scheduledCallReminders().find(function (r) { return r.id === extra.reminderId; }) || null;
   var chatId = (entry && entry.chatId) || extra.chatId;
   var chat = chatId ? getChat(chatId) : null;
+  /* Gate BEFORE consuming the reminder: stale state recovers and
+     the reminder opens; a live call offers Return/End and the
+     reminder is still there afterwards either way. */
+  if (chat && !ensureNoActiveCall(function () { openScheduledCallReminder(extra); })) return;
   if (entry) {
     state.scheduledCallReminders = scheduledCallReminders().filter(function (r) { return r.id !== entry.id; });
     save();
@@ -17774,7 +18564,6 @@ function openScheduledCallReminder(extra) {
     }
   }
   if (!chat) { toast('That group is no longer on this phone — reminder cleared.'); return; }
-  if (realGroupCall || realCall) { toast('You are already in a call — start the ' + chat.name + ' call when you are done.'); return; }
   openChat(chat.id);
   var type = entry ? entry.type : 'video';
   openModal('<h3>' + ic('users') + ' ' + esc(chat.name) + '</h3>' +
@@ -19590,7 +20379,7 @@ document.addEventListener('DOMContentLoaded', function () {
      clock, returning after it re-locks. */
   if (document.addEventListener) document.addEventListener('visibilitychange', function () {
     if (document.hidden) { markPresenceOffline(); appLockWentBackground(); if (voicePlayer.mid && voicePlayer.audio) { var vf = findVoiceMessage(voicePlayer.mid); setVoiceResume(voicePlayer.mid, voicePosOf(vf ? vf.m : { id: voicePlayer.mid }), vf ? voiceDurationOf(vf.m) : null); } }
-    else { startPresenceHeartbeat(); appLockCameForeground(); maybeResumeUpdateInstall(); if (window.maybeAutoBackup) maybeAutoBackup('foreground'); }
+    else { startPresenceHeartbeat(); appLockCameForeground(); reconcileActiveCall('foreground'); maybeResumeUpdateInstall(); if (window.maybeAutoBackup) maybeAutoBackup('foreground'); }
   });
   onTypingInput();
   var booted = false;
@@ -19663,6 +20452,10 @@ try {
     acceptGroupMuteRequest: acceptGroupMuteRequest,
     addGroupParticipant: addGroupParticipant,
     acceptRealCall: acceptRealCall,
+    cancelActiveCallRetry: cancelActiveCallRetry,
+    cancelCallSetupFromScreen: cancelCallSetupFromScreen,
+    endActiveCallAndRetry: endActiveCallAndRetry,
+    returnToActiveCall: returnToActiveCall,
     acceptTransfer: acceptTransfer,
     approveJoinRequest: approveJoinRequest,
     blockUser: blockUser,

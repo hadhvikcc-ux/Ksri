@@ -351,7 +351,7 @@ test('keep-alive foreground service: plugin wired, JS seam, setting, auto-start,
   assert.match(appJs, /keepAlive: true/);
   assert.match(appJs, /toggleKeepAlive: toggleKeepAlive/);
   assert.match(appJs, /Keep Ksri running/);
-  assert.match(appJs, /function enterApp\(\)[\s\S]{0,900}?maybeStartKeepAlive\(\);/);
+  assert.match(appJs, /function enterApp\(\)[\s\S]{0,2200}?maybeStartKeepAlive\(\);/);
   /* logout() delegates to signOutNow(), which stops the service —
      the "Forgot App Lock PIN" path signs out through the same
      function, so the stop must live there, not in logout() itself. */
@@ -618,7 +618,7 @@ test('notifications: permission asked when the app opens, not on first delivery'
   // failed, and notifications were marked denied forever — so no
   // call or message notification ever appeared on screen.
   assert.equal(typeof ctx.requestNotifPermissionOnEnter, 'function');
-  assert.match(appJs, /function enterApp\(\)[\s\S]{0,1200}?requestNotifPermissionOnEnter\(\);/);
+  assert.match(appJs, /function enterApp\(\)[\s\S]{0,2400}?requestNotifPermissionOnEnter\(\);/);
   // Native plugin only: on the web there is no plugin, so the
   // proactive prompt must not fire (no browser prompt in the preview).
   assert.match(appJs, /function requestNotifPermissionOnEnter\(\)[\s\S]{0,400}?if \(!notifPlugin\(\)\) return;/);
@@ -2377,7 +2377,11 @@ test('real calls: Firestore signalling adapter + rules + STUN', async () => {
   const store = {};
   const fakeFs = {
     collection: (db, ...parts) => ({ __path: parts.join('/') }),
-    doc: (db, ...parts) => ({ __path: parts.join('/') }),
+    // doc(collectionRef) mints a client-side id (startCallDoc).
+    doc: (db, ...parts) => (db && db.__path && !parts.length)
+      ? { __path: db.__path + '/call_1', id: 'call_1' }
+      : { __path: parts.join('/'), id: parts[parts.length - 1] },
+    setDoc: (ref, data) => { store[ref.__path] = data; return Promise.resolve(); },
     addDoc: (ref, data) => { const id = 'call_1'; store[ref.__path + '/' + id] = data; return Promise.resolve({ id }); },
     updateDoc: (ref, patch) => { Object.assign(store[ref.__path] || (store[ref.__path] = {}), patch); return Promise.resolve(); },
     onSnapshot: (ref, cb) => { cb({ exists: () => !!store[ref.__path], data: () => store[ref.__path] || null, forEach: () => {} }); return () => {}; },
@@ -2874,7 +2878,11 @@ test('real group calls: joining confirms the joined write', () => {
   const joinFn = appJs.slice(appJs.indexOf('function joinGroupCall('), appJs.indexOf('function simulateIncomingCall('));
   assert.ok(joinFn.includes('writeGroupMemberWithRetry'), 'join should confirm the joined write');
   assert.ok(joinFn.includes('Could not join the call:'), 'a failed join should say so plainly');
-  assert.ok(!joinFn.includes('/* best effort */'), 'join must not swallow the member-write failure');
+  // The joined write itself is confirmed (retried, then a plain
+  // error) — never fire-and-forget. Other writes in the join (hand/
+  // mic icons, marking left after a cancel) may stay best-effort.
+  assert.match(joinFn, /writeGroupMemberWithRetry\(doc\._id, me, 'joined'\)/);
+  assert.ok(!/updateGroupCallMember\(doc\._id, me, 'joined'\)[^;]*best effort/.test(joinFn), 'join must not swallow the member-write failure');
   // The decline path legitimately stays best-effort — the pin is
   // narrow to the join.
   const declineFn = appJs.slice(appJs.indexOf('function declineGroupCall('), appJs.indexOf('function acceptGroupCall('));
@@ -3159,7 +3167,7 @@ test('screen-share disconnect, relogin, profile sync, voice duration', () => {
   assert.match(appJs, /call\.iceFailedTimer = setTimeout/);
   assert.match(appJs, /call\._lastAnswerSdp !== ansSdp/);
   assert.match(appJs, /call\._lastOfferSdp === offerSdp/);
-  assert.match(appJs, /if \(reoffer\) \{ call\.connected = true; return; \}/);
+  assert.match(appJs, /if \(reoffer\) \{ call\.connected = true; stampCallLifecycle\(call, 'connected'\); return; \}/);
   // A pre-connect ICE failure still ends the call at once.
   assert.match(appJs, /if \(call\.mediaConnected && !call\.iceRestarting\)/);
   // Fix 2 — relogin: boot waits for a uid auth event (not the first
@@ -3209,8 +3217,10 @@ test('android back button: modal, chat, call, double-press exit', () => {
   // back never hangs up by accident.
   assert.match(appJs, /if \(isModalOpen\(\)\) \{ closeModal\(\); return; \}/);
   assert.match(appJs, /if \(cs && !cs\.classList\.contains\('hidden'\)\) \{ closeChat\(\); return; \}/);
-  assert.match(appJs, /typeof realCall !== 'undefined' && realCall/);
-  assert.match(appJs, /typeof realGroupCall !== 'undefined' && realGroupCall/);
+  assert.match(appJs, /if \(activeCallInfo\(\)\) \{/);
+  // A hidden call screen comes back on Back instead of Back being
+  // swallowed by an invisible call.
+  assert.match(appJs, /returnToActiveCall\(\);/);
   // Main screen: first press warns, second within 2s exits.
   assert.match(appJs, /now - backPressAt < 2000/);
   assert.match(appJs, /toast\('Press back again to exit'\)/);
@@ -4300,7 +4310,7 @@ test('floating call window: Float button on all three call screens, floating nev
   ['function endRealCall(', 'function endGroupCallLocal(', 'function endCall('].forEach(function (sig) {
     const start = appJs.indexOf(sig);
     assert.ok(start !== -1, sig + ' exists');
-    assert.match(appJs.slice(start, start + 800), /hideCallFloat\(\)/);
+    assert.match(appJs.slice(start, start + 3000), /hideCallFloat\(\)/);
   });
   // The simulated call remembers its name/type so the float can end it.
   assert.match(appJs, /demoCallName = name; demoCallType = type;/);
@@ -7394,3 +7404,53 @@ test('auto-backup: wiring, honesty copy, pure scheduling/rotation', async () => 
   assert.ok(html.includes('onclick="toggleAutoBackup()"') && html.includes('Back up now'));
 });
 
+
+test('stuck-call recovery: reservation, watchdog, reconciliation, Return/End', () => {
+  // 2026-12-18: "Video Calls are not going" — toast "You are
+  // already in a call" with no visible call, surviving force-stop
+  // because the first tap after each launch hung in setup again.
+  // No dead-end toast remains anywhere in the call paths.
+  assert.ok(!/toast\('You are already in a call/.test(appJs), 'no dead-end already-in-a-call toast');
+  // Setup is reserved synchronously and bounded; the setup screen
+  // with a working End shows from the first tap.
+  assert.match(appJs, /function reserveCallSetup\(kind, label\)/);
+  assert.match(appJs, /function showCallSetupScreen\(label, type, statusText\)/);
+  assert.match(appJs, /onclick="cancelCallSetupFromScreen\(\)"/);
+  assert.match(appJs, /cancelCallSetupFromScreen: cancelCallSetupFromScreen,/);
+  // Watchdog + stale detection (setup/connecting deadlines,
+  // disconnected grace, deleted/ended doc, member left).
+  assert.match(appJs, /function startCallWatchdog\(call, kind\)/);
+  assert.match(appJs, /function localCallStaleReason\(kind, call\)/);
+  assert.match(appJs, /disconnectedSince/);
+  // Reconciliation against the Firestore doc on tap/foreground/boot.
+  assert.match(appJs, /function reconcileActiveCall\(reason\)/);
+  assert.match(appJs, /reconcileActiveCall\('foreground'\)/);
+  assert.match(appJs, /reconcileActiveCall\('boot'\)/);
+  assert.match(firebaseJs, /F\.getCallDoc = function \(callId\)/);
+  assert.match(firebaseJs, /F\.getGroupCallDoc = function \(groupCallId\)/);
+  // Client-generated call ids: setup never awaits the write ack, so
+  // a stalled Firestore mutation queue cannot hang it invisibly.
+  assert.match(firebaseJs, /F\.startCallDoc = function \(peerUid, type, offer\)/);
+  assert.match(firebaseJs, /F\.startGroupCallDoc = function \(opts\)/);
+  assert.match(firebaseJs, /var ref = fs\.doc\(fs\.collection\(F\._db, 'calls'\)\);/);
+  assert.match(appJs, /window\.KsriFirebase\.startCallDoc\(peerUid, type, offer\)/);
+  assert.match(appJs, /window\.KsriFirebase\.startGroupCallDoc\(/);
+  // Genuine live call: Return / End choices, handlers published.
+  assert.match(appJs, /function ensureNoActiveCall\(retry\)/);
+  assert.match(appJs, /Return to call/);
+  assert.match(appJs, /returnToActiveCall: returnToActiveCall,/);
+  assert.match(appJs, /endActiveCallAndRetry: endActiveCallAndRetry,/);
+  assert.match(appJs, /cancelActiveCallRetry: cancelActiveCallRetry,/);
+  // Identity-safe cleanup: stale callbacks cannot kill a newer call.
+  assert.match(appJs, /function endRealCall\(reason, expectedCall, opts\)/);
+  assert.match(appJs, /function endGroupCallLocal\(reason, expectedCall, opts\)/);
+  // Deleted group doc ends the local call (was ignored forever).
+  assert.match(appJs, /if \(!data\) \{ endGroupCallLocal\('remote-ended', call\); return; \}/);
+  // PiP poll failures drop body.pip on every path.
+  const pipFn = appJs.slice(appJs.indexOf('function startPipPoll()'), appJs.indexOf('function stopPipPoll()'));
+  assert.ok(!pipFn.includes('stopPipPoll(); return;'), 'pip poll failure must exit PiP mode, not just stop polling');
+  assert.match(pipFn, /exitPipMode\(\)/);
+  // Phantom freshness gates unchanged.
+  assert.match(appJs, /var RINGING_CALL_FRESH_MS = 90000;/);
+  assert.match(appJs, /var RINGING_GROUP_CALL_FRESH_MS = 30 \* 60 \* 1000;/);
+});

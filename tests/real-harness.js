@@ -160,12 +160,18 @@ ctx.KsriFirebase = {
   uploadChatFile: (chatId, file, fileId) => { calls.push(['uploadChatFile', chatId, file.name, fileId]); return Promise.resolve('https://firebasestorage.googleapis.com/v0/b/ksri-8974b.firebasestorage.app/o/' + encodeURIComponent('chat-files/' + chatId + '/' + fileId + '/' + file.name)); },
   // ---- Real 1:1 calls (WebRTC signalling) ----
   createCall: (peerUid, type, offer) => { calls.push(['createCall', peerUid, type]); return Promise.resolve('call_123'); },
+  // Client-id call doc: written ack can hang (_callWrittenGate) or
+  // fail (_callWrittenError) without blocking setup.
+  startCallDoc: (peerUid, type, offer) => { calls.push(['createCall', peerUid, type]); return { callId: 'call_123', written: ctx._callWrittenGate || (ctx._callWrittenError ? Promise.reject(ctx._callWrittenError) : Promise.resolve()) }; },
   answerCall: (callId, answer) => { calls.push(['answerCall', callId, answer && answer.type]); return Promise.resolve(); },
   updateCallOffer: (callId, offer) => { calls.push(['updateCallOffer', callId, offer && offer.type, offer && offer.sdp]); return Promise.resolve(); },
   updateCallAnswer: (callId, answer) => { calls.push(['updateCallAnswer', callId, answer && answer.type, answer && answer.sdp]); return Promise.resolve(); },
   declineCall: (callId) => { calls.push(['declineCall', callId]); return Promise.resolve(); },
   endCall: (callId) => { calls.push(['endCall', callId]); return Promise.resolve(); },
   listenToCall: (callId, cb) => { ctx._callDocCb = cb; return () => {}; },
+  // One-shot reconciliation reads: tests set _callDocData /
+  // _groupCallDocData (null = deleted doc) or _callDocError.
+  getCallDoc: (callId) => { calls.push(['getCallDoc', callId]); if (ctx._callDocError) return Promise.reject(ctx._callDocError); return Promise.resolve(ctx._callDocData !== undefined ? ctx._callDocData : { _id: callId, status: 'connected' }); },
   listenForIncomingCalls: (cb) => { ctx._incomingCb = cb; return () => {}; },
   sendIceCandidate: (callId, candidate) => { calls.push(['sendIceCandidate', callId]); return Promise.resolve(true); },
   listenToIceCandidates: (callId, cb) => { ctx._iceCb = cb; return () => {}; },
@@ -189,11 +195,13 @@ ctx.KsriFirebase = {
   listenToLiveLocations: (chatId, cb) => { ctx._liveLocCb = cb; return () => {}; },
   // ---- Real group calls (mesh WebRTC signalling) ----
   createGroupCall: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length]); return Promise.resolve('gcall_1'); },
+  startGroupCallDoc: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length]); return { groupCallId: 'gcall_1', written: ctx._groupWrittenGate || (ctx._groupWrittenError ? Promise.reject(ctx._groupWrittenError) : Promise.resolve()) }; },
   updateGroupCallMember: (groupCallId, uid, state) => { calls.push(['updateGroupCallMember', groupCallId, uid, state]); if (ctx._groupMemberFailures && ctx._groupMemberFailures > 0) { ctx._groupMemberFailures--; return Promise.reject(new Error('Missing or insufficient permissions')); } return Promise.resolve(); },
   updateGroupCallSignal: (groupCallId, patch) => { calls.push(['updateGroupCallSignal', groupCallId, patch]); return Promise.resolve(); },
   addGroupCallParticipant: (groupCallId, participants, uid, replacedUid) => { calls.push(['addGroupCallParticipant', groupCallId, participants.slice(), uid, replacedUid || null]); if (ctx._groupAddDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } return Promise.resolve(); },
   endGroupCall: (groupCallId) => { calls.push(['endGroupCall', groupCallId]); return Promise.resolve(); },
   listenToGroupCall: (groupCallId, cb) => { ctx._groupCallCb = cb; return () => {}; },
+  getGroupCallDoc: (groupCallId) => { calls.push(['getGroupCallDoc', groupCallId]); if (ctx._groupCallDocError) return Promise.reject(ctx._groupCallError); return Promise.resolve(ctx._groupCallDocData !== undefined ? ctx._groupCallDocData : { _id: groupCallId, status: 'ringing', hostUid: 'u2', participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'joined', u3: 'ringing' } }); },
   listenForIncomingGroupCalls: (cb) => { ctx._incomingGroupCb = cb; return () => {}; },
   createGroupPair: (groupCallId, pairId, fromUid, toUid, offer, attempt) => { calls.push(['createGroupPair', groupCallId, pairId, fromUid, toUid, offer && offer.type, attempt || 1]); return Promise.resolve(); },
   answerGroupPair: (groupCallId, pairId, answer, attempt) => { calls.push(['answerGroupPair', groupCallId, pairId, answer && answer.type, attempt || 1]); return Promise.resolve(); },
@@ -2049,6 +2057,230 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.declineGroupCall();
   await sleep(10);
   check('fresh group prompt declines cleanly', els['call-screen']._cls.has('hidden'));
+
+  // ---- Stuck-call recovery (2026-12-18: "Video Calls are not
+  // going" — toast "You are already in a call", no visible call) ----
+  const stuckDm = ctx.getChat('dm_u1_u2');
+  const createCallCount = () => calls.filter((c) => c[0] === 'createCall').length;
+  const modalHtml = () => els['modal-card'].innerHTML || '';
+  // Genuine live call, screen hidden: tapping call offers Return /
+  // End instead of a dead-end toast.
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  const liveCall = ctx.realCall;
+  els['call-screen']._cls.add('hidden');
+  ctx.startRealCall(stuckDm, 'video');
+  await sleep(20);
+  check('genuine in-call tap offers Return to call', modalHtml().indexOf('returnToActiveCall()') !== -1 && modalHtml().indexOf('Return to call') !== -1);
+  check('genuine in-call tap offers End call & call', modalHtml().indexOf('endActiveCallAndRetry()') !== -1);
+  check('genuine in-call tap is not a dead-end toast', (els['toast'].textContent || '').indexOf('already in a call') === -1);
+  ctx.returnToActiveCall();
+  check('Return to call brings the live call screen back', ctx.realCall === liveCall && !els['call-screen']._cls.has('hidden'));
+  els['call-screen']._cls.add('hidden');
+  const createsBeforeEndRetry = createCallCount();
+  ctx.startRealCall(stuckDm, 'video');
+  await sleep(20);
+  ctx.endActiveCallAndRetry();
+  await sleep(30);
+  check('End call & call ends the old call and places the new one', ctx.realCall !== null && ctx.realCall !== liveCall && ctx.realCall.type === 'video' && createCallCount() === createsBeforeEndRetry + 1);
+  ctx.endRealCall();
+  await sleep(10);
+  // Firestore doc ended / deleted / stale-ringing: local state
+  // yields and the tapped call is placed by itself.
+  for (const [label, docData] of [
+    ['ended doc', { status: 'ended' }],
+    ['deleted doc', null],
+    ['stale ringing doc', { status: 'ringing', createdAt: Date.now() - 200000 }]
+  ]) {
+    ctx.startRealCall(stuckDm, 'voice');
+    await sleep(20);
+    // The stale-ringing shape is an unanswered call whose doc never
+    // moved; ended/deleted shapes had connected first.
+    if (label !== 'stale ringing doc') {
+      ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+      await sleep(10);
+    }
+    const staleCall = ctx.realCall;
+    els['call-screen']._cls.add('hidden');
+    ctx._callDocData = docData;
+    const createsBefore = createCallCount();
+    ctx.startRealCall(stuckDm, 'video');
+    await sleep(30);
+    check(label + ': stale state recovers and places the new call', ctx.realCall !== null && ctx.realCall !== staleCall && ctx.realCall.type === 'video' && createCallCount() === createsBefore + 1);
+    check(label + ': stale peer connection closed', staleCall.pc.closed === true);
+    delete ctx._callDocData;
+    ctx.endRealCall();
+    await sleep(10);
+  }
+  // ICE stuck at 'disconnected' after media flowed: bounded grace,
+  // then the next call tap recovers instead of blocking forever.
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(20);
+  ctx._callDocCb({ status: 'connected', answer: { type: 'answer', sdp: 'fake-answer' } });
+  await sleep(10);
+  ctx.realCall.pc.connectionState = 'connected';
+  ctx.realCall.pc.onconnectionstatechange();
+  ctx.realCall.pc.connectionState = 'disconnected';
+  ctx.realCall.pc.onconnectionstatechange();
+  check('disconnected after media gets a grace window, not an instant end', ctx.realCall !== null && !!ctx.realCall.disconnectedSince);
+  ctx.realCall.disconnectedSince = Date.now() - 60000;
+  els['call-screen']._cls.add('hidden');
+  ctx.startRealCall(stuckDm, 'video');
+  await sleep(30);
+  check('disconnected past grace recovers on call tap', ctx.realCall !== null && ctx.realCall.type === 'video');
+  ctx.endRealCall();
+  await sleep(10);
+  // Double-tap during setup + stalled Firestore write ack (the
+  // force-stop-surviving shape): setup completes locally with a
+  // visible ringing call even though `written` never resolves, and
+  // the second tap gets Return/End, never a competing call.
+  let releaseWritten = null;
+  ctx._callWrittenGate = new Promise((r) => { releaseWritten = r; });
+  const createsBeforeDouble = createCallCount();
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(20);
+  check('setup shows ringing call before write ack resolves', ctx.realCall !== null && ctx.realCall.callId === 'call_123' && ctx.realCall.phase === 'ringing' && !els['call-screen']._cls.has('hidden'));
+  check('stalled write ack does not hold the setup reservation', ctx.callSetupReservation === null);
+  ctx.startRealCall(stuckDm, 'video');
+  await sleep(20);
+  check('double-tap during setup creates no second call', createCallCount() === createsBeforeDouble + 1);
+  check('double-tap during setup offers Return/End', modalHtml().indexOf('Return to call') !== -1);
+  ctx.returnToActiveCall();
+  releaseWritten();
+  delete ctx._callWrittenGate;
+  await sleep(20);
+  check('call survives the late write ack', ctx.realCall !== null && ctx.realCall.callId === 'call_123');
+  ctx.endRealCall();
+  await sleep(10);
+  // Write failure (blocked/rules) still ends the call plainly.
+  const permErr = new Error('Missing or insufficient permissions'); permErr.code = 'permission-denied';
+  ctx._callWrittenError = permErr;
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(30);
+  check('call-doc write failure ends the call plainly', ctx.realCall === null && (els['toast'].textContent || '').indexOf('may have blocked you') !== -1);
+  delete ctx._callWrittenError;
+  // Media that never settles: setup screen is visible from the
+  // first tap with a working End, and the reservation deadline
+  // cleans up even without a tap.
+  ctx.KSRI_CALL_SETUP_TIMEOUT_MS = 60;
+  ctx.KSRI_CALL_WATCHDOG_MS = 20;
+  const savedGum = ctx.navigator.mediaDevices.getUserMedia;
+  let releaseMedia = null;
+  ctx.navigator.mediaDevices.getUserMedia = () => new Promise((r) => { releaseMedia = r; });
+  const createsBeforeHang = createCallCount();
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(10);
+  check('setup screen visible while media pending', !els['call-screen']._cls.has('hidden') && (els['call-screen'].innerHTML || '').indexOf('cancelCallSetupFromScreen()') !== -1);
+  await sleep(160);
+  check('hung media setup times out and clears state', ctx.realCall === null && ctx.callSetupReservation === null && els['call-screen']._cls.has('hidden'));
+  releaseMedia(fakeStream);
+  await sleep(20);
+  check('late media resolution creates no ghost call', ctx.realCall === null && createCallCount() === createsBeforeHang);
+  // Setup screen End cancels a pending setup immediately.
+  let releaseMedia2 = null;
+  ctx.navigator.mediaDevices.getUserMedia = () => new Promise((r) => { releaseMedia2 = r; });
+  ctx.startRealCall(stuckDm, 'video');
+  await sleep(10);
+  ctx.cancelCallSetupFromScreen();
+  check('setup screen End cancels pending setup', ctx.callSetupReservation === null && els['call-screen']._cls.has('hidden'));
+  releaseMedia2(fakeStream);
+  await sleep(20);
+  check('cancelled setup creates no call', ctx.realCall === null && createCallCount() === createsBeforeHang);
+  ctx.navigator.mediaDevices.getUserMedia = savedGum;
+  // Accept with no offer ever arriving: connecting deadline ends it.
+  ctx._incomingCb([{ _id: 'call_77', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(10);
+  ctx.acceptRealCall('call_77', 'voice');
+  await sleep(20);
+  check('accept shows Connecting', ctx.realCall !== null && ctx.realCall.phase === 'connecting');
+  await sleep(160);
+  check('connecting with no offer times out and clears state', ctx.realCall === null && els['call-screen']._cls.has('hidden'));
+  delete ctx.KSRI_CALL_SETUP_TIMEOUT_MS;
+  delete ctx.KSRI_CALL_WATCHDOG_MS;
+  // Group doc deleted under a live group call: local state yields,
+  // and a 1:1 call works straight after.
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  check('group call up before doc deletion', ctx.realGroupCall !== null);
+  ctx._groupCallCb(null);
+  await sleep(10);
+  check('deleted group doc ends the local group call', ctx.realGroupCall === null && els['call-screen']._cls.has('hidden'));
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(20);
+  check('1:1 call works after group doc deletion', ctx.realCall !== null);
+  ctx.endRealCall();
+  await sleep(10);
+  // Group doc ended in Firestore while local state lingers: tapping
+  // a 1:1 call reconciles and places it.
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  els['call-screen']._cls.add('hidden');
+  ctx._groupCallDocData = { status: 'ended' };
+  ctx.startRealCall(stuckDm, 'video');
+  await sleep(30);
+  check('ended group doc reconciles on 1:1 tap', ctx.realGroupCall === null && ctx.realCall !== null && ctx.realCall.type === 'video');
+  delete ctx._groupCallDocData;
+  ctx.endRealCall();
+  await sleep(10);
+  // Cross-kind genuine calls: group after 1:1 and 1:1 after group
+  // both offer End & call, and the retry lands.
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(20);
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  check('group tap during 1:1 offers Return/End', modalHtml().indexOf('Return to call') !== -1 && ctx.realGroupCall === null);
+  ctx.endActiveCallAndRetry();
+  await sleep(30);
+  check('End & call lands the group call', ctx.realGroupCall !== null && ctx.realCall === null);
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(20);
+  check('1:1 tap during group offers Return/End', modalHtml().indexOf('Return to call') !== -1 && ctx.realCall === null);
+  ctx.endActiveCallAndRetry();
+  await sleep(30);
+  check('End & call lands the 1:1 call', ctx.realCall !== null && ctx.realGroupCall === null);
+  ctx.endRealCall();
+  await sleep(10);
+  // Incoming calls are not swallowed/declined by stale state.
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(20);
+  ctx.realCall.pc.connectionState = 'closed';
+  ctx._incomingCb([{ _id: 'call_88', from: 'u2', to: 'u1', type: 'voice', status: 'ringing' }]);
+  await sleep(30);
+  check('incoming prompt shows after stale state reconciles', ctx.realCall === null && (els['call-screen'].innerHTML || '').indexOf('Incoming voice call') !== -1);
+  ctx.declineRealCall('call_88');
+  await sleep(10);
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(20);
+  ctx.realCall.pc.connectionState = 'closed';
+  const groupDeclinesBefore = calls.filter((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_88' && c[3] === 'declined').length;
+  ctx._incomingGroupCb([incGroupDoc('gcall_88', { u1: 'joined', u2: 'ringing', u3: 'ringing' })]);
+  await sleep(30);
+  check('incoming group prompt shows after stale state reconciles', ctx.realCall === null && (els['call-screen'].innerHTML || '').indexOf('Incoming group voice call') !== -1);
+  check('stale state does not decline the group invite', calls.filter((c) => c[0] === 'updateGroupCallMember' && c[1] === 'gcall_88' && c[3] === 'declined').length === groupDeclinesBefore);
+  ctx.declineGroupCall();
+  await sleep(10);
+  // PiP: a poll with no plugin must drop body.pip, not strand it.
+  const bodyCls = new Set(['pip']);
+  const savedBody = ctx.document.body;
+  ctx.document.body = { classList: { add: (c) => bodyCls.add(c), remove: (c) => bodyCls.delete(c), toggle: () => {}, contains: (c) => bodyCls.has(c) }, appendChild: () => {}, removeChild: () => {} };
+  ctx.startPipPoll();
+  check('PiP poll failure removes body.pip', !bodyCls.has('pip'));
+  bodyCls.add('pip');
+  ctx.exitPipMode();
+  check('exitPipMode removes body.pip', !bodyCls.has('pip'));
+  ctx.document.body = savedBody;
+  // Group setup also survives a stalled write ack.
+  let releaseGroupWritten = null;
+  ctx._groupWrittenGate = new Promise((r) => { releaseGroupWritten = r; });
+  ctx.startRealGroupCall(groupChat, 'voice');
+  await sleep(20);
+  check('group setup completes before write ack resolves', ctx.realGroupCall !== null && ctx.realGroupCall.groupCallId === 'gcall_1' && ctx.callSetupReservation === null && !els['call-screen']._cls.has('hidden'));
+  releaseGroupWritten();
+  delete ctx._groupWrittenGate;
+  ctx.endGroupCall();
+  await sleep(10);
 
   // A local group (no real members) keeps the simulated call.
   const demoGroup = { id: 'gd', name: 'Local Group', isGroup: true, real: false, color: '#AB47BC', messages: [] };
@@ -6473,6 +6705,16 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('auto-backup reminder armed (760001)',
     abNotifs.some(n => n.id === 760001 && n.extra.kind === 'auto-backup'));
 }
+
+  // Boot reconciliation: stale globals from a WebView reload are
+  // cleared on enterApp, not resurrected.
+  ctx.startRealCall(stuckDm, 'voice');
+  await sleep(20);
+  ctx.realCall.pc.connectionState = 'closed';
+  els['call-screen']._cls.add('hidden');
+  ctx.enterApp();
+  await sleep(20);
+  check('boot reconciliation clears stale call state', ctx.realCall === null && ctx.callSetupReservation === null);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

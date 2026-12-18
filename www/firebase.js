@@ -1223,15 +1223,29 @@ window.KsriFirebase = (function () {
                                   'declined' | 'ended', offer, answer,
                                   createdAt, answeredAt, endedAt }
        calls/{callId}/candidates/{id} { from, candidate, createdAt } */
-  F.createCall = function (peerUid, type, offer) {
-    if (!F._fns) return notInitialised();
-    if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
+  /* Client-generated id + fire-and-observe write. addDoc's promise
+     only resolves on server commit, so a stalled Firestore mutation
+     queue (which survives force-stop and app updates in IndexedDB)
+     used to hang call setup invisibly on every launch — the stuck
+     "You are already in a call" report. With the id known locally,
+     app.js attaches listeners and shows the call screen at once;
+     `written` still rejects on a real failure (e.g. blocked) so the
+     caller can end the call plainly. */
+  F.startCallDoc = function (peerUid, type, offer) {
+    if (!F._fns) return { callId: null, written: notInitialised() };
+    if (!F.user) return { callId: null, written: Promise.reject(new Error('Sign in first to call someone.')) };
     var fs = F._fns.fs;
-    return fs.addDoc(fs.collection(F._db, 'calls'), {
+    var ref = fs.doc(fs.collection(F._db, 'calls'));
+    var written = fs.setDoc(ref, {
       from: F.user.uid, to: peerUid, type: type || 'voice',
       status: 'ringing', offer: offer || null, answer: null,
       createdAt: fs.serverTimestamp()
-    }).then(function (ref) { return ref.id; });
+    });
+    return { callId: ref.id, written: written };
+  };
+  F.createCall = function (peerUid, type, offer) {
+    var started = F.startCallDoc(peerUid, type, offer);
+    return started.written.then(function () { return started.callId; });
   };
   F.answerCall = function (callId, answer) {
     if (!F._fns) return notInitialised();
@@ -1273,6 +1287,19 @@ window.KsriFirebase = (function () {
     }, function (err) { cb(null, err); });
     F._unsubs.push(unsub);
     return unsub;
+  };
+  /* One-shot read for call-state reconciliation in app.js: when the
+     local call state and the visible UI disagree (the stuck "You
+     are already in a call" report), the doc decides — ended/gone
+     means the local state must yield. Resolves the doc data with
+     _id, or null when the doc does not exist. */
+  F.getCallDoc = function (callId) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.getDoc(fs.doc(F._db, 'calls', callId)).then(function (snap) {
+      if (!snap.exists()) return null;
+      var data = snap.data(); data._id = snap.id; return data;
+    });
   };
   F.listenForIncomingCalls = function (cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
@@ -1627,14 +1654,17 @@ window.KsriFirebase = (function () {
      offer, once both are 'joined'. The other side answers any offer
      addressed to it. That gives each pair exactly one offer with
      no race. */
-  F.createGroupCall = function (opts) {
-    if (!F._fns) return notInitialised();
-    if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
+  /* Same client-id pattern as startCallDoc: group setup must not
+     hang invisibly on a stalled write ack. */
+  F.startGroupCallDoc = function (opts) {
+    if (!F._fns) return { groupCallId: null, written: notInitialised() };
+    if (!F.user) return { groupCallId: null, written: Promise.reject(new Error('Sign in first to call someone.')) };
     var fs = F._fns.fs;
     var participants = (opts && opts.participants) || [F.user.uid];
     var members = {};
     participants.forEach(function (u) { members[u] = (u === F.user.uid) ? 'joined' : 'ringing'; });
-    return fs.addDoc(fs.collection(F._db, 'groupCalls'), {
+    var ref = fs.doc(fs.collection(F._db, 'groupCalls'));
+    var written = fs.setDoc(ref, {
       hostUid: F.user.uid,
       groupChatId: (opts && opts.groupChatId) || null,
       groupName: (opts && opts.groupName) || 'Group',
@@ -1643,7 +1673,12 @@ window.KsriFirebase = (function () {
       participants: participants,
       members: members,
       createdAt: fs.serverTimestamp()
-    }).then(function (ref) { return ref.id; });
+    });
+    return { groupCallId: ref.id, written: written };
+  };
+  F.createGroupCall = function (opts) {
+    var started = F.startGroupCallDoc(opts);
+    return started.written.then(function () { return started.groupCallId; });
   };
   F.updateGroupCallMember = function (groupCallId, uid, state) {
     if (!F._fns) return notInitialised();
@@ -1711,6 +1746,17 @@ window.KsriFirebase = (function () {
     }, function (err) { cb(null, err); });
     F._unsubs.push(unsub);
     return unsub;
+  };
+  /* One-shot read for group-call reconciliation (see getCallDoc).
+     A deleted group-call doc used to be ignored by the listener
+     path, leaving the local call alive forever. */
+  F.getGroupCallDoc = function (groupCallId) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.getDoc(fs.doc(F._db, 'groupCalls', groupCallId)).then(function (snap) {
+      if (!snap.exists()) return null;
+      var data = snap.data(); data._id = snap.id; return data;
+    });
   };
   F.listenForIncomingGroupCalls = function (cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
