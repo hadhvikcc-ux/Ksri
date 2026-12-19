@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ksri shortcut definitions, referenced by the
+     android.app.shortcuts meta-data merged onto MainActivity
+     (see this plugin's AndroidManifest.xml).
+
+     Two STATIC launcher shortcuts (long-press the Ksri icon):
+     Learn and Scan document. They are static because they never
+     change and name no chat, so they are always safe to show.
+     The group-call shortcut and the per-chat direct-share
+     targets are DYNAMIC (published by KsriShortcutsPlugin via
+     ShortcutManager) because their labels name chats — the page
+     decides which chats, and the privacy setting can withdraw
+     them. Two static is also the most a launcher shows from
+     the static set when dynamic shortcuts exist, so adding a
+     third static shortcut would push one of these out of sight.
+
+     Each static intent uses its OWN action string (not extras):
+     KsriShortcutsPlugin routes purely on the action, so the
+     routing cannot break if an OEM launcher drops intent
+     extras when launching a shortcut. targetPackage/targetClass
+     point at the Capacitor MainActivity (singleTask): a tap
+     while Ksri is open arrives as onNewIntent, a tap while it
+     is closed cold-starts it.
+
+     The share-target declaration is what makes direct-share
+     targets possible at all: the system matches dynamic
+     shortcuts whose categories contain
+     com.hadhvik.ksri.category.SHARE_TARGET against this
+     declaration, and when the user taps one in the share sheet
+     it launches targetClass (MainActivity) with the original
+     SEND / SEND_MULTIPLE intent plus EXTRA_SHORTCUT_ID naming
+     the tapped shortcut. ksri-share-target captures the shared
+     content from that same intent exactly as for a plain Ksri
+     share; KsriShortcutsPlugin captures the shortcut id so the
+     page can preselect that chat in the share picker.
+
+     The MIME list mirrors ksri-share-target's alias filter on
+     purpose: a direct-share target must never be offered for a
+     type the plain Ksri share target would refuse. Keep the
+     two lists in step. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="ksri-learn"
+        android:enabled="true"
+        android:icon="@drawable/ksri_shortcut_learn"
+        android:shortcutShortLabel="@string/ksri_shortcut_learn_short"
+        android:shortcutLongLabel="@string/ksri_shortcut_learn_long">
+        <intent
+            android:action="com.hadhvik.ksri.action.SHORTCUT_LEARN"
+            android:targetPackage="com.hadhvik.ksri"
+            android:targetClass="com.hadhvik.ksri.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="ksri-scan"
+        android:enabled="true"
+        android:icon="@drawable/ksri_shortcut_scan"
+        android:shortcutShortLabel="@string/ksri_shortcut_scan_short"
+        android:shortcutLongLabel="@string/ksri_shortcut_scan_long">
+        <intent
+            android:action="com.hadhvik.ksri.action.SHORTCUT_SCAN"
+            android:targetPackage="com.hadhvik.ksri"
+            android:targetClass="com.hadhvik.ksri.MainActivity" />
+    </shortcut>
+
+    <share-target android:targetClass="com.hadhvik.ksri.MainActivity">
+        <data android:mimeType="text/plain" />
+        <data android:mimeType="text/csv" />
+        <data android:mimeType="text/x-vcard" />
+        <data android:mimeType="image/*" />
+        <data android:mimeType="video/*" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="application/pdf" />
+        <data android:mimeType="application/msword" />
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+        <data android:mimeType="application/vnd.ms-excel" />
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+        <data android:mimeType="application/vnd.ms-powerpoint" />
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+        <data android:mimeType="application/vnd.oasis.opendocument.text" />
+        <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet" />
+        <data android:mimeType="application/vnd.oasis.opendocument.presentation" />
+        <data android:mimeType="application/zip" />
+        <data android:mimeType="application/x-zip-compressed" />
+        <data android:mimeType="application/vnd.rar" />
+        <data android:mimeType="application/x-rar-compressed" />
+        <data android:mimeType="application/x-7z-compressed" />
+        <data android:mimeType="application/gzip" />
+        <data android:mimeType="application/x-tar" />
+        <data android:mimeType="application/vnd.android.package-archive" />
+        <data android:mimeType="application/octet-stream" />
+        <category android:name="com.hadhvik.ksri.category.SHARE_TARGET" />
+    </share-target>
+
+</shortcuts>

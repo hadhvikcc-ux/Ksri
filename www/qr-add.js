@@ -11,12 +11,17 @@
 
    Payload formats (compact, versioned, plain text so paste and
    share-sheet flows keep working):
-     Add-me:  ksri://add/v1/<uid>?n=<display name>[&c=<contact>]
-              uid + display name only. Phone/email are included
-              ONLY when the owner turns the toggle on (default
-              off). The name is a hint for the confirm screen;
-              the profile is re-fetched before adding, so a
-              forged name in a printed code cannot impersonate.
+     Add-me:  ksri://add/v1/<uid>?n=<display name>[&u=<username>][&c=<contact>]
+              uid + display name, plus the owner's @username when
+              they have claimed one (u=, no "@"). Phone/email are
+              included ONLY when the owner turns the toggle on
+              (default off). Name and username are hints for the
+              confirm screen; the profile is re-fetched before
+              adding, so a forged name/handle in a printed code
+              cannot impersonate. Back-compatible both ways: old
+              codes (no u=) parse as before, and old builds ignore
+              the unknown u= param (their parseParams collects all
+              params and reads only n/c).
      Invite:  the existing ksri://join/<chatId>/<token> link,
               unchanged — scanning it routes into the existing
               joinGroupWithLink() invite/approval flow, including
@@ -131,17 +136,34 @@
   }
 
   /* ---------- payload build / parse ---------- */
-  function buildAddPayload(uid, name, contact) {
+  /* Username handle shape (www/username.js owns the full rules;
+     duplicated here so a malformed handle can never enter a code
+     or be trusted from one). */
+  var USERNAME_RE = /^[a-z][a-z0-9_]{2,19}$/;
+  /* Core reserved words (full list in www/username.js): a code
+     must never present @admin/@support as someone's handle. */
+  var USERNAME_RESERVED = ['admin', 'administrator', 'support', 'help',
+    'official', 'verified', 'system', 'root', 'moderator', 'staff',
+    'team', 'security', 'abuse', 'owner'];
+  function cleanUsername(u) {
+    var h = String(u == null ? '' : u).trim().replace(/^@/, '').toLowerCase();
+    if (!USERNAME_RE.test(h) || /_$/.test(h) || /__/.test(h)) return '';
+    if (h.indexOf('ksri') === 0 || USERNAME_RESERVED.indexOf(h) !== -1) return '';
+    return h;
+  }
+  function buildAddPayload(uid, name, contact, username) {
     if (!uid || !UID_RE.test(uid)) return null;
     var cleanName = String(name || '').trim().slice(0, 60);
     /* The name is only a hint (the profile is re-fetched on scan),
        so shrink it to keep the whole payload in a comfortably
        scannable QR version instead of failing on long or
        non-Latin names, whose percent-encoding is bulky. */
+    var handle = cleanUsername(username);
     function assemble(nm) {
       var payload = ADD_PREFIX + 'v1/' + uid;
       var params = [];
       if (nm) params.push('n=' + encodeURIComponent(nm));
+      if (handle) params.push('u=' + handle);
       if (contact) params.push('c=' + encodeURIComponent(String(contact).slice(0, 80)));
       if (params.length) payload += '?' + params.join('&');
       return payload;
@@ -166,7 +188,10 @@
     return out;
   }
   /* Parse any scanned/pasted text. Returns one of:
-       { kind: 'add', uid, name, contact }
+       { kind: 'add', uid, name, contact[, username] }
+         (username key present only when a valid u= was carried,
+          so pre-username payloads parse exactly as before;
+          unknown params are ignored, never fatal)
        { kind: 'add-unsupported', version }
        { kind: 'invite', chatId, token, link }
        { kind: 'foreign' }                                  */
@@ -182,12 +207,15 @@
          truncated into somebody else's id. */
       if (!UID_RE.test(uid)) return { kind: 'foreign' };
       var params = parseParams(addMatch[3] || '');
-      return {
+      var parsed = {
         kind: 'add',
         uid: uid,
         name: String(params.n || '').slice(0, 60),
         contact: String(params.c || '').slice(0, 80)
       };
+      var handle = cleanUsername(params.u || '');
+      if (handle) parsed.username = handle;
+      return parsed;
     }
     if (/ksri:\/\/add\//i.test(raw)) return { kind: 'foreign' };
     var invite = null;
@@ -265,9 +293,16 @@
         global.localStorage.getItem(CONTACT_TOGGLE_KEY) === '1';
     } catch (e) { return false; }
   }
+  function myUsername() {
+    if (global.KsriUsername && global.KsriUsername.myHandle) {
+      return cleanUsername(global.KsriUsername.myHandle());
+    }
+    var st = appState();
+    return cleanUsername(st && st.user && st.user.username);
+  }
   function myPayload() {
     return buildAddPayload(myUid(), myName(),
-      includeContact() ? myContact() : '');
+      includeContact() ? myContact() : '', myUsername());
   }
   function openMyQr() {
     ensureStyles();
@@ -290,6 +325,8 @@
       '<div class="qr-confirm-head">' +
       avatarHtml(myName(), (appState() && appState().user && appState().user.photo) || null) +
       '<div><div class="lbl"><b>' + esc(myName()) + '</b></div>' +
+      (myUsername()
+        ? '<div class="val muted small">@' + esc(myUsername()) + '</div>' : '') +
       '<div class="val muted small">Let someone scan this in Ksri to start a chat with you.</div></div></div>' +
       '<div class="qr-card">' + encoded.svg + '</div>' +
       '<p class="muted small qr-payload">' + esc(payload) + '</p>' +
@@ -298,7 +335,8 @@
       '<div class="val">' + (contact
         ? (sharing
             ? 'Anyone who scans also sees ' + esc(contact)
-            : 'Off — the code contains only your name and Ksri id')
+            : 'Off — the code contains only your name' +
+              (myUsername() ? ', @username' : '') + ' and Ksri id')
         : 'No phone/email on this profile to include') + '</div></div>' +
       (contact
         ? '<div class="toggle' + (sharing ? ' on' : '') + '" onclick="qrToggleIncludeContact()"></div>'
@@ -408,7 +446,7 @@
   }
 
   /* ---------- routing scanned / pasted / picked text ---------- */
-  var pendingAdd = null;      /* {uid, name, contact} on confirm screen */
+  var pendingAdd = null;      /* {uid, name, contact, username} on confirm */
   var confirmToken = 0;       /* guards late profile fetches */
 
   function handleScannedText(text, context) {
@@ -462,7 +500,8 @@
   function showConfirmAdd(parsed, note) {
     ensureStyles();
     qrStopCamera();
-    pendingAdd = { uid: parsed.uid, name: parsed.name || '', contact: parsed.contact || '' };
+    pendingAdd = { uid: parsed.uid, name: parsed.name || '',
+      contact: parsed.contact || '', username: parsed.username || '' };
     var token = ++confirmToken;
     renderConfirmAdd(note, 'checking');
     /* Re-fetch the real profile: the name inside a printed code
@@ -473,6 +512,10 @@
         if (profile && (profile.displayName || profile.phone || profile.email)) {
           pendingAdd.name = profile.displayName || profile.phone || profile.email;
           pendingAdd.photo = profile.avatarPhoto || null;
+          /* The profile's handle wins over the code's hint: a
+             printed code must not present someone under a handle
+             they do not (or no longer) hold. */
+          pendingAdd.username = cleanUsername(profile.username || '');
           renderConfirmAdd(note, 'verified');
         } else {
           renderConfirmAdd(note, 'not-found');
@@ -519,6 +562,11 @@
       (note ? '<p class="muted small">' + esc(note) + '</p>' : '') +
       '<div class="qr-confirm-head">' + avatarHtml(name, pendingAdd.photo) +
       '<div><div class="lbl"><b>' + esc(name) + '</b></div>' +
+      (pendingAdd.username
+        ? '<div class="val muted small">@' + esc(pendingAdd.username) +
+          (profileState === 'verified' ? '' : ' (from the code, not verified)') +
+          '</div>'
+        : '') +
       (pendingAdd.contact
         ? '<div class="val muted small">' + esc(pendingAdd.contact) + '</div>'
         : '') +

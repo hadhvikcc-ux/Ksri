@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static "Scan document" shortcut icon: white scan corners +
+     scan line on the Ksri brown disc. Pure vector XML
+     (text-only push route, no binaries); the glyph sits inside
+     the centre safe zone so launcher masks cannot crop it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#43302A"
+        android:pathData="M54,4a50,50 0 1,0 0.001,0z" />
+    <group
+        android:scaleX="2.4"
+        android:scaleY="2.4"
+        android:translateX="25.2"
+        android:translateY="25.2">
+        <path
+            android:strokeColor="#FFFDF8"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M4,8L4,5Q4,4 5,4L8,4M16,4L19,4Q20,4 20,5L20,8M20,16L20,19Q20,20 19,20L16,20M8,20L5,20Q4,20 4,19L4,16M4,12L20,12" />
+    </group>
+</vector>

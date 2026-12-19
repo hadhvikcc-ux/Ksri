@@ -119,7 +119,7 @@ ctx.KsriFirebase = {
     ? { uid: 'u2', displayName: 'Friend', phone: '+918888888888', email: '', avatarColor: '#29B6F6', bio: 'hi' }
     : uid === 'u3' ? { uid: 'u3', displayName: 'Third', phone: '+917777777777', email: '', avatarColor: '#AB47BC', bio: '' }
     : uid === 'u9' ? null // brand-new user: no Firestore profile yet
-    : { uid: 'u1', displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user' }),
+    : { uid: 'u1', displayName: 'Test User', phone: '+919999999999', email: '', avatarColor: '#25D366', bio: 'Real user', username: ctx._myUsername || '' }),
   updateLastSeen: () => {},
   listenToUserProfile: (uid, cb) => {
     calls.push(['listenToUserProfile', uid]);
@@ -133,6 +133,65 @@ ctx.KsriFirebase = {
   },
   findUserByContact: (v) => Promise.resolve(v === '+918888888888'
     ? [{ uid: 'u2', displayName: 'Friend', phone: '+918888888888', email: '' }] : []),
+  // ---- Username handles (mirror the rules contract) ----
+  // ctx._usernames: handle -> {uid, createdAtMs}; ctx._usernameRulesDenied
+  // simulates the pre-publish rules. Claim is create-if-absent; change
+  // enforces the 30-day cooldown and frees the old handle immediately.
+  getUsername: (h) => {
+    if (ctx._usernameRulesDenied) { const e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; return Promise.reject(e); }
+    ctx._usernames = ctx._usernames || {
+      friend_handle: { uid: 'u2', createdAtMs: Date.now() - 40 * 86400000 },
+      third_handle: { uid: 'u3', createdAtMs: Date.now() - 40 * 86400000 },
+    };
+    const d = ctx._usernames[h];
+    return Promise.resolve(d ? { handle: h, uid: d.uid, createdAtMs: d.createdAtMs } : null);
+  },
+  claimUsername: (h) => {
+    calls.push(['claimUsername', h]);
+    if (ctx._usernameRulesDenied) { const e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; return Promise.reject(e); }
+    ctx._usernames = ctx._usernames || {};
+    const existing = ctx._usernames[h];
+    if (existing && existing.uid !== ctx.KsriFirebase.user.uid) {
+      const e = new Error('taken'); e.code = 'username/taken'; return Promise.reject(e);
+    }
+    ctx._usernames[h] = { uid: ctx.KsriFirebase.user.uid, createdAtMs: Date.now() };
+    ctx._myUsername = h;
+    return Promise.resolve({ handle: h });
+  },
+  changeUsername: (oldH, newH) => {
+    calls.push(['changeUsername', oldH, newH]);
+    ctx._usernames = ctx._usernames || {};
+    const existing = ctx._usernames[newH];
+    if (existing && existing.uid !== ctx.KsriFirebase.user.uid) {
+      const e = new Error('taken'); e.code = 'username/taken'; return Promise.reject(e);
+    }
+    const until = ctx._usernames[oldH].createdAtMs + 30 * 86400000;
+    if (Date.now() < until) {
+      const e = new Error('cooldown'); e.code = 'username/cooldown'; e.untilMs = until;
+      return Promise.reject(e);
+    }
+    delete ctx._usernames[oldH];
+    ctx._usernames[newH] = { uid: ctx.KsriFirebase.user.uid, createdAtMs: Date.now() };
+    ctx._myUsername = newH;
+    return Promise.resolve({ handle: newH, released: oldH });
+  },
+  findUserByUsername: (h) => {
+    if (ctx._usernameRulesDenied) { const e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; return Promise.reject(e); }
+    ctx._usernames = ctx._usernames || {
+      friend_handle: { uid: 'u2', createdAtMs: Date.now() - 40 * 86400000 },
+      third_handle: { uid: 'u3', createdAtMs: Date.now() - 40 * 86400000 },
+    };
+    const d = ctx._usernames[h];
+    if (!d) return Promise.resolve(null);
+    const profiles = {
+      u1: { uid: 'u1', displayName: 'Test User', username: ctx._myUsername || '' },
+      u2: { uid: 'u2', displayName: 'Friend', username: 'friend_handle' },
+      u3: { uid: 'u3', displayName: 'Third', username: 'third_handle' },
+    };
+    const prof = profiles[d.uid];
+    if (!prof || prof.username !== h) return Promise.resolve(null);
+    return Promise.resolve(prof);
+  },
   listUsers: () => Promise.resolve([{ uid: 'u2', displayName: 'Friend', phone: '+918888888888', email: '' }]),
   ensureDM: (other) => { calls.push(['ensureDM', other]); return Promise.resolve('dm_u1_u2'); },
   createGroup: (name, members) => Promise.resolve('g1'),
@@ -284,6 +343,7 @@ ctx.KsriFirebase = {
 run('www/learning-content.js');
 run('www/learning-course.js');
 run('www/learning-practice.js');
+run('www/c2-stories.js'); /* C2 STORIES */
 run('www/qrcode-gen.js');
 run('www/jsqr.js');
 run('www/qr-add.js');
@@ -294,6 +354,9 @@ run('www/status-upgrades.js');
 run('www/expenses.js');
 run('www/doc-scanner.js');
 run('www/data-saver.js');
+run('www/reminders.js');
+run('www/username.js'); /* username-handles */
+run('www/channels.js'); /* CHANNELS */
 run('www/app.js');
 
 // Boot waits up to 6s for Auth to restore a session in production;
@@ -3799,11 +3862,11 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('learning: closing the hub hides it', els['learning-screen']._cls.has('hidden'));
 
   // ---- Structured course path + bigger lists ----
-  // (a) Hub shows the C1 & C2 English course with 10 modules in order, progress bar at 0 of 90.
+  // (a) Hub shows the C1 & C2 English course with 11 modules in order, progress bar at 0 of 100.
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: hub shows Your course as C1 & C2 English with 10 modules in order', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('C1 & C2 English') !== -1 && hubHtml.indexOf('Module 1') !== -1 && hubHtml.indexOf('Module 1') < hubHtml.indexOf('Module 2') && hubHtml.indexOf('Module 2') < hubHtml.indexOf('Module 3') && hubHtml.indexOf('Module 3') < hubHtml.indexOf('Module 4') && hubHtml.indexOf('Module 4') < hubHtml.indexOf('Module 5') && hubHtml.indexOf('Module 5') < hubHtml.indexOf('Module 6') && hubHtml.indexOf('Module 6') < hubHtml.indexOf('Module 7') && hubHtml.indexOf('Module 7') < hubHtml.indexOf('Module 8') && hubHtml.indexOf('Module 8') < hubHtml.indexOf('Module 9') && hubHtml.indexOf('Module 9') < hubHtml.indexOf('Module 10') && ['Speaking Foundations', 'Speaking at Work', 'Advanced Speaking', 'Mastery Speaking', 'C1 US English Vocabulary', 'C2 US English Vocabulary', 'Articulation', 'Confident Speaking', 'Stories of Great Speakers', 'Interview Speaking', 'Daily Conversation'].every((t) => hubHtml.indexOf(t) !== -1));
-  check('course: progress bar starts at 0 of 90 with a Continue entry', hubHtml.indexOf('0 of 90 lessons complete') !== -1 && hubHtml.indexOf('Continue:') !== -1 && hubHtml.indexOf('Fluency') !== -1);
+  check('course: hub shows Your course as C1 & C2 English with 11 modules in order', hubHtml.indexOf('Your course') !== -1 && hubHtml.indexOf('C1 & C2 English') !== -1 && hubHtml.indexOf('Module 1') !== -1 && hubHtml.indexOf('Module 1') < hubHtml.indexOf('Module 2') && hubHtml.indexOf('Module 2') < hubHtml.indexOf('Module 3') && hubHtml.indexOf('Module 3') < hubHtml.indexOf('Module 4') && hubHtml.indexOf('Module 4') < hubHtml.indexOf('Module 5') && hubHtml.indexOf('Module 5') < hubHtml.indexOf('Module 6') && hubHtml.indexOf('Module 6') < hubHtml.indexOf('Module 7') && hubHtml.indexOf('Module 7') < hubHtml.indexOf('Module 8') && hubHtml.indexOf('Module 8') < hubHtml.indexOf('Module 9') && hubHtml.indexOf('Module 9') < hubHtml.indexOf('Module 10') && hubHtml.indexOf('Module 10') < hubHtml.indexOf('Module 11') && ['Speaking Foundations', 'Speaking at Work', 'Advanced Speaking', 'Mastery Speaking', 'C1 US English Vocabulary', 'C2 US English Vocabulary', 'Articulation', 'Confident Speaking', 'Stories of Great Speakers', 'Interview Speaking', 'Daily Conversation', 'Advanced Writing'].every((t) => hubHtml.indexOf(t) !== -1));
+  check('course: progress bar starts at 0 of 100 with a Continue entry', hubHtml.indexOf('0 of 100 lessons complete') !== -1 && hubHtml.indexOf('Continue:') !== -1 && hubHtml.indexOf('Fluency') !== -1);
   // (b) Each module lists its 10 lessons in order — the 5 originals first, then the 5 new ones.
   ctx.showLearningStage('c1-foundations');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3867,7 +3930,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   check('course: marking a lesson complete shows it completed', hubHtml.indexOf('Completed') !== -1);
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress bar shows 1 of 90 and the module shows 1 of 10', hubHtml.indexOf('1 of 90 lessons complete') !== -1 && hubHtml.indexOf('1 of 10 complete') !== -1);
+  check('course: progress bar shows 1 of 100 and the module shows 1 of 10', hubHtml.indexOf('1 of 100 lessons complete') !== -1 && hubHtml.indexOf('1 of 10 complete') !== -1);
   check('course: progress persists in localStorage under ksri_learning_progress', (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1);
   // (e) Continue jumps to the next uncompleted lesson.
   ctx.continueLearning();
@@ -3895,7 +3958,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-foundations', 'c1-active-listening');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the original + the new lesson (2 of 90, module 2 of 10)', hubHtml.indexOf('2 of 90 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1);
+  check('course: progress counts the original + the new lesson (2 of 100, module 2 of 10)', hubHtml.indexOf('2 of 100 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1);
   // (e3) The two new US vocabulary modules list their 5 lessons in order.
   ctx.showLearningStage('c1-us-vocab');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3927,7 +3990,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-us-vocab', 'c1-us-everyday-expressions');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the originals + the US lesson (3 of 90, module 1 of 5)', hubHtml.indexOf('3 of 90 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1);
+  check('course: progress counts the originals + the US lesson (3 of 100, module 1 of 5)', hubHtml.indexOf('3 of 100 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1);
   // (e4) The two new modules list their lessons in order.
   ctx.showLearningStage('c1-articulation');
   hubHtml = els['learning-screen'].innerHTML || '';
@@ -3964,7 +4027,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-stories', 'c1-story-jobs');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the originals + the US lesson + the story (4 of 90, module 1 of 5)', hubHtml.indexOf('4 of 90 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-jobs') !== -1);
+  check('course: progress counts the originals + the US lesson + the story (4 of 100, module 1 of 5)', hubHtml.indexOf('4 of 100 lessons complete') !== -1 && hubHtml.indexOf('1 of 5 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-jobs') !== -1);
   // (e5) The five new story lessons: Malala renders fully, its Listen goes native-first,
   // and marking it complete counts toward the 70 and the module's 10.
   ctx.showLearningLesson('c1-stories', 'c1-story-malala');
@@ -3984,7 +4047,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.toggleLearningLessonDone('c1-stories', 'c1-story-malala');
   ctx.openLearningHub();
   hubHtml = els['learning-screen'].innerHTML || '';
-  check('course: progress counts the originals + the US lesson + the stories (5 of 90, module 2 of 10)', hubHtml.indexOf('5 of 90 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-jobs') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-malala') !== -1);
+  check('course: progress counts the originals + the US lesson + the stories (5 of 100, module 2 of 10)', hubHtml.indexOf('5 of 100 lessons complete') !== -1 && hubHtml.indexOf('2 of 10 complete') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-fluency-linking') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-active-listening') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-us-everyday-expressions') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-jobs') !== -1 && (store['ksri_learning_progress'] || '').indexOf('c1-story-malala') !== -1);
   ctx.showLearningStage('c1-daily-conversation');
   hubHtml = els['learning-screen'].innerHTML || '';
   check('course: Module 10 lists Daily Conversation lessons', hubHtml.indexOf('Daily Conversation') !== -1 && hubHtml.indexOf('Greetings') !== -1 && hubHtml.indexOf('Emergencies') !== -1);
@@ -6904,6 +6967,92 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     !!scanSend && scanSend[3] === 'file' && /2 pages/.test(scanSend[2]));
 }
 
+  // ===== USERNAME-HANDLES checks =====
+  ctx._usernames = {
+    friend_handle: { uid: 'u2', createdAtMs: Date.now() - 40 * 86400000 },
+    third_handle: { uid: 'u3', createdAtMs: Date.now() - 40 * 86400000 },
+  };
+  ctx._myUsername = '';
+  ctx.KsriFirebase.user = { uid: 'u1', phoneNumber: '+919999999999', email: null };
+  ctx.state.user.uid = 'u1';
+  ctx.state.user.username = '';
+  ctx.renderSettings();
+  check('username: settings row offers claim',
+    (els['settings-list'].innerHTML || '').indexOf('openUsernameSettings()') !== -1 &&
+    (els['settings-list'].innerHTML || '').indexOf('Claim a unique @username') !== -1);
+  ctx.openUsernameSettings();
+  await sleep(10);
+  check('username: claim form renders with honesty copy',
+    (els['modal-card'].innerHTML || '').indexOf('usernameSubmitClaim()') !== -1 &&
+    (els['modal-card'].innerHTML || '').indexOf('not a verified badge') !== -1 &&
+    (els['modal-card'].innerHTML || '').indexOf('Signing out does not release') !== -1);
+  ctx.document.getElementById('username-input').value = 'admin';
+  ctx.usernameInputChanged();
+  check('username: reserved name refused inline',
+    (els['username-availability-wrap'].innerHTML || '').indexOf('reserved') !== -1);
+  ctx.document.getElementById('username-input').value = '@Harness_User';
+  await ctx.usernameSubmitClaim();
+  await sleep(10);
+  check('username: claim succeeds and confirms from server state',
+    ctx._usernames.harness_user && ctx._usernames.harness_user.uid === 'u1' &&
+    ctx.state.user.username === 'harness_user' &&
+    (els['modal-card'].innerHTML || '').indexOf('Your username is <b>@harness_user</b>') !== -1);
+  ctx.renderSettings();
+  check('username: settings row shows @handle after claim',
+    (els['settings-list'].innerHTML || '').indexOf('@harness_user') !== -1);
+  ctx.document.getElementById('username-input').value = 'friend_handle';
+  await ctx.usernameSubmitClaim();
+  check('username: change inside 30-day cooldown refused, old kept',
+    ctx.state.user.username === 'harness_user' &&
+    !!ctx._usernames.harness_user &&
+    (els['username-availability-wrap'].innerHTML || '').indexOf('30 days') !== -1);
+  // Find people by exact @username through the real New chat flow.
+  ctx.openRealNewChat();
+  check('username: find-people copy mentions @username',
+    (els['modal-card'].innerHTML || '').indexOf('@username, phone or email') !== -1);
+  ctx.document.getElementById('real-search-input').value = '@friend_handle';
+  ctx.searchRealUser();
+  await sleep(10);
+  check('username: exact search hit renders result handler',
+    (els['real-search-results'].innerHTML || '').indexOf('Friend') !== -1 &&
+    (els['real-search-results'].innerHTML || '').indexOf('@friend_handle') !== -1 &&
+    (els['real-search-results'].innerHTML || '').indexOf('usernameOpenResult()') !== -1);
+  ctx.usernameOpenResult();
+  await sleep(10);
+  check('username: result tap opens the DM', ctx.currentChatId === 'dm_u1_u2');
+  ctx.openRealNewChat();
+  ctx.document.getElementById('real-search-input').value = '@nobody_here';
+  ctx.searchRealUser();
+  await sleep(10);
+  check('username: exact search miss is honest',
+    (els['real-search-results'].innerHTML || '').indexOf('No Ksri user found for <b>@nobody_here</b>') !== -1);
+  // Block respect: blocked person's handle offers unblock, never chat.
+  ctx.state.blockedUsers = (ctx.state.blockedUsers || []).concat([{ uid: 'u3', name: 'Third' }]);
+  ctx.document.getElementById('real-search-input').value = '@third_handle';
+  ctx.searchRealUser();
+  await sleep(10);
+  check('username: blocked result offers unblock only',
+    (els['real-search-results'].innerHTML || '').indexOf('You blocked Third') !== -1 &&
+    (els['real-search-results'].innerHTML || '').indexOf('usernameUnblockAndChat()') !== -1 &&
+    (els['real-search-results'].innerHTML || '').indexOf('usernameOpenResult()') === -1);
+  ctx.state.blockedUsers = ctx.state.blockedUsers.filter((b) => b.uid !== 'u3');
+  // Rules not published yet: honest degradation, nothing half-claimed.
+  ctx._usernameRulesDenied = true;
+  ctx.openUsernameSettings();
+  await sleep(10);
+  check('username: pre-publish rules degrade honestly',
+    (els['modal-card'].innerHTML || '').indexOf('not available yet') !== -1 &&
+    (els['modal-card'].innerHTML || '').indexOf('Your username is') === -1);
+  ctx.openRealNewChat();
+  ctx.document.getElementById('real-search-input').value = '@friend_handle';
+  ctx.searchRealUser();
+  await sleep(10);
+  check('username: pre-publish search says needs rules',
+    (els['real-search-results'].innerHTML || '').indexOf('not available yet') !== -1);
+  ctx._usernameRulesDenied = false;
+  ctx.closeModal();
+  // ===== USERNAME-HANDLES checks END =====
+
   // Boot reconciliation: stale globals from a WebView reload are
   // cleared on enterApp, not resurrected.
   ctx.startRealCall(stuckDm, 'voice');
@@ -6913,6 +7062,608 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.enterApp();
   await sleep(20);
   check('boot reconciliation clears stale call state', ctx.realCall === null && ctx.callSetupReservation === null);
+
+
+  /* ==== MODULE11-BATCH5 (2026-12-19): Learning Module 11 render + progress ==== */
+  ctx.openLearningHub();
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('module11: hub lists Module 11 — Advanced Writing after Module 10',
+    hubHtml.indexOf('Module 10 — Daily Conversation') !== -1 &&
+    hubHtml.indexOf('Module 10 — Daily Conversation') < hubHtml.indexOf('Module 11 — Advanced Writing'));
+  check('module11: course total is 100 lessons', ctx.learningTotalLessons() === 100);
+  ctx.showLearningStage('c1-advanced-writing');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('module11: stage lists writing lessons at 0 of 10',
+    hubHtml.indexOf('Professional Email Structure') !== -1 &&
+    hubHtml.indexOf('CV &amp; Cover Letter') !== -1 &&
+    hubHtml.indexOf('Editing Your Own Writing') !== -1 &&
+    hubHtml.indexOf('0 of 10 complete') !== -1);
+  ctx.showLearningLesson('c1-advanced-writing', 'c1-write-complaints');
+  hubHtml = els['learning-screen'].innerHTML || '';
+  check('module11: lesson renders items + dialogue + Listen + practice + Mark complete',
+    hubHtml.indexOf('I would appreciate a full refund') !== -1 &&
+    hubHtml.indexOf('Listen') !== -1 &&
+    hubHtml.indexOf('Speaking practice') !== -1 &&
+    hubHtml.indexOf('Mark complete') !== -1);
+  const m11DoneBefore = ctx.learningProgressCount();
+  const m11ProgressBefore = JSON.parse(ctx.localStorage.getItem('ksri_learning_progress') || '{}');
+  ctx.toggleLearningLessonDone('c1-advanced-writing', 'c1-write-complaints');
+  const m11ProgressAfter = JSON.parse(ctx.localStorage.getItem('ksri_learning_progress') || '{}');
+  check('module11: marking complete persists under ksri_learning_progress, prior progress kept',
+    ctx.learningProgressCount() === m11DoneBefore + 1 &&
+    !!m11ProgressAfter['c1-write-complaints'] &&
+    Object.keys(m11ProgressBefore).every((k) => !!m11ProgressAfter[k]));
+  ctx.toggleLearningLessonDone('c1-advanced-writing', 'c1-write-complaints');
+  ctx.closeLearningHub();
+  /* ==== END MODULE11-BATCH5 ==== */
+
+  /* ==== MESSAGE REMINDERS + SMART FOLDERS (www/reminders.js) ==== */
+  {
+    const MR = ctx.KsriReminders;
+    check('reminders: module loaded with 770000 id band', !!MR && MR.ID_BASE === 770000);
+    const savedChats = ctx.state.chats;
+    const savedFolder = ctx.state.folder;
+    const savedUnlocked = ctx.state.unlocked;
+    const savedArchived = ctx.state.showArchived;
+    const savedRealMode = ctx.realMode;
+    const savedReminders = ctx.state.reminders;
+    const savedCap = ctx.Capacitor;
+    const savedLockOn = ctx.state.settings.appLockEnabled;
+    const savedLockPin = ctx.state.settings.appLockPin;
+    ctx.localStorage.removeItem('ksri_message_reminders_v1');
+    const mkMsg = (id, from, text) => ({ id, from, text, time: Date.now() - 60000, type: 'text', ticks: 2, starred: false, reactions: {}, deleted: false });
+    const mkChat = (id, name, extra) => Object.assign({
+      id, name, color: '#123456', folder: 'personal', pinned: false, muted: false,
+      archived: false, locked: false, online: false, unread: 0, markedUnread: false,
+      draft: '', isGroup: false, messages: [mkMsg(id + '-m1', name, 'hello from ' + name)]
+    }, extra || {});
+    const cPersonal = mkChat('mr-personal', 'Asha', { unread: 2 });
+    const cWork = mkChat('mr-work', 'Boss', { folder: 'work' });
+    const cGroup = mkChat('mr-group', 'Family', { folder: 'groups', isGroup: true, unread: 1 });
+    const cArch = mkChat('mr-arch', 'Old Friend', { archived: true, unread: 5 });
+    const cLocked = mkChat('mr-locked', 'Secret', { locked: true, unread: 3 });
+    ctx.state.chats = [cPersonal, cWork, cGroup, cArch, cLocked];
+    ctx.state.unlocked = false;
+    ctx.state.showArchived = false;
+    ctx.realMode = false;
+    els['global-search-input'].value = '';
+
+    // Counts: archived never counts, locked does not count while hidden.
+    const counts = MR.folderCounts(ctx.state.chats, { realMode: false, unlocked: false });
+    check('folders: counts exclude archived + hidden locked',
+      counts.all === 3 && counts.unread === 2 && counts.personal === 1 && counts.work === 1 && counts.groups === 1);
+    const countsUnlocked = MR.folderCounts(ctx.state.chats, { realMode: false, unlocked: true });
+    check('folders: unlocked locked chats count again', countsUnlocked.all === 4 && countsUnlocked.unread === 3);
+    check('folders: archived unread does not resurrect into Unread',
+      MR.filterFolderChats(ctx.state.chats, 'unread', {}).every((c) => c.id !== 'mr-arch'));
+
+    // Rendered list follows the folder; archived stays below, unfiltered.
+    ctx.setFolder('unread');
+    let listHtml = els['chat-list'].innerHTML;
+    check('folders: Unread list shows unread chats only',
+      listHtml.indexOf('Asha') !== -1 && listHtml.indexOf('Family') !== -1 &&
+      listHtml.indexOf('Boss') === -1 && listHtml.indexOf('Old Friend') === -1 && listHtml.indexOf('Secret') === -1);
+    check('folders: archived row still separate', els['archived-row'].innerHTML.indexOf('Archived (1)') !== -1);
+    check('folders: selection persists in saved state',
+      JSON.parse(ctx.localStorage.getItem('ksri_v1')).folder === 'unread');
+    ctx.setFolder('groups');
+    check('folders: Groups list shows the group only',
+      els['chat-list'].innerHTML.indexOf('Family') !== -1 && els['chat-list'].innerHTML.indexOf('Asha') === -1);
+    // Search narrows within the folder, empty state names both.
+    ctx.setFolder('work');
+    els['global-search-input'].value = 'zzz-no-match';
+    ctx.renderChats();
+    check('folders: search empty state names folder + archived rule',
+      els['chat-list'].innerHTML.indexOf('No chats match') !== -1 &&
+      els['chat-list'].innerHTML.indexOf('in Work') !== -1 &&
+      els['chat-list'].innerHTML.indexOf('Archived chats are below') !== -1);
+    els['global-search-input'].value = '';
+    ctx.setFolder('bogus-folder');
+    check('folders: unknown saved folder falls back to All', ctx.state.folder === 'all');
+
+    // Fake native notifications capturing schedule/cancel.
+    const mrScheduled = [];
+    const mrCancelled = [];
+    let mrPerm = 'granted';
+    const fakeMR = {
+      checkPermissions: () => Promise.resolve({ display: mrPerm }),
+      requestPermissions: () => Promise.resolve({ display: mrPerm }),
+      schedule: (opts) => { (opts.notifications || []).forEach((n) => mrScheduled.push(n)); return Promise.resolve(); },
+      cancel: (opts) => { (opts.notifications || []).forEach((n) => mrCancelled.push(n.id)); return Promise.resolve(); },
+      addListener: () => Promise.resolve()
+    };
+    ctx.Capacitor = { isNativePlatform: () => true, Plugins: { LocalNotifications: fakeMR } };
+
+    // Long-press menu + picker render the real handlers.
+    ctx.openChat('mr-personal');
+    ctx.openMessageMenu('mr-personal-m1');
+    check('reminders: message menu offers Remind me',
+      els['modal-card'].innerHTML.indexOf("remindMessage('mr-personal-m1')") !== -1 &&
+      els['modal-card'].innerHTML.indexOf('Remind me about this') !== -1);
+    ctx.remindMessage('mr-personal-m1');
+    const pickerHtml = els['modal-card'].innerHTML;
+    check('reminders: picker renders 1h / tomorrow 9am / custom handlers',
+      pickerHtml.indexOf("setMessageReminderChoice('hour')") !== -1 &&
+      pickerHtml.indexOf("setMessageReminderChoice('tomorrow')") !== -1 &&
+      pickerHtml.indexOf('Tomorrow morning (9:00 AM)') !== -1 &&
+      pickerHtml.indexOf('id="msg-rem-custom"') !== -1 &&
+      pickerHtml.indexOf('setMessageReminderCustom()') !== -1 &&
+      pickerHtml.indexOf('force-stopped') !== -1);
+
+    const beforeHour = Date.now();
+    await ctx.setMessageReminderChoice('hour');
+    let entry = MR.forMessage('mr-personal', 'mr-personal-m1');
+    check('reminders: 1-hour reminder stored + scheduled in 770000 band',
+      !!entry && entry.native === true && entry.notifId >= 770000 && entry.notifId < 779000 &&
+      Math.abs(entry.at - (beforeHour + 3600000)) < 10000 &&
+      mrScheduled.length === 1 && mrScheduled[0].id === entry.notifId &&
+      mrScheduled[0].extra.kind === 'message-reminder' &&
+      mrScheduled[0].body.indexOf('hello from Asha') !== -1);
+    check('reminders: entry persists in localStorage store',
+      (ctx.localStorage.getItem('ksri_message_reminders_v1') || '').indexOf('mr-personal-m1') !== -1);
+    const firstNotifId = entry.notifId;
+
+    // Re-setting replaces (same id, still one entry): tomorrow 9:00 AM.
+    ctx.remindMessage('mr-personal-m1');
+    check('reminders: picker shows the existing reminder + cancel handler',
+      els['modal-card'].innerHTML.indexOf('Reminder set for') !== -1 &&
+      els['modal-card'].innerHTML.indexOf('cancelMessageReminder(') !== -1);
+    await ctx.setMessageReminderChoice('tomorrow');
+    entry = MR.forMessage('mr-personal', 'mr-personal-m1');
+    const tomorrow9 = new Date(entry.at);
+    check('reminders: tomorrow morning is next day 9:00, replacing not stacking',
+      MR.count() === 1 && entry.notifId === firstNotifId &&
+      tomorrow9.getHours() === 9 && tomorrow9.getMinutes() === 0 && entry.at > Date.now());
+
+    // Custom time, then a past custom time is refused without changes.
+    ctx.remindMessage('mr-personal-m1');
+    const custom = new Date(Date.now() + 2 * 3600000);
+    const pad = (n) => ('0' + n).slice(-2);
+    ctx.document.getElementById('msg-rem-custom').value = custom.getFullYear() + '-' + pad(custom.getMonth() + 1) + '-' +
+      pad(custom.getDate()) + 'T' + pad(custom.getHours()) + ':' + pad(custom.getMinutes());
+    await ctx.setMessageReminderCustom();
+    entry = MR.forMessage('mr-personal', 'mr-personal-m1');
+    check('reminders: custom date/time stored', Math.abs(entry.at - custom.getTime()) < 60000);
+    ctx.remindMessage('mr-personal-m1');
+    ctx.document.getElementById('msg-rem-custom').value = '2020-01-01T09:00';
+    await ctx.setMessageReminderCustom();
+    check('reminders: past custom time refused, entry unchanged',
+      Math.abs(MR.forMessage('mr-personal', 'mr-personal-m1').at - custom.getTime()) < 60000 &&
+      els['toast'].textContent.indexOf('already passed') !== -1);
+    ctx.closeModal();
+
+    // List renders Open/Cancel handlers; reschedule-on-boot re-schedules.
+    ctx.openMessageReminders();
+    check('reminders: list renders preview + Open/Cancel handlers',
+      els['modal-card'].innerHTML.indexOf('hello from Asha') !== -1 &&
+      els['modal-card'].innerHTML.indexOf('openMessageReminderById(') !== -1 &&
+      els['modal-card'].innerHTML.indexOf('cancelMessageReminder(') !== -1);
+    ctx.closeModal();
+    mrScheduled.length = 0;
+    await MR.rescheduleAll();
+    check('reminders: reschedule on boot re-schedules pending reminder',
+      mrScheduled.length === 1 && mrScheduled[0].id === firstNotifId);
+
+    // Permission denied: stored, in-app fallback fires once when due.
+    mrPerm = 'denied';
+    const denied = await MR.setForMessage(cWork, cWork.messages[0], Date.now() + 3600000);
+    check('reminders: permission denied stores in-app-only reminder',
+      denied.ok && denied.native === false && !!MR.forMessage('mr-work', 'mr-work-m1'));
+    mrPerm = 'granted';
+    const storedList = JSON.parse(ctx.localStorage.getItem('ksri_message_reminders_v1'));
+    storedList.forEach((e) => { if (e.chatId === 'mr-work') { e.at = Date.now() - 1000; e.fired = false; } });
+    ctx.localStorage.setItem('ksri_message_reminders_v1', JSON.stringify(storedList));
+    check('reminders: due in-app reminder fires once',
+      MR.checkDue() === 1 && MR.checkDue() === 0 &&
+      els['toast'].textContent.indexOf('Reminder') !== -1);
+
+    // Tap routing: due reminder jumps to the message and is consumed.
+    ctx.openChat('mr-work');
+    await MR.openMessageReminder({ reminderId: '', chatId: 'mr-work', msgId: 'mr-work-m1' });
+    await sleep(90);
+    check('reminders: tap jumps to the chat/message and consumes the reminder',
+      ctx.currentChatId === 'mr-work' && !MR.forMessage('mr-work', 'mr-work-m1'));
+
+    // Deleted message: lands in chat with honest toast.
+    await MR.setForMessage(cGroup, cGroup.messages[0], Date.now() + 3600000);
+    const gStored = JSON.parse(ctx.localStorage.getItem('ksri_message_reminders_v1'));
+    gStored.forEach((e) => { if (e.chatId === 'mr-group') e.at = Date.now() - 1000; });
+    ctx.localStorage.setItem('ksri_message_reminders_v1', JSON.stringify(gStored));
+    cGroup.messages[0].deleted = true;
+    await MR.openMessageReminder({ chatId: 'mr-group', msgId: 'mr-group-m1' });
+    check('reminders: deleted message lands in chat with honest toast',
+      ctx.currentChatId === 'mr-group' &&
+      els['toast'].textContent.indexOf('was deleted') !== -1 &&
+      !MR.forMessage('mr-group', 'mr-group-m1'));
+    cGroup.messages[0].deleted = false;
+
+    // Chat gone: cleared with honest toast.
+    await MR.setForMessage(mkChat('mr-gone', 'Gone'), mkMsg('mr-gone-m1', 'Gone', 'bye'), Date.now() + 3600000);
+    await MR.openMessageReminder({ chatId: 'mr-gone', msgId: 'mr-gone-m1' });
+    check('reminders: gone chat clears reminder with honest toast',
+      els['toast'].textContent.indexOf('no longer on this phone') !== -1 &&
+      !MR.forMessage('mr-gone', 'mr-gone-m1'));
+
+    // App Lock: generic notification body, tap stashes, unlock replays.
+    ctx.state.settings.appLockEnabled = true;
+    ctx.state.settings.appLockPin = '1234';
+    mrScheduled.length = 0;
+    await MR.rescheduleAll();
+    check('reminders: App Lock on hides sender/preview in notification',
+      mrScheduled.length >= 1 &&
+      mrScheduled.every((n) => n.body.indexOf('hello from Asha') === -1) &&
+      mrScheduled.some((n) => n.body.indexOf('You have a message reminder') !== -1));
+    ctx.openChat('mr-work');
+    ctx.lockAppNow();
+    const pStored = JSON.parse(ctx.localStorage.getItem('ksri_message_reminders_v1'));
+    pStored.forEach((e) => { if (e.chatId === 'mr-personal') e.at = Date.now() - 1000; });
+    ctx.localStorage.setItem('ksri_message_reminders_v1', JSON.stringify(pStored));
+    await MR.openMessageReminder({ chatId: 'mr-personal', msgId: 'mr-personal-m1' });
+    check('reminders: tap never navigates behind App Lock',
+      MR.hasPending() === true && ctx.currentChatId === 'mr-work');
+    ctx.unlockAppLock();
+    await sleep(90);
+    check('reminders: unlock replays the stashed tap to the message',
+      MR.hasPending() === false && ctx.currentChatId === 'mr-personal' &&
+      !MR.forMessage('mr-personal', 'mr-personal-m1'));
+    ctx.state.settings.appLockEnabled = savedLockOn;
+    ctx.state.settings.appLockPin = savedLockPin;
+
+    // Delete-for-me cancels the reminder.
+    await MR.setForMessage(cPersonal, cPersonal.messages[0], Date.now() + 3600000);
+    check('reminders: reminder set before delete', !!MR.forMessage('mr-personal', 'mr-personal-m1'));
+    ctx.openChat('mr-personal');
+    ctx.deleteMessage('mr-personal-m1', false);
+    check('reminders: delete-for-me cancels the reminder',
+      !MR.forMessage('mr-personal', 'mr-personal-m1') && mrCancelled.length >= 1);
+
+    // Legacy in-app reminder migrates into the store on reschedule.
+    ctx.state.reminders = [{ id: 'legacy1', chatId: 'mr-work', msgId: 'mr-work-m1', at: Date.now() + 7200000, text: 'hello from Boss', fired: false }];
+    await MR.rescheduleAll();
+    check('reminders: legacy in-app reminder migrates to the store',
+      !!MR.forMessage('mr-work', 'mr-work-m1') && ctx.state.reminders.length === 0);
+
+    // Cancel from the list handler.
+    const legacyEntry = MR.forMessage('mr-work', 'mr-work-m1');
+    ctx.cancelMessageReminder(legacyEntry.id);
+    check('reminders: cancel handler removes entry + shows empty list',
+      MR.count() === 0 && els['modal-card'].innerHTML.indexOf('No message reminders') !== -1);
+
+    // Restore the harness world.
+    ctx.closeModal();
+    ctx.closeChat();
+    ctx.state.chats = savedChats;
+    ctx.state.folder = savedFolder;
+    ctx.state.unlocked = savedUnlocked;
+    ctx.state.showArchived = savedArchived;
+    ctx.state.reminders = savedReminders;
+    ctx.realMode = savedRealMode;
+    if (savedCap) ctx.Capacitor = savedCap; else delete ctx.Capacitor;
+    ctx.localStorage.removeItem('ksri_message_reminders_v1');
+    els['global-search-input'].value = '';
+    ctx.renderChats();
+  }
+  /* ==== END MESSAGE REMINDERS + SMART FOLDERS ==== */
+
+  /* ==== C2 STORIES ==== */
+  check('c2 stories: data loads with exactly 100 stories',
+    Array.isArray(ctx.KSRI_C2_STORIES) && ctx.KSRI_C2_STORIES.length === 100);
+  ctx.openLearningHub();
+  check('c2 stories: hub row shows C2 Stories with count 100 + handler',
+    (els['learning-screen'].innerHTML || '').indexOf('C2 Stories') !== -1 &&
+    (els['learning-screen'].innerHTML || '').indexOf('100 stories') !== -1 &&
+    (els['learning-screen'].innerHTML || '').indexOf('openC2Stories()') !== -1);
+  ctx.openC2Stories();
+  check('c2 stories: list renders 100 rows grouped by theme with authored note',
+    ((els['learning-screen'].innerHTML || '').match(/showC2Story\(/g) || []).length === 100 &&
+    (els['learning-screen'].innerHTML || '').indexOf('Business Meetings · 10 stories') !== -1 &&
+    (els['learning-screen'].innerHTML || '').indexOf('authored reference material, levels approximate') !== -1);
+  ctx.setC2StoryTheme(encodeURIComponent('Negotiation'));
+  check('c2 stories: theme filter narrows the list to that theme',
+    ((els['learning-screen'].innerHTML || '').match(/showC2Story\(/g) || []).length === 10 &&
+    (els['learning-screen'].innerHTML || '').indexOf('Negotiation · 10 stories') !== -1);
+  ctx.setC2StoryTheme('');
+  ctx.onC2StorySearchInput('consensus');
+  check('c2 stories: search by vocab term finds its story',
+    (els['learning-screen'].innerHTML || '').indexOf("showC2Story('c2s-001')") !== -1);
+  ctx.openC2Stories();
+  ctx.showC2Story('c2s-001');
+  check('c2 stories: story renders highlighted vocab + meanings + Listen handler',
+    (els['learning-screen'].innerHTML || '').indexOf('<mark class="c2-vocab">') !== -1 &&
+    (els['learning-screen'].innerHTML || '').indexOf('general agreement among a group') !== -1 &&
+    (els['learning-screen'].innerHTML || '').indexOf("speakC2Story('c2s-001')") !== -1 &&
+    (els['learning-screen'].innerHTML || '').indexOf("showC2Story('c2s-002')") !== -1);
+  let c2Spoken = null;
+  const realSpeak = ctx.speakLearningText;
+  ctx.speakLearningText = (t) => { c2Spoken = t; };
+  ctx.speakC2Story('c2s-001');
+  ctx.speakLearningText = realSpeak;
+  check('c2 stories: Listen calls speakLearningText with the exact story text',
+    c2Spoken === ctx.KSRI_C2_STORIES[0].text);
+  ctx.learningBack();
+  check('c2 stories: back from story returns to the list',
+    (els['learning-screen'].innerHTML || '').indexOf('c2-chips') !== -1);
+  ctx.closeLearningHub();
+  /* ==== END C2 STORIES ==== */
+
+  /* ==== ksri-shortcuts: app shortcuts & direct share ==== */
+  {
+    const scMsg = (t) => [{ id: 'm' + t, from: 'me', text: 'x', time: t }];
+    const scList = [
+      { id: 'sc-family', name: 'Family', isGroup: true, real: true, messages: scMsg(100) },
+      { id: 'sc-office', name: 'Office', isGroup: true, real: true, messages: scMsg(900) },
+      { id: 'sc-dm-new', name: 'New Friend', isGroup: false, real: true, messages: scMsg(800) },
+      { id: 'sc-dm-old', name: 'Old Friend', isGroup: false, real: true, messages: scMsg(200) },
+      { id: 'sc-dm-older', name: 'Older Friend', isGroup: false, real: true, messages: scMsg(50) },
+      { id: 'sc-locked', name: 'Locked One', isGroup: false, real: true, locked: true, messages: scMsg(9999) },
+      { id: 'sc-archived', name: 'Archived One', isGroup: false, real: true, archived: true, messages: scMsg(9998) },
+      { id: 'sc-restored', name: 'Restored One', isGroup: false, real: true, restored: true, messages: scMsg(9997) }
+    ];
+    check('shortcuts: Family group wins the call shortcut over a newer group',
+      ctx.shortcutFamilyChat(scList).id === 'sc-family');
+    check('shortcuts: without Family, most recent group is used',
+      ctx.shortcutFamilyChat(scList.filter((c) => c.id !== 'sc-family')).id === 'sc-office');
+    check('shortcuts: no group means no call shortcut',
+      ctx.shortcutFamilyChat(scList.filter((c) => !c.isGroup)) === null);
+    check('shortcuts: direct-share targets are Family first, then recent, capped at 4, locked/archived/restored excluded',
+      JSON.stringify(ctx.directShareTargetChats(scList).map((c) => c.id)) ===
+        JSON.stringify(['sc-family', 'sc-office', 'sc-dm-new', 'sc-dm-old']));
+
+    // Publish payload + privacy switch, against live state.
+    const scPushed = scList.map((c) => Object.assign({ color: '#BC6C4A', unread: 0, participants: [] }, c));
+    const scSavedChats = ctx.state.chats;
+    ctx.state.chats = scPushed.slice();
+    ctx.state.settings.shortcutChatNames = true;
+    let scPayload = ctx.shortcutPublishPayload();
+    check('shortcuts: payload labels the Family call and caps targets at 4',
+      scPayload.family.chatId === 'sc-family' && scPayload.family.label === 'Family call' &&
+      scPayload.shareTargets.length === 4 && scPayload.shareTargets[0].chatId === 'sc-family');
+    ctx.state.chats = ctx.state.chats.filter((c) => c.id !== 'sc-family');
+    scPayload = ctx.shortcutPublishPayload();
+    check('shortcuts: non-Family group label is honest',
+      scPayload.family.chatId === 'sc-office' && scPayload.family.label === 'Office call' &&
+      scPayload.family.longLabel === 'Call Office');
+    ctx.state.settings.shortcutChatNames = false;
+    scPayload = ctx.shortcutPublishPayload();
+    check('shortcuts: chat names off withdraws targets and genericises the call label',
+      scPayload.showChatNames === false && scPayload.shareTargets.length === 0 &&
+      scPayload.family.label === 'Group call');
+    ctx.state.settings.shortcutChatNames = true;
+
+    // Publish through the plugin seam; signature dedupe.
+    const scPublishes = [];
+    ctx.Capacitor = ctx.Capacitor || { Plugins: {} };
+    ctx.Capacitor.Plugins = ctx.Capacitor.Plugins || {};
+    ctx.Capacitor.Plugins.KsriShortcuts = {
+      publishShortcuts: (p) => { scPublishes.push(p); return Promise.resolve({ published: true, shareTargetCount: p.shareTargets.length }); },
+      consumePendingShortcutAction: () => Promise.resolve({ id: null, action: null, chatId: null }),
+      consumePendingDirectShare: () => Promise.resolve({ id: null, chatId: null }),
+      addListener: () => Promise.resolve()
+    };
+    ctx.lastShortcutsSignature = null; ctx.lastShortcutsAttemptAt = 0;
+    ctx.syncShortcuts(true);
+    const scAfterForce = scPublishes.length;
+    ctx.syncShortcuts();
+    check('shortcuts: sync publishes once and dedupes an unchanged set',
+      scAfterForce >= 1 && scPublishes.length === scAfterForce);
+    ctx.state.chats = scSavedChats;
+    delete ctx.Capacitor.Plugins.KsriShortcuts;
+    ctx.lastShortcutsSignature = null;
+
+    // Routing + dedupe + app-lock stash/replay.
+    ctx.closeLearningHub();
+    ctx.handleShortcutAction({ id: 'sc-learn-1', action: 'learn', chatId: null });
+    check('shortcuts: Learn tap opens the Learning hub',
+      !els['learning-screen']._cls.has('hidden'));
+    ctx.closeLearningHub();
+    ctx.handleShortcutAction({ id: 'sc-learn-1', action: 'learn', chatId: null });
+    check('shortcuts: duplicate Learn tap is deduped',
+      els['learning-screen']._cls.has('hidden'));
+    ctx.state.settings.appLockEnabled = true;
+    ctx.state.settings.appLockPin = '1234';
+    ctx.appLockUnlocked = false;
+    ctx.handleShortcutAction({ id: 'sc-learn-locked', action: 'learn', chatId: null });
+    check('shortcuts: tap never navigates behind app lock',
+      els['learning-screen']._cls.has('hidden') && !!ctx.pendingShortcutAction);
+    ctx.unlockAppLock();
+    check('shortcuts: unlock replays the stashed tap into the hub',
+      !els['learning-screen']._cls.has('hidden'));
+    ctx.closeLearningHub();
+    ctx.state.settings.appLockEnabled = false;
+    ctx.state.settings.appLockPin = null;
+    ctx.appLockUnlocked = true;
+
+    // Direct-share preselection into the existing picker.
+    const scDm = ctx.state.chats.find((c) => c.real && !c.isGroup && !c.locked && !c.restored);
+    check('shortcuts: harness DM present for preselect test', !!scDm);
+    if (scDm) {
+      const scNow = Date.now();
+      ctx.handleDirectSharePreselect({ id: 'sc-ds-1', chatId: scDm.id, receivedAt: scNow });
+      ctx.handleIncomingShare({ id: 'sc-share-1', text: 'direct hello', subject: '', files: [], receivedAt: scNow });
+      const scPicker = els['modal-card'].innerHTML || '';
+      check('shortcuts: direct share preselects its chat in the picker',
+        scPicker.indexOf('share-preselect') !== -1 &&
+        scPicker.indexOf('Preselected from the share sheet') !== -1);
+      ctx.cancelPendingShare();
+      check('shortcuts: cancelling clears the preselection',
+        ctx.pendingSharePreselect === null && ctx.pendingShare === null);
+      ctx.handleDirectSharePreselect({ id: 'sc-ds-2', chatId: scDm.id, receivedAt: scNow - 3600000 });
+      ctx.handleIncomingShare({ id: 'sc-share-2', text: 'plain hello', subject: '', files: [], receivedAt: scNow });
+      check('shortcuts: stale preselection never applies to a later share',
+        (els['modal-card'].innerHTML || '').indexOf('share-preselect') === -1);
+      ctx.cancelPendingShare();
+      ctx.handleShortcutAction({ id: 'sc-call-1', action: 'family-call', chatId: scDm.id });
+      check('shortcuts: call tap opens that chat ready to call (no auto-dial)',
+        ctx.currentChatId === scDm.id);
+    }
+  }
+  /* ==== END ksri-shortcuts ==== */
+
+  /* ==== CHANNELS BEGIN (www/channels.js) ==== */
+  {
+    if (!ctx.KsriFirebase.user) ctx.KsriFirebase.user = { uid: 'u1', displayName: 'Test User' };
+    const chCalls = [];
+    let chDenied = true;
+    const pubChannel = { _id: 'chan-pub', name: 'Cricket', description: 'Match news',
+      icon: null, color: '#128C7E', visibility: 'public', ownerUid: 'u2',
+      admins: ['u2'], followers: ['u3'], followerListVisible: true,
+      lastPostPreview: 'India won', lastPostAt: Date.now() };
+    let myChDocs = [];
+    const postsByChannel = { 'chan-pub': [{ _id: 'pp1', authorUid: 'u2',
+      authorName: 'Friend', type: 'text', text: 'India won', dataUrl: null,
+      voiceSecs: null, poll: null, pollVotes: {}, reactions: {},
+      createdAt: Date.now() }] };
+    const followersByChannel = { 'chan-pub': [{ uid: 'u3', displayName: 'Third', joinedAt: Date.now() }] };
+    const postCbs = {};
+    let myChCb = null;
+    const fireMyCh = () => { if (myChCb && !chDenied) myChCb(myChDocs.slice()); };
+    const findCh = (id) => myChDocs.concat([pubChannel]).find((c) => c._id === id) || null;
+    const deniedErr = () => { const e = new Error('Missing or insufficient permissions.');
+      e.code = 'permission-denied'; return e; };
+    Object.assign(ctx.KsriFirebase, {
+      listenToMyChannels: (cb) => { myChCb = cb; if (chDenied) cb([], deniedErr()); else cb(myChDocs.slice()); return () => {}; },
+      listenToPublicChannels: (cb) => { if (chDenied) cb([], deniedErr()); else cb([pubChannel]); return () => {}; },
+      listenToChannel: (id, cb) => { const c = findCh(id); cb(c, c ? null : deniedErr()); return () => {}; },
+      listenToChannelPosts: (id, cb) => { postCbs[id] = cb; cb((postsByChannel[id] || []).slice()); return () => {}; },
+      listenToChannelFollowers: (id, cb) => { cb((followersByChannel[id] || []).slice()); return () => {}; },
+      createChannel: (data) => { chCalls.push(['createChannel', data.name, data.visibility]);
+        const doc = Object.assign({ _id: 'chan-new', ownerUid: 'u1', admins: ['u1'],
+          followers: [], lastPostPreview: '' }, data);
+        myChDocs = [doc].concat(myChDocs); fireMyCh(); return Promise.resolve('chan-new'); },
+      createChannelPost: (id, data) => { chCalls.push(['createChannelPost', id, data.type, data.text]);
+        const post = Object.assign({ _id: 'post' + ((postsByChannel[id] || []).length + 1),
+          authorUid: 'u1', reactions: {}, pollVotes: {}, createdAt: Date.now() }, data);
+        postsByChannel[id] = (postsByChannel[id] || []).concat([post]);
+        if (postCbs[id]) postCbs[id](postsByChannel[id].slice());
+        return Promise.resolve(post._id); },
+      followChannel: (id, name) => { chCalls.push(['followChannel', id]);
+        let c = findCh(id);
+        if (!c) { c = { _id: id, name: 'Secret family', description: '', icon: null,
+          color: '#BC6C4A', visibility: 'private', ownerUid: 'u2', admins: ['u2'],
+          followers: [], followerListVisible: true, lastPostPreview: '' }; }
+        if (c.followers.indexOf('u1') === -1) c.followers.push('u1');
+        followersByChannel[id] = (followersByChannel[id] || [])
+          .filter((d) => d.uid !== 'u1').concat([{ uid: 'u1', displayName: name, joinedAt: Date.now() }]);
+        if (!myChDocs.some((d) => d._id === id)) myChDocs = myChDocs.concat([c]);
+        fireMyCh(); return Promise.resolve(); },
+      unfollowChannel: (id) => { chCalls.push(['unfollowChannel', id]);
+        const c = findCh(id);
+        if (c) c.followers = c.followers.filter((u) => u !== 'u1');
+        followersByChannel[id] = (followersByChannel[id] || []).filter((d) => d.uid !== 'u1');
+        myChDocs = myChDocs.filter((d) => d._id !== id || d.admins.indexOf('u1') !== -1);
+        fireMyCh(); return Promise.resolve(); },
+      reactToChannelPost: (id, postId, emoji) => { chCalls.push(['reactToChannelPost', id, postId, emoji]);
+        const p = (postsByChannel[id] || []).find((x) => x._id === postId);
+        if (p) { if (emoji) p.reactions.u1 = emoji; else delete p.reactions.u1; }
+        return Promise.resolve(); },
+      voteChannelPoll: (id, postId, idx) => { chCalls.push(['voteChannelPoll', id, postId, idx]);
+        const p = (postsByChannel[id] || []).find((x) => x._id === postId);
+        if (p) { if (idx === null) delete p.pollVotes.u1; else p.pollVotes.u1 = idx; }
+        return Promise.resolve(); },
+      requestChannelJoin: (id, token) => { chCalls.push(['requestChannelJoin', id, token]); return Promise.resolve(); },
+      deleteChannelPost: () => Promise.resolve(),
+      updateChannelSettings: () => Promise.resolve(),
+      setChannelAdmins: () => Promise.resolve(),
+      deleteChannel: () => Promise.resolve(),
+      getChannelInvite: () => Promise.resolve(null),
+      setChannelInvite: () => Promise.resolve()
+    });
+    // Degradation: live rules deny everything -> honest state, no fake rows.
+    ctx.retryChannels();
+    ctx.renderStatus();
+    check('channels rules-pending state renders honestly',
+      (els['channels-section'].innerHTML || '').indexOf('latest Firestore rules published') !== -1 &&
+      (els['channels-section'].innerHTML || '').indexOf('does not invent channels') !== -1 &&
+      (els['channels-section'].innerHTML || '').indexOf('retryChannels()') !== -1);
+    check('channels section has Discover + Create handlers',
+      (els['channels-section'].innerHTML || '').indexOf('openChannelsDiscover()') !== -1 &&
+      (els['channels-section'].innerHTML || '').indexOf('openChannelCreate()') !== -1);
+    // Rules published: create a channel through the rendered modal.
+    chDenied = false;
+    ctx.retryChannels();
+    ctx.openChannelCreate();
+    check('channel create modal renders save handler',
+      (els['modal-card'].innerHTML || '').indexOf('saveChannelCreate()') !== -1);
+    ctx.document.getElementById('ch-create-name').value = 'Family updates';
+    ctx.document.getElementById('ch-create-desc').value = 'News for everyone';
+    ctx.document.getElementById('ch-create-visibility').value = 'public';
+    ctx.document.getElementById('ch-create-list').checked = true;
+    await ctx.saveChannelCreate();
+    await sleep(10);
+    check('channel created via handler', chCalls.some((c) => c[0] === 'createChannel' && c[1] === 'Family updates'));
+    check('new channel opens with admin composer + real zero followers',
+      (els['channels-screen'].innerHTML || '').indexOf('Family updates') !== -1 &&
+      (els['channels-screen'].innerHTML || '').indexOf('0 followers') !== -1 &&
+      (els['channels-screen'].innerHTML || '').indexOf('channelPostText()') !== -1);
+    // Admin posts text; it renders from the posts listener.
+    ctx.document.getElementById('ch-composer-input').value = 'Hello family';
+    await ctx.channelPostText();
+    await sleep(10);
+    check('admin text post written + rendered',
+      chCalls.some((c) => c[0] === 'createChannelPost' && c[3] === 'Hello family') &&
+      (els['channels-screen'].innerHTML || '').indexOf('Hello family') !== -1);
+    // React: own key only, count renders.
+    await ctx.reactChannelPost('chan-new', 'post1', '❤️');
+    check('reaction written + counted',
+      chCalls.some((c) => c[0] === 'reactToChannelPost' && c[3] === '❤️') &&
+      (els['channels-screen'].innerHTML || '').indexOf('❤️ 1') !== -1);
+    // Poll post + vote through rendered handlers.
+    const realQsa = ctx.document.querySelectorAll;
+    ctx.document.querySelectorAll = (sel) => sel === '.ch-poll-opt-input'
+      ? [{ value: 'Saturday' }, { value: 'Sunday' }, { value: '' }, { value: '' }] : [];
+    ctx.openChannelPollCreator();
+    ctx.document.getElementById('ch-poll-q').value = 'When should we meet?';
+    await ctx.saveChannelPoll();
+    ctx.document.querySelectorAll = realQsa;
+    await sleep(10);
+    check('poll post renders vote handlers',
+      (els['channels-screen'].innerHTML || '').indexOf('When should we meet?') !== -1 &&
+      (els['channels-screen'].innerHTML || '').indexOf("voteChannelPollUi('chan-new','post2',0)") !== -1);
+    await ctx.voteChannelPollUi('chan-new', 'post2', 0);
+    check('poll vote written + counted',
+      chCalls.some((c) => c[0] === 'voteChannelPoll' && c[3] === 0) &&
+      (els['channels-screen'].innerHTML || '').indexOf('1 vote') !== -1);
+    // Discovery: follow a public channel; count comes from follower docs.
+    ctx.openChannelsDiscover();
+    await sleep(10);
+    check('discovery renders public channel + Follow handler + real count',
+      (els['channels-screen'].innerHTML || '').indexOf('Cricket') !== -1 &&
+      (els['channels-screen'].innerHTML || '').indexOf("followChannelUi('chan-pub')") !== -1 &&
+      (els['channels-screen'].innerHTML || '').indexOf('1 follower') !== -1);
+    await ctx.followChannelUi('chan-pub');
+    ctx.openChannel('chan-pub');
+    await sleep(10);
+    check('followed channel shows doc-count 2 + Unfollow, no composer (admin-only)',
+      (els['channels-screen'].innerHTML || '').indexOf('2 followers') !== -1 &&
+      (els['channels-screen'].innerHTML || '').indexOf("unfollowChannelUi('chan-pub')") !== -1 &&
+      (els['channels-screen'].innerHTML || '').indexOf('Only admins can post') !== -1 &&
+      (els['channels-screen'].innerHTML || '').indexOf('ch-composer-input') === -1);
+    const postsBefore = chCalls.filter((c) => c[0] === 'createChannelPost').length;
+    await ctx.channelPostText();
+    check('non-admin post attempt writes nothing',
+      chCalls.filter((c) => c[0] === 'createChannelPost').length === postsBefore);
+    await ctx.unfollowChannelUi('chan-pub');
+    ctx.openChannel('chan-pub');
+    await sleep(10);
+    check('unfollow drops the real count back to 1',
+      (els['channels-screen'].innerHTML || '').indexOf('1 follower') !== -1 &&
+      (els['channels-screen'].innerHTML || '').indexOf("followChannelUi('chan-pub')") !== -1);
+    // Private invite: token proof first, then follow, then it opens.
+    const token = 'a'.repeat(32);
+    await ctx.joinChannelWithInvite('ksri://channel/chan-priv/' + token);
+    await sleep(10);
+    const reqIdx = chCalls.findIndex((c) => c[0] === 'requestChannelJoin');
+    const folIdx = chCalls.findIndex((c) => c[0] === 'followChannel' && c[1] === 'chan-priv');
+    check('private invite joins via token proof then follow',
+      reqIdx !== -1 && folIdx > reqIdx && chCalls[reqIdx][2] === token &&
+      (els['channels-screen'].innerHTML || '').indexOf('Secret family') !== -1);
+    ctx.closeChannelsScreen();
+    ctx.renderStatus();
+    check('channels section lists my channels with open handlers',
+      (els['channels-section'].innerHTML || '').indexOf("openChannel('chan-new')") !== -1 &&
+      (els['channels-section'].innerHTML || '').indexOf('Family updates') !== -1);
+  }
+  /* ==== END CHANNELS ==== */
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

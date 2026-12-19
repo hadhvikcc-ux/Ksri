@@ -195,6 +195,10 @@
       <div id="status-list" class="list"></div>
       <h3 class="section-title">Viewed updates</h3>
       <div id="status-viewed-list" class="list"></div>
+      <!-- CHANNELS BEGIN: real channels live on the Updates tab,
+           below statuses (www/channels.js) — pill nav unchanged. -->
+      <section id="channels-section" aria-label="Channels"></section>
+      <!-- CHANNELS END -->
     </main>
 
     <!-- Calls -->
@@ -390,6 +394,8 @@
   <div id="learning-screen" class="learning-screen hidden"></div>
   <div id="dupclean-screen" class="dupclean-screen hidden"></div>
   <div id="dialpad-screen" class="dialpad-screen hidden"></div>
+  <!-- CHANNELS: full-screen channel/discover overlay -->
+  <div id="channels-screen" class="channels-screen hidden"></div>
   <div id="toast" class="toast hidden"></div>
 </div>
 <script src="firebase-config.js"></script>
@@ -399,6 +405,7 @@
 <script src="learning-content.js"></script>
 <script src="learning-course.js"></script>
 <script src="learning-practice.js"></script>
+<script src="c2-stories.js"></script>
 <script src="qrcode-gen.js"></script>
 <script src="jsqr.js"></script>
 <script src="qr-add.js"></script>
@@ -409,6 +416,11 @@
 <script src="expenses.js"></script>
 <script src="doc-scanner.js"></script>
 <script src="data-saver.js"></script>
+<script src="reminders.js"></script>
+<!-- username handles (www/username.js) -->
+<script src="username.js"></script>
+<!-- real channels (www/channels.js) -->
+<script src="channels.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

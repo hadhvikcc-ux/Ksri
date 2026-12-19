@@ -230,6 +230,66 @@
         "example": "Keep me posted about the interview result.",
         "meaning": "Asking someone to keep you informed of news.",
         "title": "Keep me posted."
+      },
+      {
+        "example": "\"Sorry I won the last seat.\" — \"No hard feelings.\"",
+        "meaning": "Saying there is no anger or resentment after a disagreement.",
+        "title": "No hard feelings."
+      },
+      {
+        "example": "\"I will walk home instead.\" — \"Suit yourself.\"",
+        "meaning": "Do whatever you prefer; it makes no difference to me.",
+        "title": "Suit yourself."
+      },
+      {
+        "example": "\"The concert is cancelled.\" — \"That's a shame.\"",
+        "meaning": "Expressing sympathy or disappointment about bad news.",
+        "title": "That's a shame."
+      },
+      {
+        "example": "\"You are from Vijayawada too? What a coincidence!\"",
+        "meaning": "Expressing surprise at an unexpected matching event.",
+        "title": "What a coincidence!"
+      },
+      {
+        "example": "\"I forgot the umbrella.\" — \"Never mind, the rain has stopped.\"",
+        "meaning": "Telling someone not to worry about something.",
+        "title": "Never mind."
+      },
+      {
+        "example": "Apply anyway — you never know, they might call you.",
+        "meaning": "Anything could happen, so stay hopeful or prepared.",
+        "title": "You never know."
+      },
+      {
+        "example": "He finally finished the course at forty — better late than never.",
+        "meaning": "Doing something late is better than not doing it at all.",
+        "title": "Better late than never."
+      },
+      {
+        "example": "Keep speaking every day; practice makes perfect.",
+        "meaning": "Repeating something improves your skill at it.",
+        "title": "Practice makes perfect."
+      },
+      {
+        "example": "\"We met in Delhi, and now in Kochi? It's a small world.\"",
+        "meaning": "Said when you unexpectedly meet someone you know far from home.",
+        "title": "It's a small world."
+      },
+      {
+        "example": "The children are grown already — time flies.",
+        "meaning": "Time seems to pass very quickly.",
+        "title": "Time flies."
+      },
+      {
+        "example": "I'm running late, so start the meeting without me.",
+        "meaning": "I am behind schedule and will arrive after the planned time.",
+        "title": "I'm running late."
+      },
+      {
+        "example": "Hold on a moment while I find your file.",
+        "meaning": "Asking someone to wait briefly.",
+        "title": "Hold on a moment."
       }
     ],
     "idioms": [
@@ -462,6 +522,66 @@
         "example": "Do not jump the gun — wait for the official announcement.",
         "meaning": "To start something too early, before the right moment.",
         "title": "To jump the gun"
+      },
+      {
+        "example": "I did not want dessert, but she twisted my arm.",
+        "meaning": "To persuade someone to do something they were unsure about.",
+        "title": "To twist someone's arm"
+      },
+      {
+        "example": "Sit tight — the doctor will call your name soon.",
+        "meaning": "To wait patiently and not take action yet.",
+        "title": "To sit tight"
+      },
+      {
+        "example": "I wanted to argue, but I bit my tongue and listened.",
+        "meaning": "To stop yourself from saying something you might regret.",
+        "title": "To bite your tongue"
+      },
+      {
+        "example": "He lost his temper when the train was cancelled again.",
+        "meaning": "To suddenly become very angry.",
+        "title": "To lose your temper"
+      },
+      {
+        "example": "Stop passing the buck and tell us who approved this.",
+        "meaning": "To shift responsibility for a problem onto someone else.",
+        "title": "To pass the buck"
+      },
+      {
+        "example": "Her uncle pulled strings to get her an interview.",
+        "meaning": "To use your influence or contacts to get something done.",
+        "title": "To pull strings"
+      },
+      {
+        "example": "That name rings a bell — did we study together?",
+        "meaning": "To sound familiar, though you cannot remember exactly why.",
+        "title": "To ring a bell"
+      },
+      {
+        "example": "He saw red when he found his car scratched.",
+        "meaning": "To become suddenly very angry.",
+        "title": "To see red"
+      },
+      {
+        "example": "Do not sign today; sleep on it and decide tomorrow.",
+        "meaning": "To wait until the next day before deciding something.",
+        "title": "To sleep on it"
+      },
+      {
+        "example": "After years of planning, she took the plunge and opened her bakery.",
+        "meaning": "To finally do something brave or risky after hesitating.",
+        "title": "To take the plunge"
+      },
+      {
+        "example": "He turned over a new leaf and now arrives on time every day.",
+        "meaning": "To start behaving in a better way than before.",
+        "title": "To turn over a new leaf"
+      },
+      {
+        "example": "Since the argument, we all walk on eggshells around him.",
+        "meaning": "To be very careful about what you say so as not to upset someone.",
+        "title": "To walk on eggshells"
       }
     ],
     "phrases": [
@@ -694,6 +814,66 @@
         "example": "I am looking forward to seeing my family this weekend.",
         "meaning": "To feel pleased and excited about a future event.",
         "title": "To look forward to something"
+      },
+      {
+        "example": "Nobody owned the problem, so Priya took the initiative and fixed it.",
+        "meaning": "To act first and start something without waiting to be told.",
+        "title": "To take the initiative"
+      },
+      {
+        "example": "The manager's calm reply set the tone for the whole meeting.",
+        "meaning": "To establish the mood or standard that others follow.",
+        "title": "To set the tone"
+      },
+      {
+        "example": "One shop cut its prices, and the others soon followed suit.",
+        "meaning": "To do the same thing that someone else has just done.",
+        "title": "To follow suit"
+      },
+      {
+        "example": "He stood his ground and would not sign the unfair contract.",
+        "meaning": "To refuse to change your position when others push you.",
+        "title": "To stand your ground"
+      },
+      {
+        "example": "The new software felt hard at first, but I soon got the hang of it.",
+        "meaning": "To learn how to do something after some practice.",
+        "title": "To get the hang of something"
+      },
+      {
+        "example": "Keep your chin up — the results will be out next week.",
+        "meaning": "To stay cheerful and hopeful in a difficult time.",
+        "title": "To keep your chin up"
+      },
+      {
+        "example": "Could you lend a hand moving these boxes upstairs?",
+        "meaning": "To help someone with a task.",
+        "title": "To lend a hand"
+      },
+      {
+        "example": "With prices rising, many families struggle to make ends meet.",
+        "meaning": "To earn just enough money to pay for what you need.",
+        "title": "To make ends meet"
+      },
+      {
+        "example": "You are arguing about the colour and missing the point entirely.",
+        "meaning": "To fail to understand the main idea of something.",
+        "title": "To miss the point"
+      },
+      {
+        "example": "Good sleep plays a part in how well children learn.",
+        "meaning": "To be involved in something and help it happen.",
+        "title": "To play a part in something"
+      },
+      {
+        "example": "We put the office move on hold until the budget is approved.",
+        "meaning": "To pause something and deal with it later.",
+        "title": "To put something on hold"
+      },
+      {
+        "example": "Let me sort out the tickets, and you book the hotel.",
+        "meaning": "To organise something or solve a problem.",
+        "title": "To sort something out"
       }
     ],
     "words": [
@@ -926,6 +1106,66 @@
         "example": "Despite his success, he remains unassuming and kind.",
         "meaning": "Modest and not trying to impress others.",
         "title": "Unassuming"
+      },
+      {
+        "example": "She felt ambivalent about the promotion — more pay, but longer hours.",
+        "meaning": "Having mixed feelings about something; unable to decide.",
+        "title": "Ambivalent"
+      },
+      {
+        "example": "His evasive replies made the reporters more suspicious.",
+        "meaning": "Avoiding giving a direct answer or being caught.",
+        "title": "Evasive"
+      },
+      {
+        "example": "The court dismissed the frivolous complaint within minutes.",
+        "meaning": "Not serious or sensible; silly and wasteful.",
+        "title": "Frivolous"
+      },
+      {
+        "example": "An ingenious folding design lets the table fit in a small bag.",
+        "meaning": "Very clever and original in solving problems.",
+        "title": "Ingenious"
+      },
+      {
+        "example": "That road is notorious for accidents in the rainy season.",
+        "meaning": "Famous for something bad.",
+        "title": "Notorious"
+      },
+      {
+        "example": "Guards stayed vigilant throughout the night festival.",
+        "meaning": "Watching carefully for danger or problems.",
+        "title": "Vigilant"
+      },
+      {
+        "example": "The cafe has whimsical chairs shaped like teacups.",
+        "meaning": "Playful and unusual in an amusing way.",
+        "title": "Whimsical"
+      },
+      {
+        "example": "The opaque glass lets in light but hides the room inside.",
+        "meaning": "Not transparent; difficult to see through or understand.",
+        "title": "Opaque"
+      },
+      {
+        "example": "An urbane host, he made every guest feel welcome.",
+        "meaning": "Polite, confident and polished in social situations.",
+        "title": "Urbane"
+      },
+      {
+        "example": "Zealous volunteers cleaned the entire beach by noon.",
+        "meaning": "Full of strong enthusiasm for a cause or belief.",
+        "title": "Zealous"
+      },
+      {
+        "example": "Fickle weather ruined our picnic plans twice this week.",
+        "meaning": "Changing opinions or feelings suddenly and often.",
+        "title": "Fickle"
+      },
+      {
+        "example": "She gave a vivid description of her childhood home.",
+        "meaning": "Bright, clear and full of life; easy to picture.",
+        "title": "Vivid"
       }
     ]
   },
@@ -1349,6 +1589,111 @@
       "letter": "चीनी",
       "name": "Practice word",
       "roman": "cīnī"
+    },
+    {
+      "example": "चा + वल = चावल",
+      "hint": "Rice.",
+      "letter": "चावल",
+      "name": "Practice word",
+      "roman": "cāval"
+    },
+    {
+      "example": "न + मक = नमक",
+      "hint": "Salt.",
+      "letter": "नमक",
+      "name": "Practice word",
+      "roman": "namak"
+    },
+    {
+      "example": "सब् + ज़ी = सब्ज़ी",
+      "hint": "Vegetables.",
+      "letter": "सब्ज़ी",
+      "name": "Practice word",
+      "roman": "sabzī"
+    },
+    {
+      "example": "फ + ल = फल",
+      "hint": "Fruit.",
+      "letter": "फल",
+      "name": "Practice word",
+      "roman": "phal"
+    },
+    {
+      "example": "अं + डा = अंडा",
+      "hint": "Egg.",
+      "letter": "अंडा",
+      "name": "Practice word",
+      "roman": "aṇḍā"
+    },
+    {
+      "example": "क + लम = कलम",
+      "hint": "Pen.",
+      "letter": "कलम",
+      "name": "Practice word",
+      "roman": "kalam"
+    },
+    {
+      "example": "चा + बी = चाबी",
+      "hint": "Key.",
+      "letter": "चाबी",
+      "name": "Practice word",
+      "roman": "cābī"
+    },
+    {
+      "example": "खिड़ + की = खिड़की",
+      "hint": "Window.",
+      "letter": "खिड़की",
+      "name": "Practice word",
+      "roman": "khiṛkī"
+    },
+    {
+      "example": "घ + ड़ी = घड़ी",
+      "hint": "Clock.",
+      "letter": "घड़ी",
+      "name": "Practice word",
+      "roman": "ghaṛī"
+    },
+    {
+      "example": "पै + सा = पैसा",
+      "hint": "Money.",
+      "letter": "पैसा",
+      "name": "Practice word",
+      "roman": "paisā"
+    },
+    {
+      "example": "क + मीज़ = कमीज़",
+      "hint": "Shirt.",
+      "letter": "कमीज़",
+      "name": "Practice word",
+      "roman": "kamīz"
+    },
+    {
+      "example": "जू + ते = जूते",
+      "hint": "Footwear.",
+      "letter": "जूते",
+      "name": "Practice word",
+      "roman": "jūte"
+    },
+    {
+      "example": "च + श्मा = चश्मा",
+      "hint": "Spectacles.",
+      "letter": "चश्मा",
+      "name": "Practice word",
+      "roman": "caśmā"
+    },
+    {
+      "example": "फ़ो + न = फ़ोन",
+      "hint": "Phone.",
+      "letter": "फ़ोन",
+      "name": "Practice word",
+      "roman": "fon"
+    },
+    {
+      "example": "रा + स्ता = रास्ता",
+      "hint": "Path; road.",
+      "letter": "रास्ता",
+      "name": "Practice word",
+      "roman": "rāstā"
     }
   ],
   "note": "Extra Learning hub content for Ksri. The app fetches this file from GitHub when the user taps Update in the Learning hub and merges new items into the lists on the phone. To grow the lists further, add items here and raise the version number. English entries carry title + meaning + example. Telugu and Hindi entries are reading-practice words in the same shape as the Level 5 entries in www/learning-content.js (letter + name + roman + hint + example). Items already in the app are skipped automatically, so nothing is ever duplicated.",
@@ -1772,8 +2117,113 @@
       "letter": "చక్కెర",
       "name": "Practice word",
       "roman": "cakkera"
+    },
+    {
+      "example": "అ + న్నం = అన్నం",
+      "hint": "Rice.",
+      "letter": "అన్నం",
+      "name": "Practice word",
+      "roman": "annaṁ"
+    },
+    {
+      "example": "ఉ + ప్పు = ఉప్పు",
+      "hint": "Salt.",
+      "letter": "ఉప్పు",
+      "name": "Practice word",
+      "roman": "uppu"
+    },
+    {
+      "example": "కూ + ర + గా + య + లు = కూరగాయలు",
+      "hint": "Vegetables.",
+      "letter": "కూరగాయలు",
+      "name": "Practice word",
+      "roman": "kūragāyalu"
+    },
+    {
+      "example": "పం + డు = పండు",
+      "hint": "Fruit.",
+      "letter": "పండు",
+      "name": "Practice word",
+      "roman": "paṇḍu"
+    },
+    {
+      "example": "గు + డ్డు = గుడ్డు",
+      "hint": "Egg.",
+      "letter": "గుడ్డు",
+      "name": "Practice word",
+      "roman": "guḍḍu"
+    },
+    {
+      "example": "క + లం = కలం",
+      "hint": "Pen.",
+      "letter": "కలం",
+      "name": "Practice word",
+      "roman": "kalaṁ"
+    },
+    {
+      "example": "తా + ళం + చె + వి = తాళంచెవి",
+      "hint": "Key.",
+      "letter": "తాళంచెవి",
+      "name": "Practice word",
+      "roman": "tāḷañcevi"
+    },
+    {
+      "example": "కి + టి + కీ = కిటికీ",
+      "hint": "Window.",
+      "letter": "కిటికీ",
+      "name": "Practice word",
+      "roman": "kiṭikī"
+    },
+    {
+      "example": "గ + డి + యా + రం = గడియారం",
+      "hint": "Clock.",
+      "letter": "గడియారం",
+      "name": "Practice word",
+      "roman": "gaḍiyāraṁ"
+    },
+    {
+      "example": "డ + బ్బు = డబ్బు",
+      "hint": "Money.",
+      "letter": "డబ్బు",
+      "name": "Practice word",
+      "roman": "ḍabbu"
+    },
+    {
+      "example": "చొ + క్కా = చొక్కా",
+      "hint": "Shirt.",
+      "letter": "చొక్కా",
+      "name": "Practice word",
+      "roman": "cokkā"
+    },
+    {
+      "example": "చె + ప్పు + లు = చెప్పులు",
+      "hint": "Footwear.",
+      "letter": "చెప్పులు",
+      "name": "Practice word",
+      "roman": "ceppulu"
+    },
+    {
+      "example": "క + ళ్ళ + ద్దా + లు = కళ్ళద్దాలు",
+      "hint": "Spectacles.",
+      "letter": "కళ్ళద్దాలు",
+      "name": "Practice word",
+      "roman": "kaḷḷaddālu"
+    },
+    {
+      "example": "ఫో + ను = ఫోను",
+      "hint": "Phone.",
+      "letter": "ఫోను",
+      "name": "Practice word",
+      "roman": "phōnu"
+    },
+    {
+      "example": "దా + రి = దారి",
+      "hint": "Path; road.",
+      "letter": "దారి",
+      "name": "Practice word",
+      "roman": "dāri"
     }
   ],
-  "updated": "2026-12-18",
-  "version": 4
+  "updated": "2026-12-19",
+  "version": 5
 }

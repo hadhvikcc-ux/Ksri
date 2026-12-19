@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- All resource names in this plugin carry the ksri_shortcut_
+     prefix so they can never collide with app-module or
+     other-plugin resources when the merger / resource linker
+     folds this library into the app. -->
+<resources>
+    <!-- Static launcher shortcuts (long-press the Ksri icon).
+         Short labels aim at the ~10 characters launchers show
+         without truncating; long labels are used where there
+         is room (and on pinned shortcuts). -->
+    <string name="ksri_shortcut_learn_short">Learn</string>
+    <string name="ksri_shortcut_learn_long">Open Learning</string>
+    <string name="ksri_shortcut_scan_short">Scan doc</string>
+    <string name="ksri_shortcut_scan_long">Scan document</string>
+
+    <!-- Shown on a pinned chat shortcut after chat names are
+         hidden in Settings (or on sign-out): the pinned icon
+         stays on the home screen (only the user can remove
+         it), but tapping it explains instead of opening. -->
+    <string name="ksri_shortcut_disabled">Chat shortcuts are turned off in Ksri Settings</string>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- App shortcuts + direct-share targets.
+
+             Android only reads shortcut definitions (static
+             shortcuts AND share-target declarations) from an
+             android.app.shortcuts meta-data element on the
+             MAIN/LAUNCHER activity, so this library manifest
+             merges exactly that one meta-data child onto the
+             app's MainActivity (declared by the Capacitor
+             template as .MainActivity, i.e.
+             com.hadhvik.ksri.MainActivity) — the same merge
+             shape ksri-pip uses for supportsPictureInPicture.
+             No attribute of MainActivity is re-declared here,
+             so there is nothing for the merger to clash with:
+             re-declaring an existing component with different
+             attributes is what broke Android builds #125-#127.
+             No new activity, service, receiver or provider is
+             declared, and no permission is needed for
+             shortcuts, so this meta-data is the only thing the
+             merger folds into the app manifest; no workflow
+             change is needed — the workflow already triggers
+             on plugins/**.
+
+             The resource is our own (@xml/ksri_shortcuts, with
+             ksri_shortcut_-prefixed strings/drawables), so
+             this library's resource linking stays
+             self-contained and cannot collide with app-module
+             or other-plugin resources. -->
+        <activity android:name="com.hadhvik.ksri.MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/ksri_shortcuts" />
+        </activity>
+    </application>
+</manifest>

@@ -518,6 +518,7 @@ function seed() {
       dataSaver: false,
       autoDownload: { photos: 'always', videos: 'always', files: 'always', voice: 'always' },
       widgetContacts: [],
+      shortcutChatNames: true, /* ksri-shortcuts: chat names in share sheet / long-press */
       ringtone: true,
       keepAlive: true,
       autoSave: true,
@@ -1339,6 +1340,11 @@ function signOutNow() {
      user's word/contacts. */
   var _wp = getWidgetPlugin();
   if (_wp && _wp.clearWidgetData) { try { var _wr = _wp.clearWidgetData(); if (_wr && _wr.catch) _wr.catch(function () {}); } catch (e) { /* ignore */ } }
+  /* ksri-shortcuts: chat-named shortcuts / share targets must
+     not outlive the session either (static Learn/Scan stay). */
+  var _sp = getShortcutsPlugin();
+  if (_sp && _sp.clearShortcuts) { try { var _sr = _sp.clearShortcuts(); if (_sr && _sr.catch) _sr.catch(function () {}); } catch (e) { /* ignore */ } }
+  lastShortcutsSignature = null; pendingShortcutAction = null; pendingSharePreselect = null;
   state.user = null;
   save();
   $('app-screen').classList.add('hidden');
@@ -1443,9 +1449,24 @@ function enterApp() {
      push today's word/streak/contacts to the widget mirror. */
   setupWidgetDeepLinks();
   syncWidgetData();
+  /* App shortcuts & direct share: catch a shortcut tap that
+     cold-started the app, stash any direct-share preselection
+     (re-renders the share picker above if it beat us), and
+     publish the current group-call / share-sheet set. */
+  setupShortcuts();
+  syncShortcuts();
   /* A daily-word tap that cold-started the app opens its item now
      that the user is in (the app lock, if on, still covers it). */
   consumePendingDailyWord();
+  /* Message reminders: reschedule pending ones (survives restart,
+     refreshes lock-screen privacy), replay a cold-start tap, and
+     fire any in-app fallback that came due while Ksri was closed.
+     The tap handler itself stashes behind the App Lock. */
+  if (window.KsriReminders) {
+    window.KsriReminders.rescheduleAll(true);
+    window.KsriReminders.consumePending();
+    window.KsriReminders.checkDue();
+  }
   /* App Lock: the lock overlay goes up over the entered app — the
      funnel is single (every sign-in path ends in enterApp), so the
      lock cannot be skipped by navigating. */
@@ -1482,8 +1503,11 @@ function switchTab(tab) {
   if (tab === 'chats') renderChats();
 }
 function setFolder(f) {
-  state.folder = f; save();
-  document.querySelectorAll('#folder-chips .chip').forEach(function (c) { c.classList.toggle('active', c.dataset.folder === f); });
+  /* Smart folders (www/reminders.js): the selection persists in
+     state.folder; renderChats re-syncs the chips (counts + active)
+     on every render, so a restart restores both. */
+  state.folder = window.KsriReminders ? window.KsriReminders.normalizeFolder(f) : f;
+  save();
   renderChats();
 }
 
@@ -1555,10 +1579,22 @@ function renderChats() {
   /* REAL MODE: seeded demo contacts are not real people — hide them and
      show only real Firestore chats (plus the local Notes chat). */
   if (realMode) list = list.filter(function (c) { return c.real || c.isNotes || c.restored; }); /* restored backup copies are local, read-only */
-  if (state.folder === 'unread') list = list.filter(function (c) { return c.unread > 0; });
-  if (state.folder === 'personal') list = list.filter(function (c) { return c.folder === 'personal'; });
-  if (state.folder === 'work') list = list.filter(function (c) { return c.folder === 'work'; });
-  if (state.folder === 'groups') list = list.filter(function (c) { return c.isGroup; });
+  /* Smart folders: counts + filtering live in www/reminders.js.
+     Archived chats never enter a folder or its count (the Archived
+     section below stays separate and unfiltered); locked chats do
+     not count while hidden; search narrows within the folder and
+     never changes the counts. */
+  var MR = window.KsriReminders;
+  if (MR) {
+    state.folder = MR.normalizeFolder(state.folder);
+    MR.renderFolderChips(MR.folderCounts(state.chats, { realMode: realMode, unlocked: state.unlocked }), state.folder);
+    list = MR.filterFolderChats(list, state.folder, { realMode: realMode });
+  } else {
+    if (state.folder === 'unread') list = list.filter(function (c) { return c.unread > 0; });
+    if (state.folder === 'personal') list = list.filter(function (c) { return c.folder === 'personal'; });
+    if (state.folder === 'work') list = list.filter(function (c) { return c.folder === 'work'; });
+    if (state.folder === 'groups') list = list.filter(function (c) { return c.isGroup; });
+  }
   if (q) list = list.filter(function (c) { return chatMatches(c, q); });
   list = list.slice().sort(function (a, b) {
     if ((b.pinned ? 1 : 0) !== (a.pinned ? 1 : 0)) return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
@@ -1580,7 +1616,8 @@ function renderChats() {
   } else ls.innerHTML = '';
 
   $('chat-list').innerHTML = visible.map(chatRow).join('') ||
-    '<p class="muted center" style="padding:30px 16px">No chats here yet.<br>Tap ＋ to start a new chat.</p>';
+    '<p class="muted center" style="padding:30px 16px">' +
+    (MR ? MR.emptyStateText(state.folder, q) : 'No chats here yet.<br>Tap ＋ to start a new chat.') + '</p>';
 
   var arch = state.chats.filter(function (c) { return c.archived; });
   if (realMode) arch = arch.filter(function (c) { return c.real || c.isNotes || c.restored; });
@@ -1593,6 +1630,11 @@ function renderChats() {
   badge.textContent = totalUnread;
   badge.classList.toggle('hidden', totalUnread === 0);
   renderToday(totalUnread);
+  /* ksri-shortcuts: chat activity (new message, rename, archive)
+     can change the group-call / direct-share set. Signature-
+     deduped inside syncShortcuts, so an unchanged set costs one
+     comparison and no native call. */
+  if (typeof syncShortcuts === 'function') syncShortcuts();
 }
 
 /* TODAY HOME: one calm section at the top of the Chats home — who's
@@ -1667,7 +1709,10 @@ function updateMyAvatar() {
   ['my-status-avatar', 'settings-avatar'].forEach(function (id) { setAvatarEl($(id), state.user.color, state.user.name, state.user.photo); });
   $('settings-name').textContent = state.user.name;
   $('settings-bio').textContent = state.user.bio;
-  $('settings-id').textContent = state.user.value;
+  /* username-handles: show the claimed @handle in the profile header */
+  $('settings-id').textContent = state.user.value +
+    (window.KsriUsername && window.KsriUsername.myHandle()
+      ? ' · @' + window.KsriUsername.myHandle() : '');
 }
 
 /* ---------- OPEN / CLOSE CHAT ---------- */
@@ -4844,6 +4889,7 @@ function openMessageMenu(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   var own = m.from === 'me';
+  var msgReminder = window.KsriReminders ? window.KsriReminders.forMessage(chat.id, mid) : null;
   var html = '<h3>Message options</h3><div style="font-size:26px;display:flex;gap:12px;justify-content:center;padding:8px 0">' +
     REACTIONS.map(function (r) { return '<button onclick="reactToMessage(\'' + mid + '\',\'' + r + '\')">' + r + '</button>'; }).join('') + '</div>' +
      '<button class="menu-item" onclick="openMessageInfo(\'' + mid + '\')">' + ic('info') + ' Message info</button>' +
@@ -4854,7 +4900,7 @@ function openMessageMenu(mid) {
     ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) && !m.viewOnce ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\')">' + ic('download') + ' Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
     '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + ic('star') + ' ' + (m.starred ? 'Unstar message' : 'Star message') + '</button>' +
     '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">' + ic('globe') + ' Translate…</button>' +
-    '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">' + ic('bell') + ' Remind me about this</button>' +
+    '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">' + ic('bell') + (msgReminder ? ' Remind me · set for ' + esc(window.KsriReminders.fmtWhen(msgReminder.at)) : ' Remind me about this') + '</button>' +
     (m.type !== 'groupList' && m.type !== 'groupEvent' && m.type !== 'expenseSplit' ? '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\')">' + ic('forward') + ' Forward…</button>' : '') +
     (own && !m.deleted && !m.sticker && m.type !== 'groupList' && m.type !== 'groupEvent' && m.type !== 'expenseSplit' ? '<button class="menu-item" onclick="editMessage(\'' + mid + '\')">' + ic('edit') + ' Edit message</button>' : '') +
     (own && !m.deleted ? '<button class="menu-item danger" onclick="deleteMessage(\'' + mid + '\',true)">' + ic('trash') + ' Delete for everyone</button>' : '') +
@@ -5201,20 +5247,24 @@ function dictionaryTranslate(mid, lang) {
   save(); closeModal(); renderMessages();
   toast('Translated to ' + LANG_NAMES[lang]);
 }
+/* Message reminders live in www/reminders.js: 1 hour / tomorrow
+   morning (9:00 AM) / custom, a local notification on this phone
+   only (770000 id band), tap jumps to the message. setReminder is
+   kept as the minutes-based entry point over the same store. */
 function remindMessage(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
-  var html = '<h3>Remind me about this</h3><p class="muted small">"' + esc((m.text || '').slice(0, 80)) + '"</p>' +
-    [[5, 'In 5 minutes'], [30, 'In 30 minutes'], [60, 'In 1 hour'], [1440, 'Tomorrow']].map(function (r) {
-      return '<button class="menu-item" onclick="setReminder(\'' + mid + '\',' + r[0] + ')">' + ic('bell') + ' ' + r[1] + '</button>';
-    }).join('') + '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
-  openModal(html);
+  if (window.KsriReminders) { window.KsriReminders.openRemindPicker(chat, m); return; }
+  toastError('Reminders are unavailable in this build.');
 }
 function setReminder(mid, mins) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
-  state.reminders.push({ id: uid(), chatId: chat.id, msgId: mid, at: Date.now() + mins * 60000, text: m.text || '[media]', fired: false });
-  save(); closeModal(); toast('Reminder set ⏰');
+  if (!window.KsriReminders) { toastError('Reminders are unavailable in this build.'); return; }
+  window.KsriReminders.setForMessage(chat, m, Date.now() + mins * 60000).then(function (res) {
+    if (!res.ok) { toastError(res.error); return; }
+    closeModal(); toast('Reminder set ⏰');
+  });
 }
 function forwardMessage(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
@@ -5273,6 +5323,8 @@ function saveEdit(mid) {
 function deleteMessage(mid, forEveryone) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
+  /* Deleting the message on this phone cancels its reminder. */
+  if (window.KsriReminders) window.KsriReminders.cancelForMessage(chat.id, mid);
   /* REAL MODE: delete-for-everyone / delete-for-me sync via Firestore. */
   if (chat.real && firebaseReady && window.KsriFirebase) {
     if (forEveryone && m.from === 'me') {
@@ -5503,7 +5555,7 @@ function deleteChat(id) {
 }
 function toggleLock(id) {
   var c = getChat(id); if (!c) return;
-  if (c.locked) { c.locked = false; save(); closeModal(); renderChats(); toast('Chat unlocked 🔓'); return; }
+  if (c.locked) { c.locked = false; save(); closeModal(); renderChats(); toast('Chat unlocked 🔓'); if (window.KsriReminders) window.KsriReminders.rescheduleAll(); return; }
   if (!state.lockPin) {
     openModal('<h3>Set a Chat Lock PIN</h3><p class="muted small">Choose a 4-digit PIN. Locked chats hide behind this PIN.</p>' +
       '<input id="pin-input" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN">' +
@@ -5512,6 +5564,7 @@ function toggleLock(id) {
     return;
   }
   c.locked = true; save(); closeModal(); renderChats(); toast('Chat locked 🔒');
+  if (window.KsriReminders) window.KsriReminders.rescheduleAll();
 }
 function setLockPin(id) {
   var pin = $('pin-input').value.trim();
@@ -5519,6 +5572,7 @@ function setLockPin(id) {
   state.lockPin = pin;
   var c = getChat(id); if (c) c.locked = true;
   save(); closeModal(); renderChats(); toast('PIN set — chat locked 🔒');
+  if (window.KsriReminders) window.KsriReminders.rescheduleAll();
 }
 function unlockLockedChats() {
   openModal('<h3>' + ic('lock') + ' Locked chats</h3><p class="muted small">Enter your 4-digit Chat Lock PIN.</p>' +
@@ -5528,7 +5582,7 @@ function unlockLockedChats() {
   setTimeout(function () { var el = $('unlock-pin'); if (el) el.focus(); }, 50);
 }
 function checkUnlockPin() {
-  if ($('unlock-pin').value.trim() === state.lockPin) { state.unlocked = true; save(); closeModal(); renderChats(); toast('Locked chats unlocked 🔓'); }
+  if ($('unlock-pin').value.trim() === state.lockPin) { state.unlocked = true; save(); closeModal(); renderChats(); toast('Locked chats unlocked 🔓'); if (window.KsriReminders) window.KsriReminders.consumePending(); }
   else toast('Wrong PIN');
 }
 function lockAllChats() { state.unlocked = false; save(); renderChats(); toast('Locked chats hidden 🔒'); }
@@ -5637,6 +5691,10 @@ function unlockAppLock() {
   var el = $('app-lock'); if (el) el.classList.add('hidden');
   if (window.maybeAutoBackup) maybeAutoBackup('unlock');
   if (pendingWidgetAction) { var _wa = pendingWidgetAction; pendingWidgetAction = null; handleWidgetAction(_wa); }
+  if (pendingShortcutAction) { var _sa = pendingShortcutAction; pendingShortcutAction = null; handleShortcutAction(_sa); } /* ksri-shortcuts */
+  /* A message-reminder tap stashed behind the lock replays now,
+     and any in-app reminder that came due behind it fires. */
+  if (window.KsriReminders) { window.KsriReminders.consumePending(); window.KsriReminders.checkDue(); }
 }
 function lockAppNow() {
   if (!appLockEnabled()) return;
@@ -5688,6 +5746,7 @@ function saveAppLockPin() {
   state.settings.appLockPin = pin;
   state.settings.appLockEnabled = true;
   save(); closeModal(); renderSettings();
+  if (window.KsriReminders) window.KsriReminders.rescheduleAll();
   toast('App Lock on — Ksri will ask for your PIN 🔒');
   /* Lock right away so the user sees the lock they just set up. */
   appLockUnlocked = false;
@@ -5697,11 +5756,14 @@ function toggleAppLock() {
   if (appLockEnabled()) {
     state.settings.appLockEnabled = false;
     save(); renderSettings(); toast('App Lock off 🔓');
+    /* Reminder notification wording follows the lock state. */
+    if (window.KsriReminders) window.KsriReminders.rescheduleAll();
     return;
   }
   if (state.settings && state.settings.appLockPin) {
     state.settings.appLockEnabled = true;
     save(); renderSettings(); toast('App Lock on 🔒');
+    if (window.KsriReminders) window.KsriReminders.rescheduleAll();
     appLockUnlocked = false;
     showAppLock();
     return;
@@ -5825,6 +5887,8 @@ function openChatInfoFor(id) {
       '<div style="display:flex;gap:12px;align-items:center;margin:10px 0">' + avatarHtml(pcolor, pname, photoForUid(chat.otherUid), 'lg') +
       '<div><div class="muted small">' + presenceText(realUserCache[chat.otherUid], chat.otherUid) + '</div>' + counts + '</div></div>' +
       (hasIdentity ?
+        /* username-handles: other person's @handle (uniqueness only, no badge) */
+        (window.KsriUsername && window.KsriUsername.isValidHandle(p.username) ? '<div class="settings-row"><div><div class="lbl">' + ic('user') + ' Username</div><div class="val">@' + esc(p.username) + '</div></div></div>' : '') +
         (p.bio ? '<div class="settings-row"><div><div class="lbl">' + ic('note') + ' Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
         (p.phone ? '<div class="settings-row"><div><div class="lbl">' + ic('phone') + ' Phone</div><div class="val">' + esc(p.phone) + '</div></div></div>' : '') +
         (p.email ? '<div class="settings-row"><div><div class="lbl">' + ic('mail') + ' Email</div><div class="val">' + esc(p.email) + '</div></div></div>' : '') :
@@ -7245,6 +7309,9 @@ function renderStatus() {
   };
   $('status-list').innerHTML = recent.map(row).join('') || '<p class="muted center" style="padding:16px">No new updates</p>';
   $('status-viewed-list').innerHTML = viewed.map(row).join('') || '<p class="muted center" style="padding:16px">Nothing viewed yet</p>';
+  /* CHANNELS HOOK (www/channels.js): the Channels section sits
+     below the status lists on this tab and renders itself. */
+  if (typeof window !== 'undefined' && window.renderChannelsSection) window.renderChannelsSection();
 }
 /* "My status" (Status tab): show what you posted — WhatsApp behaviour.
    With updates of your own, tapping opens the viewer on the most
@@ -7496,19 +7563,20 @@ function closeStatusViewer() {
    Letters are text only — no per-letter
    audio. On top of the categories sits the structured C1 & C2
    English course (www/learning-course.js, window.
-   KSRI_LEARNING_COURSE): ten modules — the first four teach C1
+   KSRI_LEARNING_COURSE): eleven modules — the first four teach C1
    speaking, ten lessons each; the next two teach C1 and C2 US
    vocabulary, five lessons each; Module 7 teaches articulation and
    confident speaking in ten lessons, Module 8 tells ten
    great-speaker stories, Module 9 teaches interview speaking
-   in ten lessons, and Module 10 teaches everyday conversation
+   in ten lessons, Module 10 teaches everyday conversation
+   in ten lessons, and Module 11 teaches advanced writing
    in ten lessons — six expressions or vocabulary items, a
    model dialogue with a Listen button (same native-first
    TTS as conversations), a speaking practice task, and a takeaway
    — with mark-complete progress saved in localStorage under
    ksri_learning_progress — a small map of completed lesson ids,
    separate from the ksri_v1 app state. Lesson ids carry the c1-
-   or c2- prefix, so the course starts clean at 0 of 90. Story
+   or c2- prefix, so the course starts clean at 0 of 100. Story
    lessons carry a story instead of a dialogue: the full story text
    with its own Listen button (speakLearningStory), key phrases
    drawn from the story, and a reference to the source. */
@@ -8379,6 +8447,147 @@ function consumePendingDailyWord() {
   openDailyWord(extra);
 }
 
+/* ==== C2 STORIES (www/c2-stories.js) ====
+   100 short authored stories as a Learning hub category, registered
+   here in app.js so learning-content.js (the nine bundled
+   categories), the course and learner progress stay untouched.
+   Authored reference material written for Ksri; levels are
+   approximate — the hub says so plainly. The open story rides
+   learningView.convo (like a conversation transcript), so the
+   existing learningBack() steps story -> list -> hub with no new
+   navigation state. No bookmarks/reading progress: the practice
+   engine's bookmarks only resolve against its own item pool, so a
+   story bookmark would be an invisible orphan there — skipped
+   rather than building a parallel state system. Listen reuses the
+   shared speakLearningText core (native TTS first). */
+var c2StoriesTheme = '';
+var c2StoriesQuery = '';
+function c2Stories() {
+  var s = (typeof window !== 'undefined' && window.KSRI_C2_STORIES) || null;
+  return Array.isArray(s) ? s : [];
+}
+function c2StoryById(id) {
+  var stories = c2Stories();
+  for (var i = 0; i < stories.length; i++) if (stories[i].id === id) return stories[i];
+  return null;
+}
+function c2StoryThemes() {
+  var order = [], counts = {};
+  c2Stories().forEach(function (s) {
+    if (!counts[s.theme]) { counts[s.theme] = 0; order.push(s.theme); }
+    counts[s.theme]++;
+  });
+  return order.map(function (t) { return { theme: t, count: counts[t] }; });
+}
+function c2FilteredStories() {
+  var q = c2StoriesQuery.trim().toLowerCase();
+  return c2Stories().filter(function (s) {
+    if (c2StoriesTheme && s.theme !== c2StoriesTheme) return false;
+    if (!q) return true;
+    if ((s.title + ' ' + s.theme).toLowerCase().indexOf(q) !== -1) return true;
+    return (s.vocab || []).some(function (v) { return v.term.toLowerCase().indexOf(q) !== -1; });
+  });
+}
+function openC2Stories() {
+  c2StoriesTheme = ''; c2StoriesQuery = '';
+  learningView = { cat: 'c2-stories', convo: null, level: null, stage: null, lesson: null, practice: null };
+  renderLearningHub();
+}
+function setC2StoryTheme(encoded) {
+  try { c2StoriesTheme = decodeURIComponent(encoded || ''); } catch (e) { c2StoriesTheme = ''; }
+  renderLearningHub();
+}
+function onC2StorySearchInput(v) {
+  c2StoriesQuery = v || ''; renderLearningHub();
+  var i = $('c2-story-search');
+  if (i) { i.focus(); if (i.setSelectionRange) i.setSelectionRange(i.value.length, i.value.length); }
+}
+function showC2Story(id) {
+  if (!c2StoryById(id)) return;
+  stopLearningSpeech();
+  learningView.cat = 'c2-stories'; learningView.convo = id;
+  renderLearningHub();
+  var el = $('learning-screen'); if (el) el.scrollTop = 0;
+}
+function speakC2Story(id) {
+  var story = c2StoryById(id); if (!story) return;
+  if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
+  speakLearningText(story.text || '');
+}
+/* Highlight target vocabulary in the story text: escape the text
+   first, then match the escaped terms longest-first in one pass
+   (so a phrase wins over a word inside it and marks never nest),
+   case-insensitively, and only where the match does not break a
+   word (no letter/digit glued to either side). */
+function c2StoryHighlightedHtml(story) {
+  var seen = {}, terms = [];
+  (story.vocab || []).forEach(function (v) {
+    var key = String(v.term || '').toLowerCase();
+    if (key && !seen[key]) { seen[key] = true; terms.push(v.term); }
+  });
+  terms.sort(function (a, b) { return b.length - a.length; });
+  var html = esc(story.text || '');
+  if (!terms.length) return html;
+  var pattern = terms.map(function (t) {
+    return esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }).join('|');
+  return html.replace(new RegExp('(?<![A-Za-z0-9])(' + pattern + ')(?![A-Za-z0-9])', 'gi'),
+    '<mark class="c2-vocab">$1</mark>');
+}
+function c2StoriesHubRow(row) {
+  var n = c2Stories().length;
+  if (!n) return '';
+  return row('book', 'C2 Stories', 'Short C2 stories for meetings, speaking & social life · ' + n + ' stories', 'openC2Stories()');
+}
+function renderC2Stories(head, row) {
+  var stories = c2Stories();
+  var story = learningView.convo ? c2StoryById(learningView.convo) : null;
+  if (learningView.convo && !story) { learningView.convo = null; }
+  if (story) {
+    var idx = stories.indexOf(story);
+    var prev = idx > 0 ? stories[idx - 1] : null;
+    var next = idx >= 0 && idx < stories.length - 1 ? stories[idx + 1] : null;
+    var listenBtn = '<button class="btn-outline" style="margin:0" onclick="speakC2Story(\'' + story.id + '\')">' +
+      ic('volume') + ' ' + (learningSpeaking ? 'Stop' : 'Listen') + '</button>';
+    return head(story.title, story.theme + ' · Story ' + (idx + 1) + ' of ' + stories.length, listenBtn) +
+      '<div class="learn-body">' +
+      '<div class="learn-entry"><div class="c2-story-text">' + c2StoryHighlightedHtml(story) + '</div>' +
+      '<div class="s">Highlighted words are the target vocabulary. Authored reference material; levels are approximate.</div></div>' +
+      '<div class="micro-label">Target vocabulary</div>' +
+      (story.vocab || []).map(function (v) {
+        return '<div class="learn-entry"><div class="t">' + esc(v.term) + '</div>' +
+          '<div class="m">' + esc(v.meaning) + '</div></div>';
+      }).join('') +
+      '<div class="c2-story-nav">' +
+      (prev ? '<button class="btn-outline" onclick="showC2Story(\'' + prev.id + '\')">‹ Previous story</button>' : '<span></span>') +
+      (next ? '<button class="btn-outline" onclick="showC2Story(\'' + next.id + '\')">Next story ›</button>' : '<span></span>') +
+      '</div></div>';
+  }
+  var filtered = c2FilteredStories();
+  var chips = '<div class="c2-chips">' +
+    '<button class="c2-chip' + (c2StoriesTheme ? '' : ' active') + '" onclick="setC2StoryTheme(\'\')">All · ' + stories.length + '</button>' +
+    c2StoryThemes().map(function (t) {
+      return '<button class="c2-chip' + (c2StoriesTheme === t.theme ? ' active' : '') +
+        '" onclick="setC2StoryTheme(\'' + encodeURIComponent(t.theme) + '\')">' +
+        esc(t.theme) + ' · ' + t.count + '</button>';
+    }).join('') + '</div>';
+  var sections = c2StoryThemes().map(function (t) {
+    var inTheme = filtered.filter(function (s) { return s.theme === t.theme; });
+    if (!inTheme.length) return '';
+    return '<div class="micro-label">' + esc(t.theme) + ' · ' + inTheme.length + (inTheme.length === 1 ? ' story' : ' stories') + '</div>' +
+      inTheme.map(function (s) {
+        return row('book', s.title, s.theme + ' · ' + (s.vocab || []).length + ' target words', 'showC2Story(\'' + s.id + '\')');
+      }).join('');
+  }).join('');
+  return head('C2 Stories', stories.length + ' short stories · authored reference material, levels approximate') +
+    '<div class="learn-body">' + chips +
+    '<input id="c2-story-search" type="text" placeholder="Search title, theme or target word…" value="' +
+    esc(c2StoriesQuery) + '" oninput="onC2StorySearchInput(this.value)" style="width:100%;margin:10px 0 2px">' +
+    (filtered.length ? sections : '<p class="muted" style="margin-top:12px">No stories match — try another theme or search.</p>') +
+    '</div>';
+}
+/* ==== END C2 STORIES ==== */
+
 function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
   var head = function (title, sub, extra) {
@@ -8391,6 +8600,8 @@ function renderLearningHub() {
       '<div class="sub">' + esc(sub) + '</div></div><span>›</span></div>';
   };
   if (learningView.practice) { el.innerHTML = renderLearningPractice(head); return; }
+  /* C2 STORIES: app.js-registered category (see block above). */
+  if (learningView.cat === 'c2-stories') { el.innerHTML = renderC2Stories(head, row); return; }
   var cat = learningView.cat ? learningCategory(learningView.cat) : null;
   var stage = learningView.stage ? learningStage(learningView.stage) : null;
   if (learningView.lesson && stage) {
@@ -8473,7 +8684,7 @@ function renderLearningHub() {
           : c.kind === 'etiquette' ? 'Do’s & don’ts'
           : ((c.levels || []).length + (learningExtras(c.id).length ? 1 : 0)) + ' levels';
         return row(c.icon || 'book', c.title, (c.blurb || '') + ' · ' + count, 'showLearningCategory(\'' + c.id + '\')');
-      }).join('') + '</div>';
+      }).join('') + c2StoriesHubRow(row) + '</div>';
     return;
   }
   if (learningView.convo) {
@@ -14111,6 +14322,8 @@ function renderSettings() {
     row(ic('phone') + ' Test call connection', 'Checks the direct path and your Metered relay (STUN/TURN)', 'runIceDiagnostics()') +
     row(ic('user') + ' Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
     row(ic('qr') + ' QR code', 'My code, scan to add people', 'openQrAdd()') +
+    /* username-handles: claim/change @username */
+    row(ic('user') + ' Username', window.KsriUsername ? window.KsriUsername.settingsValue() : 'Claim a unique @username', 'openUsernameSettings()') +
     row(ic('shield') + ' Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
     row(ic('shield') + ' Blocked people', blockedUsersList().length + ' blocked · ' + reportRecords().length + ' report' + (reportRecords().length === 1 ? '' : 's') + ' on this phone', 'openBlockedPeople()') +
     tog(ic('lock') + ' App Lock', appLockEnabled() ? 'Ksri asks for your PIN on open and after 30 s away' : 'Lock Ksri behind a PIN when you open it', appLockEnabled(), 'toggleAppLock()') +
@@ -14129,11 +14342,13 @@ function renderSettings() {
     row(ic('book') + ' English learning', 'Phrases, idioms, words, conversations & meeting skills', 'openLearningHub()') +
     row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
     row(ic('bell') + ' Scheduled call reminders', scheduledCallReminders().length + ' scheduled · this phone only', 'openScheduledCallReminders()') +
+    row(ic('bell') + ' Message reminders', (window.KsriReminders ? window.KsriReminders.count() : 0) + ' set · this phone only · tap jumps to the message', 'openMessageReminders()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Chat backup', 'Back up or restore chats, notes & tasks', 'openBackup()') +
     row(ic('database') + ' Chat storage', 'See which chats use space on this phone and clear media', 'openStorageManager()') +
     row(ic('download') + ' Data saver &amp; auto-download', dataSaverSettingsValue(), 'openDataSaverSettings()') +
     row(ic('image') + ' Home-screen widget', widgetSettingsValue(), 'openWidgetSettings()') +
+    row(ic('zap') + ' App shortcuts &amp; direct share', shortcutsSettingsValue(), 'openShortcutsSettings()') +
     row(ic('camera') + ' Scan document', 'Scan pages into a PDF — straighten, enhance, save or send', 'openDocScannerStandalone()') +
     row(ic('image') + ' Clean up photos', 'Duplicates, chat media, blurry & dark photos, screenshots, biggest files & more', 'openPhotoCleanup()') +
     row(ic('download') + ' Check for updates', updateSettingsValue(), 'openUpdateSettings()') +
@@ -14153,6 +14368,9 @@ function editMyProfile() {
     '<input type="file" id="profile-photo-input" accept="image/*" style="display:none" onchange="pickProfilePhoto(event)">' +
     '<label>Display name</label><input id="edit-name" type="text" value="' + esc(state.user.name) + '">' +
     '<label>Bio</label><input id="edit-bio" type="text" value="' + esc(state.user.bio) + '">' +
+    /* username-handles: profile shows @handle; editing lives in its own screen */
+    '<label>Username</label><button class="btn-outline" style="width:100%;margin:0" onclick="openUsernameSettings()">' +
+    esc(window.KsriUsername ? window.KsriUsername.settingsValue() : 'Claim a unique @username') + '</button>' +
     '<label>Avatar colour</label><div>' + AVATAR_COLORS.map(function (c, i) {
       return '<div class="wallpaper-opt' + (state.user.color === c ? ' sel' : '') + '" style="background:' + c + '" onclick="setMyColor(' + i + ')"></div>';
     }).join('') + '</div>' +
@@ -19218,6 +19436,8 @@ function dismissReminder(id) {
 
 /* ---------- REMINDERS + SCHEDULED CHECK ---------- */
 function checkReminders() {
+  /* Message reminders without a native notification fire in-app. */
+  if (window.KsriReminders) window.KsriReminders.checkDue();
   ensurePlannerReminders();
   var now = Date.now(), shown = false;
   state.reminders.forEach(function (r) {
@@ -19386,6 +19606,12 @@ var pendingShare = null; /* {id,text,subject,files:[{name,type,size,path,dataUrl
 var pendingSharedFiles = []; /* staged in composer for current chat */
 var shareListenerWired = false;
 var handledShareIds = {}; /* share id -> true, dedupes event + pending poll */
+/* ksri-shortcuts: direct-share preselection {chatId, receivedAt}
+   stashed by handleDirectSharePreselect; applied by
+   openSharePicker only to a share captured at about the same
+   time, so it can never preselect a later unrelated share. */
+var pendingSharePreselect = null;
+var shareCaptionOverride = null; /* caption kept across a picker re-render */
 function getShareTargetPlugin() { return getCapacitorPlugin('KsriShareTarget'); }
 function setupShareTarget() {
   var p = getShareTargetPlugin(); if (!p) return;
@@ -19418,8 +19644,10 @@ function handleIncomingShare(share) {
     id: share.id || null,
     text: share.text || '',
     subject: share.subject || '',
-    files: Array.isArray(share.files) ? share.files : []
+    files: Array.isArray(share.files) ? share.files : [],
+    receivedAt: share.receivedAt || 0 /* ksri-shortcuts: preselect timing */ 
   };
+  shareCaptionOverride = null;
   if (!state.user) return; /* picker opens from enterApp after session restore */
   openSharePicker();
 }
@@ -19432,19 +19660,43 @@ function openSharePicker() {
   var chats = state.chats.filter(function (c) {
     return !c.restored && (!realMode || c.real || c.isNotes);
   });
+  /* ksri-shortcuts: a direct-share tap preselects its chat —
+     highlighted and first, never auto-sent. The stash only
+     applies to a share captured at about the same time (both
+     plugins capture the same intent); a stale stash is dropped
+     here so it cannot preselect a later, unrelated share. */
+  var preselectId = null;
+  if (pendingSharePreselect) {
+    var gap = Math.abs((pendingShare.receivedAt || 0) - (pendingSharePreselect.receivedAt || 0));
+    if (!pendingShare.receivedAt || !pendingSharePreselect.receivedAt || gap <= 120000) {
+      preselectId = pendingSharePreselect.chatId;
+    } else {
+      pendingSharePreselect = null;
+    }
+  }
+  if (preselectId) {
+    chats = chats.slice().sort(function (a, b) {
+      return (b.id === preselectId ? 1 : 0) - (a.id === preselectId ? 1 : 0);
+    });
+    if (!chats.length || chats[0].id !== preselectId) preselectId = null;
+  }
   var fileLine = pendingShare.files.length
     ? '<p class="muted small">' + pendingShare.files.length + ' file(s): ' + esc(pendingShare.files.map(function (f) { return f.name || 'file'; }).join(', ')) + '</p>' : '';
+  var caption = shareCaptionOverride !== null ? shareCaptionOverride : shareCaptionDefault();
   openModal('<h3>' + ic('forward') + ' Share to Ksri</h3>' + fileLine +
-    '<label>Caption / message</label><input id="share-caption" type="text" value="' + esc(shareCaptionDefault()) + '" placeholder="Add a caption (optional)">' +
+    (preselectId ? '<p class="muted small">Preselected from the share sheet — tap the highlighted chat to send there, or pick another chat. Nothing is sent until you tap.</p>' : '') +
+    '<label>Caption / message</label><input id="share-caption" type="text" value="' + esc(caption) + '" placeholder="Add a caption (optional)">' +
     '<div class="micro-label">Send to</div>' +
     (chats.length ? chats.map(function (c) {
-      return '<button class="menu-item" onclick="chooseShareChat(\'' + c.id + '\')">' + esc(c.name) + (c.isGroup ? ' · Group' : '') + '</button>';
+      var pre = c.id === preselectId;
+      return '<button class="menu-item' + (pre ? ' share-preselect' : '') + '" onclick="chooseShareChat(\'' + c.id + '\')">' + esc(c.name) + (c.isGroup ? ' · Group' : '') + (pre ? ' ✓' : '') + '</button>';
     }).join('') : '<p class="muted small">No chats yet — start a chat first, then share again.</p>') +
     '<button class="btn-outline" style="width:100%" onclick="cancelPendingShare()">Cancel</button>');
 }
 function cancelPendingShare() {
   var id = pendingShare && pendingShare.id;
   pendingShare = null; pendingSharedFiles = [];
+  pendingSharePreselect = null; shareCaptionOverride = null; /* ksri-shortcuts */
   closeModal(); renderSharedFilesBar();
   var p = getShareTargetPlugin();
   if (p && p.clearShare && id) { try { var r = p.clearShare({ id: id }); if (r && r.catch) r.catch(function () {}); } catch (e) {} }
@@ -19456,6 +19708,7 @@ function chooseShareChat(chatId) {
   pendingSharedFiles = pendingShare.files.slice();
   var shareId = pendingShare.id;
   pendingShare = null;
+  pendingSharePreselect = null; shareCaptionOverride = null; /* ksri-shortcuts */
   closeModal();
   openChat(chatId);
   var input = $('msg-input');
@@ -19818,7 +20071,7 @@ function markNotifDenied() {
    arrives. Native plugin only: on the web the lazy prompt stays. */
 function requestNotifPermissionOnEnter() {
   registerNotifTapListener();
-  if (!notificationsOn() && !cleanupReminderStored() && !scheduledCallReminders().length && !dailyWordSettings().on) return;
+  if (!notificationsOn() && !cleanupReminderStored() && !scheduledCallReminders().length && !dailyWordSettings().on && !(window.KsriReminders && window.KsriReminders.count())) return;
   if (!notifPlugin()) return;
   ensureNotifPermission(function () { /* granted or not — decided in the foreground */ });
 }
@@ -19901,6 +20154,7 @@ function registerNotifTapListener() {
       else if (x && x.kind === 'call-reminder' && state.user) openScheduledCallReminder(x);
       else if (x && x.kind === 'daily-word') openDailyWord(x);
       else if (x && x.kind === 'group-event' && state.user && window.KsriGroupLists) window.KsriGroupLists.openGroupEventReminder(x);
+      else if (x && x.kind === 'message-reminder' && window.KsriReminders) window.KsriReminders.openMessageReminder(x);
       else if (x && x.kind === 'auto-backup' && state.user) openBackup();
       else if (x && x.chatId && state.user) openChat(x.chatId);
     });
@@ -20389,8 +20643,8 @@ function liveLocationHtml(chat, m) {
 
 /* ---------- REAL NEW CHAT / GROUP ---------- */
 function openRealNewChat() {
-  var html = '<h3>New chat</h3><p class="muted small">Find a real Ksri user by their phone number or email. They must have signed up on Ksri already.</p>' +
-    '<label>Phone or email</label><input id="real-search-input" type="text" placeholder="+91 98765 43210 or name@example.com">' +
+  var html = '<h3>New chat</h3><p class="muted small">Find a real Ksri user by their @username, phone number or email. They must have signed up on Ksri already.</p>' +
+    '<label>@username, phone or email</label><input id="real-search-input" type="text" placeholder="@username, +91 98765 43210 or name@example.com">' +
     '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
     '<button class="btn-primary" onclick="searchRealUser()">Search</button></div>' +
     '<div id="real-search-results"></div>' +
@@ -20402,11 +20656,17 @@ function openRealNewChat() {
 }
 function searchRealUser() {
   var v = ($('real-search-input').value || '').trim();
+  /* username-handles: a leading @ means exact @username search
+     (an email contains @ but never starts with it). */
+  if (v.charAt(0) === '@' && window.KsriUsername) {
+    window.KsriUsername.searchUsernameExact(v, 'real-search-results');
+    return;
+  }
   /* Stored phones are normalised (+91…), so normalise the search too —
      a bare 10-digit number must find the same user. */
   if (v && v.indexOf('@') === -1) v = normalizePhone(v);
   var box = $('real-search-results');
-  if (!v) { box.innerHTML = '<p class="error">Enter a phone number or email.</p>'; return; }
+  if (!v) { box.innerHTML = '<p class="error">Enter an @username, phone number or email.</p>'; return; }
   box.innerHTML = '<p class="muted small">Searching…</p>';
   window.KsriFirebase.findUserByContact(v).then(function (users) {
     if (!users.length) {
@@ -20444,6 +20704,7 @@ function afterFirebaseAuth() {
           name: p.displayName || p.phone || p.email, bio: p.bio || '',
           color: p.avatarColor || '#BC6C4A',
           method: p.phone ? 'phone' : 'email', value: p.phone || p.email || '',
+          username: p.username || '', /* username-handles */
           uid: fbUser.uid, joinedAt: (state.user && state.user.joinedAt) || Date.now()
         };
       } else if (p) {
@@ -20456,6 +20717,7 @@ function afterFirebaseAuth() {
           name: fbUser.phoneNumber || fbUser.email || 'Ksri user', bio: p.bio || '',
           color: p.avatarColor || '#BC6C4A',
           method: fbUser.phoneNumber ? 'phone' : 'email', value: fbUser.phoneNumber || fbUser.email || '',
+          username: p.username || '', /* username-handles */
           uid: fbUser.uid, joinedAt: (state.user && state.user.joinedAt) || Date.now()
         };
       } else if (!state.user) {
@@ -20634,7 +20896,7 @@ document.addEventListener('DOMContentLoaded', function () {
      clock, returning after it re-locks. */
   if (document.addEventListener) document.addEventListener('visibilitychange', function () {
     if (document.hidden) { markPresenceOffline(); appLockWentBackground(); if (voicePlayer.mid && voicePlayer.audio) { var vf = findVoiceMessage(voicePlayer.mid); setVoiceResume(voicePlayer.mid, voicePosOf(vf ? vf.m : { id: voicePlayer.mid }), vf ? voiceDurationOf(vf.m) : null); } }
-    else { startPresenceHeartbeat(); appLockCameForeground(); reconcileActiveCall('foreground'); maybeResumeUpdateInstall(); if (window.maybeAutoBackup) maybeAutoBackup('foreground'); syncWidgetData(); consumeWidgetAction(); }
+    else { startPresenceHeartbeat(); appLockCameForeground(); reconcileActiveCall('foreground'); maybeResumeUpdateInstall(); if (window.maybeAutoBackup) maybeAutoBackup('foreground'); syncWidgetData(); consumeWidgetAction(); consumeShortcutAction(); syncShortcuts(); }
   });
   onTypingInput();
   var booted = false;
@@ -21113,6 +21375,247 @@ function setupWidgetDeepLinks() {
   consumeWidgetAction();
 }
 
+/* ---------- app shortcuts & direct share (ksri-shortcuts) ----------
+   Long-press launcher shortcuts (static Learn + Scan document in
+   the plugin's shortcuts XML; dynamic group-call shortcut
+   published here) and per-chat direct-share targets in the
+   Android share sheet (dynamic sharing shortcuts, capped at 4).
+   The page owns WHICH chats and their labels; the native plugin
+   re-validates, enforces the cap and the privacy switch, and
+   captures taps. Publishing happens on app open, on foreground
+   and whenever the chat list re-renders with a changed set
+   (signature-deduped) — never background polling. Chat names
+   on the long-press menu / share sheet are visible to anyone
+   holding the phone: Settings explains that and can turn chat
+   names off (targets withdrawn, group call goes generic;
+   Learn/Scan name no chat and always stay). Locked, archived,
+   restored and blocked chats are never published. Launchers /
+   share sheets without shortcut support simply show nothing
+   extra; nothing in-app changes. */
+var pendingShortcutAction = null;
+var handledShortcutActionIds = {};
+var handledDirectShareIds = {};
+var shortcutsListenerOn = false;
+var lastShortcutsSignature = null;
+var lastShortcutsAttemptAt = 0;
+function getShortcutsPlugin() { return getCapacitorPlugin('KsriShortcuts'); }
+function shortcutChatNamesOn() {
+  return !state.settings || state.settings.shortcutChatNames !== false;
+}
+function shortcutEligibleChat(c) {
+  if (!c || !c.real || c.archived || c.restored || c.locked || c.isNotes) return false;
+  if (!c.name || !String(c.name).trim()) return false;
+  if (!c.isGroup && c.otherUid && typeof isBlockedUid === 'function' && isBlockedUid(c.otherUid)) return false;
+  return true;
+}
+function shortcutChatRecency(c) {
+  var ms = (c && c.messages) || [];
+  var last = ms[ms.length - 1];
+  return (last && last.time) || 0;
+}
+function shortcutByRecency(a, b) {
+  return shortcutChatRecency(b) - shortcutChatRecency(a);
+}
+/* The group the call shortcut opens: the Family group when one
+   exists (name contains the word Family), else the most recent
+   group — and the label says which, honestly. Null when there
+   is no group at all (no call shortcut is published then). */
+function shortcutFamilyChat(list) {
+  var groups = (list || state.chats || []).filter(function (c) {
+    return shortcutEligibleChat(c) && c.isGroup;
+  });
+  if (!groups.length) return null;
+  var family = groups.filter(function (c) { return /\bfamily\b/i.test(c.name); });
+  return (family.length ? family : groups).slice().sort(shortcutByRecency)[0];
+}
+function shortcutIsFamilyChat(c) {
+  return !!(c && c.isGroup && /\bfamily\b/i.test(c.name || ''));
+}
+/* Direct-share targets: the Family group first, then the most
+   recent chats, at most 4 (the native side caps again and may
+   land fewer on launchers with a small shortcut budget). */
+function directShareTargetChats(list) {
+  var eligible = (list || state.chats || []).filter(shortcutEligibleChat);
+  var family = shortcutFamilyChat(eligible);
+  var rest = eligible.filter(function (c) { return !family || c.id !== family.id; })
+    .slice().sort(shortcutByRecency);
+  return (family ? [family] : []).concat(rest).slice(0, 4);
+}
+function shortcutPublishPayload() {
+  var namesOn = shortcutChatNamesOn();
+  var group = shortcutFamilyChat();
+  var family = null;
+  if (group) {
+    family = namesOn ? {
+      chatId: group.id,
+      label: shortcutIsFamilyChat(group) ? 'Family call' : (group.name + ' call'),
+      longLabel: 'Call ' + group.name
+    } : {
+      chatId: group.id, label: 'Group call', longLabel: 'Call your group'
+    };
+  }
+  return {
+    showChatNames: namesOn,
+    family: family,
+    shareTargets: namesOn ? directShareTargetChats().map(function (c) {
+      return {
+        chatId: c.id, label: c.name,
+        initials: initials(c.name || 'K'), color: c.color || ''
+      };
+    }) : []
+  };
+}
+function syncShortcuts(force) {
+  var plugin = getShortcutsPlugin();
+  if (!plugin || !plugin.publishShortcuts || !state.user) return;
+  var payload = shortcutPublishPayload();
+  var signature = JSON.stringify(payload);
+  if (!force && signature === lastShortcutsSignature) return;
+  var now = Date.now();
+  /* Chat-list re-renders can burst; one publish attempt per few
+     seconds is plenty (the set only changes with chat activity,
+     and the next trigger retries). */
+  if (!force && now - lastShortcutsAttemptAt < 5000) return;
+  lastShortcutsAttemptAt = now;
+  try {
+    var r = plugin.publishShortcuts(payload);
+    if (r && r.then) {
+      r.then(function (res) {
+        /* Only a landed publish counts as published: a
+           rate-limited refusal retries on the next trigger. */
+        if (res && res.published) lastShortcutsSignature = signature;
+      }).catch(function () { /* shortcuts are best-effort */ });
+    } else {
+      lastShortcutsSignature = signature;
+    }
+  } catch (e) { /* older build without the plugin */ }
+}
+function shortcutsSettingsValue() {
+  return shortcutChatNamesOn()
+    ? 'Learn, group call & Scan on long-press · recent chats in the share sheet'
+    : 'Chat names hidden — Learn & Scan on long-press, no share-sheet chats';
+}
+function openShortcutsSettings() {
+  var namesOn = shortcutChatNamesOn();
+  var group = shortcutFamilyChat();
+  var targets = namesOn ? directShareTargetChats() : [];
+  openModal('<h3>' + ic('zap') + ' App shortcuts &amp; direct share</h3>' +
+    '<p class="muted small">Long-press the Ksri icon for <b>Learn</b>, ' +
+    (group ? '<b>' + esc(namesOn ? (shortcutIsFamilyChat(group) ? 'Family call' : group.name + ' call') : 'Group call') + '</b> and ' : '') +
+    '<b>Scan document</b>. When you share from another app, ' +
+    (targets.length ? 'your recent chats (' + targets.map(function (c) { return esc(c.name); }).join(', ') + ') can appear in the share sheet — tapping one opens the share picker with that chat preselected. Nothing is sent until you tap.' : 'recent chats can appear in the share sheet, preselected in the share picker.') + '</p>' +
+    '<p class="muted small">Chat names on the long-press menu and in the share sheet are visible to anyone holding your phone, even before Ksri is unlocked. Turn them off to withdraw the share-sheet chats and make the call shortcut generic ("Group call"). Learn and Scan document name no chat and stay either way. Locked chats are never shown.</p>' +
+    '<div class="settings-row" style="padding-left:0;padding-right:0"><div><div class="lbl">Show chat names</div><div class="val">' +
+    (namesOn ? 'Recent chats appear in the share sheet; the call shortcut names your group' : 'No chat names outside Ksri') +
+    '</div></div><div class="toggle' + (namesOn ? ' on' : '') + '" onclick="toggleShortcutChatNames()"></div></div>' +
+    '<p class="muted small" id="shortcuts-info">Some launchers and share sheets do not show shortcuts or direct-share chats at all — Ksri then behaves exactly as before. Shortcuts update when you open Ksri or use your chats; there is no background polling.</p>' +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Done</button>');
+  var plugin = getShortcutsPlugin();
+  if (plugin && plugin.getShortcutInfo) {
+    try {
+      var r = plugin.getShortcutInfo();
+      if (r && r.then) r.then(function (info) {
+        var el = $('shortcuts-info');
+        if (el && info && info.maxShortcutCount) {
+          el.textContent = 'This phone allows ' + info.maxShortcutCount + ' shortcuts per app icon; Ksri currently has ' +
+            info.shareTargetCount + ' chat(s) in the share sheet. Some launchers and share sheets do not show shortcuts at all — Ksri then behaves exactly as before. Shortcuts update when you open Ksri or use your chats; there is no background polling.';
+        }
+      }).catch(function () {});
+    } catch (e) { /* diagnostics only */ }
+  }
+}
+function toggleShortcutChatNames() {
+  if (!state.settings) state.settings = {};
+  state.settings.shortcutChatNames = !shortcutChatNamesOn();
+  save();
+  syncShortcuts(true); /* withdraw / republish immediately */
+  renderSettings();
+  openShortcutsSettings();
+  toast(state.settings.shortcutChatNames
+    ? 'Chat names will show in shortcuts & the share sheet'
+    : 'Chat names hidden outside Ksri');
+}
+function handleShortcutAction(a) {
+  if (!a || !a.action) return;
+  /* Never navigate behind the app lock (or before sign-in):
+     stash and let unlock / enterApp replay it. The dedupe mark
+     must come AFTER this check — marking first meant the
+     replay hit the dedupe and the tap never navigated. */
+  if (!state.user || (typeof appLockNeedsUnlock === 'function' && appLockNeedsUnlock())) {
+    pendingShortcutAction = a;
+    return;
+  }
+  if (a.id) {
+    if (handledShortcutActionIds[a.id]) return;
+    handledShortcutActionIds[a.id] = true;
+  }
+  if (a.action === 'learn') { openLearningHub(); return; }
+  if (a.action === 'scan') { openDocScannerStandalone(); return; }
+  if (a.action === 'family-call' && a.chatId) {
+    var chat = getChat(a.chatId);
+    if (chat) { openChat(chat.id); toast('Tap the phone or video icon to call ' + (chat.name || '')); }
+    else toast('That group is no longer on this phone');
+  }
+}
+function handleDirectSharePreselect(d) {
+  if (!d || !d.chatId) return;
+  if (d.id) {
+    if (handledDirectShareIds[d.id]) return;
+    handledDirectShareIds[d.id] = true;
+  }
+  pendingSharePreselect = { chatId: d.chatId, receivedAt: d.receivedAt || 0 };
+  /* The share picker may already be open (the two plugins
+     capture the same intent; either can reach the page first):
+     re-render it preselected, keeping any caption typed. */
+  if (pendingShare && state.user && $('share-caption')) {
+    shareCaptionOverride = $('share-caption').value || '';
+    openSharePicker();
+  }
+}
+function consumeShortcutAction() {
+  var plugin = getShortcutsPlugin();
+  if (!plugin || !plugin.consumePendingShortcutAction) return;
+  try {
+    var r = plugin.consumePendingShortcutAction();
+    if (r && r.then) r.then(function (a) { if (a && a.action) handleShortcutAction(a); }).catch(function () {});
+  } catch (e) { /* ignore */ }
+}
+function consumeDirectSharePreselect() {
+  var plugin = getShortcutsPlugin();
+  if (!plugin || !plugin.consumePendingDirectShare) return;
+  try {
+    var r = plugin.consumePendingDirectShare();
+    if (r && r.then) r.then(function (d) { if (d && d.chatId) handleDirectSharePreselect(d); }).catch(function () {});
+  } catch (e) { /* ignore */ }
+}
+function setupShortcuts() {
+  var plugin = getShortcutsPlugin();
+  if (plugin && !shortcutsListenerOn && plugin.addListener) {
+    shortcutsListenerOn = true;
+    try {
+      var r1 = plugin.addListener('shortcutAction', function (a) {
+        handleShortcutAction(a);
+        consumeShortcutAction(); /* clear the pending copy */
+      });
+      if (r1 && r1.catch) r1.catch(function () { shortcutsListenerOn = false; });
+      var r2 = plugin.addListener('directShareTarget', function (d) {
+        handleDirectSharePreselect(d);
+        consumeDirectSharePreselect(); /* clear the pending copy */
+      });
+      if (r2 && r2.catch) r2.catch(function () { shortcutsListenerOn = false; });
+    } catch (e) { shortcutsListenerOn = false; }
+  }
+  consumeShortcutAction();
+  consumeDirectSharePreselect();
+  /* A tap stashed before sign-in replays now that the user is in
+     (the app lock, if on, re-stashes it until unlock). */
+  if (pendingShortcutAction && state.user) {
+    var stashed = pendingShortcutAction;
+    pendingShortcutAction = null;
+    handleShortcutAction(stashed);
+  }
+}
+
 /* ---------- PUBLISH HANDLERS ON window ---------- */
 /* The hosted preview serves this file's inline scripts bundled inside
    a single function scope, so top-level function declarations never
@@ -21377,6 +21880,11 @@ try {
     saveWidgetSettings: saveWidgetSettings,
     syncWidgetData: syncWidgetData,
     handleWidgetAction: handleWidgetAction,
+    openShortcutsSettings: openShortcutsSettings,
+    toggleShortcutChatNames: toggleShortcutChatNames,
+    syncShortcuts: syncShortcuts,
+    handleShortcutAction: handleShortcutAction,
+    handleDirectSharePreselect: handleDirectSharePreselect,
     normalizeStatusVisibility: normalizeStatusVisibility,
     openViewOnce: openViewOnce,
     openVideoEditor: openVideoEditor,
@@ -21746,6 +22254,12 @@ try {
     setDailyWordTime: setDailyWordTime,
     openDailyWord: openDailyWord,
     onPracticeSearchInput: onPracticeSearchInput,
+    /* C2 STORIES handlers */
+    openC2Stories: openC2Stories,
+    setC2StoryTheme: setC2StoryTheme,
+    onC2StorySearchInput: onC2StorySearchInput,
+    showC2Story: showC2Story,
+    speakC2Story: speakC2Story,
     practiceSpeakText: practiceSpeakText,
     renderSettings: renderSettings,
     openUpdateSettings: openUpdateSettings,

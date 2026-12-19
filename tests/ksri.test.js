@@ -3830,8 +3830,8 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   assert.ok(appJs.includes("localStorage.setItem('ksri_learning_progress'"), 'progress writes its own localStorage key');
   const course = ctx.KSRI_LEARNING_COURSE;
   assert.ok(course && Array.isArray(course.stages), 'course module exposes stages');
-  assert.equal(course.stages.map((s) => s.id).join(','), 'c1-foundations,c1-work,c1-advanced,c1-mastery,c1-us-vocab,c2-us-vocab,c1-articulation,c1-stories,c1-interview,c1-daily-conversation');
-  assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking | Module 5 — C1 US English Vocabulary | Module 6 — C2 US English Vocabulary | Module 7 — Articulation & Confident Speaking | Module 8 — Stories of Great Speakers | Module 9 — Interview Speaking | Module 10 — Daily Conversation');
+  assert.equal(course.stages.map((s) => s.id).join(','), 'c1-foundations,c1-work,c1-advanced,c1-mastery,c1-us-vocab,c2-us-vocab,c1-articulation,c1-stories,c1-interview,c1-daily-conversation,c1-advanced-writing');
+  assert.equal(course.stages.map((s) => s.title).join(' | '), 'Module 1 — C1 Speaking Foundations | Module 2 — Speaking at Work | Module 3 — Advanced Speaking | Module 4 — Mastery Speaking | Module 5 — C1 US English Vocabulary | Module 6 — C2 US English Vocabulary | Module 7 — Articulation & Confident Speaking | Module 8 — Stories of Great Speakers | Module 9 — Interview Speaking | Module 10 — Daily Conversation | Module 11 — Advanced Writing');
   const lessonIds = [];
   for (const st of course.stages) {
     assert.equal(st.lessons.length, (st.id === 'c1-us-vocab' || st.id === 'c2-us-vocab') ? 5 : 10, st.id + ' has its lessons');
@@ -3854,11 +3854,11 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
       lessonIds.push(l.id);
     }
   }
-  assert.equal(lessonIds.length, 90, '90 lessons in total');
-  assert.equal(new Set(lessonIds).size, 90, 'lesson ids are unique');
+  assert.equal(lessonIds.length, 100, '100 lessons in total');
+  assert.equal(new Set(lessonIds).size, 100, 'lesson ids are unique');
   // Module 10 appended after Module 9; the original 80 ids keep their
   // order, so ksri_learning_progress carries over untouched.
-  assert.deepEqual(lessonIds.slice(80), ['c1-daily-greetings', 'c1-daily-shopping', 'c1-daily-travel-directions', 'c1-daily-doctor', 'c1-daily-office-small-talk', 'c1-daily-phone-calls', 'c1-daily-restaurants', 'c1-daily-weather-plans', 'c1-daily-family-home', 'c1-daily-emergencies'], 'Module 10 lesson ids in order');
+  assert.deepEqual(lessonIds.slice(80, 90), ['c1-daily-greetings', 'c1-daily-shopping', 'c1-daily-travel-directions', 'c1-daily-doctor', 'c1-daily-office-small-talk', 'c1-daily-phone-calls', 'c1-daily-restaurants', 'c1-daily-weather-plans', 'c1-daily-family-home', 'c1-daily-emergencies'], 'Module 10 lesson ids in order');
   assert.equal(lessonIds[0], 'c1-fluency-linking', 'original first lesson unchanged');
   assert.equal(lessonIds[79], 'c1-int-closing-follow-up', 'original 80th lesson unchanged before Module 10');
   for (const l of course.stages[9].lessons) {
@@ -3867,10 +3867,10 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
     assert.ok(l.dialogue.lines.length >= 7 && l.dialogue.lines.length <= 8, l.id + ' dialogue has 7-8 lines');
     assert.ok(l.practice && l.practice.task && l.practice.tips.length === 3, l.id + ' carries practice task + 3 tips');
   }
-  // The hub renders the C1 & C2 English course section with 0 of 90 complete.
+  // The hub renders the C1 & C2 English course section with 0 of 100 complete.
   ctx.openLearningHub();
   hub = ctx.document.getElementById('learning-screen').innerHTML;
-  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 90 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 90');
+  assert.ok(hub.indexOf('Your course') !== -1 && hub.indexOf('C1 & C2 English') !== -1 && hub.indexOf('0 of 100 lessons complete') !== -1, 'hub shows the C1 & C2 English course section at 0 of 100');
   for (const t of ['Module 1 — C1 Speaking Foundations', 'Module 2 — Speaking at Work', 'Module 3 — Advanced Speaking', 'Module 4 — Mastery Speaking', 'Module 5 — C1 US English Vocabulary', 'Module 6 — C2 US English Vocabulary', 'Module 7 — Articulation &amp; Confident Speaking', 'Module 8 — Stories of Great Speakers', 'Module 9 — Interview Speaking', 'Module 10 — Daily Conversation']) {
     assert.ok(hub.indexOf(t) !== -1, 'hub lists ' + t);
   }
@@ -3915,11 +3915,11 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   const seedPath = path.join(root, 'content', 'learning-updates.json');
   assert.ok(fs.existsSync(seedPath), 'content/learning-updates.json exists');
   const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
-  // Batch 4 (2026-12-18): version 4, 304 items total — 46 in each
-  // English list (34 through batch 3, +12) and 60 Telugu / 60
-  // Hindi practice words (45 through batch 3, +15).
-  assert.equal(seed.version, 4, 'seed is batch 4 (version 4)');
-  const seedCounts = { phrases: 46, idioms: 46, words: 46, expressions: 46 };
+  // Batch 5 (2026-12-19): version 5, 382 items total — 58 in each
+  // English list (46 through batch 4, +12) and 75 Telugu / 75
+  // Hindi practice words (60 through batch 4, +15).
+  assert.equal(seed.version, 5, 'seed is batch 5 (version 5)');
+  const seedCounts = { phrases: 58, idioms: 58, words: 58, expressions: 58 };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
     assert.ok(Array.isArray(seed.english[id]), 'seed has english.' + id);
     assert.equal(seed.english[id].length, seedCounts[id], 'seed ' + id + ' has ' + seedCounts[id] + ' items');
@@ -3930,7 +3930,7 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   }
   for (const lang of ['telugu', 'hindi']) {
     assert.ok(Array.isArray(seed[lang]), 'seed has ' + lang);
-    assert.equal(seed[lang].length, 60, 'seed ' + lang + ' has 60 practice words');
+    assert.equal(seed[lang].length, 75, 'seed ' + lang + ' has 75 practice words');
     for (const e of seed[lang]) {
       assert.ok(e.letter && e.name && e.roman && e.hint && e.example, 'seed ' + lang + ' entries carry letter + name + roman + hint + example: ' + JSON.stringify(e));
     }
@@ -3979,8 +3979,8 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
     const existingNorm = existing.map((raw) => ({ raw, n: norm(raw), t: norm(raw).split(' ').filter(Boolean) }));
     const batch4 = [];
     for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-      assert.equal(seed.english[id].slice(34).length, 12, 'batch 4 adds 12 ' + id);
-      for (const e of seed.english[id].slice(34)) batch4.push({ id, raw: e.title, n: norm(e.title), t: norm(e.title).split(' ').filter(Boolean) });
+      assert.equal(seed.english[id].slice(34, 46).length, 12, 'batch 4 adds 12 ' + id);
+      for (const e of seed.english[id].slice(34, 46)) batch4.push({ id, raw: e.title, n: norm(e.title), t: norm(e.title).split(' ').filter(Boolean) });
     }
     for (const c of batch4) {
       for (const e of existingNorm) {
@@ -3998,12 +3998,12 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
       }
     }
     for (const lang of ['telugu', 'hindi']) {
-      assert.equal(seed[lang].slice(45).length, 15, 'batch 4 adds 15 ' + lang + ' words');
+      assert.equal(seed[lang].slice(45, 60).length, 15, 'batch 4 adds 15 ' + lang + ' words');
     }
   }
   const seedTotal = ['phrases', 'idioms', 'words', 'expressions']
     .reduce((n, id) => n + seed.english[id].length, 0) + seed.telugu.length + seed.hindi.length;
-  assert.equal(seedTotal, 304, 'seed carries 304 items in total');
+  assert.equal(seedTotal, 382, 'seed carries 382 items in total');
   // Simulated merges against the real seed file, through the real
   // merge code and a working localStorage.
   const mergeStore = {};
@@ -4012,28 +4012,28 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
     setItem: (k, v) => { mergeStore[k] = String(v); },
     removeItem: (k) => { delete mergeStore[k]; }
   };
-  // A phone that already fetched batches 1-3 (226 items: 34 per
-  // English list, 45 Telugu, 45 Hindi, version 3) gains exactly
-  // the 78 batch-4 items, then nothing on a repeat tap.
-  const batches123 = { version: 3, english: {}, telugu: seed.telugu.slice(0, 45), hindi: seed.hindi.slice(0, 45) };
+  // A phone that already fetched batches 1-4 (304 items: 46 per
+  // English list, 60 Telugu, 60 Hindi, version 4) gains exactly
+  // the 78 batch-5 items, then nothing on a repeat tap.
+  const batches1234 = { version: 4, english: {}, telugu: seed.telugu.slice(0, 60), hindi: seed.hindi.slice(0, 60) };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    batches123.english[id] = seed.english[id].slice(0, 34);
+    batches1234.english[id] = seed.english[id].slice(0, 46);
   }
-  mergeStore.ksri_learning_updates = JSON.stringify(batches123);
-  assert.equal(ctx.learningMergeUpdates(seed), 78, 'batches 1-3 phone gains the 78 batch-4 items');
-  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 4, 'stored version rises to 4');
+  mergeStore.ksri_learning_updates = JSON.stringify(batches1234);
+  assert.equal(ctx.learningMergeUpdates(seed), 78, 'batches 1-4 phone gains the 78 batch-5 items');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 5, 'stored version rises to 5');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'repeat merge adds nothing (already up to date)');
-  // A fresh phone gains all 304, then nothing on a repeat tap.
+  // A fresh phone gains all 382, then nothing on a repeat tap.
   delete mergeStore.ksri_learning_updates;
-  assert.equal(ctx.learningMergeUpdates(seed), 304, 'fresh phone gains all 304 items');
+  assert.equal(ctx.learningMergeUpdates(seed), 382, 'fresh phone gains all 382 items');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'fresh phone repeat merge adds nothing');
   const stored = JSON.parse(mergeStore.ksri_learning_updates);
-  assert.equal(stored.version, 4, 'fresh phone stores version 4');
+  assert.equal(stored.version, 5, 'fresh phone stores version 5');
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    assert.equal(stored.english[id].length, 46, 'stored extras hold 46 ' + id);
+    assert.equal(stored.english[id].length, 58, 'stored extras hold 58 ' + id);
   }
-  assert.equal(stored.telugu.length, 60, 'stored extras hold 60 Telugu words');
-  assert.equal(stored.hindi.length, 60, 'stored extras hold 60 Hindi words');
+  assert.equal(stored.telugu.length, 75, 'stored extras hold 75 Telugu words');
+  assert.equal(stored.hindi.length, 75, 'stored extras hold 75 Hindi words');
   delete mergeStore.ksri_learning_updates;
   // The Update button renders on the hub home, the English list
   // screens and the Telugu / Hindi screens.
@@ -4753,7 +4753,7 @@ test('video editor: script tag, menu row, handler export, plugin dep', () => {
   // The editor module loads before app.js (app.js calls
   // window.KsriVideoEditor at runtime).
   assert.ok(fs.existsSync(path.join(root, 'www', 'video-editor.js')), 'www/video-editor.js should exist');
-  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="learning-practice\.js"><\/script>\s*<script src="qrcode-gen\.js"><\/script>\s*<script src="jsqr\.js"><\/script>\s*<script src="qr-add\.js"><\/script>\s*<script src="storage-manager\.js"><\/script>\s*<script src="group-lists\.js"><\/script>\s*<script src="auto-backup\.js"><\/script>\s*<script src="status-upgrades\.js"><\/script>\s*<script src="expenses\.js"><\/script>\s*<script src="doc-scanner\.js"><\/script>\s*<script src="data-saver\.js"><\/script>\s*<script src="app\.js"><\/script>/);
+  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="learning-practice\.js"><\/script>\s*<script src="c2-stories\.js"><\/script>\s*<script src="qrcode-gen\.js"><\/script>\s*<script src="jsqr\.js"><\/script>\s*<script src="qr-add\.js"><\/script>\s*<script src="storage-manager\.js"><\/script>\s*<script src="group-lists\.js"><\/script>\s*<script src="auto-backup\.js"><\/script>\s*<script src="status-upgrades\.js"><\/script>\s*<script src="expenses\.js"><\/script>\s*<script src="doc-scanner\.js"><\/script>\s*<script src="data-saver\.js"><\/script>(?:\s*<!--[^>]*-->|\s*<script src="[a-z-]+\.js"><\/script>)*\s*<script src="app\.js"><\/script>/);
   // Chat ⋮ menu offers the entry point, with the existing video icon.
   assert.match(appJs, /Create video from photos/);
   assert.match(appJs, /closeModal\(\);openVideoEditor\(\\'/);
@@ -7715,3 +7715,1080 @@ test('data saver + chat themes: matrix, placeholders, theme persistence', () => 
   assert.match(css, /ds-placeholder/);
   assert.match(doc, /already/i);
 });
+
+/* ==== MODULE11-BATCH5 (2026-12-19): Learning Module 11 + content batch 5 ==== */
+test('Learning Module 11 + batch 5: shape, progress preservation, merge', () => {
+  // Evaluate learning-course.js with window. rewritten to a local object.
+  const w = {};
+  eval(courseJs.replace(/window\./g, 'w.'));
+  const course = w.KSRI_LEARNING_COURSE;
+  assert.equal(course.stages.length, 11, 'course has 11 modules');
+  const ids = [];
+  course.stages.forEach((s) => s.lessons.forEach((l) => ids.push(l.id)));
+  assert.equal(ids.length, 100, 'course has 100 lessons');
+  assert.equal(new Set(ids).size, 100, 'lesson ids are unique');
+  // Progress preservation: the original 90 ids and their order are
+  // unchanged, so ksri_learning_progress carries over untouched.
+  const original90 = [
+    'c1-fluency-linking',
+    'c1-structuring-answers',
+    'c1-stress-intonation',
+    'c1-opinions-nuance',
+    'c1-agreeing-disagreeing',
+    'c1-active-listening',
+    'c1-connected-speech',
+    'c1-natural-fillers',
+    'c1-clarifying-questions',
+    'c1-turn-taking',
+    'c1-leading-discussion',
+    'c1-presenting-confidence',
+    'c1-handling-questions',
+    'c1-summarising-closing',
+    'c1-small-talk-networking',
+    'c1-giving-feedback',
+    'c1-handling-interruptions',
+    'c1-running-qa',
+    'c1-presenting-data',
+    'c1-conference-calls',
+    'c1-arguing-a-case',
+    'c1-hedging-speculating',
+    'c1-persuading',
+    'c1-negotiating',
+    'c1-debating',
+    'c1-making-concessions',
+    'c1-rebutting-arguments',
+    'c1-using-humour',
+    'c1-emphasising-point',
+    'c1-strong-disagreement',
+    'c1-storytelling',
+    'c1-impromptu-speaking',
+    'c1-cross-cultural-speaking',
+    'c1-difficult-conversations',
+    'c1-leadership-speaking',
+    'c1-mentoring-conversations',
+    'c1-public-speaking',
+    'c1-media-interviews',
+    'c1-crisis-communication',
+    'c1-inspiring-team',
+    'c1-us-everyday-expressions',
+    'c1-us-workplace-vocab',
+    'c1-us-idioms-conversation',
+    'c1-us-phrasal-verbs',
+    'c1-us-small-talk',
+    'c2-us-business',
+    'c2-us-formal-academic',
+    'c2-us-informal-slang',
+    'c2-us-media-news',
+    'c2-us-persuasive',
+    'c1-art-slow-clear',
+    'c1-art-project-voice',
+    'c1-art-meetings-1',
+    'c1-art-meetings-2',
+    'c1-art-talks-1',
+    'c1-art-talks-2',
+    'c1-art-stage-1',
+    'c1-art-stage-2',
+    'c1-art-present-1',
+    'c1-art-present-2',
+    'c1-story-jobs',
+    'c1-story-king',
+    'c1-story-obama',
+    'c1-story-larsen',
+    'c1-story-cuddy',
+    'c1-story-malala',
+    'c1-story-brown',
+    'c1-story-adichie',
+    'c1-story-mandela',
+    'c1-story-oprah',
+    'c1-int-opening-small-talk',
+    'c1-int-tell-me-about-yourself',
+    'c1-int-describing-experience',
+    'c1-int-achievements-numbers',
+    'c1-int-strengths-weaknesses',
+    'c1-int-star-answers',
+    'c1-int-explaining-technical',
+    'c1-int-asking-questions',
+    'c1-int-salary-negotiation',
+    'c1-int-closing-follow-up',
+    'c1-daily-greetings',
+    'c1-daily-shopping',
+    'c1-daily-travel-directions',
+    'c1-daily-doctor',
+    'c1-daily-office-small-talk',
+    'c1-daily-phone-calls',
+    'c1-daily-restaurants',
+    'c1-daily-weather-plans',
+    'c1-daily-family-home',
+    'c1-daily-emergencies'
+  ];
+  assert.deepEqual(ids.slice(0, 90), original90, 'original 90 lesson ids/order preserved');
+  assert.deepEqual(ids.slice(90), ['c1-write-email-structure', 'c1-write-formal-requests', 'c1-write-reports', 'c1-write-proposals', 'c1-write-complaints', 'c1-write-meeting-follow-ups', 'c1-write-cv-cover-letter', 'c1-write-academic-tone', 'c1-write-concise-writing', 'c1-write-editing'], 'Module 11 lesson ids in order');
+  const m11 = course.stages[10];
+  assert.equal(m11.id, 'c1-advanced-writing', 'Module 11 stage id');
+  assert.equal(m11.title, 'Module 11 — Advanced Writing', 'Module 11 title');
+  assert.equal(course.stages[9].id, 'c1-daily-conversation', 'Module 10 still precedes Module 11');
+  for (const l of m11.lessons) {
+    assert.ok(l.title && l.intro, l.id + ' carries title + intro');
+    assert.equal(l.items.length, 6, l.id + ' has exactly 6 items');
+    for (const it of l.items) assert.ok(it.term && it.meaning && it.example, l.id + ' items carry term + meaning + example');
+    assert.ok(l.dialogue && l.dialogue.title && l.dialogue.scene, l.id + ' dialogue carries title + scene');
+    assert.equal(l.dialogue.lines.length, 8, l.id + ' dialogue has 8 lines (Listen/TTS)');
+    for (const ln of l.dialogue.lines) assert.ok(ln.who && ln.text, l.id + ' dialogue lines carry speaker + text');
+    assert.ok(l.practice && l.practice.task && Array.isArray(l.practice.tips) && l.practice.tips.length === 3, l.id + ' carries practice task + 3 tips');
+    assert.ok(l.takeaway, l.id + ' carries a takeaway');
+  }
+  // Batch 5: version 5, 382 total, +12/+12/+12/+12 English, +15/+15 script.
+  const seed = JSON.parse(fs.readFileSync(path.join(root, 'content', 'learning-updates.json'), 'utf8'));
+  assert.equal(seed.version, 5, 'seed is batch 5 (version 5)');
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    assert.equal(seed.english[id].length, 58, 'seed ' + id + ' has 58 items');
+    assert.equal(seed.english[id].slice(46).length, 12, 'batch 5 adds 12 ' + id);
+    for (const e of seed.english[id].slice(46)) {
+      assert.ok(e.title && e.meaning && e.example && !e.source, 'batch 5 ' + id + ' authored entry: ' + e.title);
+    }
+  }
+  for (const lang of ['telugu', 'hindi']) {
+    assert.equal(seed[lang].length, 75, 'seed ' + lang + ' has 75 practice words');
+    assert.equal(seed[lang].slice(60).length, 15, 'batch 5 adds 15 ' + lang + ' words');
+    for (const e of seed[lang].slice(60)) {
+      assert.ok(e.letter && e.name === 'Practice word' && e.roman && e.hint && e.example, 'batch 5 ' + lang + ' entry shape: ' + e.letter);
+    }
+  }
+  const total = ['phrases', 'idioms', 'words', 'expressions']
+    .reduce((n, id) => n + seed.english[id].length, 0) + seed.telugu.length + seed.hindi.length;
+  assert.equal(total, 382, 'seed carries 382 items in total');
+  // Duplicate- and containment-free vs bundled content, Vocabulary
+  // Upgrade ladders, all course terms (incl. Module 11) and batches 1-4.
+  const ctx = loadAppVm();
+  const byId = {};
+  for (const c of ctx.KSRI_LEARNING_CONTENT.categories) byId[c.id] = c;
+  const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").replace(/…/g, ' ').replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^to /, '');
+  const seq = (big, small) => small.length <= big.length && big.some((_, i) => small.every((x, j) => big[i + j] === x));
+  const existing = [];
+  for (const other of ['phrases', 'idioms', 'words', 'expressions']) {
+    for (const e of byId[other].entries) existing.push(e.title);
+    for (const e of seed.english[other].slice(0, 46)) existing.push(e.title); // batches 1-4
+  }
+  for (const th of byId['vocabulary-upgrade'].themes) for (const r of th.rows) for (const x of r) existing.push(x);
+  for (const st of course.stages) for (const l of st.lessons) for (const it of l.items) existing.push(it.term);
+  const existingNorm = existing.map((raw) => ({ raw, n: norm(raw), t: norm(raw).split(' ').filter(Boolean) }));
+  const batch5 = [];
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    for (const e of seed.english[id].slice(46)) batch5.push({ id, raw: e.title, n: norm(e.title), t: norm(e.title).split(' ').filter(Boolean) });
+  }
+  for (const c of batch5) {
+    for (const e of existingNorm) {
+      const clash = e.n === c.n
+        || (c.t.length === 1 && e.t.includes(c.t[0]))
+        || (c.t.length >= 2 && e.t.length >= 2 && (seq(c.t, e.t) || seq(e.t, c.t)));
+      assert.ok(!clash, 'batch 5 ' + c.id + ' item is not a near-duplicate: ' + c.raw + ' <> ' + e.raw);
+    }
+    for (const o of batch5) {
+      if (o === c) continue;
+      const clash = o.n === c.n
+        || (c.t.length >= 2 && o.t.length >= 2 && (seq(c.t, o.t) || seq(o.t, c.t)))
+        || (c.t.length === 1 && o.t.includes(c.t[0]));
+      assert.ok(!clash, 'batch 5 has no internal near-duplicates: ' + c.raw + ' <> ' + o.raw);
+    }
+  }
+  for (const lang of ['telugu', 'hindi']) {
+    const taken = new Set();
+    for (const lv of byId[lang].levels) for (const e of lv.entries) taken.add(e.letter);
+    for (const e of seed[lang].slice(0, 60)) taken.add(e.letter); // batches 1-4
+    const seen = new Set();
+    for (const e of seed[lang].slice(60)) {
+      assert.ok(!taken.has(e.letter), 'batch 5 ' + lang + ' word is new: ' + e.letter);
+      assert.ok(!seen.has(e.letter), 'batch 5 ' + lang + ' has no internal duplicates: ' + e.letter);
+      seen.add(e.letter);
+    }
+  }
+  // Merge simulation through the real learningMergeUpdates: a phone
+  // with batches 1-4 (304, version 4) gains 78, a fresh phone gains
+  // 382, and repeat taps add nothing (Already up to date).
+  const mergeStore = {};
+  ctx.localStorage = {
+    getItem: (k) => (k in mergeStore ? mergeStore[k] : null),
+    setItem: (k, v) => { mergeStore[k] = String(v); },
+    removeItem: (k) => { delete mergeStore[k]; }
+  };
+  const batches14 = { version: 4, english: {}, telugu: seed.telugu.slice(0, 60), hindi: seed.hindi.slice(0, 60) };
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) batches14.english[id] = seed.english[id].slice(0, 46);
+  mergeStore.ksri_learning_updates = JSON.stringify(batches14);
+  assert.equal(ctx.learningMergeUpdates(seed), 78, 'existing user: Added 78');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 5, 'stored version rises to 5');
+  assert.equal(ctx.learningMergeUpdates(seed), 0, 'repeat tap: Already up to date');
+  delete mergeStore.ksri_learning_updates;
+  assert.equal(ctx.learningMergeUpdates(seed), 382, 'fresh user: Added 382');
+  assert.equal(ctx.learningMergeUpdates(seed), 0, 'fresh repeat tap: Already up to date');
+  // Hub renders Module 11 after Module 10 at 0 of 100; a Module 11
+  // lesson renders items + dialogue + Listen + practice + Mark complete.
+  ctx.openLearningHub();
+  let hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('0 of 100 lessons complete') !== -1, 'hub shows 0 of 100');
+  assert.ok(hub.indexOf('Module 10 — Daily Conversation') !== -1
+    && hub.indexOf('Module 10 — Daily Conversation') < hub.indexOf('Module 11 — Advanced Writing'),
+    'hub lists Module 11 after Module 10');
+  ctx.showLearningStage('c1-advanced-writing');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Professional Email Structure') !== -1 && hub.indexOf('Editing Your Own Writing') !== -1
+    && hub.indexOf('0 of 10 complete') !== -1, 'Module 11 lists its lessons at 0 of 10');
+  ctx.showLearningLesson('c1-advanced-writing', 'c1-write-email-structure');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.indexOf('Please find attached') !== -1 && hub.indexOf('Listen') !== -1
+    && hub.indexOf('Speaking practice') !== -1 && hub.indexOf('Mark complete') !== -1,
+    'Module 11 lesson renders items + Listen + practice + Mark complete');
+  ctx.closeLearningHub();
+  const doc = fs.readFileSync(path.join(root, 'docs', 'LEARNING_MODULE11_BATCH5.md'), 'utf8');
+  assert.match(doc, /authored reference material/i, 'doc states authored reference material');
+  assert.match(doc, /Added 78/, 'doc records the Added 78 merge outcome');
+});
+/* ==== END MODULE11-BATCH5 ==== */
+
+// ===== USERNAME-HANDLES tests (www/username.js, docs/USERNAME.md) =====
+const usernameJs = fs.readFileSync(path.join(root, 'www', 'username.js'), 'utf8');
+
+test('username: format + reserved validation (pure)', () => {
+  const U = require(path.join(root, 'www', 'username.js'));
+  assert.deepEqual(U.validateUsername('@Hadhvik'), { ok: true, handle: 'hadhvik' });
+  assert.equal(U.validateUsername('  abc_123 ').ok, true);
+  assert.equal(U.validateUsername('a'.repeat(20)).ok, true);
+  const bad = [
+    ['', 'empty'], ['ab', 'too-short'], ['a'.repeat(21), 'too-long'],
+    ['a b', 'bad-chars'], ['a.b', 'bad-chars'], ['a-b', 'bad-chars'],
+    ['9abc', 'bad-start'], ['_abc', 'bad-start'],
+    ['abc_', 'trailing-underscore'], ['a__b', 'double-underscore'],
+    ['admin', 'reserved'], ['@Support', 'reserved'], ['ksri', 'reserved'],
+    ['ksri_help', 'reserved'], ['ksrihelp', 'reserved'], ['verified', 'reserved'],
+  ];
+  for (const [input, reason] of bad) {
+    const v = U.validateUsername(input);
+    assert.equal(v.ok, false, input + ' should fail');
+    assert.equal(v.reason, reason, input + ' reason');
+    assert.ok(v.message.length > 10, input + ' has a plain message');
+  }
+  assert.equal(U.isValidHandle('hadhvik'), true);
+  assert.equal(U.isValidHandle('Hadhvik'), false, 'stored handles are lowercase');
+  assert.equal(U.formatHandle('hadhvik'), '@hadhvik');
+  assert.equal(U.formatHandle('admin'), '');
+  assert.ok(U.RESERVED.includes('admin') && U.RESERVED.includes('support'));
+});
+
+test('username: 30-day change cooldown maths (pure)', () => {
+  const U = require(path.join(root, 'www', 'username.js'));
+  const day = 24 * 60 * 60 * 1000;
+  const t0 = 1766000000000;
+  assert.equal(U.CHANGE_COOLDOWN_MS, 30 * day);
+  assert.equal(U.cooldownState(t0, t0 + 29 * day).canChange, false);
+  assert.equal(U.cooldownState(t0, t0 + 29 * day).daysLeft, 1);
+  assert.equal(U.cooldownState(t0, t0 + 30 * day).canChange, true);
+  assert.equal(U.cooldownState(t0, t0 + 90 * day).canChange, true);
+  assert.equal(U.cooldownState(0, t0).canChange, true, 'missing createdAt allows');
+});
+
+test('username: QR payload compat both directions', () => {
+  const qrAdd = require(path.join(root, 'www', 'qr-add.js'));
+  // Old payload (no u=) parses exactly as before: no username key.
+  const oldPayload = qrAdd.buildAddPayload('friendUid1234567', 'Friend', '');
+  assert.equal(oldPayload, 'ksri://add/v1/friendUid1234567?n=Friend');
+  assert.deepEqual(qrAdd.parseAnyPayload(oldPayload),
+    { kind: 'add', uid: 'friendUid1234567', name: 'Friend', contact: '' });
+  // New payload carries u= and round-trips.
+  const newPayload = qrAdd.buildAddPayload('friendUid1234567', 'Friend', '', 'friend_handle');
+  assert.equal(newPayload, 'ksri://add/v1/friendUid1234567?n=Friend&u=friend_handle');
+  assert.equal(qrAdd.parseAnyPayload(newPayload).username, 'friend_handle');
+  // Invalid handle never enters a code and is ignored (not fatal) in one.
+  assert.equal(qrAdd.buildAddPayload('friendUid1234567', 'Friend', '', 'Bad Handle!'),
+    oldPayload);
+  const forged = qrAdd.parseAnyPayload('ksri://add/v1/friendUid1234567?n=Friend&u=admin');
+  assert.equal(forged.kind, 'add');
+  assert.equal(forged.username, undefined, 'reserved u= ignored');
+  // Unknown params are ignored — the same behaviour old builds have
+  // with u= (their parseParams collects all params, reads only n/c).
+  const future = qrAdd.parseAnyPayload(newPayload + '&x=1');
+  assert.equal(future.kind, 'add');
+  assert.equal(future.uid, 'friendUid1234567');
+  assert.equal(future.username, 'friend_handle');
+  const qrAddSrc = fs.readFileSync(path.join(root, 'www', 'qr-add.js'), 'utf8');
+  assert.match(qrAddSrc, /old builds ignore/);
+  assert.match(qrAddSrc, /not verified/);
+});
+
+test('username: firebase transaction contract pins', () => {
+  assert.match(firebaseJs, /USERNAME-HANDLES BEGIN/);
+  assert.match(firebaseJs, /USERNAME-HANDLES END/);
+  for (const s of ['F.getUsername', 'F.claimUsername', 'F.changeUsername',
+    'F.findUserByUsername', 'runTransaction', "'usernames', handle",
+    'username/taken', 'username/cooldown', 'username/profile-missing',
+    'tx.delete(oldRef)']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  // No release path (would bypass cooldown; no account deletion yet).
+  assert.doesNotMatch(firebaseJs, /F\.releaseUsername|F\.deleteUsername/);
+  const doc = fs.readFileSync(path.join(root, 'docs', 'USERNAME.md'), 'utf8');
+  assert.match(doc, /30 days/);
+  assert.match(doc, /released immediately/);
+  assert.match(doc, /no account-deletion option yet/);
+  assert.match(doc, /not a verified badge/);
+  assert.match(doc, /createdAt == request\.time/);
+});
+
+test('username: wiring (script order, settings, find-people, profile)', () => {
+  assert.ok(indexHtml.indexOf('username.js') !== -1 &&
+    indexHtml.indexOf('username.js') < indexHtml.indexOf('app.js'),
+    'username.js loads before app.js');
+  for (const handler of ['openUsernameSettings', 'usernameInputChanged',
+    'usernameSubmitClaim', 'usernameOpenResult', 'usernameUnblockAndChat']) {
+    assert.ok(usernameJs.includes('global.' + handler + ' ='),
+      handler + ' published on window');
+  }
+  assert.match(appJs, /Username[\s\S]{0,160}openUsernameSettings\(\)/);
+  assert.match(appJs, /searchUsernameExact\(v, 'real-search-results'\)/);
+  assert.match(appJs, /@username, phone or email/);
+  assert.match(appJs, /username: p\.username/);
+  assert.match(css, /\.username-result/);
+  // Honesty copy is load-bearing — pin it.
+  assert.match(usernameJs, /not a verified badge/);
+  assert.match(usernameJs, /Nothing was claimed/);
+  assert.match(usernameJs, /Signing out does not release/);
+  assert.match(usernameJs, /no grace period/);
+  assert.match(usernameJs, /once every 30 days/);
+});
+
+/* Rendered-handler world: username.js in a vm with a fake
+   KsriFirebase mirroring the rules contract (create-if-absent,
+   cooldown, permission-denied until rules publish). */
+function usernameWorld(opts) {
+  const vm = require('node:vm');
+  const o = opts || {};
+  const els = {};
+  const calls = [];
+  const store = {
+    usernames: Object.assign({
+      friend_handle: { uid: 'u2', createdAtMs: Date.now() - 40 * 86400000 },
+      third_handle: { uid: 'u3', createdAtMs: Date.now() - 40 * 86400000 },
+    }, o.usernames || {}),
+    profiles: Object.assign({
+      u1: { uid: 'u1', displayName: 'Me', username: o.myUsername || '' },
+      u2: { uid: 'u2', displayName: 'Friend', username: 'friend_handle' },
+      u3: { uid: 'u3', displayName: 'Third', username: 'third_handle' },
+    }, o.profiles || {}),
+  };
+  if (o.myUsername && !store.usernames[o.myUsername]) {
+    store.usernames[o.myUsername] = { uid: 'u1', createdAtMs: o.myCreatedAtMs || Date.now() };
+  }
+  const denied = () => {
+    const e = new Error('Missing or insufficient permissions.');
+    e.code = 'permission-denied';
+    return Promise.reject(e);
+  };
+  const coded = (code, extra) => {
+    const e = new Error(code); e.code = code;
+    Object.assign(e, extra || {});
+    return Promise.reject(e);
+  };
+  const ctx = {
+    console, setTimeout, clearTimeout, Date, JSON, Math, Promise, Error,
+    state: { user: { uid: 'u1', name: 'Me', username: o.myUsername || '' },
+      blockedUsers: o.blocked || [] },
+    document: {
+      getElementById: (id) => {
+        if (!els[id]) els[id] = { id, value: '', innerHTML: '',
+          classList: { add() {}, remove() {}, contains: () => false } };
+        return els[id];
+      },
+    },
+    openModal: (html) => { els['modal-card'] = els['modal-card'] || { innerHTML: '' };
+      els['modal-card'].innerHTML = html; },
+    closeModal: () => { calls.push(['closeModal']); },
+    toast: (m) => calls.push(['toast', m]),
+    toastError: (m) => calls.push(['toastError', m]),
+    esc: (s) => String(s == null ? '' : s).replace(/[&<>"]/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])),
+    ic: () => '',
+    myUid: () => 'u1',
+    isBlockedUid: (uid) => ctx.state.blockedUsers.some((b) => b.uid === uid && !b.deleted),
+    unblockUser: (uid) => {
+      ctx.state.blockedUsers = ctx.state.blockedUsers.filter((b) => b.uid !== uid);
+      calls.push(['unblockUser', uid]);
+      return Promise.resolve(true);
+    },
+    startRealChatWith: (uid, name) => calls.push(['startRealChatWith', uid, name]),
+    save: () => calls.push(['save']),
+    renderSettings: () => {},
+    updateMyAvatar: () => {},
+    KsriFirebase: {
+      user: { uid: 'u1' },
+      getUserProfile: (uid) => Promise.resolve(store.profiles[uid] || null),
+      getUsername: (h) => o.rulesDenied ? denied()
+        : Promise.resolve(store.usernames[h]
+          ? { handle: h, uid: store.usernames[h].uid,
+              createdAtMs: store.usernames[h].createdAtMs } : null),
+      claimUsername: (h) => {
+        calls.push(['claimUsername', h]);
+        if (o.rulesDenied) return denied();
+        const existing = store.usernames[h];
+        if (existing && existing.uid !== 'u1') return coded('username/taken');
+        if (o.raceLoser) { // someone commits between check and claim
+          store.usernames[h] = { uid: 'u9', createdAtMs: Date.now() };
+          return coded('username/taken');
+        }
+        store.usernames[h] = { uid: 'u1', createdAtMs: Date.now() };
+        store.profiles.u1.username = h;
+        return Promise.resolve({ handle: h });
+      },
+      changeUsername: (oldH, newH) => {
+        calls.push(['changeUsername', oldH, newH]);
+        if (o.rulesDenied) return denied();
+        const existing = store.usernames[newH];
+        if (existing && existing.uid !== 'u1') return coded('username/taken');
+        const until = store.usernames[oldH].createdAtMs + 30 * 86400000;
+        if (Date.now() < until) return coded('username/cooldown', { untilMs: until });
+        delete store.usernames[oldH];
+        store.usernames[newH] = { uid: 'u1', createdAtMs: Date.now() };
+        store.profiles.u1.username = newH;
+        return Promise.resolve({ handle: newH, released: oldH });
+      },
+      findUserByUsername: (h) => {
+        if (o.rulesDenied) return denied();
+        const doc = store.usernames[h];
+        if (!doc) return Promise.resolve(null);
+        const p = store.profiles[doc.uid];
+        if (!p || p.username !== h) return Promise.resolve(null);
+        return Promise.resolve(Object.assign({}, p, { uid: doc.uid, username: h }));
+      },
+    },
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(usernameJs, ctx, { filename: 'www/username.js' });
+  return { ctx, els, calls, store,
+    modal: () => (els['modal-card'] || {}).innerHTML || '' };
+}
+const usernameSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('username: claim success renders confirmed handle, updates local state', async () => {
+  const w = usernameWorld();
+  w.ctx.openUsernameSettings();
+  await usernameSleep(10);
+  assert.match(w.modal(), /Claim a unique @username/);
+  assert.match(w.modal(), /onclick="usernameSubmitClaim\(\)"/);
+  assert.match(w.modal(), /not a verified badge/);
+  assert.match(w.modal(), /Signing out does not release/);
+  w.els['username-input'] = w.ctx.document.getElementById('username-input');
+  w.els['username-input'].value = '@New_Handle';
+  const ok = await w.ctx.usernameSubmitClaim();
+  assert.equal(ok, true);
+  assert.equal(w.store.usernames.new_handle.uid, 'u1');
+  assert.equal(w.ctx.state.user.username, 'new_handle');
+  assert.match(w.modal(), /Your username is <b>@new_handle<\/b>/);
+  assert.ok(w.calls.some((c) => c[0] === 'toast' && /@new_handle/.test(c[1])));
+});
+
+test('username: taken + race loser keep old state, honest message', async () => {
+  const w = usernameWorld();
+  w.ctx.openUsernameSettings();
+  await usernameSleep(10);
+  w.ctx.document.getElementById('username-input').value = 'friend_handle';
+  await w.ctx.usernameSubmitClaim();
+  assert.equal(w.ctx.state.user.username, '', 'no half-claimed local handle');
+  assert.match(w.els['username-availability-wrap'].innerHTML, /was just taken/);
+  const race = usernameWorld({ raceLoser: true });
+  race.ctx.openUsernameSettings();
+  await usernameSleep(10);
+  race.ctx.document.getElementById('username-input').value = 'wanted_name';
+  await race.ctx.usernameSubmitClaim();
+  assert.equal(race.ctx.state.user.username, '');
+  assert.equal(race.store.usernames.wanted_name.uid, 'u9', 'winner keeps it');
+  assert.match(race.els['username-availability-wrap'].innerHTML, /taken/);
+});
+
+test('username: availability check leaks only taken/free', async () => {
+  const w = usernameWorld();
+  w.ctx.openUsernameSettings();
+  await usernameSleep(10);
+  await w.ctx.KsriUsername.checkAvailability('some_free_name');
+  assert.match(w.els['username-availability-wrap'].innerHTML, /is available/);
+  await w.ctx.KsriUsername.checkAvailability('friend_handle');
+  const html = w.els['username-availability-wrap'].innerHTML;
+  assert.match(html, /is taken/);
+  assert.doesNotMatch(html, /u2/, 'owner uid never rendered');
+  w.ctx.document.getElementById('username-input').value = 'admin';
+  w.ctx.usernameInputChanged();
+  assert.match(w.els['username-availability-wrap'].innerHTML, /reserved/);
+});
+
+test('username: change blocked by cooldown, allowed after 30 days, old freed', async () => {
+  const recent = usernameWorld({ myUsername: 'my_handle', myCreatedAtMs: Date.now() });
+  recent.ctx.openUsernameSettings();
+  await usernameSleep(10);
+  assert.match(recent.modal(), /Your username is <b>@my_handle<\/b>/);
+  assert.match(recent.modal(), /once every 30 days/);
+  assert.match(recent.modal(), /disabled/, 'change button disabled in cooldown');
+  recent.ctx.document.getElementById('username-input').value = 'other_name';
+  await recent.ctx.usernameSubmitClaim();
+  assert.ok(!recent.calls.some((c) => c[0] === 'changeUsername'),
+    'cooldown stops the write');
+  assert.equal(recent.store.usernames.my_handle.uid, 'u1');
+
+  const old = usernameWorld({ myUsername: 'my_handle',
+    myCreatedAtMs: Date.now() - 31 * 86400000 });
+  old.ctx.openUsernameSettings();
+  await usernameSleep(10);
+  old.ctx.document.getElementById('username-input').value = 'other_name';
+  const ok = await old.ctx.usernameSubmitClaim();
+  assert.equal(ok, true);
+  assert.equal(old.store.usernames.my_handle, undefined, 'old handle freed immediately');
+  assert.equal(old.store.usernames.other_name.uid, 'u1');
+  assert.equal(old.ctx.state.user.username, 'other_name');
+  assert.match(old.modal(), /Your username is <b>@other_name<\/b>/);
+});
+
+test('username: exact search hit/miss/self + block respect', async () => {
+  const w = usernameWorld();
+  const box = () => w.ctx.document.getElementById('real-search-results').innerHTML;
+  const hit = await w.ctx.KsriUsername.searchUsernameExact('@Friend_Handle');
+  assert.equal(hit.uid, 'u2');
+  assert.match(box(), /Friend/);
+  assert.match(box(), /@friend_handle/);
+  assert.match(box(), /onclick="usernameOpenResult\(\)"/);
+  w.ctx.usernameOpenResult();
+  assert.ok(w.calls.some((c) => c[0] === 'startRealChatWith' && c[1] === 'u2'));
+  await w.ctx.KsriUsername.searchUsernameExact('@nobody_here');
+  assert.match(box(), /No Ksri user found for <b>@nobody_here<\/b>/);
+  await w.ctx.KsriUsername.searchUsernameExact('@bad handle!');
+  assert.match(box(), /exact/);
+
+  const blocked = usernameWorld({ blocked: [{ uid: 'u3', name: 'Third' }] });
+  const bbox = () => blocked.ctx.document.getElementById('real-search-results').innerHTML;
+  await blocked.ctx.KsriUsername.searchUsernameExact('@third_handle');
+  assert.match(bbox(), /You blocked Third/);
+  assert.match(bbox(), /onclick="usernameUnblockAndChat\(\)"/);
+  assert.doesNotMatch(bbox(), /usernameOpenResult/, 'no silent chat path');
+  blocked.ctx.usernameOpenResult();
+  assert.ok(!blocked.calls.some((c) => c[0] === 'startRealChatWith'),
+    'blocked tap never starts a chat');
+  blocked.ctx.usernameUnblockAndChat();
+  await usernameSleep(10);
+  assert.ok(blocked.calls.some((c) => c[0] === 'unblockUser' && c[1] === 'u3'));
+  assert.ok(blocked.calls.some((c) => c[0] === 'startRealChatWith' && c[1] === 'u3'));
+});
+
+test('username: rules-not-published degradation renders honestly', async () => {
+  const w = usernameWorld({ rulesDenied: true, myUsername: 'my_handle' });
+  w.ctx.openUsernameSettings();
+  await usernameSleep(10);
+  assert.match(w.modal(), /not available yet/);
+  assert.match(w.modal(), /Firestore rules published first/);
+  assert.doesNotMatch(w.modal(), /Your username is/,
+    'unconfirmed handle never shown as real');
+  await w.ctx.KsriUsername.searchUsernameExact('@friend_handle');
+  assert.match(w.ctx.document.getElementById('real-search-results').innerHTML,
+    /Searching by username is not available yet/);
+  const claim = usernameWorld({ rulesDenied: true });
+  claim.ctx.KsriUsername._internals.setView(
+    { mode: 'none', current: '', createdAtMs: 0, busy: false });
+  claim.ctx.document.getElementById('username-input').value = 'some_name';
+  await claim.ctx.usernameSubmitClaim();
+  assert.match(claim.modal(), /Nothing was claimed/);
+  assert.equal(claim.ctx.state.user.username, '');
+});
+// ===== USERNAME-HANDLES tests END =====
+
+/* ==== C2 STORIES tests ==== */
+function c2StoriesData() {
+  const w = {};
+  new Function('window', fs.readFileSync(path.join(root, 'www', 'c2-stories.js'), 'utf8'))(w);
+  return w.KSRI_C2_STORIES;
+}
+
+test('c2 stories: exactly 100 stories, unique ids/titles, shape, themes, term-in-text', () => {
+  const stories = c2StoriesData();
+  assert.equal(stories.length, 100, 'exactly 100 stories');
+  assert.equal(new Set(stories.map((s) => s.id)).size, 100, 'unique ids');
+  assert.equal(new Set(stories.map((s) => s.title)).size, 100, 'unique titles');
+  stories.forEach((s, i) => {
+    assert.equal(s.id, 'c2s-' + String(i + 1).padStart(3, '0'), 'sequential id at ' + i);
+    assert.ok(s.title && s.theme && s.text, s.id + ' carries title/theme/text');
+    const words = s.text.trim().split(/\s+/).length;
+    assert.ok(words >= 120 && words <= 200, s.id + ' is 120-200 words, got ' + words);
+    assert.ok(Array.isArray(s.vocab) && s.vocab.length >= 6 && s.vocab.length <= 10,
+      s.id + ' teaches 6-10 vocab items, got ' + (s.vocab || []).length);
+    for (const v of s.vocab) {
+      assert.ok(v.term && v.meaning, s.id + ' vocab carries term + meaning');
+      assert.ok(s.text.toLowerCase().includes(v.term.toLowerCase()),
+        s.id + ' term appears verbatim in text: ' + v.term);
+    }
+  });
+  const themes = {};
+  stories.forEach((s) => { themes[s.theme] = (themes[s.theme] || 0) + 1; });
+  assert.deepEqual(themes, {
+    'Business Meetings': 10, 'Negotiation': 10, 'Socializing': 10, 'Networking': 10,
+    'Stage & Conference': 10, 'Public Speaking': 10, 'Presentations': 10,
+    'Interviews': 10, 'Leadership': 7, 'Customer Conversations': 7,
+    'Workplace Small Talk': 6
+  }, 'theme counts');
+  // Loaded alongside the other learning scripts, before app.js.
+  const order = ['learning-content.js', 'learning-course.js', 'learning-practice.js', 'c2-stories.js', 'app.js']
+    .map((f) => indexHtml.indexOf('src="' + f + '"'));
+  assert.ok(order.every((n) => n !== -1), 'index.html loads c2-stories.js');
+  assert.deepEqual(order, order.slice().sort((a, b) => a - b), 'c2-stories.js loads with the learning scripts, before app.js');
+  assert.match(css, /mark\.c2-vocab/, 'highlight style present');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'C2_STORIES.md'), 'utf8');
+  assert.match(doc, /authored reference material/i, 'doc states authored reference material');
+  assert.match(doc, /levels are approximate/i, 'doc states levels are approximate');
+});
+
+test('c2 stories: hub category, grouped list, theme filter and search render with handlers', () => {
+  const ctx = loadAppVm();
+  ctx.KSRI_C2_STORIES = c2StoriesData();
+  ctx.openLearningHub();
+  let hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.includes('C2 Stories') && hub.includes('100 stories'), 'hub row shows dynamic count 100');
+  assert.ok(hub.includes('openC2Stories()'), 'hub row handler');
+  assert.ok(hub.includes('Advanced Phrases'), 'existing categories untouched');
+  ctx.openC2Stories();
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.equal((hub.match(/showC2Story\(/g) || []).length, 100, 'list renders all 100 story rows');
+  assert.ok(hub.includes('Business Meetings · 10 stories'), 'grouped under theme headers');
+  assert.ok(hub.includes('Workplace Small Talk · 6 stories'), 'smallest theme grouped');
+  assert.ok(hub.includes('authored reference material, levels approximate'), 'authored-material note in hub UI');
+  assert.ok(hub.includes("setC2StoryTheme('Stage%20%26%20Conference')"), 'theme chip handler (encoded)');
+  assert.ok(hub.includes('onC2StorySearchInput(this.value)'), 'search input handler');
+  ctx.setC2StoryTheme(encodeURIComponent('Stage & Conference'));
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.equal((hub.match(/showC2Story\(/g) || []).length, 10, 'theme filter narrows to 10');
+  assert.ok(hub.includes('Stage &amp; Conference · 10 stories'), 'filtered section header');
+  assert.ok(!hub.includes('Business Meetings · 10 stories'), 'other themes filtered out');
+  ctx.setC2StoryTheme('');
+  ctx.onC2StorySearchInput('consensus');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.includes("showC2Story('c2s-001')"), 'search by vocab term finds its story');
+  ctx.onC2StorySearchInput('no-such-story-zzz');
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.includes('No stories match'), 'empty search state is honest');
+  ctx.closeLearningHub();
+});
+
+test('c2 stories: open story highlights vocab, lists meanings, Listen speaks the text, prev/next + back', () => {
+  const ctx = loadAppVm();
+  const stories = c2StoriesData();
+  ctx.KSRI_C2_STORIES = stories;
+  ctx.openLearningHub();
+  ctx.openC2Stories();
+  ctx.showC2Story('c2s-001');
+  let hub = ctx.document.getElementById('learning-screen').innerHTML;
+  const first = stories[0];
+  assert.ok(hub.includes(first.title), 'story title renders');
+  assert.ok(hub.includes('Business Meetings · Story 1 of 100'), 'theme label + position');
+  assert.ok(hub.includes('Target vocabulary'), 'vocab section renders');
+  for (const v of first.vocab) {
+    assert.ok(hub.includes(v.meaning), 'meaning renders: ' + v.term);
+    const marked = new RegExp('<mark class="c2-vocab">' +
+      v.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '</mark>', 'i');
+    assert.ok(marked.test(hub), 'term highlighted in text: ' + v.term);
+  }
+  assert.ok(hub.includes("speakC2Story('c2s-001')") && hub.includes('Listen'), 'Listen handler renders');
+  assert.ok(hub.includes("showC2Story('c2s-002')") && hub.includes('Next story'), 'next navigation');
+  assert.ok(!hub.includes('Previous story'), 'no previous on the first story');
+  // Listen narrates exactly the story text through speakLearningText.
+  let spoken = null;
+  ctx.speakLearningText = (t) => { spoken = t; };
+  ctx.speakC2Story('c2s-001');
+  assert.equal(spoken, first.text, 'Listen calls speakLearningText with the story text');
+  // Highlight unit: escapes HTML, longest term wins, never breaks a word.
+  const unit = ctx.c2StoryHighlightedHtml({
+    text: 'A <b>consensus</b> and consensuses; push back on it, then push back.',
+    vocab: [{ term: 'push back' }, { term: 'push back on' }, { term: 'consensus' }]
+  });
+  assert.ok(unit.includes('&lt;b&gt;<mark class="c2-vocab">consensus</mark>&lt;/b&gt;'), 'HTML escaped before highlighting');
+  assert.ok(unit.includes('<mark class="c2-vocab">push back on</mark>'), 'longest term wins');
+  assert.ok(!unit.includes('<mark class="c2-vocab">consensus</mark>es'), 'does not break words');
+  // Every target term in every story ends up highlighted — either as
+  // its own mark or inside a longer marked phrase (e.g. 'terms'
+  // inside 'put the terms in writing', where the longest term wins).
+  for (const s of stories) {
+    const marked = [...ctx.c2StoryHighlightedHtml(s).matchAll(/<mark class="c2-vocab">([^<]*)<\/mark>/g)]
+      .map((m) => m[1].toLowerCase().replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
+    assert.ok(marked.length >= 1, s.id + ' has highlighted vocabulary');
+    for (const v of s.vocab) {
+      assert.ok(marked.some((m) => m.includes(v.term.toLowerCase())),
+        s.id + ' highlights target term: ' + v.term);
+    }
+  }
+  // Back steps story -> list -> hub through the existing learningBack.
+  ctx.learningBack();
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.includes('c2-chips'), 'back from story returns to the list');
+  ctx.learningBack();
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.includes('Advanced Phrases') && !hub.includes('c2-chips'), 'back from list returns to the hub');
+  ctx.closeLearningHub();
+});
+/* ==== END C2 STORIES tests ==== */
+
+/* ==== ksri-shortcuts: app shortcuts & direct share tests ==== */
+test('app shortcuts: plugin, manifest merge, static shortcuts, share-target', () => {
+  const pluginRoot = path.join(root, 'plugins', 'ksri-shortcuts');
+  for (const f of ['package.json', 'index.js', 'README.md', 'android/build.gradle',
+    'android/src/main/AndroidManifest.xml',
+    'android/src/main/java/com/hadhvik/ksri/shortcuts/KsriShortcutsPlugin.kt',
+    'android/src/main/res/xml/ksri_shortcuts.xml',
+    'android/src/main/res/values/ksri_shortcuts_strings.xml',
+    'android/src/main/res/drawable/ksri_shortcut_learn.xml',
+    'android/src/main/res/drawable/ksri_shortcut_scan.xml',
+    'android/src/main/res/drawable/ksri_shortcut_call.xml',
+    'docs/SHORTCUTS.md']) {
+    assert.ok(fs.existsSync(path.join(root, f.startsWith('docs/') ? f : path.join('plugins', 'ksri-shortcuts', f))), f + ' should exist');
+  }
+  assert.equal(pkg.dependencies['ksri-shortcuts'], 'file:plugins/ksri-shortcuts');
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(lock.packages[''].dependencies['ksri-shortcuts'], 'file:plugins/ksri-shortcuts');
+  assert.deepEqual(lock.packages['node_modules/ksri-shortcuts'],
+    { resolved: 'plugins/ksri-shortcuts', link: true });
+  assert.deepEqual(lock.packages['plugins/ksri-shortcuts'], { version: '1.0.0', license: 'MIT' });
+  const manifest = fs.readFileSync(path.join(pluginRoot, 'android/src/main/AndroidManifest.xml'), 'utf8');
+  // Meta-data merged onto MainActivity only: no attribute of
+  // MainActivity re-declared, no new component, no permission
+  // (the #125-#127 merger lesson).
+  assert.match(manifest, /<activity android:name="com\.hadhvik\.ksri\.MainActivity">\s*<meta-data\s+android:name="android\.app\.shortcuts"\s+android:resource="@xml\/ksri_shortcuts" \/>\s*<\/activity>/);
+  assert.doesNotMatch(manifest, /<uses-permission|FileProvider|<receiver|<service|<provider|<activity-alias/);
+  assert.doesNotMatch(manifest, /android:(exported|launchMode|label|theme)=/);
+  const xml = fs.readFileSync(path.join(pluginRoot, 'android/src/main/res/xml/ksri_shortcuts.xml'), 'utf8');
+  // Static Learn + Scan, own intent actions, MainActivity target.
+  assert.match(xml, /android:shortcutId="ksri-learn"/);
+  assert.match(xml, /android:action="com\.hadhvik\.ksri\.action\.SHORTCUT_LEARN"/);
+  assert.match(xml, /android:shortcutId="ksri-scan"/);
+  assert.match(xml, /android:action="com\.hadhvik\.ksri\.action\.SHORTCUT_SCAN"/);
+  assert.equal((xml.match(/<shortcut\s/g) || []).length, 2, 'exactly two static shortcuts');
+  // Share-target declaration: category + targetClass + MIME list
+  // mirroring the ksri-share-target alias (never wider).
+  assert.match(xml, /<share-target android:targetClass="com\.hadhvik\.ksri\.MainActivity">/);
+  assert.match(xml, /<category android:name="com\.hadhvik\.ksri\.category\.SHARE_TARGET" \/>/);
+  const shareManifest = fs.readFileSync(path.join(root,
+    'plugins/ksri-share-target/android/src/main/AndroidManifest.xml'), 'utf8');
+  const mimes = (s) => [...s.matchAll(/android:mimeType="([^"]+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(mimes(xml), mimes(shareManifest),
+    'share-target MIME list must mirror the share alias exactly');
+});
+
+test('app shortcuts: native publish/cap/privacy/capture contract', () => {
+  const kt = fs.readFileSync(path.join(root,
+    'plugins/ksri-shortcuts/android/src/main/java/com/hadhvik/ksri/shortcuts/KsriShortcutsPlugin.kt'), 'utf8');
+  for (const s of ['publishShortcuts', 'clearShortcuts', 'consumePendingShortcutAction',
+    'consumePendingDirectShare', 'getShortcutInfo', 'shortcutAction', 'directShareTarget',
+    'setDynamicShortcuts', 'disableShortcuts', 'removeAllDynamicShortcuts',
+    'reportShortcutUsed', 'setExcludedFromSurfaces', 'SURFACE_LAUNCHER',
+    'com.hadhvik.ksri.category.SHARE_TARGET',
+    'com.hadhvik.ksri.action.SHORTCUT_LEARN',
+    'com.hadhvik.ksri.action.SHORTCUT_SCAN',
+    'com.hadhvik.ksri.action.SHORTCUT_FAMILY_CALL',
+    'android.intent.extra.shortcut.ID']) {
+    assert.ok(kt.includes(s), 'shortcuts plugin should contain ' + s);
+  }
+  assert.match(kt, /MAX_SHARE_TARGETS = 4/, 'direct-share cap is 4');
+  // Cap shed: IllegalArgumentException retries dropping share
+  // targets before the group call.
+  assert.match(kt, /catch \(e: IllegalArgumentException\)/);
+  assert.match(kt, /shareCount > 0 -> shareCount--/);
+  // Privacy enforced natively: names off drops targets + generic label.
+  assert.match(kt, /if \(showChatNames\)/);
+  assert.match(kt, /GENERIC_FAMILY_LABEL = "Group call"/);
+  // Not long-lived (removal must really withdraw targets).
+  assert.doesNotMatch(kt, /setLongLived\(true\)/);
+  // Ids are opaque hashes, never chat ids.
+  assert.match(kt, /"ksri-share-" \+ digest/);
+  assert.doesNotMatch(kt, /androidx\./, 'no androidx dependency');
+});
+
+test('app shortcuts: page routing, lock stash, preselect, privacy setting', () => {
+  for (const s of ['getShortcutsPlugin', 'shortcutChatNamesOn', 'shortcutFamilyChat',
+    'directShareTargetChats', 'shortcutPublishPayload', 'syncShortcuts',
+    'openShortcutsSettings', 'toggleShortcutChatNames', 'handleShortcutAction',
+    'handleDirectSharePreselect', 'consumeShortcutAction', 'consumeDirectSharePreselect',
+    'setupShortcuts', 'shortcutChatNames: true']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // Routing: learn/scan/family-call open hub/scanner/chat ready to call.
+  assert.match(appJs, /a\.action === 'learn'\) \{ openLearningHub\(\); return; \}/);
+  assert.match(appJs, /a\.action === 'scan'\) \{ openDocScannerStandalone\(\); return; \}/);
+  assert.match(appJs, /a\.action === 'family-call' && a\.chatId/);
+  // Lock stash BEFORE dedupe mark (widget lesson), replay on unlock.
+  const handler = appJs.slice(appJs.indexOf('function handleShortcutAction'));
+  assert.ok(handler.indexOf('pendingShortcutAction = a') <
+    handler.indexOf('handledShortcutActionIds[a.id] = true'),
+    'lock stash must precede the dedupe mark');
+  assert.match(appJs, /if \(pendingShortcutAction\) \{ var _sa = pendingShortcutAction; pendingShortcutAction = null; handleShortcutAction\(_sa\); \}/);
+  // Eligibility: locked/archived/restored/blocked never published.
+  assert.match(appJs, /!c\.real \|\| c\.archived \|\| c\.restored \|\| c\.locked \|\| c\.isNotes/);
+  assert.match(appJs, /isBlockedUid\(c\.otherUid\)/);
+  // Family first, cap 4, honest non-family label, generic when names off.
+  assert.match(appJs, /return \(family \? \[family\] : \[\]\)\.concat\(rest\)\.slice\(0, 4\)/);
+  assert.match(appJs, /shortcutIsFamilyChat\(group\) \? 'Family call' : \(group\.name \+ ' call'\)/);
+  assert.match(appJs, /label: 'Group call', longLabel: 'Call your group'/);
+  assert.match(appJs, /shareTargets: namesOn \? directShareTargetChats\(\)/);
+  // Direct-share preselection: highlighted, timing-guarded, not auto-sent.
+  assert.match(appJs, /share-preselect/);
+  assert.match(appJs, /gap <= 120000/);
+  assert.match(appJs, /Preselected from the share sheet/);
+  assert.match(css, /\.menu-item\.share-preselect\{/);
+  // Settings row + privacy explanation; sign-out clears dynamic set.
+  assert.match(appJs, /App shortcuts &amp; direct share/);
+  assert.match(appJs, /visible to anyone holding your phone/);
+  assert.match(appJs, /_sp\.clearShortcuts\(\)/);
+  // Update triggers: enter, foreground, chat-list re-render.
+  assert.match(appJs, /setupShortcuts\(\);\s*\n\s*syncShortcuts\(\);/);
+  assert.match(appJs, /consumeShortcutAction\(\); syncShortcuts\(\); \}/);
+  const doc = fs.readFileSync(path.join(root, 'docs', 'SHORTCUTS.md'), 'utf8');
+  assert.match(doc, /visible to anyone holding the phone/i);
+  assert.match(doc, /no background polling/i);
+  assert.match(doc, /Phone proof checklist/);
+});
+/* ==== END ksri-shortcuts tests ==== */
+
+/* ==== CHANNELS tests (www/channels.js, docs/CHANNELS.md) ==== */
+test('channels: create/post validation, admin-only posting, real counts', () => {
+  const CH = require(path.join(root, 'www', 'channels.js'));
+  const doc = fs.readFileSync(path.join(root, 'docs', 'CHANNELS.md'), 'utf8');
+  const channelsJs = fs.readFileSync(path.join(root, 'www', 'channels.js'), 'utf8');
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  // Create input: name required, visibility/list defaults honest.
+  assert.equal(CH.sanitizeChannelInput({ name: '  ' }).ok, false);
+  const created = CH.sanitizeChannelInput({ name: ' Family ', visibility: 'private' });
+  assert.equal(created.ok, true);
+  assert.equal(created.data.name, 'Family');
+  assert.equal(created.data.visibility, 'private');
+  assert.equal(created.data.followerListVisible, true);
+  assert.equal(CH.sanitizeChannelInput({ name: 'X', visibility: 'bogus' }).data.visibility, 'public');
+  assert.equal(CH.sanitizeChannelInput({ name: 'X', color: 'red;}evil' }).data.color, CH.COLORS[0]);
+  assert.equal(CH.sanitizeChannelInput({ name: 'X', icon: 'javascript:alert(1)' }).data.icon, null);
+  // Admin-only posting + follow-to-interact are pure decisions.
+  const ch = CH.sanitizeChannel({ _id: 'c1', name: 'Family', visibility: 'public',
+    ownerUid: 'u1', admins: ['u1'], followers: ['u2'] });
+  assert.equal(CH.canPost(ch, 'u1'), true);
+  assert.equal(CH.canPost(ch, 'u2'), false, 'follower cannot post');
+  assert.equal(CH.canPost(ch, 'u3'), false, 'passer-by cannot post');
+  assert.equal(CH.canInteract(ch, 'u2'), true);
+  assert.equal(CH.canInteract(ch, 'u3'), false, 'public reader must follow to react/vote');
+  assert.equal(CH.canReadChannel(ch, 'u3'), true, 'public channel readable');
+  const priv = CH.sanitizeChannel({ _id: 'c2', name: 'Secret', visibility: 'private',
+    ownerUid: 'u1', admins: ['u1'], followers: ['u2'] });
+  assert.equal(CH.canReadChannel(priv, 'u3'), false, 'private channel hidden from non-followers');
+  assert.equal(CH.canReadChannel(priv, 'u2'), true);
+  // Follower count = follower docs when delivered; mirror only as fallback.
+  assert.equal(CH.followerCount(ch, [{ uid: 'u2' }, { uid: 'u9' }]), 2);
+  assert.equal(CH.followerCount(ch, []), 0, 'zero docs is a real zero, never invented');
+  assert.equal(CH.followerCount(ch, null), 1, 'private-list fallback is the mirror length');
+  assert.equal(CH.followerCountLabel(1), '1 follower');
+  // Post validation incl. inline media budget.
+  assert.equal(CH.sanitizePostInput({ type: 'text', text: ' ' }).ok, false);
+  assert.equal(CH.sanitizePostInput({ type: 'text', text: 'Hello' }).ok, true);
+  const bigPhoto = 'data:image/jpeg;base64,' + 'A'.repeat(CH.MAX_MEDIA_CHARS);
+  assert.equal(CH.sanitizePostInput({ type: 'photo', dataUrl: bigPhoto }).ok, false);
+  assert.equal(CH.sanitizePostInput({ type: 'photo', dataUrl: 'data:image/jpeg;base64,AAAA' }).ok, true);
+  assert.equal(CH.sanitizePostInput({ type: 'voice', dataUrl: 'data:audio/webm;base64,AAAA', voiceSecs: 5 }).ok, true);
+  assert.equal(CH.sanitizePostInput({ type: 'poll', poll: { question: 'Q?', options: ['Only'] } }).ok, false);
+  assert.equal(CH.sanitizePostInput({ type: 'poll', poll: { question: 'Q?', options: ['A', 'B'] } }).ok, true);
+  // Reactions/votes: one uid = one entry, junk ignored.
+  const post = CH.sanitizePost({ _id: 'p1', type: 'poll',
+    poll: { question: 'When?', options: [{ text: 'Sat' }, { text: 'Sun' }] },
+    pollVotes: { u2: 0, u3: 0, u4: 1, u5: 9, u6: 'x' },
+    reactions: { u2: '❤️', u3: '❤️', u4: '👍', u5: 'evil' } });
+  const res = CH.pollResults(post, 'u4');
+  assert.equal(res.total, 3);
+  assert.deepEqual(res.options.map((o) => o.votes), [2, 1]);
+  assert.equal(res.mine, 1);
+  const summary = CH.reactionSummary(post, 'u2');
+  assert.equal(summary.total, 3);
+  assert.equal(summary.mine, '❤️');
+  // Private invite links round-trip and never parse group links.
+  const link = CH.channelInviteLink('chan1', 'a'.repeat(32));
+  assert.deepEqual(CH.parseChannelInviteLink('Join: ' + link),
+    { channelId: 'chan1', token: 'a'.repeat(32) });
+  assert.equal(CH.parseChannelInviteLink('ksri://join/g1/' + 'a'.repeat(32)), null);
+  assert.equal(CH.parseChannelInviteLink('hello'), null);
+  // Discovery search/sort + merge dedupe.
+  const list = CH.mergeChannels([[{ _id: 'a', name: 'Cooking', admins: [], followers: [] }],
+    [{ _id: 'a', name: 'Cooking', admins: [], followers: [] },
+     { _id: 'b', name: 'Cricket', description: 'match news', admins: [], followers: [] }]]);
+  assert.equal(list.length, 2);
+  assert.equal(CH.searchChannels(list, 'cricket').length, 1);
+  assert.equal(CH.searchChannels(list, 'match').length, 1);
+  // Honest degradation copy; no seeded/fake content anywhere.
+  assert.match(CH.COPY.rulesPending, /latest Firestore rules published/);
+  assert.match(CH.COPY.rulesPending, /does not invent channels or followers/);
+  assert.doesNotMatch(channelsJs, /seedChannels|demoChannel|fakeFollower|inventedFollowers/i);
+  assert.match(doc, /No view counts/);
+  assert.match(doc, /owner is an admin, never a follower/);
+  // Wiring: Updates-tab section + overlay + script, pill unchanged.
+  assert.match(indexHtml, /id="channels-section"/);
+  assert.match(indexHtml, /id="channels-screen"/);
+  assert.match(indexHtml, /channels\.js/);
+  assert.doesNotMatch(indexHtml, /tab-channels|data-tab="channels"/);
+  assert.match(appJs, /CHANNELS HOOK/);
+  assert.match(css, /ch-post/);
+  for (const s of ['createChannel', 'followChannel', 'unfollowChannel',
+    'createChannelPost', 'reactToChannelPost', 'voteChannelPoll',
+    'listenToMyChannels', 'listenToPublicChannels', 'requestChannelJoin']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  // Rules: channels + usernames, admin-only posts, own-key reactions.
+  assert.match(rules, /match \/channels\/\{channelId\}/);
+  assert.match(rules, /match \/usernames\/\{handle\}/);
+  assert.match(rules, /validUsernameHandle/);
+  assert.match(rules, /createdAt == request\.time/); // cooldown cannot be backdated
+  assert.match(rules, /allow update: if false;/);
+  assert.match(rules, /channelSelfFollowUpdate/);
+  assert.match(rules, /blockedBy\(parentChannel\(\)\.ownerUid/);
+  assert.match(rules, /ONE publish of this file covers/);
+  assert.match(rules, /Channels and usernames need this newer file/);
+});
+/* ==== END CHANNELS tests ==== */
+
+/* ==== MESSAGE REMINDERS + SMART FOLDERS tests (www/reminders.js) ==== */
+test('message reminders: timing — 1 hour, tomorrow 9am, custom validation', () => {
+  const MR = require('../www/reminders.js');
+  const lateEvening = new Date(2026, 11, 19, 23, 30).getTime();
+  assert.equal(MR.inOneHour(lateEvening), lateEvening + 3600000);
+  const t = new Date(MR.tomorrowMorning(lateEvening));
+  assert.equal(t.getDate(), 20);
+  assert.equal(t.getHours(), 9);
+  assert.equal(t.getMinutes(), 0);
+  // Even at 8am, tomorrow morning is the NEXT day 9am, not today.
+  const early = new Date(2026, 11, 19, 8, 0).getTime();
+  assert.equal(new Date(MR.tomorrowMorning(early)).getDate(), 20);
+  assert.equal(MR.parseCustom('2020-01-01T09:00', lateEvening).ok, false);
+  assert.match(MR.parseCustom('2020-01-01T09:00', lateEvening).error, /already passed/);
+  assert.equal(MR.parseCustom('', lateEvening).ok, false);
+  const okCustom = MR.parseCustom('2026-12-25T10:30', lateEvening);
+  assert.equal(okCustom.ok, true);
+  assert.equal(new Date(okCustom.at).getHours(), 10);
+});
+
+test('message reminders: one per message, 50 cap, 770000 id band', () => {
+  const MR = require('../www/reminders.js');
+  assert.equal(MR.ID_BASE, 770000);
+  assert.equal(MR.MAX_REMINDERS, 50);
+  let list = [];
+  for (let i = 0; i < 50; i++) {
+    const plan = MR.planSet(list, { chatId: 'c' + i, msgId: 'm' + i, at: Date.now() + 3600000, preview: 'x' });
+    assert.equal(plan.ok, true);
+    list = plan.list;
+  }
+  const ids = list.map((e) => e.notifId);
+  assert.equal(new Set(ids).size, 50, 'notification ids are unique');
+  assert.ok(ids.every((id) => id >= 770000 && id < 779000), 'ids stay in the 770000 band');
+  const over = MR.planSet(list, { chatId: 'c-new', msgId: 'm-new', at: Date.now() + 3600000 });
+  assert.equal(over.ok, false);
+  assert.match(over.error, /50 message reminders/);
+  // Replacing an existing message at the cap still works, same id.
+  const replace = MR.planSet(list, { chatId: 'c0', msgId: 'm0', at: Date.now() + 7200000, preview: 'y' });
+  assert.equal(replace.ok, true);
+  assert.equal(replace.replaced, true);
+  assert.equal(replace.list.length, 50);
+  assert.equal(replace.entry.notifId, list.find((e) => e.chatId === 'c0').notifId);
+  // Sanitising drops junk and duplicates.
+  assert.equal(MR.sanitizeList([{ chatId: 'a', msgId: 'b', at: 5 }, { chatId: 'a', msgId: 'b', at: 6 }, null, { chatId: 'x' }]).length, 1);
+  // Prune sweeps only long-due entries.
+  const now = Date.now();
+  assert.equal(MR.pruneList([
+    { chatId: 'a', msgId: 'old', at: now - 8 * 86400000 },
+    { chatId: 'a', msgId: 'due', at: now - 3600000 },
+    { chatId: 'a', msgId: 'future', at: now + 3600000 }
+  ], now).length, 2);
+});
+
+test('message reminders: preview + privacy wording', () => {
+  const MR = require('../www/reminders.js');
+  assert.equal(MR.previewOf({ type: 'text', text: '  bring   the file ' }), 'bring the file');
+  assert.equal(MR.previewOf({ type: 'image', text: '' }), 'Photo');
+  assert.equal(MR.previewOf({ type: 'voice', text: 'Voice message (3s)' }), 'Voice message (3s)');
+  assert.equal(MR.senderOf({ name: 'Asha', isGroup: false }, { from: 'Asha' }), 'Asha');
+  assert.equal(MR.senderOf({ name: 'Family', isGroup: true }, { from: 'Chandu' }), 'Chandu');
+  assert.equal(MR.senderOf({ name: 'Asha' }, { from: 'me' }), 'You');
+  const entry = { sender: 'Asha', chatName: 'Asha', preview: 'secret text' };
+  const open = MR.notifContent(entry, false);
+  assert.match(open.title, /Asha/);
+  assert.match(open.body, /secret text/);
+  const hidden = MR.notifContent(entry, true);
+  assert.doesNotMatch(hidden.title + hidden.body, /Asha|secret/);
+  assert.match(hidden.body, /message reminder in Ksri/);
+});
+
+test('smart folders: counts, filtering, archive/search/locked rules', () => {
+  const MR = require('../www/reminders.js');
+  const chats = [
+    { id: 'a', folder: 'personal', unread: 2 },
+    { id: 'b', folder: 'work', unread: 0 },
+    { id: 'g', folder: 'groups', isGroup: true, unread: 1 },
+    { id: 'arch', folder: 'personal', archived: true, unread: 9 },
+    { id: 'lock', folder: 'personal', locked: true, unread: 4 },
+    { id: 'marked', folder: 'work', unread: 0, markedUnread: true },
+    { id: 'demo', folder: 'personal', unread: 1 }
+  ];
+  const counts = MR.folderCounts(chats, { realMode: false, unlocked: false });
+  assert.deepEqual(counts, { all: 5, unread: 4, personal: 2, work: 2, groups: 1 });
+  assert.equal(MR.folderCounts(chats, { unlocked: true }).all, 6, 'unlocked locked chats count');
+  // Real mode: non-real chats (demo) drop out of counts and lists.
+  const realChats = chats.map((c) => Object.assign({}, c, { real: c.id !== 'demo' }));
+  assert.equal(MR.folderCounts(realChats, { realMode: true, unlocked: false }).all, 4);
+  assert.ok(MR.filterFolderChats(chats, 'unread', {}).every((c) => !c.archived),
+    'archived unread never resurrects into Unread');
+  assert.deepEqual(MR.filterFolderChats(chats, 'groups', {}).map((c) => c.id), ['g']);
+  assert.equal(MR.normalizeFolder('bogus'), 'all');
+  assert.equal(MR.normalizeFolder('unread'), 'unread');
+  assert.match(MR.emptyStateText('unread', ''), /all caught up/);
+  assert.match(MR.emptyStateText('work', 'zzz'), /No chats match .* in Work/);
+  assert.match(MR.emptyStateText('work', '<b>x</b>'), /&lt;b&gt;/, 'search text is escaped');
+  // No Favourites chip: no chat-favourite concept exists to count.
+  assert.ok(!MR.FOLDERS.some((f) => f.id === 'favourites'));
+});
+
+test('smart folders: chip rendering carries counts + active state', () => {
+  const MR = require('../www/reminders.js');
+  const chips = MR.FOLDERS.map((f) => ({
+    dataset: { folder: f.id }, innerHTML: '',
+    _active: false,
+    classList: { toggle(cls, on) { if (cls === 'active') this._on = on; } }
+  }));
+  global.document = { querySelectorAll: () => chips };
+  try {
+    MR.renderFolderChips({ all: 5, unread: 3, personal: 2, work: 2, groups: 1 }, 'unread');
+  } finally { delete global.document; }
+  const unread = chips.find((c) => c.dataset.folder === 'unread');
+  assert.match(unread.innerHTML, /Unread <span class="chip-count">3<\/span>/);
+  assert.equal(unread.classList._on, true);
+  assert.equal(chips.find((c) => c.dataset.folder === 'all').classList._on, false);
+});
+
+test('message reminders + smart folders: wiring, handlers, docs', () => {
+  const remindersJs = fs.readFileSync(path.join(root, 'www', 'reminders.js'), 'utf8');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'REMINDERS_FOLDERS.md'), 'utf8');
+  // Loaded before app.js; handlers published for inline onclick.
+  assert.ok(indexHtml.indexOf('reminders.js') !== -1 &&
+    indexHtml.indexOf('reminders.js') < indexHtml.indexOf('app.js'));
+  for (const s of ['setMessageReminderChoice', 'setMessageReminderCustom',
+    'cancelMessageReminder', 'openMessageReminders', 'openMessageReminderById',
+    "kind: 'message-reminder'", 'ksri_message_reminders_v1', '770000']) {
+    assert.ok(remindersJs.includes(s), 'reminders.js should contain ' + s);
+  }
+  // Rendered picker/list handlers are pinned in the module markup.
+  for (const s of ["setMessageReminderChoice(\\'hour\\')", "setMessageReminderChoice(\\'tomorrow\\')",
+    'Tomorrow morning (9:00 AM)', 'msg-rem-custom', 'openMessageReminderById(']) {
+    assert.ok(remindersJs.includes(s), 'reminders.js markup should contain ' + s);
+  }
+  // app.js hooks: picker delegate, tap branch, boot reschedule,
+  // unlock replay, delete-cancel, settings row, folder counts.
+  for (const s of ['openRemindPicker', "x.kind === 'message-reminder'",
+    'KsriReminders.rescheduleAll()', 'KsriReminders.consumePending()',
+    'KsriReminders.cancelForMessage(chat.id, mid)', 'openMessageReminders()',
+    'MR.folderCounts(state.chats', 'MR.renderFolderChips', 'MR.emptyStateText']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(css, /chip-count/);
+  // Docs state the band, tomorrow definition, list home, folder rules.
+  for (const s of ['770000', '9:00 AM', 'Settings → Message reminders',
+    'force-stopped', 'No Favourites chip', 'Archived']) {
+    assert.ok(doc.includes(s), 'docs/REMINDERS_FOLDERS.md should contain ' + s);
+  }
+});
+/* ==== END MESSAGE REMINDERS + SMART FOLDERS tests ==== */

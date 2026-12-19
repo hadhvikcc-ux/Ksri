@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"App shortcuts and direct-share targets for Ksri — long-press launcher shortcuts (Learn, group call, Scan document) and per-chat targets in the Android share sheet","files":["android/src/main/","android/build.gradle","index.js"],"license":"MIT","main":"index.js","name":"ksri-shortcuts","version":"1.0.0"}

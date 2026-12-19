@@ -2116,6 +2116,577 @@ window.KsriFirebase = (function () {
     return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), patch);
   };
 
+  /* ===== USERNAME-HANDLES BEGIN (www/username.js, docs/USERNAME.md) =====
+     Unique @username handles. Rules contract (firestore.rules,
+     published separately): usernames/{handle} { uid, createdAt },
+     signed-in read, create only if absent + uid == auth.uid +
+     format check, delete own only, update denied; `username`
+     field allowed on the own profile doc. Until those rules are
+     published every call below rejects permission-denied and the
+     UI says so — nothing is claimed locally.
+     Format (must match www/username.js and the rules): 3–20
+     chars, /^[a-z][a-z0-9_]{2,19}$/, no trailing underscore, no
+     consecutive underscores. Reserved words are enforced in
+     username.js (and requested in the rules — see the doc).
+     Claim/change are single transactions (create-if-absent +
+     profile username, change also deletes the old doc), so a
+     race loser, an offline phone or a denied write leaves the
+     previous state untouched: no half-claimed handle, and the
+     old handle is freed only when the change commits (immediately,
+     no grace period). The 30-day change cooldown is measured
+     from the current handle doc's createdAt, so no extra profile
+     field is needed. There is deliberately no release function:
+     signing out keeps the handle, Ksri has no account deletion
+     yet, and a release-then-claim path would bypass the cooldown. */
+  var USERNAME_HANDLE_RE = /^[a-z][a-z0-9_]{2,19}$/;
+  var USERNAME_CHANGE_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+  function usernameFormatOk(handle) {
+    return typeof handle === 'string' && USERNAME_HANDLE_RE.test(handle) &&
+      !/_$/.test(handle) && !/__/.test(handle);
+  }
+  function usernameError(code, message, extra) {
+    var err = new Error(message);
+    err.code = code;
+    if (extra) Object.keys(extra).forEach(function (k) { err[k] = extra[k]; });
+    return err;
+  }
+  function usernameTimestampMs(v) {
+    if (!v) return 0;
+    if (typeof v.toMillis === 'function') return v.toMillis() || 0;
+    if (typeof v.seconds === 'number') return v.seconds * 1000;
+    if (typeof v === 'number') return v;
+    return 0;
+  }
+  /* One usernames/{handle} doc, or null. Permission-denied (rules
+     not published yet) propagates so the UI can say so honestly. */
+  F.getUsername = function (handle) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to use usernames.'));
+    if (!usernameFormatOk(handle)) return Promise.resolve(null);
+    var fs = F._fns.fs;
+    return fs.getDoc(fs.doc(F._db, 'usernames', handle)).then(function (snap) {
+      if (!snap.exists()) return null;
+      var data = snap.data() || {};
+      return {
+        handle: handle,
+        uid: data.uid || null,
+        createdAtMs: usernameTimestampMs(data.createdAt)
+      };
+    });
+  };
+  /* Claim a handle nobody owns yet. Resolves { handle } (with
+     alreadyYours when a retry finds the claim already landed).
+     Rejects username/taken (race loser included — the transaction
+     re-reads and aborts), username/already-has (profile already
+     owns a different confirmed handle), username/profile-missing,
+     or the raw Firestore error (permission-denied until the rules
+     are published, unavailable offline). */
+  F.claimUsername = function (handle) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to claim a username.'));
+    if (!usernameFormatOk(handle)) {
+      return Promise.reject(usernameError('username/invalid',
+        'That username format is not allowed.'));
+    }
+    var fs = F._fns.fs;
+    var me = F.user.uid;
+    if (typeof fs.runTransaction !== 'function') {
+      return Promise.reject(new Error('Username claiming is not available in this build.'));
+    }
+    return fs.runTransaction(F._db, function (tx) {
+      var handleRef = fs.doc(F._db, 'usernames', handle);
+      var profileRef = fs.doc(F._db, 'users', me);
+      return tx.get(handleRef).then(function (handleSnap) {
+        return tx.get(profileRef).then(function (profileSnap) {
+          var profile = profileSnap.exists() ? (profileSnap.data() || {}) : null;
+          var current = profile && usernameFormatOk(profile.username)
+            ? profile.username : '';
+          var checkCurrent = (current && current !== handle)
+            ? tx.get(fs.doc(F._db, 'usernames', current))
+            : Promise.resolve(null);
+          return checkCurrent.then(function (currentSnap) {
+            if (handleSnap.exists()) {
+              var owner = (handleSnap.data() || {}).uid;
+              if (owner !== me) {
+                throw usernameError('username/taken',
+                  '@' + handle + ' is taken.');
+              }
+              /* Already mine (e.g. a retry after a lost ack): repair
+                 the profile pointer if needed, claim nothing new. */
+              if (profile && profile.username !== handle) {
+                tx.update(profileRef, { username: handle });
+              }
+              return { handle: handle, alreadyYours: true };
+            }
+            if (!profile) {
+              /* Never mint an identity-less profile doc (the
+                 updateLastSeen lesson): setup must run first. */
+              throw usernameError('username/profile-missing',
+                'Finish setting up your Ksri profile first.');
+            }
+            if (currentSnap && currentSnap.exists() &&
+                (currentSnap.data() || {}).uid === me) {
+              throw usernameError('username/already-has',
+                'You already have @' + current + '.',
+                { current: current });
+            }
+            tx.set(handleRef, { uid: me, createdAt: fs.serverTimestamp() });
+            tx.update(profileRef, { username: handle });
+            return { handle: handle };
+          });
+        });
+      });
+    });
+  };
+  /* Change handles atomically: create the new doc, move the
+     profile pointer, delete the old doc — one transaction, so
+     the old handle is freed immediately on commit and kept on
+     any failure. Cooldown: the current handle must be at least
+     30 days old (its createdAt); a missing createdAt allows the
+     change (anti-churn, not a security boundary). */
+  F.changeUsername = function (oldHandle, newHandle) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to change your username.'));
+    if (!usernameFormatOk(oldHandle) || !usernameFormatOk(newHandle)) {
+      return Promise.reject(usernameError('username/invalid',
+        'That username format is not allowed.'));
+    }
+    if (oldHandle === newHandle) {
+      return Promise.resolve({ handle: newHandle, alreadyYours: true });
+    }
+    var fs = F._fns.fs;
+    var me = F.user.uid;
+    if (typeof fs.runTransaction !== 'function') {
+      return Promise.reject(new Error('Username changes are not available in this build.'));
+    }
+    return fs.runTransaction(F._db, function (tx) {
+      var newRef = fs.doc(F._db, 'usernames', newHandle);
+      var oldRef = fs.doc(F._db, 'usernames', oldHandle);
+      var profileRef = fs.doc(F._db, 'users', me);
+      return tx.get(newRef).then(function (newSnap) {
+        return tx.get(oldRef).then(function (oldSnap) {
+          return tx.get(profileRef).then(function (profileSnap) {
+            if (newSnap.exists()) {
+              if ((newSnap.data() || {}).uid === me) {
+                throw usernameError('username/already-yours',
+                  '@' + newHandle + ' is already yours.');
+              }
+              throw usernameError('username/taken',
+                '@' + newHandle + ' is taken.');
+            }
+            if (!oldSnap.exists() || (oldSnap.data() || {}).uid !== me) {
+              throw usernameError('username/not-yours',
+                '@' + oldHandle + ' is not confirmed as yours.');
+            }
+            var profile = profileSnap.exists() ? (profileSnap.data() || {}) : null;
+            if (!profile) {
+              throw usernameError('username/profile-missing',
+                'Finish setting up your Ksri profile first.');
+            }
+            if (profile.username !== oldHandle) {
+              throw usernameError('username/not-yours',
+                'Your profile username has changed — reopen Username settings.');
+            }
+            var createdAtMs = usernameTimestampMs((oldSnap.data() || {}).createdAt);
+            var untilMs = createdAtMs
+              ? createdAtMs + USERNAME_CHANGE_COOLDOWN_MS : 0;
+            if (untilMs && Date.now() < untilMs) {
+              throw usernameError('username/cooldown',
+                'You can change your username once every 30 days.',
+                { untilMs: untilMs });
+            }
+            tx.set(newRef, { uid: me, createdAt: fs.serverTimestamp() });
+            tx.update(profileRef, { username: newHandle });
+            tx.delete(oldRef);
+            return { handle: newHandle, released: oldHandle };
+          });
+        });
+      });
+    });
+  };
+  /* Exact lookup for find-people: usernames/{handle} -> uid ->
+     profile, verified both ways. A claim doc whose profile no
+     longer names that handle (stale/manual state) returns null
+     rather than presenting a person under a handle they no
+     longer hold. Resolves the profile (uid + username set) or
+     null; permission-denied propagates (rules not published). */
+  F.findUserByUsername = function (handle) {
+    if (!usernameFormatOk(handle)) return Promise.resolve(null);
+    return F.getUsername(handle).then(function (doc) {
+      if (!doc || !doc.uid) return null;
+      return F.getUserProfile(doc.uid).then(function (profile) {
+        if (!profile || profile.username !== handle) return null;
+        profile.uid = profile.uid || doc.uid;
+        profile.username = handle;
+        return profile;
+      });
+    });
+  };
+  /* ===== USERNAME-HANDLES END ===== */
+
+  /* ===== CHANNELS BEGIN (www/channels.js, docs/CHANNELS.md) =====
+     Real broadcast channels. Model:
+       channels/{id}            { name, description, icon (small
+                                  data URL or null), color,
+                                  visibility ('public'|'private'),
+                                  ownerUid, admins [uids incl.
+                                  owner], followers [uids],
+                                  followerListVisible (bool),
+                                  lastPostPreview, lastPostAt,
+                                  createdAt, updatedAt }
+       channels/{id}/followers/{uid} { uid, displayName, joinedAt }
+       channels/{id}/posts/{id} { authorUid, authorName, type
+                                  ('text'|'photo'|'voice'|'poll'),
+                                  text, dataUrl (inline, <=900k
+                                  stored chars), voiceSecs, poll
+                                  {question, options[{text}]},
+                                  pollVotes {uid: optionIndex},
+                                  reactions {uid: emoji},
+                                  createdAt }
+       channels/{id}/private/invite { token, updatedBy, updatedAt }
+       channels/{id}/joinRequests/{uid} { uid, token, displayName,
+                                  status:'pending', createdAt }
+     The owner is an admin, never a follower doc, so the follower
+     count is exactly the followers subcollection. The `followers`
+     array on the channel doc is a mirror written in the SAME
+     batch as the follower doc: the read rule and the my-channels
+     queries need a resource.data field to prove (chat
+     participants shape), and a get() on a per-row follower doc
+     would make list queries unprovable (the statuses lesson).
+     Only admins create posts; followers/admins react and vote by
+     writing only their own reactions.<uid> / pollVotes.<uid> key.
+     Until the updated firestore.rules are published every call
+     below rejects permission-denied and channels.js shows the
+     honest rules-pending state — nothing is faked locally. */
+  var CHANNEL_COLORS = ['#BC6C4A', '#128C7E', '#7C4DFF', '#FF7043',
+    '#29B6F6', '#EC407A', '#FFA000', '#00ACC1'];
+  function channelText(v, max) {
+    var s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+    return s.length > max ? s.slice(0, max).trim() : s;
+  }
+  function channelBody(v, max) {
+    var s = String(v == null ? '' : v).trim();
+    return s.length > max ? s.slice(0, max).trim() : s;
+  }
+  function channelIcon(v) {
+    return (typeof v === 'string' && v.length <= 150000 &&
+      /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) ? v : null;
+  }
+  function channelSettingsData(input) {
+    var o = input || {};
+    return {
+      name: channelText(o.name, 100),
+      description: channelBody(o.description, 500),
+      icon: channelIcon(o.icon),
+      color: CHANNEL_COLORS.indexOf(o.color) !== -1 ? o.color : CHANNEL_COLORS[0],
+      visibility: o.visibility === 'private' ? 'private' : 'public',
+      followerListVisible: o.followerListVisible !== false
+    };
+  }
+  function channelDocs(snap) {
+    var docs = [];
+    snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+    return docs;
+  }
+  F.createChannel = function (input) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to create a channel.'));
+    var fs = F._fns.fs;
+    var data = channelSettingsData(input);
+    if (!data.name) return Promise.reject(new Error('Give the channel a name.'));
+    data.ownerUid = F.user.uid;
+    data.admins = [F.user.uid];
+    data.followers = [];
+    data.lastPostPreview = '';
+    data.lastPostAt = null;
+    data.createdAt = fs.serverTimestamp();
+    data.updatedAt = fs.serverTimestamp();
+    return fs.addDoc(fs.collection(F._db, 'channels'), data)
+      .then(function (ref) { return ref.id; });
+  };
+  F.updateChannelSettings = function (channelId, input) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to edit a channel.'));
+    var fs = F._fns.fs;
+    var data = channelSettingsData(input);
+    if (!data.name) return Promise.reject(new Error('Give the channel a name.'));
+    data.updatedAt = fs.serverTimestamp();
+    return fs.updateDoc(fs.doc(F._db, 'channels', channelId), data);
+  };
+  F.setChannelAdmins = function (channelId, admins) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to change admins.'));
+    var fs = F._fns.fs;
+    var list = [];
+    (Array.isArray(admins) ? admins : []).forEach(function (u) {
+      if (typeof u === 'string' && u && list.indexOf(u) === -1) list.push(u);
+    });
+    return fs.updateDoc(fs.doc(F._db, 'channels', channelId), {
+      admins: list, updatedAt: fs.serverTimestamp()
+    });
+  };
+  /* Deleting the channel doc orphans its subcollections (Firestore
+     never cascades); the posts/followers rules get() the parent,
+     so orphaned docs become unreadable. See docs/CHANNELS.md. */
+  F.deleteChannel = function (channelId) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to delete a channel.'));
+    var fs = F._fns.fs;
+    return fs.deleteDoc(fs.doc(F._db, 'channels', channelId));
+  };
+  F.getChannel = function (channelId) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.getDoc(fs.doc(F._db, 'channels', channelId)).then(function (snap) {
+      if (!snap.exists()) return null;
+      var data = snap.data(); data._id = snap.id; return data;
+    });
+  };
+  F.listenToChannel = function (channelId, cb) {
+    if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(fs.doc(F._db, 'channels', channelId), function (snap) {
+      if (!snap.exists()) { cb(null); return; }
+      var data = snap.data(); data._id = snap.id; cb(data);
+    }, function (err) { cb(null, err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  /* My channels: two branch-proving queries (admins / followers
+     array-contains me), merged — the read rule is public OR admin
+     OR follower, and each query proves its branch. Equality
+     filters only, no orderBy, so no composite index. */
+  F.listenToMyChannels = function (cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    if (!F.user) { cb([], new Error('Sign in first to see channels.')); return function () {}; }
+    var fs = F._fns.fs;
+    var me = F.user.uid;
+    var queries = [
+      fs.query(fs.collection(F._db, 'channels'),
+        fs.where('admins', 'array-contains', me)),
+      fs.query(fs.collection(F._db, 'channels'),
+        fs.where('followers', 'array-contains', me))
+    ];
+    var latest = [null, null];
+    var failed = false;
+    function emit() {
+      if (failed) return;
+      var byId = {};
+      latest.forEach(function (docs) {
+        (docs || []).forEach(function (d) { byId[d._id] = d; });
+      });
+      cb(Object.keys(byId).map(function (id) { return byId[id]; }));
+    }
+    var unsubs = queries.map(function (q, idx) {
+      return fs.onSnapshot(q, function (snap) {
+        latest[idx] = channelDocs(snap);
+        emit();
+      }, function (err) {
+        if (!failed) { failed = true; cb([], err); }
+      });
+    });
+    var stop = function () {
+      unsubs.forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
+    };
+    F._unsubs.push(stop);
+    return stop;
+  };
+  /* Discovery: public channels only — the where proves the public
+     branch of the read rule. Bounded at 50 reads; search filters
+     client-side (Firestore has no substring search). */
+  F.listenToPublicChannels = function (cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    if (!F.user) { cb([], new Error('Sign in first to discover channels.')); return function () {}; }
+    var fs = F._fns.fs;
+    var q = fs.query(fs.collection(F._db, 'channels'),
+      fs.where('visibility', '==', 'public'), fs.limit(50));
+    var unsub = fs.onSnapshot(q, function (snap) {
+      cb(channelDocs(snap));
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  /* Follow = follower doc + followers-array mirror in ONE batch,
+     so the count and the mirror can never half-land. Each write
+     is independently authorised by the rules (public, or a valid
+     invite join-request for private), so no getAfter cross-check
+     is needed. */
+  F.followChannel = function (channelId, displayName) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to follow a channel.'));
+    var fs = F._fns.fs;
+    var me = F.user.uid;
+    var channelRef = fs.doc(F._db, 'channels', channelId);
+    var followerRef = fs.doc(F._db, 'channels', channelId, 'followers', me);
+    var followerData = {
+      uid: me,
+      displayName: channelText(displayName || F.user.displayName || 'Ksri user', 100) || 'Ksri user',
+      joinedAt: fs.serverTimestamp()
+    };
+    var patch = {
+      followers: fs.arrayUnion(me),
+      updatedAt: fs.serverTimestamp()
+    };
+    if (typeof fs.writeBatch === 'function') {
+      var batch = fs.writeBatch(F._db);
+      batch.update(channelRef, patch);
+      batch.set(followerRef, followerData);
+      return batch.commit();
+    }
+    return fs.updateDoc(channelRef, patch).then(function () {
+      return fs.setDoc(followerRef, followerData);
+    });
+  };
+  F.unfollowChannel = function (channelId) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to unfollow a channel.'));
+    var fs = F._fns.fs;
+    var me = F.user.uid;
+    var channelRef = fs.doc(F._db, 'channels', channelId);
+    var followerRef = fs.doc(F._db, 'channels', channelId, 'followers', me);
+    var patch = {
+      followers: fs.arrayRemove(me),
+      updatedAt: fs.serverTimestamp()
+    };
+    if (typeof fs.writeBatch === 'function') {
+      var batch = fs.writeBatch(F._db);
+      batch.update(channelRef, patch);
+      batch.delete(followerRef);
+      return batch.commit();
+    }
+    return fs.deleteDoc(followerRef).then(function () {
+      return fs.updateDoc(channelRef, patch);
+    });
+  };
+  F.listenToChannelFollowers = function (channelId, cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    if (!F.user) { cb([], new Error('Sign in first to see followers.')); return function () {}; }
+    var fs = F._fns.fs;
+    var unsub = fs.onSnapshot(
+      fs.collection(F._db, 'channels', channelId, 'followers'),
+      function (snap) { cb(channelDocs(snap)); },
+      function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  F.getChannelInvite = function (channelId) {
+    if (!F._fns) return notInitialised();
+    var fs = F._fns.fs;
+    return fs.getDoc(fs.doc(F._db, 'channels', channelId, 'private', 'invite'))
+      .then(function (snap) { return snap.exists() ? snap.data() : null; });
+  };
+  F.setChannelInvite = function (channelId, invite) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to manage the invite link.'));
+    var fs = F._fns.fs;
+    return fs.setDoc(fs.doc(F._db, 'channels', channelId, 'private', 'invite'), {
+      token: (invite && invite.token) || null,
+      updatedBy: F.user.uid,
+      updatedAt: fs.serverTimestamp()
+    });
+  };
+  /* Token proof for a private channel, exactly like group joins:
+     creating this doc validates the token against the private
+     invite doc in the rules; the follow batch re-checks it. */
+  F.requestChannelJoin = function (channelId, token, displayName) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to join a channel.'));
+    var fs = F._fns.fs;
+    return fs.setDoc(fs.doc(F._db, 'channels', channelId, 'joinRequests', F.user.uid), {
+      uid: F.user.uid,
+      token: String(token || ''),
+      displayName: channelText(displayName || 'Ksri user', 100),
+      status: 'pending',
+      createdAt: fs.serverTimestamp()
+    });
+  };
+  F.listenToChannelPosts = function (channelId, cb) {
+    if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
+    if (!F.user) { cb([], new Error('Sign in first to see channel posts.')); return function () {}; }
+    var fs = F._fns.fs;
+    var q = fs.query(fs.collection(F._db, 'channels', channelId, 'posts'),
+      fs.orderBy('createdAt', 'desc'), fs.limit(50));
+    var unsub = fs.onSnapshot(q, function (snap) {
+      cb(channelDocs(snap));
+    }, function (err) { cb([], err); });
+    F._unsubs.push(unsub);
+    return unsub;
+  };
+  F.createChannelPost = function (channelId, input) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to post.'));
+    var fs = F._fns.fs;
+    var o = input || {};
+    var type = ['text', 'photo', 'voice', 'poll'].indexOf(o.type) !== -1 ? o.type : 'text';
+    var poll = null;
+    if (type === 'poll' && o.poll) {
+      poll = {
+        question: channelText(o.poll.question, 300),
+        options: (Array.isArray(o.poll.options) ? o.poll.options : [])
+          .slice(0, 6).map(function (opt) {
+            return { text: channelText(opt && opt.text, 120) };
+          }).filter(function (opt) { return opt.text; })
+      };
+    }
+    var data = {
+      authorUid: F.user.uid,
+      authorName: channelText(o.authorName || F.user.displayName || 'Admin', 100) || 'Admin',
+      type: type,
+      text: channelBody(o.text, 2000),
+      dataUrl: (type === 'photo' || type === 'voice') ? (o.dataUrl || null) : null,
+      voiceSecs: type === 'voice'
+        ? Math.max(0, Math.min(600, Math.round(Number(o.voiceSecs) || 0))) : null,
+      poll: poll,
+      pollVotes: {},
+      reactions: {},
+      createdAt: fs.serverTimestamp()
+    };
+    return fs.addDoc(fs.collection(F._db, 'channels', channelId, 'posts'), data)
+      .then(function (ref) {
+        var preview = type === 'photo' ? (data.text || 'Photo')
+          : type === 'voice' ? (data.text || 'Voice note')
+          : type === 'poll' ? (poll ? poll.question : 'Poll')
+          : data.text;
+        /* Preview is a convenience copy for list rows; if this
+           second write fails the post still exists and the next
+           post refreshes the preview. */
+        return fs.updateDoc(fs.doc(F._db, 'channels', channelId), {
+          lastPostPreview: channelText(preview, 160),
+          lastPostAt: fs.serverTimestamp(),
+          updatedAt: fs.serverTimestamp()
+        }).catch(function () { /* preview only */ })
+          .then(function () { return ref.id; });
+      });
+  };
+  F.deleteChannelPost = function (channelId, postId) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to delete a post.'));
+    var fs = F._fns.fs;
+    return fs.deleteDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId));
+  };
+  /* Reactions/votes write only my own dotted key; null removes it.
+     The rules diff the map and refuse any other key changing. */
+  F.reactToChannelPost = function (channelId, postId, emoji) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to react.'));
+    var fs = F._fns.fs;
+    var patch = {};
+    patch['reactions.' + F.user.uid] =
+      emoji ? String(emoji) : (fs.deleteField ? fs.deleteField() : null);
+    return fs.updateDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId), patch);
+  };
+  F.voteChannelPoll = function (channelId, postId, optionIndex) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to vote.'));
+    var fs = F._fns.fs;
+    var patch = {};
+    patch['pollVotes.' + F.user.uid] =
+      (typeof optionIndex === 'number')
+        ? optionIndex : (fs.deleteField ? fs.deleteField() : null);
+    return fs.updateDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId), patch);
+  };
+  /* ===== CHANNELS END ===== */
+
   /* Start init as soon as this file loads (it is included before app.js,
      so the ready event / settled flag is available when app.js boots). */
   try { F.init(); } catch (e) { F.ready = false; F.error = e; dispatchReady(); }

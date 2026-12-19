@@ -1,21 +1,23 @@
 /* Ksri — C1 & C2 English course (local only, works offline).
    Rendered by the Learning hub in app.js (openLearningHub).
-   Ten modules: the first four teach C1 speaking, ten lessons
-   each; the next two teach C1 and C2 US vocabulary, five
-   lessons each; Module 7 teaches articulation and confident
-   speaking in ten lessons, Module 8 tells ten great-speaker
-   stories in ten lessons, Module 9 teaches interview
-   speaking in ten lessons, and Module 10 teaches daily
-   conversation in ten lessons. Every lesson teaches six
+   Eleven modules: the first four teach C1 speaking, ten
+   lessons each; the next two teach C1 and C2 US vocabulary,
+   five lessons each; Module 7 teaches articulation and
+   confident speaking in ten lessons, Module 8 tells ten
+   great-speaker stories in ten lessons, Module 9 teaches
+   interview speaking in ten lessons, Module 10 teaches daily
+   conversation in ten lessons, and Module 11 teaches
+   advanced writing in ten lessons. Every lesson teaches six
    expressions or vocabulary items, a model dialogue you can
    listen to and shadow (or, for story lessons, the full story
    text you can listen to), a speaking practice task, and one
    takeaway. Progress lives in localStorage under
    ksri_learning_progress — a map of completed lesson ids.
    Lesson ids carry the c1- or c2- prefix, so this course
-   starts clean at 0 of 90 even if an older course was
-   completed; the original 80 ids and their order are
-   unchanged, so existing progress carries over. */
+   starts clean at 0 of 100 even if an older course was
+   completed; the original 90 ids and their order are
+   unchanged, so existing progress carries over. Content is
+   authored reference material; levels are approximate. */
 window.KSRI_LEARNING_COURSE = {
   stages: [
     {
@@ -2139,6 +2141,251 @@ window.KSRI_LEARNING_COURSE = {
             ] },
           practice: { task: 'Speak for 60 seconds: report an emergency — what happened, where, who needs help, and what you need right now.', tips: ['Lead with what happened and where; details come second.', 'Speak slowly and clearly — calm voices get faster help.', 'Reassure the person: “stay calm, help is on the way”.'] },
           takeaway: 'In an emergency, short clear sentences save time — what, where, and what you need.'
+        }
+      ]
+    },
+    {
+      id: 'c1-advanced-writing', title: 'Module 11 — Advanced Writing', subtitle: 'Emails, reports & formal writing',
+      lessons: [
+        {
+          id: 'c1-write-email-structure', title: 'Professional Email Structure',
+          intro: 'A good work email has five parts: a clear subject, a greeting, the purpose in line one, the details, and one clear ask.',
+          items: [
+            { term: 'A subject line that says what you need', meaning: 'The subject tells the reader the action and the deadline before they open the email.', example: 'Subject: Approval needed — travel budget by Friday.' },
+            { term: 'Dear Ms Rao,', meaning: 'A formal greeting when you know the person’s name and title.', example: 'Dear Ms Rao, I am writing about the March invoice.' },
+            { term: 'I am writing regarding …', meaning: 'Stating your purpose in the very first line.', example: 'I am writing regarding the delivery scheduled for Monday.' },
+            { term: 'Please find attached …', meaning: 'Telling the reader a file is attached to the email.', example: 'Please find attached the signed agreement for your records.' },
+            { term: 'Could you confirm by Friday?', meaning: 'One clear request with a date, so the reader knows exactly what to do.', example: 'Could you confirm by Friday whether the venue is booked?' },
+            { term: 'Kind regards,', meaning: 'A polite, professional sign-off before your name.', example: 'Kind regards, Arun Sharma, Operations Team.' }
+          ],
+          dialogue: { title: 'Reviewing a draft email', scene: 'Meera reads Arun’s draft email to a client and helps him sharpen it.', lines: [
+            { who: 'Arun', text: 'Meera, could you look at this email before I send it?' },
+            { who: 'Meera', text: 'Of course. First, your subject line just says “Hello” — make it say what you need.' },
+            { who: 'Arun', text: 'How about “Approval needed — travel budget by Friday”?' },
+            { who: 'Meera', text: 'Much better. Then open with “Dear Ms Rao,” and state the purpose in line one.' },
+            { who: 'Arun', text: '“I am writing regarding the travel budget for the Chennai trip.”' },
+            { who: 'Meera', text: 'Good. Add “please find attached the cost breakdown”, then one clear ask.' },
+            { who: 'Arun', text: '“Could you confirm by Friday?” And I will sign off with “Kind regards”.' },
+            { who: 'Meera', text: 'Perfect. Short, clear, and she knows exactly what to do.' }
+          ] },
+          practice: { task: 'Write a five-line work email: subject with an action and date, greeting, purpose in line one, one detail, one clear ask, sign-off. Then read it aloud.', tips: ['If the subject does not say what you need, rewrite it first.', 'One email, one main ask — split extra topics into a second email.', 'Read it aloud once; if you run out of breath, a sentence is too long.'] },
+          takeaway: 'Subject, purpose, detail, ask, sign-off — five parts, and your email does its job.'
+        },
+        {
+          id: 'c1-write-formal-requests', title: 'Formal Requests',
+          intro: 'Asking a senior person or an office for something? Formal requests are polite, specific, and easy to say yes to.',
+          items: [
+            { term: 'I would be grateful if you could …', meaning: 'A very polite way to ask for help or a favour.', example: 'I would be grateful if you could share the attendance list.' },
+            { term: 'Would it be possible to …?', meaning: 'Asking whether something can be done, without demanding it.', example: 'Would it be possible to move the meeting to Thursday?' },
+            { term: 'At your earliest convenience', meaning: 'As soon as you reasonably can — polite, not urgent.', example: 'Please sign the form at your earliest convenience.' },
+            { term: 'I would appreciate your guidance on …', meaning: 'Asking a senior person for advice, respectfully.', example: 'I would appreciate your guidance on choosing between the two vendors.' },
+            { term: 'Please let me know if you need anything further.', meaning: 'Offering more information if the reader needs it.', example: 'The documents are attached. Please let me know if you need anything further.' },
+            { term: 'Thank you for your time and consideration.', meaning: 'A formal closing thank-you for a request.', example: 'Thank you for your time and consideration. I look forward to your reply.' }
+          ],
+          dialogue: { title: 'Requesting a deadline extension', scene: 'Kavya drafts a formal request to her manager, Mr Iyer, and reads it to a colleague.', lines: [
+            { who: 'Kavya', text: 'I need two more days for the report. How does this sound?' },
+            { who: 'Ravi', text: 'Read it to me.' },
+            { who: 'Kavya', text: '“Dear Mr Iyer, would it be possible to extend the report deadline to Monday?”' },
+            { who: 'Ravi', text: 'Polite and clear. What reason did you give?' },
+            { who: 'Kavya', text: '“The sales figures arrive on Friday. I would be grateful if you could allow the extra time.”' },
+            { who: 'Ravi', text: 'Good. End by offering anything else he might need.' },
+            { who: 'Kavya', text: '“Please let me know if you need anything further. Thank you for your time and consideration.”' },
+            { who: 'Ravi', text: 'Send it. That is exactly how a formal request should sound.' }
+          ] },
+          practice: { task: 'Write a formal request of six to eight lines: ask a senior person for an extension, a document, or guidance. Then read it aloud.', tips: ['Say what you need in the first two lines — do not build up to it.', 'Give one honest reason; a long story weakens a request.', 'Make saying yes easy: name the date, the file, or the exact help.'] },
+          takeaway: 'A formal request is polite, specific, and short — the reader should be able to say yes in one line.'
+        },
+        {
+          id: 'c1-write-reports', title: 'Writing Reports',
+          intro: 'A report answers three questions: what did you look at, what did you find, and what should happen next?',
+          items: [
+            { term: 'This report examines …', meaning: 'Opening a report by stating its subject and scope.', example: 'This report examines customer complaints received between January and March.' },
+            { term: 'The findings suggest that …', meaning: 'Presenting what the evidence points to, carefully.', example: 'The findings suggest that most delays happen at the packing stage.' },
+            { term: 'Compared with last quarter, …', meaning: 'Comparing new figures with an earlier period.', example: 'Compared with last quarter, complaints fell by eighteen percent.' },
+            { term: 'A key concern is …', meaning: 'Highlighting the most important problem in the findings.', example: 'A key concern is the rising cost of returned parcels.' },
+            { term: 'Based on the evidence, we recommend …', meaning: 'Moving from findings to a clear recommendation.', example: 'Based on the evidence, we recommend adding a second packing shift.' },
+            { term: 'To conclude, our recommendation is …', meaning: 'Closing the report by repeating the main recommendation.', example: 'To conclude, our recommendation is to trial the new shift for one month.' }
+          ],
+          dialogue: { title: 'Discussing a draft report', scene: 'Analyst Sana walks her manager through the first draft of a quarterly report.', lines: [
+            { who: 'Sana', text: 'The draft opens with “This report examines complaints from January to March.”' },
+            { who: 'Manager', text: 'Clear. What do the findings say?' },
+            { who: 'Sana', text: 'The findings suggest that most delays happen at the packing stage.' },
+            { who: 'Manager', text: 'And compared with last quarter?' },
+            { who: 'Sana', text: 'Complaints fell by eighteen percent, but a key concern is the cost of returns.' },
+            { who: 'Manager', text: 'So what do you recommend we do?' },
+            { who: 'Sana', text: 'Based on the evidence, we recommend a second packing shift for one month.' },
+            { who: 'Manager', text: 'Good — findings first, recommendation last. That is a report.' }
+          ] },
+          practice: { task: 'Write a short report of eight lines about something you know well: what you examined, two findings, one concern, one recommendation. Then read it aloud.', tips: ['Put numbers in the findings; opinions belong in the recommendation.', 'One finding per sentence keeps a report easy to scan.', 'End with the action, not with more data.'] },
+          takeaway: 'Examined, found, recommend — a report that answers those three questions is finished.'
+        },
+        {
+          id: 'c1-write-proposals', title: 'Writing Proposals',
+          intro: 'A proposal sells an idea on paper: what you will do, why it helps, what it costs, and when it will be done.',
+          items: [
+            { term: 'We propose to …', meaning: 'Stating your plan clearly at the start of a proposal.', example: 'We propose to train forty support staff over six weeks.' },
+            { term: 'The main benefit would be …', meaning: 'Naming the biggest advantage for the reader.', example: 'The main benefit would be faster replies to customer tickets.' },
+            { term: 'The estimated cost is …', meaning: 'Giving the expected price, honestly and early.', example: 'The estimated cost is two lakh rupees, including materials.' },
+            { term: 'We aim to complete this by …', meaning: 'Giving a clear finishing date for the work.', example: 'We aim to complete this by the end of September.' },
+            { term: 'The risks are manageable because …', meaning: 'Answering worries before the reader raises them.', example: 'The risks are manageable because training happens in small batches.' },
+            { term: 'We would welcome the opportunity to discuss this further.', meaning: 'A polite closing that invites a meeting.', example: 'We would welcome the opportunity to discuss this further at your office.' }
+          ],
+          dialogue: { title: 'Presenting a training proposal', scene: 'Consultant Dev explains his written proposal to a client, Ms Thomas.', lines: [
+            { who: 'Ms Thomas', text: 'I have your proposal, Dev. Talk me through it briefly.' },
+            { who: 'Dev', text: 'We propose to train forty support staff over six weeks.' },
+            { who: 'Ms Thomas', text: 'What would we gain from that?' },
+            { who: 'Dev', text: 'The main benefit would be faster, more consistent replies to tickets.' },
+            { who: 'Ms Thomas', text: 'And the cost?' },
+            { who: 'Dev', text: 'The estimated cost is two lakh rupees, and we aim to complete this by September.' },
+            { who: 'Ms Thomas', text: 'My worry is taking staff away from their desks.' },
+            { who: 'Dev', text: 'The risks are manageable because we train in small batches. We would welcome the opportunity to discuss this further.' }
+          ] },
+          practice: { task: 'Write a six-line proposal for an idea at your workplace or home: the plan, the benefit, the cost, the date, the risk. Then read it aloud.', tips: ['Lead with the benefit to the reader, not with your effort.', 'Never hide the cost — a late surprise kills trust.', 'Name one risk and your answer to it; silence looks like blindness.'] },
+          takeaway: 'Plan, benefit, cost, date, risk — answer those five and your proposal is credible.'
+        },
+        {
+          id: 'c1-write-complaints', title: 'Writing Complaints',
+          intro: 'A written complaint works when it is calm, factual, and clear about the fix you want — anger on paper rarely helps.',
+          items: [
+            { term: 'I am writing to express my concern about …', meaning: 'Opening a complaint firmly but politely.', example: 'I am writing to express my concern about the damaged washing machine delivered on Monday.' },
+            { term: 'On 12 May, I ordered …', meaning: 'Giving the exact date and facts of what happened.', example: 'On 12 May, I ordered a washing machine from your online store.' },
+            { term: 'Despite two follow-up calls, …', meaning: 'Showing you already tried to solve it politely.', example: 'Despite two follow-up calls, no technician has visited our home.' },
+            { term: 'This has caused considerable inconvenience.', meaning: 'Stating the effect on you, without exaggerating.', example: 'This has caused considerable inconvenience, as we have been without a machine for two weeks.' },
+            { term: 'I would appreciate a full refund.', meaning: 'Naming the exact remedy you want.', example: 'I would appreciate a full refund to my original payment method.' },
+            { term: 'Please resolve this matter within seven days.', meaning: 'Setting a clear, reasonable deadline for action.', example: 'Please resolve this matter within seven days and confirm by email.' }
+          ],
+          dialogue: { title: 'A complaint that gets answered', scene: 'Nisha reads her complaint letter to her brother before sending it to the store.', lines: [
+            { who: 'Nisha', text: 'Listen to this: “I am writing to express my concern about the damaged machine.”' },
+            { who: 'Brother', text: 'Firm but polite. Did you give the facts?' },
+            { who: 'Nisha', text: '“On 12 May, I ordered a washing machine. It arrived with a cracked drum.”' },
+            { who: 'Brother', text: 'And the calls you made?' },
+            { who: 'Nisha', text: '“Despite two follow-up calls, no technician has visited.”' },
+            { who: 'Brother', text: 'Now tell them exactly what you want.' },
+            { who: 'Nisha', text: '“I would appreciate a full refund. Please resolve this matter within seven days.”' },
+            { who: 'Brother', text: 'That will get an answer. Calm facts beat angry words every time.' }
+          ] },
+          practice: { task: 'Write a complaint of seven lines about a late delivery or a faulty product: facts with dates, what you already tried, the fix you want, a deadline. Then read it aloud.', tips: ['Facts and dates first; feelings in one line only.', 'Ask for one specific remedy — refund, repair, or replacement.', 'Never threaten in the first letter; keep that door closed.'] },
+          takeaway: 'Calm facts, a named remedy, and a deadline — that is a complaint companies answer.'
+        },
+        {
+          id: 'c1-write-meeting-follow-ups', title: 'Meeting Follow-Ups',
+          intro: 'Meetings fade from memory within a day. A short follow-up email fixes the decisions and who owns each action.',
+          items: [
+            { term: 'Thank you all for meeting today.', meaning: 'Opening a follow-up email warmly and briefly.', example: 'Thank you all for meeting today to finalise the launch plan.' },
+            { term: 'As discussed, …', meaning: 'Referring back to what was agreed in the meeting.', example: 'As discussed, the launch moves to the first week of October.' },
+            { term: 'To summarise the key decisions, …', meaning: 'Listing the decisions, not the whole discussion.', example: 'To summarise the key decisions, we approved the budget and the new vendor.' },
+            { term: 'Action: Ravi to send the draft by Tuesday.', meaning: 'Naming one owner and one date for each task.', example: 'Action: Ravi to send the draft by Tuesday; Meera to review by Thursday.' },
+            { term: 'Please correct me if I have missed anything.', meaning: 'Inviting corrections while memories are fresh.', example: 'Please correct me if I have missed anything from our discussion.' },
+            { term: 'Our next meeting is scheduled for …', meaning: 'Closing with the date everyone should keep free.', example: 'Our next meeting is scheduled for Monday at eleven in the same room.' }
+          ],
+          dialogue: { title: 'Sending the follow-up', scene: 'After a project meeting, Priya drafts the follow-up email with her teammate.', lines: [
+            { who: 'Priya', text: 'I will send the follow-up now, while it is fresh.' },
+            { who: 'Teammate', text: 'Start with a thank-you, then the decisions.' },
+            { who: 'Priya', text: '“Thank you all for meeting today. As discussed, the launch moves to October.”' },
+            { who: 'Teammate', text: 'Add the summary line so nobody has to guess.' },
+            { who: 'Priya', text: '“To summarise the key decisions, we approved the budget and the new vendor.”' },
+            { who: 'Teammate', text: 'Now the actions, with names and dates.' },
+            { who: 'Priya', text: '“Action: Ravi to send the draft by Tuesday.” And I will ask them to correct me if I have missed anything.' },
+            { who: 'Teammate', text: 'Finish with the next meeting date, and send it.' }
+          ] },
+          practice: { task: 'Write a follow-up email for a real or imagined meeting: thanks, two decisions, two actions with owners and dates, next meeting. Then read it aloud.', tips: ['Send it the same day; tomorrow the details blur.', 'Every action needs one name and one date — “the team” owns nothing.', 'List decisions, not the arguments that led to them.'] },
+          takeaway: 'Decisions, owners, dates — a same-day follow-up turns talk into work.'
+        },
+        {
+          id: 'c1-write-cv-cover-letter', title: 'CV & Cover Letter',
+          intro: 'Your CV lists what you have done; your cover letter explains why it matters for this job. Both must be specific.',
+          items: [
+            { term: 'I am applying for the position of …', meaning: 'Opening a cover letter by naming the exact job.', example: 'I am applying for the position of senior support engineer advertised on your website.' },
+            { term: 'With five years of experience in …', meaning: 'Summarising your background in one line.', example: 'With five years of experience in customer support, I handle escalations calmly.' },
+            { term: 'In my current role, I …', meaning: 'Describing what you actually do now, with verbs.', example: 'In my current role, I train new joiners and maintain our help centre.' },
+            { term: 'Key achievement: reduced processing time by 30%.', meaning: 'A CV line that shows a result with a number.', example: 'Key achievement: reduced ticket processing time by thirty percent in six months.' },
+            { term: 'I would welcome the chance to discuss my application.', meaning: 'A confident, polite closing for a cover letter.', example: 'I would welcome the chance to discuss my application at your convenience.' },
+            { term: 'References are available on request.', meaning: 'A standard CV line about people who can recommend you.', example: 'References are available on request from my current manager.' }
+          ],
+          dialogue: { title: 'Polishing a cover letter', scene: 'Mentor Farah reviews Nikhil’s cover letter for a support engineer role.', lines: [
+            { who: 'Farah', text: 'Your first line should name the exact job. What have you written?' },
+            { who: 'Nikhil', text: '“I am applying for the position of senior support engineer.”' },
+            { who: 'Farah', text: 'Good. Now your experience in one line.' },
+            { who: 'Nikhil', text: '“With five years of experience in customer support, I handle escalations calmly.”' },
+            { who: 'Farah', text: 'Add what you do now, and one achievement with a number.' },
+            { who: 'Nikhil', text: '“In my current role, I train new joiners. Key achievement: reduced processing time by thirty percent.”' },
+            { who: 'Farah', text: 'Numbers make a CV believable. How do you close?' },
+            { who: 'Nikhil', text: '“I would welcome the chance to discuss my application. References are available on request.”' }
+          ] },
+          practice: { task: 'Write four CV lines about your own work, each with a verb and a number, plus a two-line cover-letter opening. Then read them aloud.', tips: ['Start every CV line with a strong verb: reduced, trained, built, led.', 'A number beats an adjective — “thirty percent” beats “greatly”.', 'Tailor the cover letter to this job; a generic letter reads as generic.'] },
+          takeaway: 'Verbs and numbers on the CV, relevance in the letter — specific always beats impressive-sounding.'
+        },
+        {
+          id: 'c1-write-academic-tone', title: 'Academic Tone',
+          intro: 'Academic writing is formal and careful: claims are supported, other views are answered, and certainty is earned.',
+          items: [
+            { term: 'This essay argues that …', meaning: 'Stating your main claim in the introduction.', example: 'This essay argues that remote work improves focus but weakens teamwork.' },
+            { term: 'Evidence from recent studies indicates …', meaning: 'Supporting a claim with research, not opinion.', example: 'Evidence from recent studies indicates that sleep affects memory strongly.' },
+            { term: 'However, this view overlooks …', meaning: 'Pointing out what an opposing view fails to consider.', example: 'However, this view overlooks the cost of training new staff.' },
+            { term: 'A counterargument is that …', meaning: 'Presenting the other side fairly before answering it.', example: 'A counterargument is that online classes reduce classroom discussion.' },
+            { term: 'These findings are consistent with …', meaning: 'Showing your results agree with earlier work.', example: 'These findings are consistent with surveys conducted in three other cities.' },
+            { term: 'Further research is needed to …', meaning: 'Ending honestly by naming what is still unknown.', example: 'Further research is needed to confirm these results over a longer period.' }
+          ],
+          dialogue: { title: 'Tutor feedback on an essay', scene: 'Student Ananya discusses her essay draft with her tutor, Dr Bose.', lines: [
+            { who: 'Dr Bose', text: 'Your opening is strong: “This essay argues that remote work improves focus.”' },
+            { who: 'Ananya', text: 'I supported it with studies on sleep and memory.' },
+            { who: 'Dr Bose', text: 'Good — evidence, not opinion. But have you answered the other side?' },
+            { who: 'Ananya', text: 'I wrote, “A counterargument is that online classes reduce discussion.”' },
+            { who: 'Dr Bose', text: 'And then? A counterargument needs your reply.' },
+            { who: 'Ananya', text: '“However, this view overlooks the students who speak more in writing.”' },
+            { who: 'Dr Bose', text: 'Excellent. How does the essay end?' },
+            { who: 'Ananya', text: '“Further research is needed to confirm these results over a longer period.”' }
+          ] },
+          practice: { task: 'Write a short academic paragraph of six lines: a claim, evidence, a counterargument, your reply, and an honest ending. Then read it aloud.', tips: ['Replace “I think” with evidence or a careful “the findings suggest”.', 'Answer the counterargument; ignoring it looks like fear.', 'Avoid contractions and slang — academic tone is formal throughout.'] },
+          takeaway: 'Claim, evidence, counterargument, reply — academic writing earns its certainty.'
+        },
+        {
+          id: 'c1-write-concise-writing', title: 'Concise Writing',
+          intro: 'Busy readers reward short writing. Concise does not mean rude or rushed — it means every word earns its place.',
+          items: [
+            { term: 'Cut every word that earns nothing.', meaning: 'Delete words that add no meaning to the sentence.', example: '“In my personal opinion” becomes simply “I think”.' },
+            { term: 'Use strong verbs, not weak nouns.', meaning: 'Prefer “decide” over “make a decision”.', example: 'Write “we decided”, not “we made a decision”.' },
+            { term: 'One idea per sentence.', meaning: 'Short sentences are easier to read and harder to misunderstand.', example: 'The server failed at noon. Backups restored service by two.' },
+            { term: 'Put the main point first.', meaning: 'Busy readers may only read the first line.', example: '“The launch moves to October” comes before the reasons why.' },
+            { term: 'Replace long phrases with short words.', meaning: '“Because” does the work of “due to the fact that”.', example: 'Write “because it rained”, not “due to the fact that it rained”.' },
+            { term: 'Read it aloud and trim what trips you.', meaning: 'Your ear catches clumsy sentences your eye misses.', example: 'If you stumble reading a sentence, your reader will stumble too.' }
+          ],
+          dialogue: { title: 'Trimming a long paragraph', scene: 'Editor Lakshmi helps writer Rohan cut a bloated paragraph in half.', lines: [
+            { who: 'Rohan', text: 'This paragraph is nine lines and says very little.' },
+            { who: 'Lakshmi', text: 'Then cut every word that earns nothing. Start with the main point.' },
+            { who: 'Rohan', text: 'The main point is the launch moves to October.' },
+            { who: 'Lakshmi', text: 'Put that first. Then one idea per sentence.' },
+            { who: 'Rohan', text: '“We made a decision to delay due to the fact that testing is incomplete.”' },
+            { who: 'Lakshmi', text: 'Strong verbs, short words: “We delayed because testing is incomplete.”' },
+            { who: 'Rohan', text: 'Half the length, twice as clear.' },
+            { who: 'Lakshmi', text: 'Now read it aloud and trim whatever still trips you.' }
+          ] },
+          practice: { task: 'Take a paragraph you wrote recently and rewrite it at half the length without losing any fact. Then read both versions aloud.', tips: ['Hunt “due to the fact that”, “in order to”, and “at this point in time”.', 'If a sentence needs two commas and a dash, split it in two.', 'Cutting is editing, not losing — the meaning should get louder.'] },
+          takeaway: 'Main point first, strong verbs, short sentences — concise writing respects the reader’s time.'
+        },
+        {
+          id: 'c1-write-editing', title: 'Editing Your Own Writing',
+          intro: 'Good writing is rewriting. Edit in passes: structure first, sentences second, spelling and facts last.',
+          items: [
+            { term: 'Leave it overnight before you edit.', meaning: 'Fresh eyes catch what tired eyes forgive.', example: 'Write the draft today; leave it overnight before you edit it tomorrow.' },
+            { term: 'Check the structure before the sentences.', meaning: 'Fix the order of ideas before polishing words.', example: 'Move the recommendation up before you fix any commas.' },
+            { term: 'Hunt for repeated words and ideas.', meaning: 'Repetition is the most common flaw in first drafts.', example: 'You used “important” four times — keep the strongest one.' },
+            { term: 'Check names, numbers, and dates twice.', meaning: 'Small factual errors damage trust the most.', example: 'Is it Ms Rao or Ms Ravu? Is the deadline Friday or Monday?' },
+            { term: 'Ask: would a stranger understand this?', meaning: 'Test your writing on someone with no background.', example: 'If a stranger needs your explanation, the text needs another line.' },
+            { term: 'Proofread once, slowly, out loud.', meaning: 'A final slow pass catches typos silent reading skips.', example: 'Proofread the email once, slowly, out loud, before you press send.' }
+          ],
+          dialogue: { title: 'The final pass', scene: 'Writer Sara edits her proposal with her colleague Imran watching the process.', lines: [
+            { who: 'Imran', text: 'You wrote that proposal yesterday. Editing already?' },
+            { who: 'Sara', text: 'I left it overnight. Fresh eyes catch what tired eyes forgive.' },
+            { who: 'Imran', text: 'Where do you start — spelling?' },
+            { who: 'Sara', text: 'Structure first. The recommendation belongs on page one, not page three.' },
+            { who: 'Imran', text: 'You keep deleting the word “important”.' },
+            { who: 'Sara', text: 'Hunting repeated words. And I check names, numbers, and dates twice.' },
+            { who: 'Imran', text: 'Would a stranger understand the pricing section?' },
+            { who: 'Sara', text: 'Not yet — one more line. Then I proofread once, slowly, out loud, and send it.' }
+          ] },
+          practice: { task: 'Take something you wrote this week and edit it in three passes: structure, sentences, then names-numbers-dates. Read the final version aloud.', tips: ['Never edit and write in the same pass; finish the draft first.', 'Print it or change the font — new shapes reveal old mistakes.', 'The last pass is facts only: names, numbers, dates, attachments.'] },
+          takeaway: 'Structure, sentences, facts — three calm passes turn a draft into finished writing.'
         }
       ]
     }
