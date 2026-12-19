@@ -2257,7 +2257,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx._callWrittenError = permErr;
   ctx.startRealCall(stuckDm, 'voice');
   await sleep(30);
-  check('call-doc write failure ends the call plainly', ctx.realCall === null && (els['toast'].textContent || '').indexOf('may have blocked you') !== -1);
+  check('call-doc write failure ends the call plainly', ctx.realCall === null && (els['toast'].textContent || '').indexOf('server refused the call setup') !== -1 && (els['toast'].textContent || '').indexOf('blocked') === -1);
   delete ctx._callWrittenError;
   // Media that never settles: setup screen is visible from the
   // first tap with a working End, and the reservation deadline

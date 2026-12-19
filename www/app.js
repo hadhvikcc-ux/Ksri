@@ -470,7 +470,7 @@ function connectionSettingsValue() {
    the Details code so the next screenshot self-diagnoses. */
 function callErrorText(err) {
   if (isPermissionDenied(err)) {
-    return 'the call could not be set up — this person may have blocked you, or the connection is stuck. (Details: ' + ((err && err.code) || 'permission-denied') + ')';
+    return 'the call could not be set up — the server refused the call setup. Check your connection and try again. (Details: ' + ((err && err.code) || 'permission-denied') + ')';
   }
   var msg = plainError(err);
   var code = err && err.code ? String(err.code) : '';
@@ -11005,7 +11005,7 @@ function startRealCall(chat, type, opts) {
         Promise.resolve(started.written).catch(function (e) {
           if (realCall === call && !call.connected && !call.ended) {
             endRealCall(isPermissionDenied(e)
-              ? 'Call not started — this person may have blocked you.'
+              ? 'Call not started — the server refused the call setup. Check your connection and try again. (Details: permission-denied)'
               : 'Could not start the call: ' + plainError(e), call);
           }
         });
@@ -11047,7 +11047,7 @@ function startRealCall(chat, type, opts) {
     releaseCallSetup(token);
     if (call) {
       endRealCall(isPermissionDenied(e)
-        ? 'Call not started — this person may have blocked you.'
+        ? 'Call not started — the server refused the call setup. Check your connection and try again. (Details: permission-denied)'
         : 'Could not start the call: ' + plainError(e), call);
     } else if (!mediaGranted) {
       hideCallSetupScreen();
@@ -13299,7 +13299,7 @@ function startRealGroupCall(chat, type) {
         if (realGroupCall === call && call && !call.connected && !call.ended) {
           endGroupCallLocal('failed', call, { silent: true, noHistory: true });
           toast(isPermissionDenied(e)
-            ? 'Group call not started — someone in the group may have blocked you.'
+            ? 'Group call not started — the server refused the call setup. Check your connection and try again. (Details: permission-denied)'
             : 'Could not start the group call. ' + plainError(e));
         }
       });
@@ -13351,7 +13351,7 @@ function startRealGroupCall(chat, type) {
       stopStreamTracks(token.stream);
       hideCallSetupScreen();
       toast(isPermissionDenied(e)
-        ? 'Group call not started — someone in the group may have blocked you.'
+        ? 'Group call not started — the server refused the call setup. Check your connection and try again. (Details: permission-denied)'
         : 'Could not start the group call. ' + plainError(e));
     }
   });

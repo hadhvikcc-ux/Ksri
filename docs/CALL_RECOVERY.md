@@ -93,3 +93,28 @@ write a bounded number of times instead of losing the candidate.
 Phone proof: video call Chandu from the DM; voice call; group call
 host start. If a call still fails, the toast now shows the real
 reason with a Details code — screenshot that.
+
+## Build 143 regression (2026-12-19 19:35 IST) and fix
+
+The sixth-wave connection-resilience sweep broke the fix above: it
+tracked `gotSnapshot` to surface denials after a good snapshot, but
+set it on ANY snapshot. For a just-written call doc the first
+snapshot is the local cache copy (`fromCache`, pending write),
+delivered before the server has the doc; the server listen then
+denied as before, but with `gotSnapshot` already true the denial
+surfaced instantly and call setup failed with permission-denied.
+The 1,535-line rules were not the cause — the `calls` create rule
+is byte-identical to the previous version, and the call doc shape
+never changed.
+
+Fix: only a server snapshot (`metadata.fromCache === false`) sets
+`gotSnapshot`. Cache snapshots still reach the UI; they do not end
+the 30s denial-retry window. A denial after a server snapshot is a
+real access change and still surfaces at once. Call toasts no
+longer suggest the other person blocked you — a permission-denied
+alone is not evidence of a block. Regression tests pin the
+local-snapshot-then-denial sequence, the server-snapshot denial,
+and call/group/call-link/pinned write shapes against the rules.
+
+Phone proof: update, video call hadhvikch from the DM, voice call,
+group call host start, call-link join.

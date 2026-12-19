@@ -9080,6 +9080,91 @@ test('call listener races its own doc creation: permission-denied retried, candi
   assert.equal(candCalls, 2, 'candidate write retried after denial');
 });
 
+test('call regression 143: local cache snapshot does not end denial retry; write shapes match rules', async () => {
+  // Build 143 regression (2026-12-19 19:35 report): the resilience
+  // sweep set gotSnapshot on ANY snapshot. For a just-written call
+  // doc the first snapshot is the LOCAL cache copy (fromCache,
+  // pending write); the server listen then denies (doc not landed
+  // yet) and, with gotSnapshot already true, the denial surfaced
+  // instantly and killed call setup. Only a server snapshot
+  // (fromCache === false) may end the retry window.
+  assert.match(firebaseJs,
+    /snap\.metadata\.fromCache === false\) \{\s+gotSnapshot = true;/);
+  // Call toasts never suggest blocking without evidence.
+  assert.ok(!appJs.includes('the call could not be set up — this person may have blocked you'));
+  assert.ok(!appJs.includes('Call not started — this person may have blocked you'));
+  assert.ok(!appJs.includes('Group call not started — someone in the group may have blocked you'));
+
+  // Shape parity: 1:1 call doc vs live rules create branch
+  // (from == me, to != from, status ringing, not blockedBy).
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  const callData = firebaseJs.match(/var callData = \{([^}]*)\}/);
+  assert.ok(callData, 'startCallDoc builds callData');
+  for (const k of ['from:', 'to:', 'type:', 'status:', 'offer:', 'answer:', 'createdAt:']) {
+    assert.ok(callData[1].includes(k), 'callData has ' + k);
+  }
+  assert.ok(callData[1].includes("status: 'ringing'"));
+  assert.match(rules, /match \/calls\/\{callId\} \{[\s\S]*?allow create: if signedIn\(\)\s+&& request\.auth\.uid == request\.resource\.data\.from\s+&& request\.resource\.data\.to != request\.resource\.data\.from\s+&& !blockedBy\(request\.resource\.data\.to, request\.resource\.data\.from\)\s+&& request\.resource\.data\.status == 'ringing';/);
+  // Group call + call-link join + pinned shapes stay pinned.
+  assert.match(rules, /request\.resource\.data\.participants\[0\] == request\.auth\.uid/);
+  assert.match(rules, /function linkJoinUpdate\(\)/);
+  assert.match(rules, /function validPinned\(p\)/);
+
+  // Behavioural: local snapshot, then denial, then server snapshot
+  // on re-attach — no error reaches the callback.
+  const vm = require('node:vm');
+  const denied = () => { const e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; return e; };
+  let mode = 'local-then-denied', listenCalls = 0;
+  const snap = (fromCache) => ({
+    exists: () => true,
+    data: () => ({ from: 'u1', to: 'u2', status: 'ringing' }),
+    metadata: { fromCache, hasPendingWrites: fromCache },
+    forEach: () => {}
+  });
+  const fakeFs = {
+    collection: (db, ...parts) => ({ __path: parts.join('/') }),
+    doc: (db, ...parts) => ({ __path: parts.join('/'), id: parts[parts.length - 1] }),
+    onSnapshot: (ref, cb, errCb) => {
+      listenCalls++;
+      if (mode === 'local-then-denied') {
+        if (listenCalls === 1) { cb(snap(true)); errCb(denied()); }
+        else cb(snap(false));
+      } else { // server snapshot, then genuine denial
+        cb(snap(false)); errCb(denied());
+      }
+      return () => {};
+    },
+    serverTimestamp: () => 'ts'
+  };
+  const ctx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
+  ctx.window = ctx;
+  ctx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(firebaseJs, ctx, { filename: 'firebase.js' });
+  const FB = ctx.KsriFirebase;
+  FB._fns = { fs: fakeFs };
+  FB.user = { uid: 'u1' };
+  const results = [];
+  await new Promise((resolve) => {
+    FB.listenToCall('call_1', (data, err) => {
+      results.push({ data, err });
+      if (results.length >= 2 && !err) resolve();
+    });
+  });
+  assert.ok(results.every((r) => !r.err),
+    'denial after local snapshot is retried, never surfaced');
+  assert.equal(listenCalls, 2, 'listener re-attached after local-snapshot denial');
+  // A denial after a SERVER snapshot is real and surfaces at once.
+  mode = 'server-then-denied'; listenCalls = 0;
+  const surfaced = await new Promise((resolve) => {
+    FB.listenToCall('call_2', (data, err) => { if (err) resolve(err); });
+  });
+  assert.equal(surfaced.code, 'permission-denied',
+    'denial after server snapshot surfaces');
+  assert.equal(listenCalls, 1, 'no retry after server snapshot');
+});
+
 /* ==== CONNECTION RESILIENCE tests (docs/CONNECTION_RESILIENCE.md) ==== */
 test('connection indicator: labels, banner rule, rendered Reconnect button', () => {
   const C = require(path.join(root, 'www', 'connection.js'));

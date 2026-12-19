@@ -1975,7 +1975,17 @@ window.KsriFirebase = (function () {
     function attach() {
       if (stopped) return;
       unsub = fs.onSnapshot(makeRef(), function (snap) {
-        gotSnapshot = true;
+        /* Only a SERVER snapshot proves the read rule accepted
+           this listener. The first snapshot for a doc this phone
+           just wrote is the local cache copy (fromCache, pending
+           write) and arrives before the server has the doc at
+           all — counting it as proof (build 143 regression) made
+           the server's early permission-denied surface instantly
+           and killed 1:1 call setup. Cache snapshots still go to
+           onSnap; they just do not end the denial-retry window. */
+        if (snap && snap.metadata && snap.metadata.fromCache === false) {
+          gotSnapshot = true;
+        }
         transportRetries = 0;
         delay = 500;
         noteSnapshotMetadata(snap, key);
@@ -1984,7 +1994,7 @@ window.KsriFirebase = (function () {
         if (stopped) return;
         /* Early denial: the listen raced its own doc's creation
            (resource.data still null server-side). Retry inside
-           the window; a denial after a good snapshot is a real
+           the window; a denial after a SERVER snapshot is a real
            access change and surfaces at once. */
         if (isPermissionDeniedErr(err) && !gotSnapshot &&
             Date.now() - startedAt < RETRY_MS) {
