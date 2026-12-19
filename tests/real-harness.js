@@ -257,13 +257,25 @@ ctx.KsriFirebase = {
   listenToLiveLocations: (chatId, cb) => { ctx._liveLocCb = cb; return () => {}; },
   // ---- Real group calls (mesh WebRTC signalling) ----
   createGroupCall: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length]); return Promise.resolve('gcall_1'); },
-  startGroupCallDoc: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length]); return { groupCallId: 'gcall_1', written: ctx._groupWrittenGate || (ctx._groupWrittenError ? Promise.reject(ctx._groupWrittenError) : Promise.resolve()) }; },
+  startGroupCallDoc: (opts) => { calls.push(['createGroupCall', opts.groupName, opts.type, opts.participants && opts.participants.length, opts.callLinkId || null]); return { groupCallId: ctx._nextGroupCallId || 'gcall_1', written: ctx._groupWrittenGate || (ctx._groupWrittenError ? Promise.reject(ctx._groupWrittenError) : Promise.resolve()) }; },
   updateGroupCallMember: (groupCallId, uid, state) => { calls.push(['updateGroupCallMember', groupCallId, uid, state]); if (ctx._groupMemberFailures && ctx._groupMemberFailures > 0) { ctx._groupMemberFailures--; return Promise.reject(new Error('Missing or insufficient permissions')); } return Promise.resolve(); },
   updateGroupCallSignal: (groupCallId, patch) => { calls.push(['updateGroupCallSignal', groupCallId, patch]); return Promise.resolve(); },
   addGroupCallParticipant: (groupCallId, participants, uid, replacedUid) => { calls.push(['addGroupCallParticipant', groupCallId, participants.slice(), uid, replacedUid || null]); if (ctx._groupAddDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } return Promise.resolve(); },
   endGroupCall: (groupCallId) => { calls.push(['endGroupCall', groupCallId]); return Promise.resolve(); },
   listenToGroupCall: (groupCallId, cb) => { ctx._groupCallCb = cb; return () => {}; },
-  getGroupCallDoc: (groupCallId) => { calls.push(['getGroupCallDoc', groupCallId]); if (ctx._groupCallDocError) return Promise.reject(ctx._groupCallError); return Promise.resolve(ctx._groupCallDocData !== undefined ? ctx._groupCallDocData : { _id: groupCallId, status: 'ringing', hostUid: 'u2', participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'joined', u3: 'ringing' } }); },
+  getGroupCallDoc: (groupCallId) => { calls.push(['getGroupCallDoc', groupCallId]); if (ctx._groupCallDocError) return Promise.reject(ctx._groupCallError); if (ctx._linkSessionDoc && ctx._linkSessionDoc._id === groupCallId) return Promise.resolve(ctx._linkSessionDoc); return Promise.resolve(ctx._groupCallDocData !== undefined ? ctx._groupCallDocData : { _id: groupCallId, status: 'ringing', hostUid: 'u2', participants: ['u1', 'u2', 'u3'], members: { u1: 'joined', u2: 'joined', u3: 'ringing' } }); },
+  // ---- Pinned messages + call links (fake semantics mirror the
+  // rules contract; ctx._pinnedDenied / ctx._callLinksDenied
+  // simulate the pre-publish rules) ----
+  getChatDoc: (chatId) => { calls.push(['getChatDoc', chatId]); if (ctx._pinnedDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } return Promise.resolve({ _id: chatId, participants: ['u1', 'u2'], type: 'dm', pinned: (ctx._pinnedByChat || {})[chatId] || [] }); },
+  setPinnedMessages: (chatId, entries) => { calls.push(['setPinnedMessages', chatId, entries]); if (ctx._pinnedDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } ctx._pinnedByChat = ctx._pinnedByChat || {}; ctx._pinnedByChat[chatId] = entries; return Promise.resolve(entries); },
+  getChatMessage: (chatId, msgId) => { calls.push(['getChatMessage', chatId, msgId]); return Promise.resolve((ctx._pinnedDocs || {})[msgId] || null); },
+  createCallLink: (token, input) => { calls.push(['createCallLink', token, input]); if (ctx._callLinksDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } const link = { token, _id: token, ownerUid: ctx.KsriFirebase.user.uid, ownerName: input.ownerName, groupChatId: input.groupChatId, groupName: input.groupName, type: input.type, expiresAtMs: input.expiresAtMs || null, revoked: false, activeGroupCallId: null, createdAtMs: Date.now() }; ctx._callLinks = ctx._callLinks || {}; ctx._callLinks[token] = link; return Promise.resolve(link); },
+  getCallLink: (token) => { calls.push(['getCallLink', token]); if (ctx._callLinksDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } return Promise.resolve((ctx._callLinks || {})[token] || null); },
+  listMyCallLinks: () => { calls.push(['listMyCallLinks']); if (ctx._callLinksDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } return Promise.resolve(Object.values(ctx._callLinks || {}).filter((l) => l.ownerUid === ctx.KsriFirebase.user.uid)); },
+  updateCallLink: (token, patch) => { calls.push(['updateCallLink', token, patch]); if (ctx._callLinksDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } const l = (ctx._callLinks || {})[token]; if (l) Object.assign(l, patch); return Promise.resolve(); },
+  deleteCallLink: (token) => { calls.push(['deleteCallLink', token]); if (ctx._callLinks) delete ctx._callLinks[token]; return Promise.resolve(); },
+  joinGroupCallWithLink: (groupCallId, participants) => { calls.push(['joinGroupCallWithLink', groupCallId, participants.slice()]); if (ctx._linkJoinDenied) { const e = new Error('Missing or insufficient permissions'); e.code = 'permission-denied'; return Promise.reject(e); } return Promise.resolve(); },
   listenForIncomingGroupCalls: (cb) => { ctx._incomingGroupCb = cb; return () => {}; },
   createGroupPair: (groupCallId, pairId, fromUid, toUid, offer, attempt) => { calls.push(['createGroupPair', groupCallId, pairId, fromUid, toUid, offer && offer.type, attempt || 1]); return Promise.resolve(); },
   answerGroupPair: (groupCallId, pairId, answer, attempt) => { calls.push(['answerGroupPair', groupCallId, pairId, answer && answer.type, attempt || 1]); return Promise.resolve(); },
@@ -338,6 +350,18 @@ ctx.KsriFirebase = {
   deleteMessageForMe: () => Promise.resolve(),
   updateMessageFields: (chatId, msgId, patch) => { calls.push(['updateMessageFields', chatId, msgId, patch]); return Promise.resolve(); },
   markViewOnceViewed: (chatId, msgId) => { calls.push(['markViewOnceViewed', chatId, msgId]); return Promise.resolve(); },
+  // Connection resilience (docs/CONNECTION_RESILIENCE.md): mutable
+  // fake health state; reconnect proves connected like the real
+  // disable/enable + server probe.
+  connectionState: () => ctx._connState ||
+    { state: 'connected', online: true, pendingWrites: 0 },
+  onConnectionChange: (cb) => { ctx._connCb = cb; return () => {}; },
+  reconnect: () => {
+    calls.push(['reconnect']);
+    ctx._connState = { state: 'connected', online: true, pendingWrites: 0 };
+    if (ctx._connCb) ctx._connCb(ctx._connState);
+    return Promise.resolve(ctx._connState);
+  },
 };
 
 run('www/learning-content.js');
@@ -357,6 +381,10 @@ run('www/data-saver.js');
 run('www/reminders.js');
 run('www/username.js'); /* username-handles */
 run('www/channels.js'); /* CHANNELS */
+run('www/connection.js'); /* CONNECTION RESILIENCE */
+run('www/call-links.js'); /* CALL LINKS */
+run('www/export-contact.js'); /* EXPORT + CONTACT CARD */
+run('www/learning-record.js'); /* LEARNING RECORD */
 run('www/app.js');
 
 // Boot waits up to 6s for Auth to restore a session in production;
@@ -7664,6 +7692,388 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
       (els['channels-section'].innerHTML || '').indexOf('Family updates') !== -1);
   }
   /* ==== END CHANNELS ==== */
+
+  /* ==== CONNECTION RESILIENCE (www/connection.js) ==== */
+  {
+    // Offline with a queued change: banner renders with the
+    // waiting count and a real Reconnect button.
+    ctx._connState = { state: 'offline', online: false, pendingWrites: 2 };
+    ctx.KsriConnection.refresh();
+    check('connection: offline banner shows waiting count + Reconnect button',
+      (els['connection-banner'].innerHTML || '').indexOf('Offline — 2 changes waiting') !== -1 &&
+      (els['connection-banner'].innerHTML || '').indexOf('onclick="ksriReconnect()"') !== -1 &&
+      !els['connection-banner'].classList.contains('hidden'));
+    // Settings row carries the live label; the modal renders the
+    // same Reconnect button.
+    ctx.renderSettings();
+    check('connection: settings row shows live offline label',
+      (els['settings-list'].innerHTML || '').indexOf('id="connection-settings-value"') !== -1 &&
+      (els['settings-list'].innerHTML || '').indexOf('Offline — 2 changes waiting') !== -1);
+    ctx.openModeInfo();
+    check('connection: modal renders state + Reconnect button',
+      (els['modal-card'].innerHTML || '').indexOf('Offline — 2 changes waiting') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('onclick="ksriReconnect()"') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('will sync when the connection returns') !== -1);
+    ctx.closeModal();
+    // One-tap reconnect: proved-connected toast, banner hides.
+    await ctx.ksriReconnect();
+    check('connection: reconnect tap proves connected and hides banner',
+      calls.some((c) => c[0] === 'reconnect') &&
+      (els['toast'].textContent || '').indexOf('Connected — Ksri reached its server.') !== -1 &&
+      els['connection-banner'].classList.contains('hidden'));
+    ctx.renderSettings();
+    check('connection: settings row back to Connected, no waiting count',
+      (els['settings-list'].innerHTML || '').indexOf('>Connected</span>') !== -1);
+  }
+  /* ==== END CONNECTION RESILIENCE ==== */
+
+  /* ==== PINNED MESSAGES + CALL LINKS ==== */
+  {
+    if (!ctx.crypto) ctx.crypto = require('node:crypto').webcrypto;
+    // --- Pinned: menu button, pin, banner, jump, cap, deleted ---
+    const pinChat = {
+      id: 'dm_pin', real: true, isGroup: false, participants: ['u1', 'u2'],
+      otherUid: 'u2', name: 'Friend', color: '#29B6F6', pinned: false,
+      muted: false, archived: false, locked: false, online: true,
+      typing: false, unread: 0, disappearing: 'off', wallpaper: 'default',
+      folder: 'personal', pinnedMessages: [],
+      messages: [
+        { id: 'pm1', from: 'Friend', senderId: 'u2', text: 'Pin me please', time: Date.now() - 4000, type: 'text', reactions: {} },
+        { id: 'pm2', from: 'me', senderId: 'u1', text: 'second message', time: Date.now() - 3000, type: 'text', reactions: {} },
+        { id: 'pm3', from: 'Friend', senderId: 'u2', text: 'third message', time: Date.now() - 2000, type: 'text', reactions: {} },
+        { id: 'pm4', from: 'Friend', senderId: 'u2', text: 'fourth message', time: Date.now() - 1000, type: 'text', reactions: {} }
+      ]
+    };
+    ctx.state.chats = ctx.state.chats.filter((c) => c.id !== 'dm_pin');
+    ctx.state.chats.unshift(pinChat);
+    ctx._pinnedByChat = {};
+    const pinSeed = pinChat.messages.slice();
+    ctx.openChat('dm_pin');
+    // openChat resets to the listener window (fake delivers one
+    // message); restore the seed so the menu/banner see pm1-pm4.
+    pinChat.messages = pinSeed.slice();
+    ctx.renderMessages();
+    ctx.openMessageMenu('pm1');
+    check('pinned: message menu renders Pin message button',
+      (els['modal-card'].innerHTML || '').indexOf('Pin message') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf("togglePinMessage('pm1')") !== -1);
+    await ctx.togglePinMessage('pm1');
+    check('pinned: pin writes the entry and shows the banner',
+      calls.some((c) => c[0] === 'setPinnedMessages' && c[1] === 'dm_pin' &&
+        c[2].length === 1 && c[2][0].id === 'pm1' && c[2][0].by === 'u1') &&
+      (els['pinned-banner'].innerHTML || '').indexOf('Pinned message') !== -1 &&
+      (els['pinned-banner'].innerHTML || '').indexOf('Pin me please') !== -1 &&
+      (els['pinned-banner'].innerHTML || '').indexOf("jumpToMessage('dm_pin','pm1')") !== -1 &&
+      (els['pinned-banner'].innerHTML || '').indexOf("unpinPinnedMessage('pm1')") !== -1 &&
+      !els['pinned-banner'].classList.contains('hidden'));
+    ctx.openMessageMenu('pm1');
+    check('pinned: menu now offers Unpin message',
+      (els['modal-card'].innerHTML || '').indexOf('Unpin message') !== -1);
+    ctx.closeModal();
+    await ctx.togglePinMessage('pm2');
+    await ctx.togglePinMessage('pm3');
+    const pinWritesBefore = calls.filter((c) => c[0] === 'setPinnedMessages').length;
+    const fourth = await ctx.togglePinMessage('pm4');
+    check('pinned: 4th pin refused at the cap of 3, no write',
+      fourth === false &&
+      calls.filter((c) => c[0] === 'setPinnedMessages').length === pinWritesBefore &&
+      (els['toast'].textContent || '').indexOf('up to 3') !== -1 &&
+      pinChat.pinnedMessages.length === 3);
+    // Deleted-for-everyone pinned message: placeholder, no old text.
+    pinChat.messages[0].deleted = true;
+    pinChat.messages[0].text = '';
+    ctx.renderMessages();
+    check('pinned: deleted pinned message shows unavailable placeholder',
+      (els['pinned-banner'].innerHTML || '').indexOf('This pinned message is unavailable') !== -1 &&
+      (els['pinned-banner'].innerHTML || '').indexOf('Pin me please') === -1);
+    await ctx.unpinPinnedMessage('pm1');
+    check('pinned: unpin from the banner removes the entry',
+      pinChat.pinnedMessages.length === 2 &&
+      (els['pinned-banner'].innerHTML || '').indexOf('unavailable') === -1);
+    // Older pin outside the loaded window resolves by one read.
+    ctx._pinnedDocs = { pm_old: { _id: 'pm_old', senderId: 'u2', text: 'old pinned text', type: 'text' } };
+    pinChat.pinnedMessages = [{ id: 'pm_old', by: 'u2', at: Date.now(), kind: 'text' }];
+    ctx.renderMessages();
+    await sleep(10);
+    check('pinned: older pin resolves preview via getChatMessage',
+      calls.some((c) => c[0] === 'getChatMessage' && c[2] === 'pm_old') &&
+      (els['pinned-banner'].innerHTML || '').indexOf('old pinned text') !== -1);
+    // Pre-publish denial: honest needs-rules toast, no fake pin.
+    ctx._pinnedDenied = true;
+    pinChat.pinnedMessages = [];
+    ctx._pinnedByChat = { dm_pin: [] };
+    const deniedPin = await ctx.togglePinMessage('pm2');
+    check('pinned: denied pin says needs updated rules, nothing faked',
+      deniedPin === false &&
+      (els['toast'].textContent || '').indexOf('not available yet') !== -1 &&
+      (els['toast'].textContent || '').indexOf('Details: permission-denied') !== -1 &&
+      pinChat.pinnedMessages.length === 0);
+    ctx._pinnedDenied = false;
+    ctx.closeChat();
+
+    // --- Call links: needs-rules, create, detail, join, start ---
+    ctx._callLinks = {};
+    ctx._callLinksDenied = true;
+    await ctx.openCallLinks();
+    check('call links: pre-publish list shows needs-rules + Retry, no fake links',
+      (els['modal-card'].innerHTML || '').indexOf('needs the updated Firestore rules') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('onclick="retryCallLinks()"') !== -1);
+    ctx._callLinksDenied = false;
+    await ctx.retryCallLinks();
+    check('call links: list renders Create + Join buttons',
+      (els['modal-card'].innerHTML || '').indexOf('onclick="openCallLinkCreate()"') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('onclick="openJoinCallLink()"') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('no guest or web join') !== -1);
+    ctx.openCallLinkCreate();
+    check('call links: create form renders type + expiry + Create button',
+      (els['modal-card'].innerHTML || '').indexOf('id="call-link-name"') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('id="call-link-expiry"') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('onclick="createCallLinkUi()"') !== -1);
+    ctx.document.getElementById('call-link-name').value = 'Family call';
+    ctx.document.getElementById('call-link-expiry').value = '24h';
+    await ctx.createCallLinkUi();
+    const createdLink = Object.values(ctx._callLinks)[0];
+    check('call links: create stores the link and opens its detail',
+      !!createdLink && createdLink.groupName === 'Family call' &&
+      createdLink.expiresAtMs > Date.now() &&
+      (els['modal-card'].innerHTML || '').indexOf('ksri://call/' + createdLink.token) !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('Start or join call') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('Reset link') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('Revoke link') !== -1);
+    // Join a live session someone else started: self-add as joined
+    // after media, then the normal mesh join.
+    const joinToken = 'd'.repeat(32);
+    ctx._callLinks[joinToken] = {
+      token: joinToken, _id: joinToken, ownerUid: 'u2', ownerName: 'Friend',
+      groupChatId: null, groupName: 'Family call', type: 'voice',
+      expiresAtMs: null, revoked: false, activeGroupCallId: 'gcall_link1',
+      createdAtMs: Date.now()
+    };
+    ctx._linkSessionDoc = {
+      _id: 'gcall_link1', status: 'ringing', hostUid: 'u2',
+      groupChatId: null, groupName: 'Family call', type: 'voice',
+      callLinkId: joinToken, participants: ['u2', 'u3'],
+      members: { u2: 'joined', u3: 'joined' }
+    };
+    ctx._groupCallDocData = undefined;
+    await ctx.KsriCallLinks.joinCallLinkWithText(
+      'Join my Ksri call: ksri://call/' + joinToken);
+    await sleep(20);
+    check('call links: joiner self-adds and enters the mesh',
+      calls.some((c) => c[0] === 'joinGroupCallWithLink' &&
+        c[1] === 'gcall_link1' && c[2].join(',') === 'u2,u3,u1') &&
+      !!ctx.realGroupCall && ctx.realGroupCall.groupCallId === 'gcall_link1' &&
+      ctx.realGroupCall.callLinkId === joinToken &&
+      ctx.realGroupCall.role === 'member' &&
+      (els['call-screen'].innerHTML || '').indexOf('group-share-link-btn') !== -1);
+    ctx.endGroupCall();
+    await sleep(10);
+    // Full session: named plainly, no join attempt.
+    ctx._linkSessionDoc.participants = ['u2', 'u3', 'u4', 'u5', 'u6'];
+    ctx._linkSessionDoc.members = { u2: 'joined', u3: 'joined', u4: 'joined', u5: 'joined', u6: 'ringing' };
+    const joinWritesBefore = calls.filter((c) => c[0] === 'joinGroupCallWithLink').length;
+    await ctx.KsriCallLinks.startOrJoinCallLink(joinToken);
+    check('call links: full session (5) is named, no self-add attempted',
+      (els['toast'].textContent || '').indexOf('already has 5 people') !== -1 &&
+      calls.filter((c) => c[0] === 'joinGroupCallWithLink').length === joinWritesBefore &&
+      !ctx.realGroupCall);
+    // Revoked + expired links are named from server truth.
+    ctx._callLinks[joinToken].revoked = true;
+    await ctx.KsriCallLinks.startOrJoinCallLink(joinToken);
+    check('call links: revoked link is named',
+      (els['toast'].textContent || '').indexOf('revoked') !== -1 && !ctx.realGroupCall);
+    ctx._callLinks[joinToken].revoked = false;
+    ctx._callLinks[joinToken].expiresAtMs = Date.now() - 1000;
+    await ctx.KsriCallLinks.startOrJoinCallLink(joinToken);
+    check('call links: expired link is named',
+      (els['toast'].textContent || '').indexOf('expired') !== -1 && !ctx.realGroupCall);
+    ctx._callLinks[joinToken].expiresAtMs = null;
+    // No live session: holder starts one, pointer moves to it.
+    ctx._callLinks[joinToken].activeGroupCallId = null;
+    ctx._linkSessionDoc = null;
+    ctx._nextGroupCallId = 'gcall_link2';
+    await ctx.KsriCallLinks.startOrJoinCallLink(joinToken);
+    await sleep(20);
+    check('call links: first holder starts the session and points the link at it',
+      calls.some((c) => c[0] === 'createGroupCall' && c[3] === 1 && c[4] === joinToken) &&
+      calls.some((c) => c[0] === 'updateCallLink' && c[1] === joinToken &&
+        c[2].activeGroupCallId === 'gcall_link2') &&
+      !!ctx.realGroupCall && ctx.realGroupCall.role === 'host' &&
+      ctx.realGroupCall.callLinkId === joinToken &&
+      (els['call-screen'].innerHTML || '').indexOf('Share link') !== -1);
+    ctx.endGroupCall();
+    await sleep(10);
+    ctx._nextGroupCallId = null;
+    ctx.closeModal();
+  }
+  /* ==== END PINNED MESSAGES + CALL LINKS ==== */
+
+
+  /* ==== EXPORT + CONTACT CARD + LEARNING RECORD + BATCH 6 ==== */
+  {
+    // --- Export: menu buttons, warning dialog, paged download ---
+    const expChat = {
+      id: 'dm_export', real: true, isGroup: false,
+      participants: ['u1', 'u2'], otherUid: 'u2', name: 'Friend',
+      color: '#29B6F6', pinned: false, muted: false, archived: false,
+      locked: false, online: true, typing: false, unread: 0,
+      disappearing: 'off', wallpaper: 'default', folder: 'personal',
+      pinnedMessages: [],
+      messages: [
+        { id: 'ex2', from: 'me', senderId: 'u1', text: 'newest line', time: Date.now() - 1000, type: 'text', reactions: {} },
+        { id: 'ex3', from: 'Friend', senderId: 'u2', text: 'deleted secret', time: Date.now() - 500, type: 'text', deleted: true, reactions: {} }
+      ]
+    };
+    ctx.state.chats = ctx.state.chats.filter((c) => c.id !== 'dm_export');
+    ctx.state.chats.unshift(expChat);
+    ctx.openChat('dm_export');
+    expChat.messages = [
+      { id: 'ex2', from: 'me', senderId: 'u1', text: 'newest line', time: Date.now() - 1000, type: 'text', reactions: {} },
+      { id: 'ex3', from: 'Friend', senderId: 'u2', text: 'deleted secret', time: Date.now() - 500, type: 'text', deleted: true, reactions: {} }
+    ];
+    ctx.openChatMenuFor('dm_export');
+    check('export: chat menu renders Export + Share contact card buttons',
+      (els['modal-card'].innerHTML || '').indexOf("openExportChat('dm_export')") !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf("openShareContactCard('dm_export')") !== -1);
+    ctx.openExportChat('dm_export');
+    check('export: plain-text warning + scope + download button render',
+      (els['modal-card'].innerHTML || '').indexOf('Plain-text warning') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('anyone who gets the file can read') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('newest 5,000 messages') !== -1 &&
+      ((els['modal-card'].innerHTML || '').indexOf("doExportChat('dm_export','download')") !== -1 ||
+       (els['modal-card'].innerHTML || '').indexOf("doExportChat('dm_export','share')") !== -1));
+    ctx._olderPage = { docs: [
+      { _id: 'ex1', senderId: 'u2', text: 'oldest line', type: 'text', createdAt: Date.now() - 9000 },
+      { _id: 'ex0', senderId: 'u2', text: '', type: 'image', createdAt: Date.now() - 9500 }
+    ], hasMoreOlder: false };
+    const expOk = await ctx.doExportChat('dm_export', 'download');
+    check('export: paged download completes with honest scope + count',
+      expOk === true &&
+      (els['modal-card'].innerHTML || '').indexOf('Chat exported') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('3 messages') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('Full chat history') !== -1 &&
+      calls.some((c) => c[0] === 'loadOlderMessages' && c[1] === 'dm_export'));
+    ctx._olderPage = { docs: [], hasMoreOlder: false };
+
+    // --- Contact card: picker, preview QR, send into chat ---
+    const realListUsers = ctx.KsriFirebase.listUsers;
+    ctx.KsriFirebase.listUsers = () => Promise.resolve([
+      { uid: 'user2uid', displayName: 'Friend', username: 'friend_1' },
+      { uid: 'user3uid', displayName: 'Third' }]);
+    await ctx.openShareContactCard('dm_export');
+    check('card: picker renders people with username only when set',
+      (els['modal-card'].innerHTML || '').indexOf("openContactCard('user2uid')") !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('@friend_1') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf('No phone number or email') !== -1);
+    ctx.openContactCard('user2uid');
+    check('card: preview renders QR + Send + Share via buttons',
+      (els['modal-card'].innerHTML || '').indexOf('<svg') !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf("sendContactCard('user2uid')") !== -1 &&
+      (els['modal-card'].innerHTML || '').indexOf("shareContactCardSheet('user2uid')") !== -1);
+    const sendsBefore = calls.filter((c) => c[0] === 'sendChatMessage').length;
+    const cardOk = await ctx.sendContactCard('user2uid');
+    const cardSend = calls.filter((c) => c[0] === 'sendChatMessage').slice(-1)[0];
+    check('card: sent into chat with caption payload (text-only, no canvas here)',
+      cardOk === true &&
+      calls.filter((c) => c[0] === 'sendChatMessage').length === sendsBefore + 1 &&
+      cardSend[1] === 'dm_export' &&
+      cardSend[2].indexOf('@friend_1') !== -1 &&
+      cardSend[2].indexOf('ksri://add/v1/user2uid?n=Friend&u=friend_1') !== -1 &&
+      cardSend[2].indexOf('QR image could not be created') !== -1);
+    ctx.KsriFirebase.listUsers = realListUsers;
+    ctx.closeModal();
+    ctx.closeChat();
+
+    // --- Learning record: rendered controls on lesson/convo/C2 ---
+    ctx.openLearningHub();
+    const course = ctx.KSRI_LEARNING_COURSE;
+    const stage0 = course.stages.find((st) =>
+      (st.lessons || []).some((l) => l.dialogue && l.dialogue.lines.length));
+    const lesson0 = stage0.lessons.find((l) => l.dialogue && l.dialogue.lines.length);
+    ctx.showLearningLesson(stage0.id, lesson0.id);
+    let hub = els['learning-screen'].innerHTML || '';
+    const lineKey = 'lesson:' + stage0.id + ':' + lesson0.id + ':line:0';
+    check('record: lesson dialogue lines render Record + honest note',
+      hub.indexOf("learningRecordStart('" + lineKey + "')") !== -1 &&
+      hub.indexOf('Self-comparison only') !== -1 &&
+      hub.indexOf('never uploaded') !== -1);
+    const convoCat = ctx.KSRI_LEARNING_CONTENT.categories
+      .find((c) => c.kind === 'conversations');
+    ctx.showLearningCategory('conversations');
+    ctx.showLearningConversation(convoCat.conversations[0].id);
+    hub = els['learning-screen'].innerHTML || '';
+    check('record: conversation lines render Record controls',
+      hub.indexOf("learningRecordStart('convo:" +
+        convoCat.conversations[0].id + ":line:0')") !== -1);
+    ctx.openC2Stories();
+    ctx.showC2Story(ctx.KSRI_C2_STORIES[0].id);
+    hub = els['learning-screen'].innerHTML || '';
+    check('record: C2 story renders Record & compare panel',
+      hub.indexOf('Record &amp; compare') !== -1 &&
+      hub.indexOf("learningRecordStart('c2:" +
+        ctx.KSRI_C2_STORIES[0].id + "')") !== -1);
+
+    // Record -> save (memory-only here: no IndexedDB in harness,
+    // stated honestly) -> play -> delete, on the lesson line.
+    ctx.showLearningLesson(stage0.id, lesson0.id);
+    const realRequestMedia = ctx.requestMedia;
+    ctx.requestMedia = () => Promise.resolve({
+      getTracks: () => [{ stop: () => {} }] });
+    ctx.MediaRecorder = class {
+      constructor() { this.state = 'inactive'; this.mimeType = 'audio/webm'; }
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        if (this.ondataavailable) {
+          this.ondataavailable({ data: new Blob(['take']) });
+        }
+        if (this.onstop) this.onstop();
+      }
+    };
+    ctx.Audio = class {
+      play() { return Promise.resolve(); }
+      pause() {}
+    };
+    const started = await ctx.learningRecordStart(lineKey);
+    hub = els['learning-screen'].innerHTML || '';
+    check('record: recording state renders Stop + Cancel',
+      started === true &&
+      hub.indexOf('learningRecordStop()') !== -1 &&
+      hub.indexOf('learningRecordCancel()') !== -1);
+    await sleep(450);
+    const stopped = await ctx.learningRecordStop();
+    hub = els['learning-screen'].innerHTML || '';
+    check('record: take saved (session-only here) with Play/Delete controls',
+      stopped === true &&
+      hub.indexOf("learningRecordPlay('" + lineKey + "')") !== -1 &&
+      hub.indexOf("learningRecordDelete('" + lineKey + "')") !== -1 &&
+      hub.indexOf('Re-record') !== -1 &&
+      (els['toast'].textContent || '').indexOf('session only') !== -1);
+    const played = await ctx.learningRecordPlay(lineKey);
+    hub = els['learning-screen'].innerHTML || '';
+    check('record: playback renders Stop mine',
+      played === true && hub.indexOf('Stop mine') !== -1);
+    await ctx.learningRecordPlay(lineKey); // toggle stop
+    await ctx.learningRecordDelete(lineKey);
+    hub = els['learning-screen'].innerHTML || '';
+    check('record: delete returns controls to plain Record',
+      hub.indexOf("learningRecordStart('" + lineKey + "')") !== -1 &&
+      hub.indexOf("learningRecordPlay('" + lineKey + "')") === -1);
+    // Mic denial: honest guidance modal, no fake take.
+    ctx.requestMedia = () => Promise.reject(new Error(
+      'Ksri could not use your microphone — permission was denied. ' +
+      'Allow it in Android Settings → Apps → Ksri → Permissions.'));
+    const denied = await ctx.learningRecordStart(lineKey);
+    check('record: mic denial shows permission guidance, nothing saved',
+      denied === false &&
+      (els['modal-card'].innerHTML || '').indexOf('Microphone permission needed') !== -1 &&
+      (els['learning-screen'].innerHTML || '')
+        .indexOf("learningRecordPlay('" + lineKey + "')") === -1);
+    ctx.requestMedia = realRequestMedia;
+    ctx.closeModal();
+    ctx.closeLearningHub();
+  }
+  /* ==== END EXPORT + CONTACT CARD + LEARNING RECORD + BATCH 6 ==== */
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

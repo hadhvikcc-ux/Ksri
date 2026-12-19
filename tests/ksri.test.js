@@ -1520,8 +1520,13 @@ test('file attachments: sendChatMessage carries file fields + chat preview label
   const updated = [];
   const fakeFs = {
     collection: (db, ...parts) => ({ __path: parts.join('/') }),
-    doc: (db, ...parts) => ({ __path: parts.join('/') }),
-    addDoc: (coll, data) => { added.push(data); return Promise.resolve({ id: 'msg1' }); },
+    // Client-generated message id: doc(collection) mints the id,
+    // setDoc writes under it (connection resilience — a retry
+    // reuses the id instead of duplicating via addDoc).
+    doc: (db, ...parts) => (db && db.__path && !parts.length)
+      ? { __path: db.__path + '/msg1', id: 'msg1' }
+      : { __path: parts.join('/'), id: parts[parts.length - 1] },
+    setDoc: (ref, data) => { added.push(data); return Promise.resolve(); },
     updateDoc: (ref, patch) => { updated.push(patch); return Promise.resolve(); },
     serverTimestamp: () => 'ts'
   };
@@ -1686,8 +1691,15 @@ test('direct file transfer: firebase.js transfer signalling mirrors the calls AP
   const snapCbs = [];
   const fakeFs = {
     collection: (db, ...parts) => ({ __path: parts.join('/') }),
-    doc: (db, ...parts) => ({ __path: parts.join('/') }),
-    addDoc: (coll, data) => { added.push([coll.__path, data]); return Promise.resolve({ id: 'tr_1' }); },
+    // Client-generated ids (connection resilience): doc(collection)
+    // mints tr_1, setDoc writes under it; no addDoc anywhere.
+    doc: (db, ...parts) => (db && db.__path && !parts.length)
+      ? { __path: db.__path + '/tr_1', id: 'tr_1' }
+      : { __path: parts.join('/'), id: parts[parts.length - 1] },
+    setDoc: (ref, data) => {
+      added.push([ref.__path.replace(/\/[^/]+$/, ''), data]);
+      return Promise.resolve();
+    },
     updateDoc: (ref, patch) => { updated.push([ref.__path, patch]); return Promise.resolve(); },
     query: (...args) => ({ __query: args }),
     where: (f, op, v) => ({ __where: [f, op, v] }),
@@ -2791,7 +2803,7 @@ test('chat header fits a narrow phone: 6 action buttons, Share reachable', () =>
 
 test('profile names sync automatically (live listener, not one-time read)', () => {
   assert.match(firebaseJs, /F\.listenToUserProfile = function \(uid, cb\)/);
-  assert.match(firebaseJs, /onSnapshot\(fs\.doc\(F\._db, 'users', uid\)/);
+  assert.match(firebaseJs, /listenResilient\(function \(\) \{\s*return fs\.doc\(F\._db, 'users', uid\);/);
   for (const s of ['subscribeToProfile', 'applyProfileUpdate', 'unsubscribeStaleProfiles', 'profileUnsubs']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
@@ -3006,7 +3018,7 @@ test('notifications for messages and calls (local, not push)', () => {
   // The chat list carries who sent the last message + which message,
   // so the other phones can notify on a NEW lastMessageId.
   assert.match(firebaseJs, /lastMessageBy: F\.user\.uid/);
-  assert.match(firebaseJs, /lastMessageId: ref && ref\.id \? ref\.id : null/);
+  assert.match(firebaseJs, /lastMessageId: messageId/);
   // Hooked into the chat-list listener and both incoming-call prompts.
   assert.match(appJs, /maybeNotifyChatMessage\(d\)/);
   assert.match(appJs, /if \(isAppHidden\(\)\) notifyIncomingCall\(doc\._id, name,/);
@@ -3915,11 +3927,11 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   const seedPath = path.join(root, 'content', 'learning-updates.json');
   assert.ok(fs.existsSync(seedPath), 'content/learning-updates.json exists');
   const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
-  // Batch 5 (2026-12-19): version 5, 382 items total — 58 in each
-  // English list (46 through batch 4, +12) and 75 Telugu / 75
-  // Hindi practice words (60 through batch 4, +15).
-  assert.equal(seed.version, 5, 'seed is batch 5 (version 5)');
-  const seedCounts = { phrases: 58, idioms: 58, words: 58, expressions: 58 };
+  // Batch 6 (2026-12-19): version 6, 460 items total — 70 in each
+  // English list (58 through batch 5, +12) and 90 Telugu / 90
+  // Hindi practice words (75 through batch 5, +15).
+  assert.equal(seed.version, 6, 'seed is batch 6 (version 6)');
+  const seedCounts = { phrases: 70, idioms: 70, words: 70, expressions: 70 };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
     assert.ok(Array.isArray(seed.english[id]), 'seed has english.' + id);
     assert.equal(seed.english[id].length, seedCounts[id], 'seed ' + id + ' has ' + seedCounts[id] + ' items');
@@ -3930,7 +3942,7 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   }
   for (const lang of ['telugu', 'hindi']) {
     assert.ok(Array.isArray(seed[lang]), 'seed has ' + lang);
-    assert.equal(seed[lang].length, 75, 'seed ' + lang + ' has 75 practice words');
+    assert.equal(seed[lang].length, 90, 'seed ' + lang + ' has 90 practice words');
     for (const e of seed[lang]) {
       assert.ok(e.letter && e.name && e.roman && e.hint && e.example, 'seed ' + lang + ' entries carry letter + name + roman + hint + example: ' + JSON.stringify(e));
     }
@@ -4003,7 +4015,7 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   }
   const seedTotal = ['phrases', 'idioms', 'words', 'expressions']
     .reduce((n, id) => n + seed.english[id].length, 0) + seed.telugu.length + seed.hindi.length;
-  assert.equal(seedTotal, 382, 'seed carries 382 items in total');
+  assert.equal(seedTotal, 460, 'seed carries 460 items in total');
   // Simulated merges against the real seed file, through the real
   // merge code and a working localStorage.
   const mergeStore = {};
@@ -4013,27 +4025,28 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
     removeItem: (k) => { delete mergeStore[k]; }
   };
   // A phone that already fetched batches 1-4 (304 items: 46 per
-  // English list, 60 Telugu, 60 Hindi, version 4) gains exactly
-  // the 78 batch-5 items, then nothing on a repeat tap.
+  // English list, 60 Telugu, 60 Hindi, version 4) gains batches
+  // 5+6 (156 items), then nothing on a repeat tap. (The batch-5
+  // phone gaining exactly 78 is pinned in the batch-6 block.)
   const batches1234 = { version: 4, english: {}, telugu: seed.telugu.slice(0, 60), hindi: seed.hindi.slice(0, 60) };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
     batches1234.english[id] = seed.english[id].slice(0, 46);
   }
   mergeStore.ksri_learning_updates = JSON.stringify(batches1234);
-  assert.equal(ctx.learningMergeUpdates(seed), 78, 'batches 1-4 phone gains the 78 batch-5 items');
-  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 5, 'stored version rises to 5');
+  assert.equal(ctx.learningMergeUpdates(seed), 156, 'batches 1-4 phone gains batches 5+6');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 6, 'stored version rises to 6');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'repeat merge adds nothing (already up to date)');
-  // A fresh phone gains all 382, then nothing on a repeat tap.
+  // A fresh phone gains all 460, then nothing on a repeat tap.
   delete mergeStore.ksri_learning_updates;
-  assert.equal(ctx.learningMergeUpdates(seed), 382, 'fresh phone gains all 382 items');
+  assert.equal(ctx.learningMergeUpdates(seed), 460, 'fresh phone gains all 460 items');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'fresh phone repeat merge adds nothing');
   const stored = JSON.parse(mergeStore.ksri_learning_updates);
-  assert.equal(stored.version, 5, 'fresh phone stores version 5');
+  assert.equal(stored.version, 6, 'fresh phone stores version 6');
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    assert.equal(stored.english[id].length, 58, 'stored extras hold 58 ' + id);
+    assert.equal(stored.english[id].length, 70, 'stored extras hold 70 ' + id);
   }
-  assert.equal(stored.telugu.length, 75, 'stored extras hold 75 Telugu words');
-  assert.equal(stored.hindi.length, 75, 'stored extras hold 75 Hindi words');
+  assert.equal(stored.telugu.length, 90, 'stored extras hold 90 Telugu words');
+  assert.equal(stored.hindi.length, 90, 'stored extras hold 90 Hindi words');
   delete mergeStore.ksri_learning_updates;
   // The Update button renders on the hub home, the English list
   // screens and the Telugu / Hindi screens.
@@ -6163,9 +6176,13 @@ test('stickers: wiring, rendered handlers, published globals', () => {
   // Firestore layer carries the flag + honest chat-list label.
   assert.match(firebaseJs, /data\.sticker = true/);
   assert.match(firebaseJs, /data\.sticker \? 'Sticker'/);
-  // Rules: message creation has no field list, so no rules change.
+  // Rules: message creation has no field list, so stickers need no
+  // message rule. 'sticker' appears only as a pinned-message kind
+  // in the pinned shape check (docs/PINNED_MESSAGES.md).
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
-  assert.ok(!rules.includes('sticker'), 'rules untouched by stickers');
+  assert.match(rules, /'live-location', 'sticker'\]/);
+  assert.ok(!/sticker == true|data\.sticker/.test(rules),
+    'no sticker message-field rule');
   const docs = fs.readFileSync(path.join(root, 'docs', 'STICKERS_MARKUP.md'), 'utf8');
   for (const s of ['flood fill', 'not AI', '100,000', 'old builds', '1280px', 'Phone proof']) {
     assert.ok(docs.includes(s), 'docs mention ' + s);
@@ -7837,26 +7854,27 @@ test('Learning Module 11 + batch 5: shape, progress preservation, merge', () => 
     assert.ok(l.practice && l.practice.task && Array.isArray(l.practice.tips) && l.practice.tips.length === 3, l.id + ' carries practice task + 3 tips');
     assert.ok(l.takeaway, l.id + ' carries a takeaway');
   }
-  // Batch 5: version 5, 382 total, +12/+12/+12/+12 English, +15/+15 script.
+  // Batch 5 slice of the batch-6 seed: 460 total, batch 5 was
+  // +12/+12/+12/+12 English, +15/+15 script (batch 6 pinned below).
   const seed = JSON.parse(fs.readFileSync(path.join(root, 'content', 'learning-updates.json'), 'utf8'));
-  assert.equal(seed.version, 5, 'seed is batch 5 (version 5)');
+  assert.equal(seed.version, 6, 'seed is batch 6 (version 6)');
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    assert.equal(seed.english[id].length, 58, 'seed ' + id + ' has 58 items');
-    assert.equal(seed.english[id].slice(46).length, 12, 'batch 5 adds 12 ' + id);
-    for (const e of seed.english[id].slice(46)) {
+    assert.equal(seed.english[id].length, 70, 'seed ' + id + ' has 70 items');
+    assert.equal(seed.english[id].slice(46, 58).length, 12, 'batch 5 adds 12 ' + id);
+    for (const e of seed.english[id].slice(46, 58)) {
       assert.ok(e.title && e.meaning && e.example && !e.source, 'batch 5 ' + id + ' authored entry: ' + e.title);
     }
   }
   for (const lang of ['telugu', 'hindi']) {
-    assert.equal(seed[lang].length, 75, 'seed ' + lang + ' has 75 practice words');
-    assert.equal(seed[lang].slice(60).length, 15, 'batch 5 adds 15 ' + lang + ' words');
-    for (const e of seed[lang].slice(60)) {
+    assert.equal(seed[lang].length, 90, 'seed ' + lang + ' has 90 practice words');
+    assert.equal(seed[lang].slice(60, 75).length, 15, 'batch 5 adds 15 ' + lang + ' words');
+    for (const e of seed[lang].slice(60, 75)) {
       assert.ok(e.letter && e.name === 'Practice word' && e.roman && e.hint && e.example, 'batch 5 ' + lang + ' entry shape: ' + e.letter);
     }
   }
   const total = ['phrases', 'idioms', 'words', 'expressions']
     .reduce((n, id) => n + seed.english[id].length, 0) + seed.telugu.length + seed.hindi.length;
-  assert.equal(total, 382, 'seed carries 382 items in total');
+  assert.equal(total, 460, 'seed carries 460 items in total');
   // Duplicate- and containment-free vs bundled content, Vocabulary
   // Upgrade ladders, all course terms (incl. Module 11) and batches 1-4.
   const ctx = loadAppVm();
@@ -7874,7 +7892,7 @@ test('Learning Module 11 + batch 5: shape, progress preservation, merge', () => 
   const existingNorm = existing.map((raw) => ({ raw, n: norm(raw), t: norm(raw).split(' ').filter(Boolean) }));
   const batch5 = [];
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    for (const e of seed.english[id].slice(46)) batch5.push({ id, raw: e.title, n: norm(e.title), t: norm(e.title).split(' ').filter(Boolean) });
+    for (const e of seed.english[id].slice(46, 58)) batch5.push({ id, raw: e.title, n: norm(e.title), t: norm(e.title).split(' ').filter(Boolean) });
   }
   for (const c of batch5) {
     for (const e of existingNorm) {
@@ -7896,15 +7914,15 @@ test('Learning Module 11 + batch 5: shape, progress preservation, merge', () => 
     for (const lv of byId[lang].levels) for (const e of lv.entries) taken.add(e.letter);
     for (const e of seed[lang].slice(0, 60)) taken.add(e.letter); // batches 1-4
     const seen = new Set();
-    for (const e of seed[lang].slice(60)) {
+    for (const e of seed[lang].slice(60, 75)) {
       assert.ok(!taken.has(e.letter), 'batch 5 ' + lang + ' word is new: ' + e.letter);
       assert.ok(!seen.has(e.letter), 'batch 5 ' + lang + ' has no internal duplicates: ' + e.letter);
       seen.add(e.letter);
     }
   }
   // Merge simulation through the real learningMergeUpdates: a phone
-  // with batches 1-4 (304, version 4) gains 78, a fresh phone gains
-  // 382, and repeat taps add nothing (Already up to date).
+  // with batches 1-4 (304, version 4) gains batches 5+6 (156), a
+  // fresh phone gains 460, repeat taps add nothing.
   const mergeStore = {};
   ctx.localStorage = {
     getItem: (k) => (k in mergeStore ? mergeStore[k] : null),
@@ -7914,11 +7932,11 @@ test('Learning Module 11 + batch 5: shape, progress preservation, merge', () => 
   const batches14 = { version: 4, english: {}, telugu: seed.telugu.slice(0, 60), hindi: seed.hindi.slice(0, 60) };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) batches14.english[id] = seed.english[id].slice(0, 46);
   mergeStore.ksri_learning_updates = JSON.stringify(batches14);
-  assert.equal(ctx.learningMergeUpdates(seed), 78, 'existing user: Added 78');
-  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 5, 'stored version rises to 5');
+  assert.equal(ctx.learningMergeUpdates(seed), 156, 'existing user: Added 156');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 6, 'stored version rises to 6');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'repeat tap: Already up to date');
   delete mergeStore.ksri_learning_updates;
-  assert.equal(ctx.learningMergeUpdates(seed), 382, 'fresh user: Added 382');
+  assert.equal(ctx.learningMergeUpdates(seed), 460, 'fresh user: Added 460');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'fresh repeat tap: Already up to date');
   // Hub renders Module 11 after Module 10 at 0 of 100; a Module 11
   // lesson renders items + dialogue + Listen + practice + Mark complete.
@@ -8640,7 +8658,7 @@ test('channels: create/post validation, admin-only posting, real counts', () => 
   assert.match(rules, /channelSelfFollowUpdate/);
   assert.match(rules, /blockedBy\(parentChannel\(\)\.ownerUid/);
   assert.match(rules, /ONE publish of this file covers/);
-  assert.match(rules, /Channels and usernames need this newer file/);
+  assert.match(rules, /pinned messages and\n\/\/ call links need this newer file/);
 });
 
 /* Claim-failure fix (2026-12-19, @kishor on build 137): the
@@ -9005,8 +9023,8 @@ test('call listener races its own doc creation: permission-denied retried, candi
   // resource is null for a missing doc, and the listener dies with
   // permission-denied. listenResilient must re-attach instead of
   // reporting, and early ICE candidates must retry the same denial.
-  assert.match(firebaseJs, /function listenResilient\(makeRef, onSnap, cb, errValue\)/);
-  assert.match(firebaseJs, /function sendCandidateResilient\(writeFn\)/);
+  assert.match(firebaseJs, /function listenResilient\(makeRef, onSnap, cb, errValue, opts\)/);
+  assert.match(firebaseJs, /function sendCandidateResilient\(writeFn, candidateRef\)/);
   for (const fn of ['listenToCall', 'listenToIceCandidates', 'listenToGroupCall', 'listenToGroupPairCandidates']) {
     const i = firebaseJs.indexOf('F.' + fn + ' = function');
     assert.ok(i !== -1 && firebaseJs.slice(i, i + 600).includes('listenResilient('), fn + ' uses listenResilient');
@@ -9032,8 +9050,9 @@ test('call listener races its own doc creation: permission-denied retried, candi
     doc: (db, ...parts) => (db && db.__path && !parts.length)
       ? { __path: db.__path + '/call_1', id: 'call_1' }
       : { __path: parts.join('/'), id: parts[parts.length - 1] },
-    setDoc: () => Promise.resolve(),
-    addDoc: () => { candCalls++; return candCalls === 1 ? Promise.reject(denied()) : Promise.resolve({ id: 'c1' }); },
+    // Candidates are client-id setDoc writes now (idempotent
+    // retry); the first is denied (parent doc not landed yet).
+    setDoc: () => { candCalls++; return candCalls === 1 ? Promise.reject(denied()) : Promise.resolve(); },
     onSnapshot: (ref, cb, errCb) => {
       listenCalls++;
       if (listenCalls === 1) errCb(denied());
@@ -9060,3 +9079,959 @@ test('call listener races its own doc creation: permission-denied retried, candi
   await FB.sendIceCandidate('call_1', { candidate: 'c1' });
   assert.equal(candCalls, 2, 'candidate write retried after denial');
 });
+
+/* ==== CONNECTION RESILIENCE tests (docs/CONNECTION_RESILIENCE.md) ==== */
+test('connection indicator: labels, banner rule, rendered Reconnect button', () => {
+  const C = require(path.join(root, 'www', 'connection.js'));
+  assert.equal(C.label({ state: 'connected', pendingWrites: 0 }), 'Connected');
+  assert.equal(C.label({ state: 'offline', pendingWrites: 1 }),
+    'Offline — 1 change waiting');
+  assert.equal(C.label({ state: 'reconnecting', pendingWrites: 3 }),
+    'Reconnecting… — 3 changes waiting');
+  // No evidence yet is never a guessed "Connected".
+  assert.equal(C.label(null), 'Checking connection…');
+  assert.equal(C.label({ state: 'bogus' }), 'Checking connection…');
+  assert.equal(C.shouldShowBanner({ state: 'connected' }), false);
+  assert.equal(C.shouldShowBanner({ state: 'unknown' }), false);
+  assert.equal(C.shouldShowBanner({ state: 'offline' }), true);
+  assert.equal(C.shouldShowBanner({ state: 'reconnecting' }), true);
+  assert.equal(C.bannerHtml({ state: 'connected', pendingWrites: 0 }), '');
+  const banner = C.bannerHtml({ state: 'offline', pendingWrites: 2 });
+  assert.match(banner, /Offline — 2 changes waiting/);
+  assert.match(banner, /will sync when the connection returns/);
+  assert.match(banner, /<button[^>]*onclick="ksriReconnect\(\)"[^>]*>Reconnect<\/button>/);
+  const modal = C.modalHtml({ state: 'reconnecting', pendingWrites: 1,
+    lastErrorCode: 'unavailable' });
+  assert.match(modal, /Reconnecting… — 1 change waiting/);
+  assert.match(modal, /<button[^>]*onclick="ksriReconnect\(\)"[^>]*>Reconnect<\/button>/);
+  assert.match(modal, /cannot fix a dead network/);
+  assert.match(modal, /unavailable/);
+  assert.equal(C.settingsValue({ state: 'connected', pendingWrites: 0 }),
+    'Connected');
+});
+
+test('connection resilience: wiring, no addDoc, one onSnapshot site, doc', () => {
+  const connectionJs = fs.readFileSync(
+    path.join(root, 'www', 'connection.js'), 'utf8');
+  const doc = fs.readFileSync(
+    path.join(root, 'docs', 'CONNECTION_RESILIENCE.md'), 'utf8');
+  // Banner element + script order (connection before app).
+  assert.match(indexHtml, /id="connection-banner"/);
+  assert.ok(indexHtml.indexOf('connection.js') !== -1 &&
+    indexHtml.indexOf('connection.js') < indexHtml.indexOf('app.js'));
+  assert.match(css, /\.connection-banner\{/);
+  // Settings row + modal embed the live indicator.
+  assert.match(appJs, /id="connection-settings-value"/);
+  assert.match(appJs, /KsriConnection\.modalHtml/);
+  assert.match(appJs, /function connectionSettingsValue\(\)/);
+  assert.doesNotMatch(appJs, /'Connected' \+ \(state\.user/,
+    'settings no longer hard-codes Connected');
+  // Every create is client-id setDoc; the only onSnapshot call
+  // site in firebase.js is inside listenResilient.
+  assert.ok(!firebaseJs.includes('fs.addDoc'),
+    'firebase.js must not use addDoc (unbounded ack, duplicates)');
+  assert.equal((firebaseJs.match(/fs\.onSnapshot\(/g) || []).length, 1,
+    'all listeners go through listenResilient');
+  for (const s of ['function resilientWrite(', 'function resilientRead(',
+    'function listenResilient(makeRef, onSnap, cb, errValue, opts)',
+    'ksri/unconfirmed', 'alreadyLanded', 'disableNetwork',
+    'enableNetwork', 'getDocFromServer', 'waitForPendingWrites',
+    'hasPendingWrites', 'fromCache', 'F.connectionState',
+    'F.onConnectionChange', 'F.reconnect']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  assert.ok(connectionJs.includes('ksriReconnect'));
+  for (const s of ['changes waiting', 'will sync when the connection returns',
+    'cannot fix a dead network', 'Phone proof steps',
+    'no Firestore rules change']) {
+    assert.ok(doc.toLowerCase().includes(s.toLowerCase()),
+      'docs/CONNECTION_RESILIENCE.md should contain ' + s);
+  }
+});
+
+test('connection resilience: plainError classification with Details', () => {
+  const ctx = loadAppVm();
+  const mk = (code, message) => { const e = new Error(message || code); e.code = code; return e; };
+  assert.match(ctx.plainError(mk('ksri/unconfirmed',
+    'Sending the message was not confirmed yet. It is saved on this phone and may still go through.')),
+    /may still go through/);
+  assert.match(ctx.plainError(mk('ksri/unconfirmed', 'x')),
+    /Details: ksri\/unconfirmed/);
+  assert.match(ctx.plainError(mk('unavailable')),
+    /could not reach its server.*Details: unavailable/);
+  assert.match(ctx.plainError(mk('resource-exhausted')),
+    /free server limit.*Details: resource-exhausted/);
+  assert.match(ctx.plainError(mk('permission-denied',
+    'Missing or insufficient permissions.')),
+    /You do not have access to that chat yet\. \(Details: permission-denied\)/);
+  assert.doesNotMatch(ctx.plainError(mk('permission-denied',
+    'Missing or insufficient permissions.')), /connection/i,
+    'a denial never masquerades as a connection problem');
+  // Channel/username classifiers recognise the generic code too.
+  const CH = require(path.join(root, 'www', 'channels.js'));
+  const U = require(path.join(root, 'www', 'username.js'));
+  assert.equal(CH.classifyChannelError(mk('ksri/unconfirmed')).kind,
+    'unconfirmed');
+  assert.equal(U.classifyUsernameError(mk('ksri/unconfirmed')).kind,
+    'unconfirmed');
+});
+
+function bootFirebaseVm(fakeFs) {
+  const vm = require('node:vm');
+  const ctx = { console, setTimeout, clearTimeout, Promise, Error,
+    JSON, Math, Date, Object, Array, RegExp };
+  ctx.window = ctx;
+  ctx.CustomEvent = function (type, opts) {
+    this.type = type; this.detail = (opts && opts.detail) || null;
+  };
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(firebaseJs, ctx, { filename: 'firebase.js' });
+  const FB = ctx.KsriFirebase;
+  FB._fns = { fs: fakeFs };
+  FB._db = { __db: true };
+  FB.user = { uid: 'u1' };
+  FB._writeTimeoutMs = 30;
+  FB._readTimeoutMs = 30;
+  return FB;
+}
+function fakeFsBase(over) {
+  return Object.assign({
+    collection: (db, ...parts) => ({ __path: parts.join('/') }),
+    doc: (db, ...parts) => (db && db.__path && !parts.length)
+      ? { __path: db.__path + '/gen1', id: 'gen1' }
+      : { __path: parts.join('/'), id: parts[parts.length - 1] },
+    query: (...args) => ({ __query: args }),
+    where: (f, op, v) => ({ __where: [f, op, v] }),
+    orderBy: (f, d) => ({ __orderBy: [f, d] }),
+    limit: (n) => ({ __limit: n }),
+    limitToLast: (n) => ({ __limitToLast: n }),
+    arrayUnion: (v) => ({ __union: v }),
+    arrayRemove: (v) => ({ __remove: v }),
+    serverTimestamp: () => 'ts'
+  }, over || {});
+}
+const errWith = (code) => { const e = new Error(code); e.code = code; return e; };
+
+test('connection resilience: write timeout is unconfirmed, pending until ack', async () => {
+  let settle;
+  const FB = bootFirebaseVm(fakeFsBase({
+    setDoc: () => new Promise((resolve) => { settle = resolve; }),
+    updateDoc: () => Promise.resolve()
+  }));
+  const sending = FB.sendChatMessage('dm_u1_u2', 'hello',
+    { clientMessageId: 'msg-fixed-1' });
+  assert.equal(FB.connectionState().pendingWrites, 1,
+    'issued write counts as waiting');
+  await assert.rejects(sending, (e) => {
+    assert.equal(e.code, 'ksri/unconfirmed');
+    assert.match(e.message, /may still go through/);
+    assert.match(e.message, /Details: ksri\/unconfirmed/);
+    assert.equal(e.docId, 'msg-fixed-1');
+    return true;
+  });
+  // Still queued server-side: the waiting count must not lie.
+  assert.equal(FB.connectionState().pendingWrites, 1);
+  assert.equal(FB.connectionState().state, 'reconnecting');
+  settle();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(FB.connectionState().pendingWrites, 0);
+  assert.equal(FB.connectionState().state, 'connected',
+    'the late ack is server evidence');
+});
+
+test('connection resilience: one transport retry, no permission retry, already-landed', async () => {
+  // Transport failure retries once and succeeds.
+  let updateCalls = 0;
+  let FB = bootFirebaseVm(fakeFsBase({
+    updateDoc: () => {
+      updateCalls++;
+      return updateCalls === 1
+        ? Promise.reject(errWith('unavailable')) : Promise.resolve();
+    }
+  }));
+  await FB.updateGroupSettings('g1', { name: 'Family' });
+  assert.equal(updateCalls, 2, 'one transport retry');
+  // Permission denial is final.
+  updateCalls = 0;
+  FB = bootFirebaseVm(fakeFsBase({
+    updateDoc: () => { updateCalls++; return Promise.reject(errWith('permission-denied')); }
+  }));
+  await assert.rejects(FB.updateGroupSettings('g1', { name: 'X' }),
+    (e) => e.code === 'permission-denied');
+  assert.equal(updateCalls, 1, 'no retry on permission-denied');
+  // Create retry recognises the already-landed doc: setDoc once.
+  let setCalls = 0;
+  FB = bootFirebaseVm(fakeFsBase({
+    setDoc: () => { setCalls++; return Promise.reject(errWith('unavailable')); },
+    getDoc: () => Promise.resolve({
+      exists: () => true, data: () => ({ senderId: 'u1' }) }),
+    updateDoc: () => Promise.resolve()
+  }));
+  const id = await FB.sendChatMessage('dm_u1_u2', 'hello',
+    { clientMessageId: 'msg-fixed-2' });
+  assert.equal(id, 'msg-fixed-2');
+  assert.equal(setCalls, 1, 'already-landed retry never duplicates');
+});
+
+test('connection resilience: listener transport re-attach, metadata health, late denial surfaces', async () => {
+  // Transport-killed listener re-attaches and delivers.
+  let listenCalls = 0;
+  let FB = bootFirebaseVm(fakeFsBase({
+    onSnapshot: (ref, cb, errCb) => {
+      listenCalls++;
+      if (listenCalls === 1) errCb(errWith('unavailable'));
+      else cb({ exists: () => true,
+        data: () => ({ displayName: 'Friend' }),
+        metadata: { fromCache: false, hasPendingWrites: false } });
+      return () => {};
+    }
+  }));
+  const got = await new Promise((resolve) => {
+    FB.listenToUserProfile('u2', (data, err) => resolve({ data, err }));
+  });
+  assert.equal(got.err, undefined);
+  assert.equal(got.data.displayName, 'Friend');
+  assert.equal(listenCalls, 2, 'listener re-attached after transport error');
+  assert.equal(FB.connectionState().state, 'connected',
+    'non-cache snapshot proves connected');
+  // hasPendingWrites floors the waiting count; cache alone never
+  // claims connected.
+  let snapCb;
+  FB = bootFirebaseVm(fakeFsBase({
+    onSnapshot: (ref, cb) => { snapCb = cb; return () => {}; }
+  }));
+  FB.listenToUserProfile('u2', () => {});
+  snapCb({ exists: () => true, data: () => ({}),
+    metadata: { fromCache: true, hasPendingWrites: true } });
+  assert.equal(FB.connectionState().pendingWrites, 1);
+  assert.notEqual(FB.connectionState().state, 'connected');
+  snapCb({ exists: () => true, data: () => ({}),
+    metadata: { fromCache: false, hasPendingWrites: false } });
+  assert.equal(FB.connectionState().pendingWrites, 0);
+  assert.equal(FB.connectionState().state, 'connected');
+  // Denial AFTER a good snapshot is a real access change.
+  let errCb2;
+  FB = bootFirebaseVm(fakeFsBase({
+    onSnapshot: (ref, cb, errCb) => {
+      errCb2 = errCb;
+      cb({ exists: () => true, data: () => ({ displayName: 'F' }),
+        metadata: { fromCache: false, hasPendingWrites: false } });
+      return () => {};
+    }
+  }));
+  const seen = [];
+  FB.listenToUserProfile('u2', (data, err) => seen.push([data, err]));
+  errCb2(errWith('permission-denied'));
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1][1].code, 'permission-denied',
+    'late denial surfaces instead of retrying forever');
+});
+
+test('connection resilience: reconnect resets network and proves reachability', async () => {
+  const order = [];
+  let FB = bootFirebaseVm(fakeFsBase({
+    disableNetwork: () => { order.push('disable'); return Promise.resolve(); },
+    enableNetwork: () => { order.push('enable'); return Promise.resolve(); },
+    getDocFromServer: () => { order.push('probe'); return Promise.resolve({ exists: () => true }); },
+    waitForPendingWrites: () => { order.push('wait'); return Promise.resolve(); }
+  }));
+  const state = await FB.reconnect();
+  assert.deepEqual(order, ['disable', 'enable', 'probe']);
+  assert.equal(state.state, 'connected');
+  // Probe failure: honest reconnecting + last error code, no claim.
+  FB = bootFirebaseVm(fakeFsBase({
+    disableNetwork: () => Promise.resolve(),
+    enableNetwork: () => Promise.resolve(),
+    getDocFromServer: () => Promise.reject(errWith('unavailable'))
+  }));
+  const failed = await FB.reconnect();
+  assert.equal(failed.state, 'reconnecting');
+  assert.equal(failed.lastErrorCode, 'unavailable');
+});
+
+/* Pinned messages + call links (items 2-3): wiring, rendered
+   buttons, rules-shape pins, honest degradation, docs. */
+test('pinned messages: wiring, rendered banner/menu buttons, docs', () => {
+  const callLinksJs = fs.readFileSync(path.join(root, 'www', 'call-links.js'), 'utf8');
+  assert.match(indexHtml, /id="pinned-banner"/);
+  assert.match(indexHtml, /id="i-pushpin"/);
+  assert.ok(indexHtml.indexOf('call-links.js') !== -1 &&
+    indexHtml.indexOf('call-links.js') < indexHtml.indexOf('app.js'),
+    'call-links.js loads before app.js');
+  for (const s of ['togglePinMessage', 'unpinPinnedMessage', 'renderPinnedBanner',
+    'normalizePinnedEntries', 'pinnedPreviewText', 'PINNED_MESSAGES_MAX = 3',
+    'Pin message', 'Unpin message', 'Pinned message',
+    'This pinned message is unavailable',
+    'You can pin up to ', 'Unpin one first',
+    'Pinning messages', 'is not available yet',
+    'chat.pinnedMessages = normalizePinnedEntries(doc.pinned)']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // Banner tap reuses jump-to-message; unpin is its own button.
+  assert.match(appJs, /pinned-banner-main" onclick="jumpToMessage\(/);
+  assert.match(appJs, /pinned-banner-unpin"[^>]*onclick="unpinPinnedMessage\(/);
+  assert.match(appJs, /onclick="togglePinMessage\(\\'' \+ mid/);
+  for (const cls of ['.pinned-banner', '.pinned-banner-row', '.pinned-banner-main',
+    '.pinned-banner-unpin', '.msg-pin', '.call-link-type']) {
+    assert.ok(css.includes(cls), 'css ' + cls);
+  }
+  for (const s of ['setPinnedMessages', 'getChatDoc', 'getChatMessage',
+    'sanitizePinnedEntries', 'PINNED_MAX = 3']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  const docs = fs.readFileSync(path.join(root, 'docs', 'PINNED_MESSAGES.md'), 'utf8');
+  for (const s of ['up to 3', 'deleted for everyone', 'unavailable',
+    'No text preview is stored', 'Before the updated rules are published',
+    'may already succeed', 'Phone proof']) {
+    assert.ok(docs.toLowerCase().includes(s.toLowerCase()), 'pinned docs mention ' + s);
+  }
+  // Published globals + pure behaviour in the IIFE serving mode.
+  const { ctx } = runAppJs();
+  for (const fn of ['togglePinMessage', 'unpinPinnedMessage', 'renderPinnedBanner',
+    'normalizePinnedEntries', 'pinnedPreviewText', 'isMessagePinned',
+    'startCallLinkSession', 'shareCallLinkInCall']) {
+    assert.equal(typeof ctx[fn], 'function', fn + ' published on window');
+  }
+  const norm = ctx.normalizePinnedEntries([
+    { id: 'a', by: 'u1', at: 1, kind: 'image' },
+    { id: 'a', by: 'u2', at: 2, kind: 'text' },
+    { id: 'b', by: 'u1', at: 3, kind: 'bogus' },
+    { id: 'c', by: 'u1', at: 4, kind: 'poll' },
+    { id: 'd', by: 'u1', at: 5, kind: 'text' },
+    { id: '', by: 'u1', at: 6, kind: 'text' },
+    null
+  ]);
+  assert.equal(norm.length, 3, 'cap of 3 with dedupe');
+  assert.equal(norm.map((e) => e.id).join(','), 'a,b,c');
+  assert.equal(norm[1].kind, 'text', 'unknown kind falls back to text');
+  assert.equal(ctx.pinnedPreviewText({ type: 'text', text: 'hello there' }), 'hello there');
+  assert.equal(ctx.pinnedPreviewText({ type: 'image', text: 'beach' }), 'Photo · beach');
+  assert.equal(ctx.pinnedPreviewText({ type: 'file', fileName: 'notes.pdf' }), 'File: notes.pdf');
+  assert.equal(ctx.pinnedPreviewText({ type: 'poll', poll: { question: 'Lunch?' } }), 'Poll: Lunch?');
+  assert.ok(callLinksJs.length > 5000, 'call-links.js is substantial');
+});
+
+test('pinned messages: rules shape pins', () => {
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  assert.match(rules, /function validPinnedEntry\(e\)/);
+  assert.match(rules, /e\.keys\(\)\.hasOnly\(\['id', 'by', 'at', 'kind'\]\)/);
+  assert.match(rules, /function validPinned\(p\) \{\s+return p is list && p\.size\(\) <= 3/);
+  assert.match(rules, /p\[0\]\.id != p\[1\]\.id/, 'unique pin ids');
+  assert.match(rules, /function pinnedUpdate\(\)/);
+  assert.match(rules, /affected\(\)\.hasOnly\(\['pinned', 'updatedAt'\]\)/);
+  // Ordinary updates cannot bypass the shape check.
+  assert.match(rules, /'onlyAdminsCanMessage', 'type', 'createdAt', 'pinned'\]/);
+  // Creation cannot seed pins; blocked DM cannot pin.
+  assert.match(rules, /request\.resource\.data\.pinned == \[\]/);
+  assert.match(rules, /validPinned\(request\.resource\.data\.pinned\)\s+&& !dmBlocked\(resource\.data\)/);
+  assert.match(rules, /pinned messages and\n\/\/ call links need this newer file/);
+});
+
+test('pinned messages: firebase layer shape + denial is final', async () => {
+  const writes = [];
+  let FB = bootFirebaseVm(fakeFsBase({
+    updateDoc: (ref, patch) => { writes.push([ref.__path, patch]); return Promise.resolve(); },
+    getDoc: (ref) => Promise.resolve(ref.__path.endsWith('/m1')
+      ? { exists: () => true, id: 'm1', data: () => ({ senderId: 'u2', text: 'hi', type: 'text' }) }
+      : { exists: () => false, id: 'x', data: () => null })
+  }));
+  const saved = await FB.setPinnedMessages('g1', [
+    { id: 'm1', by: 'u1', at: 10, kind: 'text', preview: 'smuggled' },
+    { id: 'm1', by: 'u1', at: 11, kind: 'text' },
+    { id: 'm2', by: 'u2', at: 12, kind: 'bogus' },
+    { id: 'm3', by: 'u1', at: 13, kind: 'image' },
+    { id: 'm4', by: 'u1', at: 14, kind: 'text' }
+  ]);
+  assert.equal(saved.length, 3, 'client cap of 3');
+  assert.equal(writes[0][0], 'chats/g1');
+  assert.deepEqual(Object.keys(writes[0][1]).sort(), ['pinned', 'updatedAt']);
+  assert.deepEqual(Object.keys(writes[0][1].pinned[0]).sort(),
+    ['at', 'by', 'id', 'kind'], 'no preview text stored');
+  assert.equal(writes[0][1].pinned[1].kind, 'text');
+  const msg = await FB.getChatMessage('g1', 'm1');
+  assert.equal(msg.text, 'hi');
+  assert.equal(await FB.getChatDoc('g1'), null);
+  // Permission denial surfaces once, never retried into a fake success.
+  let calls = 0;
+  FB = bootFirebaseVm(fakeFsBase({
+    updateDoc: () => { calls++; return Promise.reject(errWith('permission-denied')); }
+  }));
+  await assert.rejects(FB.setPinnedMessages('g1', []),
+    (e) => e.code === 'permission-denied');
+  assert.equal(calls, 1);
+});
+
+test('call links: pure helpers (parse, state, share, cap/swap)', () => {
+  const CL = require(path.join(root, 'www', 'call-links.js'));
+  const token = 'a'.repeat(32);
+  assert.equal(CL.callLinkUrl(token), 'ksri://call/' + token);
+  assert.deepEqual(CL.parseCallLink('join us\nksri://call/' + token + '\nplease'),
+    { token });
+  assert.equal(CL.parseCallLink('ksri://join/chat1/' + token), null,
+    'group invite links are not call links');
+  assert.equal(CL.parseCallLink('ksri://call/short'), null);
+  assert.equal(CL.parseCallLink(''), null);
+  const gen = CL.generateToken();
+  assert.ok(gen === null || /^[0-9a-f]{32}$/.test(gen), '128-bit hex token');
+  const now = 1000000;
+  assert.equal(CL.linkState({ revoked: true }, now), 'revoked');
+  assert.equal(CL.linkState({ expiresAtMs: now - 1 }, now), 'expired');
+  assert.equal(CL.linkState({ expiresAtMs: now + 1000 }, now), 'live');
+  assert.equal(CL.linkState({}, now), 'live');
+  const share = CL.shareText({ token, groupName: 'Family', type: 'video' });
+  assert.ok(share.includes('ksri://call/' + token));
+  assert.ok(share.includes('no guest or web join'));
+  assert.ok(share.includes('Up to 5 people'));
+  assert.ok(share.includes('Calls → Call link → Join with a link'));
+  // Cap and swap logic.
+  const doc = (participants, members, hostUid) =>
+    ({ participants, members, hostUid: hostUid || 'u1' });
+  assert.deepEqual(
+    CL.joinParticipants(doc(['u1', 'u2'], { u1: 'joined', u2: 'joined' }), 'u3'),
+    { participants: ['u1', 'u2', 'u3'] });
+  assert.equal(CL.joinParticipants(
+    doc(['u1', 'u2'], { u1: 'joined', u2: 'joined' }), 'u2').already, true);
+  assert.equal(CL.joinParticipants(
+    doc(['u1', 'u2', 'u3', 'u4', 'u5'],
+      { u1: 'joined', u2: 'joined', u3: 'joined', u4: 'joined', u5: 'ringing' }),
+    'u6').full, true, '5 active is full');
+  const swap = CL.joinParticipants(
+    doc(['u1', 'u2', 'u3', 'u4', 'u5'],
+      { u1: 'joined', u2: 'left', u3: 'joined', u4: 'joined', u5: 'joined' }),
+    'u6');
+  assert.deepEqual(swap.participants, ['u1', 'u6', 'u3', 'u4', 'u5'],
+    'left slot is swapped, array stays within cap');
+  assert.equal(swap.replacedUid, 'u2');
+  assert.equal(CL.expiryMsForKey('never', now), null);
+  assert.equal(CL.expiryMsForKey('1h', now), now + 3600000);
+});
+
+test('call links: wiring, rendered buttons, rules shape, docs', async () => {
+  const callLinksJs = fs.readFileSync(path.join(root, 'www', 'call-links.js'), 'utf8');
+  assert.match(indexHtml, /class="btn-primary call-link-entry" onclick="openCallLinks\(\)"/);
+  for (const s of ['openCallLinks', 'openJoinCallLink', 'startOrJoinCallLink',
+    'Create call link', 'Join with a link', 'Start or join call',
+    'Reset link (old link stops working)', 'Revoke link', 'Delete link',
+    'Copy link', 'Share link', 'Save expiry',
+    'onclick="retryCallLinks()"', 'ksri://call/…',
+    'no guest or web join', 'updated Firestore rules published first']) {
+    assert.ok(callLinksJs.includes(s), 'call-links.js should contain ' + s);
+  }
+  for (const s of ['startCallLinkSession', 'beforeJoinedWrite',
+    'shareCallLinkInCall', 'group-share-link-btn',
+    "openCallLinks(\\'' + id + '\\')"]) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  for (const s of ['createCallLink', 'getCallLink', 'listMyCallLinks',
+    'updateCallLink', 'deleteCallLink', 'joinGroupCallWithLink',
+    'callLinkId']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  for (const re of [
+    /match \/callLinks\/\{callLinkId\}/,
+    /allow get: if signedIn\(\) && validCallLinkToken\(\)/,
+    /allow list: if signedIn\(\)\s+&& resource\.data\.ownerUid == request\.auth\.uid/,
+    /duration\.value\(90, 'd'\)/,
+    /function callLinkPointerUpdate\(\)/,
+    /function callLinkOwnerUpdate\(\)/,
+    /function linkJoinUpdate\(\)/,
+    /allow read: if inGroupCall\(\) \|\| linkSessionLive\(\)/,
+    /participants\.size\(\) == 1/,
+    /newP\.size\(\) >= 1 && newP\.size\(\) <= 5/,
+    /hasOnly\(\[request\.auth\.uid\]\)/,
+    /!blockedBy\(resource\.data\.hostUid, request\.auth\.uid\)/,
+    /get\('callLinkId', null\)\s+== resource\.data\.get\('callLinkId', null\)/
+  ]) assert.match(rules, re);
+  // Balance: the combined file stays structurally sound.
+  for (const [a, b] of [['{', '}'], ['(', ')'], ['[', ']']]) {
+    assert.equal(rules.split(a).length, rules.split(b).length,
+      'rules balanced ' + a + b);
+  }
+  const docs = fs.readFileSync(path.join(root, 'docs', 'CALL_LINKS.md'), 'utf8');
+  for (const s of ['No guest or web join', 'No deep-link handling',
+    'never joins a group chat', 'revoke', 'expiry', 'cap of **5',
+    'Before the updated rules are published', 'Phone proof']) {
+    assert.ok(docs.toLowerCase().includes(s.toLowerCase()),
+      'call-link docs mention ' + s);
+  }
+  // Rendered list/detail buttons + honest needs-rules state, via
+  // the module with stubbed app globals.
+  const CL = require(path.join(root, 'www', 'call-links.js'));
+  const token = 'b'.repeat(32);
+  let modalHtml = '';
+  const saved = {};
+  for (const k of ['openModal', 'closeModal', 'esc', 'ic', 'toast',
+    'toastError', 'myUid', 'getChat', 'state', 'KsriFirebase',
+    'isPermissionDenied', 'plainError', 'confirmModal']) {
+    saved[k] = globalThis[k];
+  }
+  try {
+    globalThis.openModal = (html) => { modalHtml = html; };
+    globalThis.closeModal = () => {};
+    globalThis.esc = (s) => String(s == null ? '' : s);
+    globalThis.ic = () => '';
+    globalThis.toast = () => {};
+    globalThis.toastError = () => {};
+    globalThis.myUid = () => 'u1';
+    globalThis.getChat = () => null;
+    globalThis.state = { user: { name: 'Test' } };
+    globalThis.isPermissionDenied = (e) =>
+      /permission-denied/.test(String((e && e.code) || ''));
+    globalThis.plainError = (e) => String((e && e.message) || e);
+    CL._setMyLinksForTest([{
+      token, ownerUid: 'u1', groupName: 'Family', type: 'video',
+      revoked: false, expiresAtMs: null, activeGroupCallId: null
+    }]);
+    CL._renderListForTest(false);
+    assert.ok(modalHtml.includes('Family'), 'list shows the link');
+    assert.ok(modalHtml.includes('onclick="openCallLinkDetail(\'' + token + '\')"'),
+      'list Open button rendered');
+    assert.ok(modalHtml.includes('onclick="openCallLinkCreate()"'));
+    assert.ok(modalHtml.includes('onclick="openJoinCallLink()"'));
+    CL._renderDetailForTest({
+      token, ownerUid: 'u1', groupName: 'Family', type: 'video',
+      revoked: false, expiresAtMs: null, activeGroupCallId: null
+    });
+    for (const handler of ['startOrJoinCallLink', 'copyCallLink',
+      'shareCallLink', 'saveCallLinkExpiry', 'resetCallLink',
+      'revokeCallLink', 'deleteCallLinkUi', 'backToCallLinks']) {
+      assert.ok(modalHtml.includes('onclick="' + handler + '('),
+        'detail renders ' + handler + ' button');
+    }
+    assert.ok(modalHtml.includes('ksri://call/' + token));
+    // Pre-publish: list read denied -> needs-rules + Retry, no fake list.
+    globalThis.KsriFirebase = {
+      listMyCallLinks: () => Promise.reject(errWith('permission-denied'))
+    };
+    await CL.openCallLinks();
+    assert.ok(modalHtml.includes('needs the updated Firestore rules'),
+      'needs-rules state rendered');
+    assert.ok(modalHtml.includes('onclick="retryCallLinks()"'),
+      'Retry button rendered');
+    assert.ok(!modalHtml.includes('Family'),
+      'no invented links in the needs-rules state');
+  } finally {
+    for (const k of Object.keys(saved)) {
+      if (saved[k] === undefined) delete globalThis[k];
+      else globalThis[k] = saved[k];
+    }
+    CL._setMyLinksForTest(null);
+  }
+});
+
+test('call links: firebase layer shape', async () => {
+  const writes = [];
+  const token = 'c'.repeat(32);
+  const FB = bootFirebaseVm(fakeFsBase({
+    Timestamp: { fromMillis: (ms) => ({ __ts: ms }) },
+    setDoc: (ref, data) => { writes.push(['set', ref.__path, data]); return Promise.resolve(); },
+    updateDoc: (ref, patch) => { writes.push(['update', ref.__path, patch]); return Promise.resolve(); },
+    deleteDoc: (ref) => { writes.push(['delete', ref.__path]); return Promise.resolve(); },
+    getDoc: (ref) => Promise.resolve({
+      exists: () => true, id: token,
+      data: () => ({
+        ownerUid: 'u1', groupName: 'Family', type: 'voice',
+        revoked: false, activeGroupCallId: null,
+        expiresAt: { toMillis: () => 123456 }, createdAt: { toMillis: () => 100 }
+      })
+    }),
+    getDocs: (q) => {
+      writes.push(['query', q]);
+      return Promise.resolve({
+        forEach: (fn) => fn({
+          id: token,
+          data: () => ({ ownerUid: 'u1', groupName: 'Family', type: 'voice', revoked: false })
+        })
+      });
+    }
+  }));
+  const created = await FB.createCallLink(token, {
+    ownerName: 'Test', groupChatId: null, groupName: 'Family',
+    type: 'video', expiresAtMs: 999000
+  });
+  assert.equal(created.token, token);
+  assert.equal(created.expiresAtMs, 999000);
+  assert.equal(writes[0][1], 'callLinks/' + token);
+  assert.equal(writes[0][2].revoked, false);
+  assert.equal(writes[0][2].activeGroupCallId, null);
+  assert.deepEqual(writes[0][2].expiresAt, { __ts: 999000 },
+    'expiry stored as a Timestamp for rules enforcement');
+  const loaded = await FB.getCallLink(token);
+  assert.equal(loaded.expiresAtMs, 123456);
+  const mine = await FB.listMyCallLinks();
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].token, token);
+  // Update whitelist: smuggled owner/group fields are dropped.
+  await FB.updateCallLink(token, {
+    revoked: true, ownerUid: 'evil', groupChatId: 'evil'
+  });
+  const upd = writes[writes.length - 1];
+  assert.equal(upd[1], 'callLinks/' + token);
+  assert.deepEqual(Object.keys(upd[2]).sort(), ['revoked', 'updatedAt']);
+  // Self-add patch: participants + my joined state only.
+  await FB.joinGroupCallWithLink('gcall_1', ['u2', 'u1']);
+  const join = writes[writes.length - 1];
+  assert.equal(join[1], 'groupCalls/gcall_1');
+  assert.deepEqual(join[2].participants, ['u2', 'u1']);
+  assert.equal(join[2]['members.u1'], 'joined');
+  // Link session doc: host alone + callLinkId, groupChatId null.
+  const started = FB.startGroupCallDoc({
+    participants: ['u1'], groupChatId: null, groupName: 'Family',
+    type: 'voice', callLinkId: token
+  });
+  await started.written;
+  const session = writes[writes.length - 1];
+  assert.equal(session[2].callLinkId, token);
+  assert.equal(session[2].groupChatId, null);
+  assert.deepEqual(session[2].participants, ['u1']);
+  assert.equal(session[2].members.u1, 'joined');
+});
+
+/* ==== EXPORT + CONTACT CARD + LEARNING RECORD + BATCH 6 ==== */
+test('export chat: format, placeholders, deleted excluded, warning UI', async () => {
+  const ecJs = fs.readFileSync(path.join(root, 'www', 'export-contact.js'), 'utf8');
+  assert.ok(indexHtml.indexOf('export-contact.js') !== -1 &&
+    indexHtml.indexOf('export-contact.js') < indexHtml.indexOf('app.js'),
+    'export-contact.js loads before app.js');
+  for (const s of ['openExportChat', 'Export chat', 'Share contact card',
+    'ksriSenderName', 'ksriProfileUsername', 'pushLocalCardMessage']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  assert.match(appJs, /onclick="openExportChat\(\\'' \+ id \+ '\\'\)"/,
+    'chat menu/info render Export chat button');
+  assert.match(appJs, /onclick="openShareContactCard\(\\'' \+ id \+ '\\'\)"/,
+    'chat menu/info render Share contact card button');
+  const EC = require(path.join(root, 'www', 'export-contact.js'));
+  const built = EC.formatChatExport([
+    { id: 'm2', from: 'me', senderId: 'u1', text: 'hello there', time: 1700000060000, type: 'text' },
+    { id: 'm1', from: 'Friend', senderId: 'u2', text: '', time: 1700000000000, type: 'image' },
+    { id: 'm3', from: 'Friend', senderId: 'u2', text: 'deleted secret', time: 1700000120000, type: 'text', deleted: true },
+    { id: 'm4', from: 'Friend', senderId: 'u2', text: 'for me secret', time: 1700000180000, type: 'text', _hiddenForMe: true },
+    { id: 'm5', from: 'Friend', senderId: 'u2', text: 'caption secret', time: 1700000240000, type: 'image', viewOnce: true },
+    { id: 'm6', from: 'Friend', senderId: 'u2', text: '', time: 1700000300000, type: 'file', fileName: 'notes.pdf' },
+    { id: 'm7', from: 'me', senderId: 'u1', text: '', time: 1700000360000, type: 'voice', voiceSecs: 42 },
+    { id: 'preview', from: 'other', text: 'preview stub', time: 1700000420000, type: 'text' }
+  ], { chatName: 'Friend', exportedAtMs: 1700001000000,
+    scopeNote: 'Full chat history fetched from Ksri.',
+    myUid: 'u1', myName: 'Me' });
+  assert.equal(built.included, 5, 'deleted/hidden/preview excluded');
+  assert.ok(built.text.indexOf('Ksri chat export — Friend') === 0);
+  assert.ok(built.text.includes('Scope: Full chat history fetched from Ksri.'),
+    'header states scope');
+  assert.ok(built.text.includes('plain-text file. Anyone who has it can read it'));
+  assert.ok(built.text.indexOf('[Photo]') < built.text.indexOf('Me: hello there'),
+    'chronological order');
+  assert.ok(built.text.includes('Friend: [Photo]'));
+  assert.ok(built.text.includes('[View-once media — not included]'));
+  assert.ok(built.text.includes('[File: notes.pdf]'));
+  assert.ok(built.text.includes('Me: [Voice message 0:42]'));
+  for (const secret of ['deleted secret', 'for me secret', 'caption secret', 'preview stub']) {
+    assert.ok(!built.text.includes(secret), 'export must not contain ' + secret);
+  }
+  assert.match(built.text, /\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\] Friend: \[Photo\]/,
+    'timestamped sender lines');
+  assert.match(EC.exportFileName('Family Group', 1700000000000),
+    /^ksri-chat-Family-Group-\d{8}-\d{4}\.txt$/);
+  // Raw Firestore doc mapping: deleted-for-me honoured.
+  const raw = EC.mapRawMessage({ _id: 'x1', senderId: 'u2', text: 'hi',
+    type: 'text', createdAt: { toMillis: () => 123 }, deletedFor: ['u1'] }, 'u1');
+  assert.equal(raw.time, 123);
+  assert.equal(raw._hiddenForMe, true);
+  // Paging collection: older pages merge, cap + failure honesty.
+  const saved = {};
+  for (const k of ['openModal', 'closeModal', 'esc', 'ic', 'toast',
+    'toastError', 'getChat', 'myUid', 'KsriFirebase', 'state']) saved[k] = globalThis[k];
+  try {
+    let modalHtml = '';
+    globalThis.openModal = (h) => { modalHtml = h; };
+    globalThis.closeModal = () => {};
+    globalThis.esc = (s) => String(s == null ? '' : s);
+    globalThis.ic = () => '';
+    globalThis.toast = () => {};
+    globalThis.toastError = () => {};
+    globalThis.myUid = () => 'u1';
+    globalThis.state = { user: { name: 'Me' } };
+    const chat = { id: 'dm_x', name: 'Friend', real: true, isGroup: false,
+      otherUid: 'u2', messages: [
+        { id: 'new1', from: 'me', senderId: 'u1', text: 'newest', time: 3000, type: 'text' }] };
+    globalThis.getChat = () => chat;
+    EC.openExportChat('dm_x');
+    assert.ok(modalHtml.includes('Plain-text warning'), 'warning dialog renders');
+    assert.ok(modalHtml.includes('anyone who gets the file can read'),
+      'warning says anyone with the file can read it');
+    assert.ok(modalHtml.includes('newest 5,000 messages'), 'scope stated in dialog');
+    assert.ok(modalHtml.includes('onclick="doExportChat(\'dm_x\',\'download\')"'),
+      'download button rendered on web');
+    // Two older pages then end of history.
+    const pages = [
+      { docs: [{ _id: 'old2', senderId: 'u2', text: 'older', type: 'text', createdAt: 2000 }], hasMoreOlder: true },
+      { docs: [{ _id: 'old1', senderId: 'u2', text: 'oldest', type: 'text', createdAt: 1000 }], hasMoreOlder: false }
+    ];
+    globalThis.KsriFirebase = { loadOlderMessages: () => Promise.resolve(pages.shift()) };
+    const collected = await EC.collectExportMessages(chat);
+    assert.deepEqual(collected.messages.map((m) => m.id), ['old1', 'old2', 'new1'],
+      'paged history merged chronologically');
+    assert.ok(collected.scopeNote.includes('Full chat history'));
+    // Fetch failure: loaded only, header admits it.
+    globalThis.KsriFirebase = { loadOlderMessages: () => Promise.reject(new Error('offline')) };
+    const failed = await EC.collectExportMessages(chat);
+    assert.equal(failed.messages.length, 1);
+    assert.ok(failed.scopeNote.includes('fetching older history failed'),
+      'failure scope is honest');
+  } finally {
+    for (const k of Object.keys(saved)) {
+      if (saved[k] === undefined) delete globalThis[k];
+      else globalThis[k] = saved[k];
+    }
+  }
+  const docs = fs.readFileSync(path.join(root, 'docs', 'EXPORT_CONTACT_CARD.md'), 'utf8');
+  for (const s of ['plain-text warning', 'newest\n  5,000', 'deleted for everyone',
+    'No phone number', 'Phone proof']) {
+    assert.ok(docs.toLowerCase().includes(s.toLowerCase().replace(/\s+/g, ' ')) ||
+      docs.includes(s), 'export docs mention ' + s);
+  }
+  assert.ok(ecJs.length > 5000, 'export-contact.js is substantial');
+});
+
+test('contact card: name + username only when set, QR payload, send shape', async () => {
+  globalThis.KsriQrGen = require(path.join(root, 'www', 'qrcode-gen.js'));
+  globalThis.KsriQrAdd = require(path.join(root, 'www', 'qr-add.js'));
+  const EC = require(path.join(root, 'www', 'export-contact.js'));
+  const withHandle = EC.contactCardText(
+    { uid: 'user2uid', displayName: 'Friend', username: 'friend_1', phone: '+919999999999' });
+  assert.ok(withHandle.includes('Friend\n@friend_1'), 'username line present');
+  assert.ok(withHandle.includes('ksri://add/v1/user2uid?n=Friend&u=friend_1'),
+    'existing add payload reused');
+  assert.ok(!withHandle.includes('9999999999'), 'no phone on the card');
+  const noHandle = EC.contactCardText({ uid: 'user3uid', displayName: 'Third' });
+  assert.ok(!/@/.test(noHandle.split('\n')[2] || ''), 'no username line when unset');
+  assert.ok(noHandle.includes('ksri://add/v1/user3uid?n=Third'));
+  assert.ok(!noHandle.includes('&u='), 'payload omits u= when unset');
+  assert.ok(EC.cardQrSvg({ uid: 'user2uid', name: 'Friend', username: 'friend_1' })
+    .includes('<svg'), 'QR SVG from existing encoder');
+  // PNG via a stub canvas; send goes through sendChatMessage image path.
+  const saved = {};
+  for (const k of ['document', 'openModal', 'closeModal', 'esc', 'ic',
+    'toast', 'toastError', 'getChat', 'myUid', 'KsriFirebase', 'guardCanSend']) {
+    saved[k] = globalThis[k];
+  }
+  try {
+    let fills = 0;
+    globalThis.document = { createElement: () => ({
+      width: 0, height: 0,
+      getContext: () => ({ fillStyle: '', fillRect: () => { fills++; } }),
+      toDataURL: () => 'data:image/png;base64,FAKEPNG'
+    }) };
+    const png = EC.cardQrPngDataUrl({ uid: 'user2uid', name: 'Friend' });
+    assert.equal(png, 'data:image/png;base64,FAKEPNG');
+    assert.ok(fills > 50, 'QR modules drawn');
+    let modalHtml = '';
+    const sent = [];
+    globalThis.openModal = (h) => { modalHtml = h; };
+    globalThis.closeModal = () => {};
+    globalThis.esc = (s) => String(s == null ? '' : s);
+    globalThis.ic = () => '';
+    globalThis.toast = () => {};
+    globalThis.toastError = () => {};
+    globalThis.myUid = () => 'u1';
+    globalThis.guardCanSend = () => true;
+    const chat = { id: 'dm_x', name: 'Friend', real: true, isGroup: false, otherUid: 'user2uid' };
+    globalThis.getChat = () => chat;
+    globalThis.KsriFirebase = {
+      listUsers: () => Promise.resolve([
+        { uid: 'user2uid', displayName: 'Friend', username: 'friend_1' },
+        { uid: 'user3uid', displayName: 'Third' }]),
+      sendChatMessage: (chatId, text, extra) => {
+        sent.push([chatId, text, extra]); return Promise.resolve();
+      }
+    };
+    await EC.openShareContactCard('dm_x');
+    assert.ok(modalHtml.includes('Share contact card'), 'picker renders');
+    assert.ok(modalHtml.includes('onclick="openContactCard(\'user2uid\')"'),
+      'picker contact button rendered');
+    assert.ok(modalHtml.includes('@friend_1'), 'picker shows username');
+    EC.openContactCard('user2uid');
+    assert.ok(modalHtml.includes('<svg'), 'preview shows QR');
+    assert.ok(modalHtml.includes('onclick="sendContactCard(\'user2uid\')"'),
+      'Send button rendered');
+    assert.ok(modalHtml.includes('onclick="shareContactCardSheet(\'user2uid\')"'),
+      'Share via button rendered');
+    assert.equal(await EC.sendContactCard('user2uid'), true);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0][0], 'dm_x');
+    assert.equal(sent[0][2].type, 'image', 'card sent as image message');
+    assert.equal(sent[0][2].dataUrl, 'data:image/png;base64,FAKEPNG');
+    assert.ok(sent[0][1].includes('@friend_1'), 'caption carries username');
+    // No canvas: text-only card, honestly labelled.
+    globalThis.document = { createElement: () => ({ getContext: () => null }) };
+    EC.openContactCard('user3uid');
+    assert.equal(await EC.sendContactCard('user3uid'), true);
+    assert.deepEqual(sent[1][2], {}, 'text-only send has no image extra');
+    assert.ok(sent[1][1].includes('QR image could not be created'),
+      'text-only caption admits it');
+    assert.ok(!sent[1][1].includes('@'), 'no invented username');
+  } finally {
+    for (const k of Object.keys(saved)) {
+      if (saved[k] === undefined) delete globalThis[k];
+      else globalThis[k] = saved[k];
+    }
+    EC._setCardStateForTest(null);
+  }
+});
+
+test('learning record: keys, control states, honest copy, wiring', () => {
+  const lrJs = fs.readFileSync(path.join(root, 'www', 'learning-record.js'), 'utf8');
+  assert.ok(indexHtml.indexOf('learning-record.js') !== -1 &&
+    indexHtml.indexOf('learning-record.js') < indexHtml.indexOf('app.js'),
+    'learning-record.js loads before app.js');
+  for (const cls of ['.learn-rec-row', '.learn-rec-btn', '.learn-rec-panel']) {
+    assert.ok(css.includes(cls), 'css ' + cls);
+  }
+  for (const s of ['learnRec()', 'lessonLineKey', 'lessonStoryKey',
+    'convoLineKey', 'c2StoryKey', 'panelHtml', 'lineControlsHtml']) {
+    assert.ok(appJs.includes(s), 'app.js wires ' + s);
+  }
+  const LR = require(path.join(root, 'www', 'learning-record.js'));
+  assert.equal(LR.lessonLineKey('s1', 'l1', 2), 'lesson:s1:l1:line:2');
+  assert.equal(LR.c2StoryKey('story-1'), 'c2:story-1');
+  assert.equal(LR.validKey('convo:x:line:0'), true);
+  assert.equal(LR.validKey('bad key!'), false);
+  assert.equal(LR.MAX_SECS, 60);
+  LR._setCacheForTest({});
+  let html = LR.lineControlsHtml('convo:x:line:0');
+  assert.ok(html.includes('onclick="learningRecordStart(\'convo:x:line:0\')"'),
+    'Record button rendered');
+  assert.ok(html.includes('Record'));
+  assert.ok(!html.includes('Play mine'), 'no play without a take');
+  LR._setCacheForTest({ 'convo:x:line:0': { secs: 7 } });
+  html = LR.lineControlsHtml('convo:x:line:0');
+  assert.ok(html.includes('Re-record'), 'saved take offers re-record');
+  assert.ok(html.includes('onclick="learningRecordPlay(\'convo:x:line:0\')"'),
+    'Play mine button rendered');
+  assert.ok(html.includes('Play mine 0:07'));
+  assert.ok(html.includes('onclick="learningRecordDelete(\'convo:x:line:0\')"'),
+    'Delete button rendered');
+  const panel = LR.panelHtml('c2:story-1');
+  assert.ok(panel.includes('Record &amp; compare'));
+  assert.ok(panel.includes('Self-comparison only'));
+  assert.ok(panel.includes('does not score or judge'));
+  assert.ok(panel.includes('never uploaded'));
+  assert.ok(panel.includes('60 seconds'));
+  // Storage honesty: IndexedDB store, no network/upload calls.
+  assert.ok(lrJs.includes("indexedDB") && lrJs.includes('ksri-learning-record'));
+  assert.ok(!/fetch\(|XMLHttpRequest|sendChatMessage|KsriFirebase/.test(lrJs),
+    'recordings are never uploaded');
+  assert.ok(lrJs.includes("requestMedia('audio')") ||
+    lrJs.includes('requestMedia'), 'reuses voice-note mic path');
+  assert.ok(lrJs.includes('showMediaDenied'), 'honest denial guidance');
+  LR._setCacheForTest({});
+  const docs = fs.readFileSync(path.join(root, 'docs', 'LEARNING_RECORD_BATCH6.md'), 'utf8');
+  for (const s of ['Self-comparison only', 'never uploaded', '60 seconds',
+    'Added 78', 'Already up to date', 'Phone proof']) {
+    assert.ok(docs.includes(s), 'record docs mention ' + s);
+  }
+});
+
+test('batch 6: counts, duplicate-freedom, Added 78 merge', () => {
+  const seed = JSON.parse(fs.readFileSync(
+    path.join(root, 'content', 'learning-updates.json'), 'utf8'));
+  assert.equal(seed.version, 6, 'seed is batch 6 (version 6)');
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    assert.equal(seed.english[id].length, 70, 'seed ' + id + ' has 70');
+    assert.equal(seed.english[id].slice(58).length, 12, 'batch 6 adds 12 ' + id);
+    for (const e of seed.english[id].slice(58)) {
+      assert.ok(e.title && e.meaning && e.example && !e.source,
+        'batch 6 ' + id + ' authored entry: ' + e.title);
+    }
+  }
+  for (const lang of ['telugu', 'hindi']) {
+    assert.equal(seed[lang].length, 90, 'seed ' + lang + ' has 90');
+    assert.equal(seed[lang].slice(75).length, 15, 'batch 6 adds 15 ' + lang);
+    for (const e of seed[lang].slice(75)) {
+      assert.ok(e.letter && e.name === 'Practice word' && e.roman &&
+        e.hint && e.example, 'batch 6 ' + lang + ' entry shape: ' + e.letter);
+    }
+  }
+  const total = ['phrases', 'idioms', 'words', 'expressions']
+    .reduce((n, id) => n + seed.english[id].length, 0) +
+    seed.telugu.length + seed.hindi.length;
+  assert.equal(total, 460, 'seed carries 460 items');
+  // Duplicate/containment-free vs bundled, ladders, course, batches 1-5.
+  const ctx = loadAppVm();
+  const byId = {};
+  for (const c of ctx.KSRI_LEARNING_CONTENT.categories) byId[c.id] = c;
+  const norm = (s) => String(s).toLowerCase().normalize('NFD')
+    .replace(/[̀-ͯ]/g, '').replace(/[’‘]/g, "'")
+    .replace(/…/g, ' ').replace(/[^a-z0-9' ]+/g, ' ')
+    .replace(/\s+/g, ' ').trim().replace(/^to /, '');
+  const seq = (big, small) => small.length <= big.length &&
+    big.some((_, i) => small.every((x, j) => big[i + j] === x));
+  const existing = [];
+  for (const other of ['phrases', 'idioms', 'words', 'expressions']) {
+    for (const e of byId[other].entries) existing.push(e.title);
+    for (const e of seed.english[other].slice(0, 58)) existing.push(e.title);
+  }
+  for (const th of byId['vocabulary-upgrade'].themes) {
+    for (const r of th.rows) for (const x of r) existing.push(x);
+  }
+  for (const st of ctx.KSRI_LEARNING_COURSE.stages) {
+    for (const l of st.lessons) for (const it of l.items) existing.push(it.term);
+  }
+  const existingNorm = existing.map((raw) => ({
+    raw, n: norm(raw), t: norm(raw).split(' ').filter(Boolean) }));
+  const batch6 = [];
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    for (const e of seed.english[id].slice(58)) {
+      batch6.push({ id, raw: e.title, n: norm(e.title),
+        t: norm(e.title).split(' ').filter(Boolean) });
+    }
+  }
+  for (const c of batch6) {
+    for (const e of existingNorm) {
+      const clash = e.n === c.n ||
+        (c.t.length === 1 && e.t.includes(c.t[0])) ||
+        (c.t.length >= 2 && e.t.length >= 2 && (seq(c.t, e.t) || seq(e.t, c.t)));
+      assert.ok(!clash, 'batch 6 ' + c.id + ' near-duplicate: ' + c.raw + ' <> ' + e.raw);
+    }
+    for (const o of batch6) {
+      if (o === c) continue;
+      const clash = o.n === c.n ||
+        (c.t.length >= 2 && o.t.length >= 2 && (seq(c.t, o.t) || seq(o.t, c.t))) ||
+        (c.t.length === 1 && o.t.includes(c.t[0]));
+      assert.ok(!clash, 'batch 6 internal near-duplicate: ' + c.raw + ' <> ' + o.raw);
+    }
+  }
+  for (const lang of ['telugu', 'hindi']) {
+    const taken = new Set();
+    for (const lv of byId[lang].levels) for (const e of lv.entries) taken.add(e.letter);
+    for (const e of seed[lang].slice(0, 75)) taken.add(e.letter);
+    const seen = new Set();
+    for (const e of seed[lang].slice(75)) {
+      assert.ok(!taken.has(e.letter), 'batch 6 ' + lang + ' word is new: ' + e.letter);
+      assert.ok(!seen.has(e.letter), 'batch 6 ' + lang + ' internal dup: ' + e.letter);
+      seen.add(e.letter);
+    }
+  }
+  // Merge: batch-5 phone gains exactly 78, repeat gains 0.
+  const mergeStore = {};
+  ctx.localStorage = {
+    getItem: (k) => (k in mergeStore ? mergeStore[k] : null),
+    setItem: (k, v) => { mergeStore[k] = String(v); },
+    removeItem: (k) => { delete mergeStore[k]; }
+  };
+  const batches15 = { version: 5, english: {},
+    telugu: seed.telugu.slice(0, 75), hindi: seed.hindi.slice(0, 75) };
+  for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
+    batches15.english[id] = seed.english[id].slice(0, 58);
+  }
+  mergeStore.ksri_learning_updates = JSON.stringify(batches15);
+  assert.equal(ctx.learningMergeUpdates(seed), 78,
+    'batch-5 phone: Added 78');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 6,
+    'stored version rises to 6');
+  assert.equal(ctx.learningMergeUpdates(seed), 0,
+    'repeat tap: Already up to date');
+});
+/* ==== END EXPORT + CONTACT CARD + LEARNING RECORD + BATCH 6 ==== */

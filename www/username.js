@@ -247,7 +247,7 @@
     var code = String((err && err.code) || '');
     var bare = code.replace(/^firestore\//, '');
     var details = code ? 'Details: ' + code : '';
-    if (bare === 'username/unconfirmed') {
+    if (bare === 'username/unconfirmed' || bare === 'ksri/unconfirmed') {
       return { kind: 'unconfirmed', code: code, details: details,
         message: 'That was not confirmed yet — Ksri could not reach its ' +
           'server to finish. It may still go through: reopen Username ' +

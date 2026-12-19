@@ -415,6 +415,13 @@ body.dark .vn-speed{color:var(--green)}
 .learn-line:last-child{border-bottom:none}
 .learn-line b{color:var(--green)}
 .learn-line div{line-height:1.5; margin-top:2px}
+/* Record-and-compare (www/learning-record.js): compact controls
+   under dialogue/conversation lines and a panel under stories. */
+.learn-rec-row{display:flex; flex-wrap:wrap; gap:8px; margin-top:8px}
+.learn-rec{display:inline-flex; flex-wrap:wrap; gap:8px}
+.learn-rec-btn{width:auto; padding:6px 12px; font-size:13px}
+.learn-rec-panel{padding:12px 0; border-bottom:1px solid var(--border)}
+.learn-rec-note{margin-top:10px}
 .learn-progress{height:6px; background:var(--border); border-radius:3px; overflow:hidden; margin:8px 0 2px}
 .learn-progress-fill{height:100%; background:var(--green); border-radius:3px}
 /* Vocabulary Upgrade ladders: level-coloured chips (the IELTS
@@ -758,6 +765,19 @@ body.pip .call-video-remote{position:absolute; inset:0}
 body.dark .update-banner{background:rgba(27,67,50,.9); color:#d8f3dc}
 .update-banner .body{flex:1; min-width:0}
 .update-banner .ic{width:16px; height:16px; vertical-align:-3px}
+/* Connection health banner (www/connection.js): only rendered
+   while reconnecting/offline, so no permanent strip. Same flow
+   position as the reminder/update banners under the header. */
+.connection-banner{display:flex; gap:8px; align-items:center; background:rgba(255,243,205,.92); color:#664d03; border-bottom:1px solid rgba(230,167,0,.45); padding:10px 12px; margin-top:calc(58px + env(safe-area-inset-top))}
+body.dark .connection-banner{background:rgba(58,47,0,.92); color:#ffe08a}
+.connection-banner .body{flex:1; min-width:0}
+.connection-banner .connection-reconnect{flex:none}
+.connection-reconnect[disabled]{opacity:.6}
+/* Stacked banners share the header offset instead of each
+   adding their own 58px gap. */
+#connection-banner:not(.hidden) ~ .reminder-banner,
+#connection-banner:not(.hidden) ~ .update-banner,
+.reminder-banner:not(.hidden) ~ .update-banner{margin-top:0}
 /* Download progress in the update modal. */
 .update-progress{height:8px; border-radius:4px; background:var(--border); overflow:hidden; margin:10px 0}
 .update-progress-bar{height:100%; background:#2e7d32; border-radius:4px; transition:width .2s ease}
@@ -1101,3 +1121,24 @@ mark.c2-vocab{background:rgba(var(--gold-rgb),.38);color:inherit;font-weight:600
 .ch-check{display:flex; align-items:center; gap:8px; margin:12px 0}
 .ch-check input{width:20px; height:20px; flex:none}
 /* ==== CHANNELS END ==== */
+
+/* ===== Pinned messages (docs/PINNED_MESSAGES.md) =====
+   Banner under the chat header, one row per pin (max 3): tap
+   jumps to the message, the ✕ unpins. Theme variables only. */
+.pinned-banner{background:var(--card); border-bottom:1px solid var(--border); padding:4px 10px}
+.pinned-banner-row{display:flex; align-items:center; gap:6px; padding:4px 0}
+.pinned-banner-row + .pinned-banner-row{border-top:1px solid var(--border)}
+.pinned-banner-main{display:flex; align-items:center; gap:8px; flex:1; min-width:0; text-align:left; padding:4px 2px; color:var(--text)}
+.pinned-banner-main .ic{width:16px; height:16px; color:var(--green); flex:none}
+.pinned-banner-text{flex:1; min-width:0; font-size:13px; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.pinned-banner-preview{color:var(--muted)}
+.pinned-banner-unavailable .pinned-banner-preview{font-style:italic}
+.pinned-banner-unpin{flex:none; color:var(--muted); padding:6px}
+.pinned-banner-unpin .ic{width:15px; height:15px}
+.msg-pin{color:var(--green)}
+.msg-pin .ic{width:12px; height:12px; vertical-align:-1px}
+
+/* ===== Call links (docs/CALL_LINKS.md) ===== */
+.call-link-type-row{display:flex; gap:8px; margin:6px 0}
+.call-link-type{flex:1; margin:0}
+.call-link-type.active{background:rgba(188,108,74,.14); border-color:var(--green)}

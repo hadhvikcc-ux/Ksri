@@ -89,6 +89,7 @@
     <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M18 2H6M18 22H6M8 2v3l4 4 4-4V2M8 22v-3l4-4 4 4v3"/></symbol>
     <symbol id="i-sticker" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01M9 14c1 1 5 1 6 0"/></symbol>
     <symbol id="i-pen" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></symbol>
+    <symbol id="i-pushpin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 3h6l-1 7 3 3H7l3-3z"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></symbol>
     <symbol id="i-dialpad" viewBox="0 0 24 24"><circle cx="5" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="5" cy="19" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="19" r="1.4" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M20 5H9L2 12l7 7h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></symbol>
@@ -153,6 +154,9 @@
         <button class="icon-btn" title="Menu" onclick="openAppMenu()"><svg class="ic"><use href="#i-dots"/></svg></button>
       </div>
     </header>
+    <!-- Connection health (www/connection.js): shown only while
+         reconnecting/offline, with a one-tap Reconnect. -->
+    <div id="connection-banner" class="connection-banner hidden" role="status"></div>
     <div id="reminder-banner" class="reminder-banner hidden">
       <div class="body"><b id="reminder-banner-title"><svg class="ic"><use href="#i-bell"/></svg> Reminder</b><div class="small" id="reminder-banner-text"></div></div>
       <button class="btn-outline" style="margin:0;padding:6px 10px" onclick="snoozeReminder(activeReminderId,10)">Snooze 10m</button>
@@ -208,6 +212,7 @@
         <button class="btn-primary" onclick="startCallPrompt(true)"><svg class="ic"><use href="#i-video"/></svg> Video call</button>
         <button class="btn-primary" onclick="startScreenShareCallPrompt()"><svg class="ic"><use href="#i-screen"/></svg> Share screen</button>
         <button class="btn-primary dialpad-entry" onclick="openDialPad()"><svg class="ic"><use href="#i-dialpad"/></svg> Phone dial pad</button>
+        <button class="btn-primary call-link-entry" onclick="openCallLinks()"><svg class="ic"><use href="#i-link"/></svg> Call link</button>
       </div>
       <p class="muted small" style="padding:0 14px">Voice and video above call over the internet on Ksri. The dial pad makes a real phone call through your SIM.</p>
       <h3 class="section-title">Recent</h3>
@@ -306,6 +311,8 @@
       <button class="btn-link" onclick="closeInChatSearch()"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div id="in-chat-search-results" class="hidden"></div>
+    <!-- Pinned messages (docs/PINNED_MESSAGES.md): up to 3, tap jumps -->
+    <div id="pinned-banner" class="pinned-banner hidden"></div>
     <div id="chat-wallpaper-note" class="wallpaper-note hidden"></div>
     <div id="messages" class="messages" onscroll="onMessagesScroll()"></div>
     <div id="smart-replies" class="smart-replies"></div>
@@ -421,6 +428,14 @@
 <script src="username.js"></script>
 <!-- real channels (www/channels.js) -->
 <script src="channels.js"></script>
+<!-- connection health indicator (www/connection.js) -->
+<script src="connection.js"></script>
+<!-- call links (www/call-links.js) -->
+<script src="call-links.js"></script>
+<!-- export chat + contact card (www/export-contact.js) -->
+<script src="export-contact.js"></script>
+<!-- learning record-and-compare (www/learning-record.js) -->
+<script src="learning-record.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

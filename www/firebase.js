@@ -37,7 +37,9 @@
  *                                  phone, email, createdAt, lastSeen }
  *   chats/{chatId}               { participants: [uid, uid], type: 'dm' | 'group',
  *                                  name, createdAt, updatedAt, lastMessage,
- *                                  typing: { uid: true } }
+ *                                  typing: { uid: true },
+ *                                  pinned: [{ id, by, at, kind }] (max 3,
+ *                                  pinned messages — docs/PINNED_MESSAGES.md) }
  *     DM chatId is deterministic: 'dm_' + sorted uids joined with '_',
  *     so two users always find the same chat.
  *   chats/{chatId}/messages/{id} { senderId, text, type, createdAt
@@ -77,6 +79,15 @@
  *                                { uid, name, at (serverTimestamp) }
  *     One doc per recorded viewer (read receipts on only). Only the
  *     status owner can read the list; see docs/STATUS_UPGRADES.md.
+ *   callLinks/{token}            { ownerUid, ownerName, groupChatId,
+ *                                  groupName, type: 'voice'|'video',
+ *                                  expiresAt (Timestamp|null), revoked,
+ *                                  activeGroupCallId, createdAt, updatedAt }
+ *     Shareable call link (docs/CALL_LINKS.md). The token IS the doc
+ *     id (128-bit random); a signed-in holder joins the mesh call in
+ *     activeGroupCallId, or starts it. groupCalls docs started from
+ *     a link carry callLinkId = token and may start with the host
+ *     alone (participants size 1) — joiners self-add under the rules.
  */
 'use strict';
 
@@ -94,7 +105,9 @@ window.KsriFirebase = (function () {
     _storagePromise: null, /* resolves once the storage SDK has loaded */
     storageReady: false,
     _unsubs: [],         /* active onSnapshot unsubscribers */
-    _listeners: []
+    _listeners: [],
+    _writeTimeoutMs: 0,  /* test-only override; 0 = 15s default */
+    _readTimeoutMs: 0    /* test-only override; 0 = 15s default */
   };
 
   function dispatchReady() {
@@ -238,6 +251,443 @@ window.KsriFirebase = (function () {
     });
   }
 
+  /* ============================================================
+     CONNECTION RESILIENCE (docs/CONNECTION_RESILIENCE.md)
+     One systematised pattern for every Firestore write, read and
+     listener, generalising the point fixes that came first
+     (username claim, channel create/post/delete, call listeners):
+
+     - Every awaited write/read races a 15s timeout. A Firestore
+       promise only settles on server ack, so on a wedged
+       connection a bare await hangs silently forever (the
+       2026-12-19 username / channel / call reports). A write
+       timeout rejects as ksri/unconfirmed — truthful, because
+       the queued mutation may still land when connectivity
+       returns; it never claims "nothing was sent".
+     - One retry on transport failures only (unavailable /
+       aborted / deadline-exceeded). Permission, quota and auth
+       answers are final and surface at once.
+     - Creates use client-generated ids (setDoc, never addDoc),
+       and the retry first checks whether the doc already landed
+       as mine, so a retry can never duplicate a message, group,
+       status, transfer or candidate — and never rewrites a
+       landed doc into a rules-denied update.
+     - Listeners re-attach instead of dying: an early
+       permission-denied (the listen raced its own doc's
+       creation, so resource.data was still null server-side)
+       retries inside a 30s window, and a terminal transport
+       error re-attaches with backoff a bounded number of times.
+       A denial AFTER a good snapshot is a real access change
+       and surfaces immediately.
+     - Connection health is tracked from real evidence only:
+       navigator.onLine, snapshot metadata (fromCache /
+       hasPendingWrites), write acks and transport failures.
+       Firestore has no public "connected" flag, so the state is
+       derived, never invented: offline (device says so),
+       reconnecting (a listener is re-attaching, a write timed
+       out, or a manual reconnect is running), connected (a
+       server snapshot or write ack landed and nothing since
+       contradicted it), unknown (no evidence yet).
+     ============================================================ */
+  var conn = {
+    pending: 0,            /* logical writes issued, not yet acked */
+    snapshotPending: {},   /* listenerKey -> true (hasPendingWrites) */
+    lastServerAt: 0,       /* last non-cache snapshot / server read */
+    lastAckAt: 0,          /* last write ack */
+    lastProblemAt: 0,      /* last transport failure / timeout */
+    lastErrorCode: '',
+    reconnecting: false,   /* manual reconnect in flight */
+    listenerRetries: 0,    /* listeners currently re-attaching */
+    listeners: [],         /* onConnectionChange callbacks */
+    reconnectPromise: null
+  };
+  function connOnline() {
+    try {
+      return !(window.navigator && window.navigator.onLine === false);
+    } catch (e) { return true; }
+  }
+  function connPendingCount() {
+    var snap = Object.keys(conn.snapshotPending).length;
+    /* hasPendingWrites is a boolean per snapshot, not a count, so
+       it can only floor the tracked logical-write count at 1
+       (e.g. a mutation queued by a previous session). */
+    return Math.max(conn.pending, snap ? 1 : 0);
+  }
+  function connState() {
+    var pending = connPendingCount();
+    var state;
+    if (!connOnline()) state = 'offline';
+    else if (conn.reconnecting || conn.listenerRetries > 0 ||
+        conn.lastProblemAt > Math.max(conn.lastServerAt, conn.lastAckAt)) {
+      state = 'reconnecting';
+    } else if (conn.lastServerAt || conn.lastAckAt) state = 'connected';
+    else state = 'unknown';
+    return {
+      state: state,
+      online: connOnline(),
+      pendingWrites: pending,
+      hasPendingWrites: pending > 0,
+      lastServerAt: conn.lastServerAt || null,
+      lastAckAt: conn.lastAckAt || null,
+      lastErrorCode: conn.lastErrorCode || null
+    };
+  }
+  function emitConnection() {
+    var s = connState();
+    conn.listeners.slice().forEach(function (cb) {
+      try { cb(s); } catch (e) { /* a UI listener must not break writes */ }
+    });
+    try {
+      window.dispatchEvent(new CustomEvent('ksri-connection', { detail: s }));
+    } catch (e) { /* very old WebView — callbacks above still fired */ }
+    return s;
+  }
+  F.connectionState = function () { return connState(); };
+  F.onConnectionChange = function (cb) {
+    if (typeof cb !== 'function') return function () {};
+    conn.listeners.push(cb);
+    return function () {
+      var i = conn.listeners.indexOf(cb);
+      if (i !== -1) conn.listeners.splice(i, 1);
+    };
+  };
+  function noteServerEvidence() {
+    conn.lastServerAt = Date.now();
+    emitConnection();
+  }
+  function noteWriteAck() {
+    conn.lastAckAt = Date.now();
+    emitConnection();
+  }
+  function noteTransportProblem(err) {
+    conn.lastProblemAt = Date.now();
+    conn.lastErrorCode = errCode(err) || conn.lastErrorCode;
+    emitConnection();
+  }
+  /* Snapshot metadata is the only per-listener health signal
+     Firestore exposes: fromCache=false proves a server round
+     trip; hasPendingWrites says this listener's docs include
+     unacked local writes. Cache snapshots alone prove nothing
+     either way (the first snapshot is usually cache), so they
+     never downgrade the state by themselves. */
+  function noteSnapshotMetadata(snap, key) {
+    var meta = snap && snap.metadata;
+    if (!meta) return;
+    var changed = false;
+    if (meta.fromCache === false) {
+      conn.lastServerAt = Date.now();
+      changed = true;
+    }
+    if (key) {
+      if (meta.hasPendingWrites && !conn.snapshotPending[key]) {
+        conn.snapshotPending[key] = true; changed = true;
+      } else if (!meta.hasPendingWrites && conn.snapshotPending[key]) {
+        delete conn.snapshotPending[key]; changed = true;
+      }
+    }
+    if (changed) emitConnection();
+  }
+  if (window.addEventListener) {
+    window.addEventListener('online', function () { emitConnection(); });
+    window.addEventListener('offline', function () { emitConnection(); });
+  }
+
+  function errCode(err) {
+    return String((err && err.code) || '').replace(/^firestore\//, '');
+  }
+  function isTransportErr(err) {
+    var c = errCode(err);
+    return c === 'unavailable' || c === 'aborted' ||
+      c === 'deadline-exceeded';
+  }
+  F._isTransportErr = isTransportErr;
+  function unconfirmedError(what, id) {
+    var e = new Error(what + ' was not confirmed yet. It is saved ' +
+      'on this phone and may still go through — it will sync when ' +
+      'the connection returns. (Details: ksri/unconfirmed)');
+    e.code = 'ksri/unconfirmed';
+    if (id) e.docId = id;
+    return e;
+  }
+  function readTimeoutError(what) {
+    var e = new Error(what + ' timed out — Ksri could not reach ' +
+      'its server just now. (Details: deadline-exceeded)');
+    e.code = 'deadline-exceeded';
+    return e;
+  }
+  /* Client-generated doc id (same shape addDoc would mint), so a
+     create is addressable before its ack and a retry reuses the
+     SAME id instead of duplicating. */
+  function newDocId(collectionRef) {
+    var fs = F._fns.fs;
+    try {
+      var ref = fs.doc(collectionRef);
+      if (ref && ref.id) return ref.id;
+    } catch (e) { /* fall through to random */ }
+    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    var id = '';
+    for (var i = 0; i < 20; i++) {
+      id += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return id;
+  }
+  F.newDocId = newDocId;
+  /* Retry pre-check for client-id creates: did the first attempt
+     actually land (ack lost) as mine? Resolves true only when the
+     doc exists and `mine(data)` agrees; any read failure resolves
+     false and the write is re-issued under the same id. */
+  function alreadyLanded(ref, mine) {
+    var fs = F._fns.fs;
+    return raceTimeout(fs.getDoc(ref), F._readTimeoutMs || 15000,
+      function () { return readTimeoutError('Checking'); })
+      .then(function (snap) {
+        if (!snap || !(typeof snap.exists === 'function'
+            ? snap.exists() : snap.data)) return false;
+        var data = (typeof snap.data === 'function') ? snap.data() : null;
+        return !mine || !!mine(data || {});
+      }).catch(function () { return false; });
+  }
+  function raceTimeout(promise, ms, makeError) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return; done = true;
+        reject(makeError());
+      }, ms);
+      Promise.resolve(promise).then(function (v) {
+        if (done) return; done = true; clearTimeout(timer); resolve(v);
+      }, function (e) {
+        if (done) return; done = true; clearTimeout(timer); reject(e);
+      });
+    });
+  }
+  /* Timeout + pending tracking for the older username/channel
+     wrappers, so their writes count toward "changes waiting"
+     exactly like resilientWrite's. track=false for read
+     pre-checks riding the same wrapper. */
+  function trackedTimeout(promise, ms, makeError, track) {
+    var finished = false, timedOut = false;
+    if (track) { conn.pending++; emitConnection(); }
+    function finish() {
+      if (finished) return;
+      finished = true;
+      if (track) {
+        conn.pending = Math.max(0, conn.pending - 1);
+        emitConnection();
+      }
+    }
+    var underlying = Promise.resolve(promise);
+    underlying.then(function () {
+      if (track) noteWriteAck();
+      finish();
+    }, function () {
+      if (timedOut) finish();
+    });
+    return raceTimeout(underlying, ms, function () {
+      timedOut = true;
+      return makeError();
+    }).then(function (v) {
+      finish();
+      return v;
+    }, function (err) {
+      var code = errCode(err);
+      if (code.indexOf('unconfirmed') !== -1 || isTransportErr(err)) {
+        noteTransportProblem(err);
+        if (code.indexOf('unconfirmed') === -1) finish();
+      } else {
+        finish();
+      }
+      throw err;
+    });
+  }
+  /* The systematised write. makePromise() must issue ONE write
+     (idempotent: same doc id / same patch on every call).
+     opts: { id, alreadyLanded: fn()->Promise<bool>,
+             landedValue: value to resolve when already landed }.
+     Pending tracking counts the logical write until its ack (or
+     a final failure); after a timeout the entry stays counted
+     until the underlying mutation actually settles, because it
+     is still waiting to sync. */
+  function resilientWrite(what, makePromise, opts) {
+    opts = opts || {};
+    var entry = { finished: false };
+    /* High-frequency signalling (ICE candidates, typing,
+       presence) opts out of the waiting count: "48 changes
+       waiting" for one call's candidates would be noise, and
+       snapshot hasPendingWrites still floors the count at 1. */
+    var track = opts.trackPending !== false;
+    if (track) { conn.pending++; emitConnection(); }
+    function finish() {
+      if (entry.finished) return;
+      entry.finished = true;
+      if (track) {
+        conn.pending = Math.max(0, conn.pending - 1);
+        emitConnection();
+      }
+    }
+    function attempt(isRetry) {
+      var pre = (isRetry && opts.alreadyLanded)
+        ? Promise.resolve().then(opts.alreadyLanded)
+            .catch(function () { return false; })
+        : Promise.resolve(false);
+      return pre.then(function (landed) {
+        if (landed) {
+          noteWriteAck();
+          finish();
+          return opts.landedValue;
+        }
+        var underlying;
+        try {
+          underlying = Promise.resolve(makePromise());
+        } catch (e) {
+          underlying = Promise.reject(e);
+        }
+        var timedOut = false;
+        underlying.then(function () {
+          noteWriteAck();
+          finish();
+        }, function () {
+          /* After a timeout the caller was already told
+             "unconfirmed"; the mutation settling (either way)
+             is what clears the waiting count. A transport
+             failure that will be retried keeps the entry open. */
+          if (timedOut) finish();
+        });
+        return raceTimeout(underlying,
+          opts.timeoutMs || F._writeTimeoutMs || 15000,
+          function () {
+            timedOut = true;
+            return unconfirmedError(what, opts.id);
+          }).then(function (v) {
+          finish();
+          return v;
+        }, function (err) {
+          if (!isRetry && isTransportErr(err)) {
+            noteTransportProblem(err);
+            return attempt(true);
+          }
+          if (errCode(err) === 'ksri/unconfirmed' ||
+              isTransportErr(err)) {
+            noteTransportProblem(err);
+            /* Unconfirmed: entry stays pending until the
+               underlying mutation settles (handler above). */
+            if (errCode(err) !== 'ksri/unconfirmed') finish();
+          } else {
+            finish();
+          }
+          throw err;
+        });
+      });
+    }
+    return attempt(false);
+  }
+  F._resilientWrite = resilientWrite;
+  /* Reads get the same timeout + one transport retry; a read
+     timeout is deadline-exceeded (nothing is queued, so
+     "unconfirmed" would be a lie). */
+  function resilientRead(what, makePromise) {
+    function attempt(isRetry) {
+      var underlying;
+      try {
+        underlying = Promise.resolve(makePromise());
+      } catch (e) {
+        underlying = Promise.reject(e);
+      }
+      return raceTimeout(underlying, F._readTimeoutMs || 15000,
+        function () { return readTimeoutError(what); })
+        .then(function (v) {
+          /* Only a non-cache result proves the server answered;
+             an offline cache read must not claim "connected". */
+          if (v && v.metadata && v.metadata.fromCache === false) {
+            noteServerEvidence();
+          }
+          return v;
+        }, function (err) {
+          if (!isRetry && isTransportErr(err)) {
+            noteTransportProblem(err);
+            return attempt(true);
+          }
+          if (isTransportErr(err)) noteTransportProblem(err);
+          throw err;
+        });
+    }
+    return attempt(false);
+  }
+  F._resilientRead = resilientRead;
+  /* Best-effort writes (presence, typing, receipts, last-seen):
+     still timeout-bounded and pending-tracked, but they resolve
+     quietly instead of surfacing — the next heartbeat supersedes
+     them, and a toast for a typing flag would be noise. The
+     waiting count and banner still tell the truth. */
+  function resilientBestEffort(what, makePromise, opts) {
+    return resilientWrite(what, makePromise, opts).catch(function () {
+      return undefined;
+    });
+  }
+  /* Manual reconnect: reset the Firestore network connection
+     (disableNetwork + enableNetwork — the documented way to
+     force a fresh connection), then PROVE reachability with a
+     server read of the own profile doc instead of claiming
+     success. Resolves the resulting connection state either
+     way; rejects only when Firebase is not initialised at all.
+     Queued writes are not discarded by this — Firestore keeps
+     the mutation queue across a network reset and flushes it
+     when the connection returns. */
+  F.reconnect = function () {
+    if (!F._fns || !F._db) return notInitialised();
+    if (conn.reconnectPromise) return conn.reconnectPromise;
+    var fs = F._fns.fs;
+    conn.reconnecting = true;
+    emitConnection();
+    function step(promise) {
+      return raceTimeout(Promise.resolve(promise),
+        F._writeTimeoutMs || 15000,
+        function () { return readTimeoutError('Reconnecting'); });
+    }
+    var chain = Promise.resolve();
+    if (typeof fs.disableNetwork === 'function') {
+      chain = chain.then(function () {
+        return step(fs.disableNetwork(F._db)).catch(function () {
+          /* A wedged disable must not block the enable. */
+        });
+      });
+    }
+    if (typeof fs.enableNetwork === 'function') {
+      chain = chain.then(function () {
+        return step(fs.enableNetwork(F._db));
+      });
+    }
+    chain = chain.then(function () {
+      /* Server probe: one read, only on a manual tap. A missing
+         profile doc still proves the server answered. */
+      if (!F.user) return null;
+      var ref = fs.doc(F._db, 'users', F.user.uid);
+      var probe = (typeof fs.getDocFromServer === 'function')
+        ? fs.getDocFromServer(ref) : fs.getDoc(ref);
+      return step(probe);
+    }).then(function () {
+      noteServerEvidence();
+      if (typeof fs.waitForPendingWrites === 'function' &&
+          connPendingCount() > 0) {
+        return step(fs.waitForPendingWrites(F._db))
+          .then(function () { noteWriteAck(); })
+          .catch(function () { /* still waiting — state says so */ });
+      }
+      return null;
+    }).then(function () {
+      conn.reconnecting = false;
+      conn.reconnectPromise = null;
+      return emitConnection();
+    }, function (err) {
+      noteTransportProblem(err);
+      conn.reconnecting = false;
+      conn.reconnectPromise = null;
+      return emitConnection();
+    });
+    conn.reconnectPromise = chain;
+    return chain;
+  };
+
   /* Sign in with Google (Gmail), no password.
      WEB: a popup with the Google account picker. The Google provider
      must be enabled in the Firebase console, and the page's domain
@@ -279,7 +729,9 @@ window.KsriFirebase = (function () {
   F.signOut = function () {
     F.stopAllListeners();
     if (!F._fns) { F.user = null; return Promise.resolve(); }
-    return F._fns.auth.signOut(F._auth).then(function () { F.user = null; });
+    return withTimeout(F._fns.auth.signOut(F._auth),
+      'Sign-out timed out — check your connection and try again.')
+      .then(function () { F.user = null; });
   };
 
   /* ---------- users ---------- */
@@ -312,7 +764,9 @@ window.KsriFirebase = (function () {
       data.closeFriends = sanitizeUidList(profile.closeFriends, 500, F.user.uid);
     }
     if (!data.displayName) data.displayName = data.phone || data.email || 'Ksri user';
-    return fs.setDoc(fs.doc(F._db, 'users', F.user.uid), data, { merge: true });
+    return resilientWrite('Saving your profile', function () {
+      return fs.setDoc(fs.doc(F._db, 'users', F.user.uid), data, { merge: true });
+    });
   };
   /* Deduped list of non-empty uid strings, capped, `excludeUid`
      dropped. Shared by profile closeFriends and status visibleTo. */
@@ -340,8 +794,9 @@ window.KsriFirebase = (function () {
     if (!F.user) return Promise.reject(new Error('Sign in first to set close friends.'));
     var fs = F._fns.fs;
     var list = sanitizeUidList(uids, 500, F.user.uid);
-    return fs.updateDoc(fs.doc(F._db, 'users', F.user.uid), { closeFriends: list })
-      .then(function () { return list; });
+    return resilientWrite('Saving close friends', function () {
+      return fs.updateDoc(fs.doc(F._db, 'users', F.user.uid), { closeFriends: list });
+    }).then(function () { return list; });
   };
   F.getUserProfile = function (uid) {
     if (!F._fns) return notInitialised();
@@ -354,20 +809,23 @@ window.KsriFirebase = (function () {
        enters the app from the saved local user or shows profile
        setup, so a stalled lookup degrades instead of hanging. */
     var timeoutMs = F._profileLookupTimeoutMs || 10000;
-    var done = false;
-    return new Promise(function (resolve, reject) {
-      var timer = setTimeout(function () {
-        if (done) return; done = true;
-        reject(new Error('Profile lookup timed out'));
-      }, timeoutMs);
-      fs.getDoc(fs.doc(F._db, 'users', uid)).then(function (snap) {
-        if (done) return; done = true; clearTimeout(timer);
-        resolve(snap.exists() ? snap.data() : null);
-      }).catch(function (e) {
-        if (done) return; done = true; clearTimeout(timer);
-        reject(e);
-      });
-    });
+    function attempt(isRetry) {
+      return raceTimeout(fs.getDoc(fs.doc(F._db, 'users', uid)),
+        timeoutMs, function () {
+          var te = new Error('Profile lookup timed out');
+          te.code = 'deadline-exceeded';
+          return te;
+        }).then(function (snap) {
+          return snap.exists() ? snap.data() : null;
+        }).catch(function (e) {
+          /* One retry on a transport answer (not on timeout —
+             sign-in must degrade promptly, as before). */
+          if (!isRetry && isTransportErr(e) &&
+              errCode(e) !== 'deadline-exceeded') return attempt(true);
+          throw e;
+        });
+    }
+    return attempt(false);
   };
   /* Live profile listener: a one-time getUserProfile can never show a
      rename, because the cached name is used forever after. onSnapshot
@@ -377,11 +835,11 @@ window.KsriFirebase = (function () {
   F.listenToUserProfile = function (uid, cb) {
     if (!F._fns) return function () {};
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.doc(F._db, 'users', uid), function (snap) {
+    return listenResilient(function () {
+      return fs.doc(F._db, 'users', uid);
+    }, function (snap) {
       cb(snap.exists() ? snap.data() : null);
-    }, function (err) { cb(null, err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, null);
   };
   F.updateLastSeen = function () {
     if (!F.user || !F._fns) return;
@@ -392,7 +850,9 @@ window.KsriFirebase = (function () {
        and that empty doc then counted as "profile done", so setup
        never showed and the name stayed generic forever. updateDoc
        fails silently when there is no doc yet; setup writes it. */
-    fs.updateDoc(fs.doc(F._db, 'users', F.user.uid), { lastSeen: fs.serverTimestamp() }).catch(function () { /* no doc yet — setup writes it */ });
+    resilientBestEffort('Updating last seen', function () {
+      return fs.updateDoc(fs.doc(F._db, 'users', F.user.uid), { lastSeen: fs.serverTimestamp() });
+    }, { trackPending: false }); /* no doc yet — setup writes it; failure stays silent */
   };
   /* Find a real user by exact phone (+digits) or email. */
   F.findUserByContact = function (value) {
@@ -400,7 +860,9 @@ window.KsriFirebase = (function () {
     var v = String(value || '').trim();
     var field = v.indexOf('@') !== -1 ? 'email' : 'phone';
     if (field === 'email') v = v.toLowerCase();
-    return fs.getDocs(fs.query(fs.collection(F._db, 'users'), fs.where(field, '==', v), fs.limit(5))).then(function (snap) {
+    return resilientRead('Finding that person', function () {
+      return fs.getDocs(fs.query(fs.collection(F._db, 'users'), fs.where(field, '==', v), fs.limit(5)));
+    }).then(function (snap) {
       var out = [];
       snap.forEach(function (d) { out.push(d.data()); });
       return out;
@@ -410,7 +872,9 @@ window.KsriFirebase = (function () {
      user to read user profiles — needed to find people). */
   F.listUsers = function (limitN) {
     var fs = F._fns.fs;
-    return fs.getDocs(fs.query(fs.collection(F._db, 'users'), fs.orderBy('lastSeen', 'desc'), fs.limit(limitN || 20))).then(function (snap) {
+    return resilientRead('Loading people', function () {
+      return fs.getDocs(fs.query(fs.collection(F._db, 'users'), fs.orderBy('lastSeen', 'desc'), fs.limit(limitN || 20)));
+    }).then(function (snap) {
       var out = [];
       snap.forEach(function (d) { out.push(d.data()); });
       return out;
@@ -427,15 +891,24 @@ window.KsriFirebase = (function () {
     var id = dmChatId(F.user.uid, otherUid);
     var ref = fs.doc(F._db, 'chats', id);
     function create() {
-      return fs.setDoc(ref, {
+      return resilientWrite('Starting the chat', function () {
+        return fs.setDoc(ref, {
         participants: [F.user.uid, otherUid],
         type: 'dm',
         name: '',
         createdAt: fs.serverTimestamp(),
         updatedAt: fs.serverTimestamp(),
-        lastMessage: '',
-        typing: {}
-      }).then(function () { return id; });
+          lastMessage: '',
+          typing: {}
+        });
+      }, { id: id,
+        alreadyLanded: function () {
+          return alreadyLanded(ref, function (d) {
+            return Array.isArray(d.participants) &&
+              d.participants.indexOf(F.user.uid) !== -1;
+          });
+        },
+        landedValue: undefined }).then(function () { return id; });
     }
     /* The rules only let participants READ a chat, and a chat that does
        not exist yet has no participants — so getDoc() on a brand-new DM
@@ -444,16 +917,28 @@ window.KsriFirebase = (function () {
        needs the creator in `participants`), so fall through to create.
        An existing chat reads fine and is returned untouched, so opening
        it never wipes lastMessage/typing. */
-    return fs.getDoc(ref).then(function (snap) {
+    return resilientRead('Opening the chat', function () {
+      return fs.getDoc(ref);
+    }).then(function (snap) {
       if (snap.exists()) return id;
       return create();
-    }).catch(function () { return create(); });
+    }).catch(function (err) {
+      /* Only the not-exists denial falls through to create. A
+         transport failure must NOT overwrite an existing chat's
+         lastMessage/typing with a fresh doc — surface it. */
+      if (errCode(err) === 'permission-denied' ||
+          /missing or insufficient permissions/i.test(
+            String((err && err.message) || ''))) return create();
+      throw err;
+    });
   };
   F.createGroup = function (name, memberUids) {
     var fs = F._fns.fs;
     var participants = [F.user.uid];
     memberUids.forEach(function (u) { if (participants.indexOf(u) === -1) participants.push(u); });
-    return fs.addDoc(fs.collection(F._db, 'chats'), {
+    var groupId = newDocId(fs.collection(F._db, 'chats'));
+    var groupRef = fs.doc(F._db, 'chats', groupId);
+    var groupData = {
       participants: participants,
       type: 'group',
       name: name,
@@ -470,7 +955,16 @@ window.KsriFirebase = (function () {
       updatedAt: fs.serverTimestamp(),
       lastMessage: 'Group created 🎉',
       typing: {}
-    }).then(function (ref) { return ref.id; });
+    };
+    return resilientWrite('Creating the group', function () {
+      return fs.setDoc(groupRef, groupData);
+    }, { id: groupId,
+      alreadyLanded: function () {
+        return alreadyLanded(groupRef, function (d) {
+          return d.ownerUid === F.user.uid || d.admin === F.user.uid;
+        });
+      },
+      landedValue: undefined }).then(function () { return groupId; });
   };
   /* Group membership (real groups): add or remove one participant.
      The rules allow a CURRENT participant to change ONLY the
@@ -480,9 +974,11 @@ window.KsriFirebase = (function () {
   F.addGroupMember = function (chatId, uid) {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
-      participants: fs.arrayUnion(uid),
-      updatedAt: fs.serverTimestamp()
+    return resilientWrite('Adding the member', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+        participants: fs.arrayUnion(uid),
+        updatedAt: fs.serverTimestamp()
+      });
     });
   };
   F.removeGroupMember = function (chatId, uid) {
@@ -496,15 +992,19 @@ window.KsriFirebase = (function () {
        write is denied there — fall back to participants-only. The
        stale admins entry is harmless: role checks always require
        current participation too. */
-    return fs.updateDoc(ref, {
-      participants: fs.arrayRemove(uid),
-      admins: fs.arrayRemove(uid),
-      updatedAt: fs.serverTimestamp()
-    }).catch(function (err) {
-      if (!/permission/i.test(String((err && (err.code || err.message)) || ''))) throw err;
+    return resilientWrite('Removing the member', function () {
       return fs.updateDoc(ref, {
         participants: fs.arrayRemove(uid),
+        admins: fs.arrayRemove(uid),
         updatedAt: fs.serverTimestamp()
+      });
+    }).catch(function (err) {
+      if (!/permission/i.test(String((err && (err.code || err.message)) || ''))) throw err;
+      return resilientWrite('Removing the member', function () {
+        return fs.updateDoc(ref, {
+          participants: fs.arrayRemove(uid),
+          updatedAt: fs.serverTimestamp()
+        });
       });
     });
   };
@@ -514,15 +1014,19 @@ window.KsriFirebase = (function () {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
     var ref = fs.doc(F._db, 'chats', chatId);
-    return fs.updateDoc(ref, {
-      participants: fs.arrayRemove(F.user.uid),
-      admins: fs.arrayRemove(F.user.uid),
-      updatedAt: fs.serverTimestamp()
-    }).catch(function (err) {
-      if (!/permission/i.test(String((err && (err.code || err.message)) || ''))) throw err;
+    return resilientWrite('Leaving the group', function () {
       return fs.updateDoc(ref, {
         participants: fs.arrayRemove(F.user.uid),
+        admins: fs.arrayRemove(F.user.uid),
         updatedAt: fs.serverTimestamp()
+      });
+    }).catch(function (err) {
+      if (!/permission/i.test(String((err && (err.code || err.message)) || ''))) throw err;
+      return resilientWrite('Leaving the group', function () {
+        return fs.updateDoc(ref, {
+          participants: fs.arrayRemove(F.user.uid),
+          updatedAt: fs.serverTimestamp()
+        });
       });
     });
   };
@@ -539,7 +1043,9 @@ window.KsriFirebase = (function () {
     ['name', 'description', 'icon', 'onlyAdminsCanMessage'].forEach(function (k) {
       if (patch && patch[k] !== undefined) data[k] = patch[k];
     });
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), data);
+    return resilientWrite('Saving group settings', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId), data);
+    });
   };
   /* Owner/co-admin roles. `admin` mirrors the owner for older
      builds that read it as "the group admin". Only the current
@@ -547,11 +1053,89 @@ window.KsriFirebase = (function () {
   F.setGroupAdmins = function (chatId, admins, ownerUid) {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
-      admins: admins,
+    return resilientWrite('Saving group admins', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+        admins: admins,
       ownerUid: ownerUid,
-      admin: ownerUid,
-      updatedAt: fs.serverTimestamp()
+        admin: ownerUid,
+        updatedAt: fs.serverTimestamp()
+      });
+    });
+  };
+  /* ---------- pinned messages (docs/PINNED_MESSAGES.md) ----------
+     chats/{chatId}.pinned is a list of at most 3 entries
+     { id, by, at, kind }: the message id, who pinned it, when
+     (client ms), and a kind snapshot for the banner label while
+     the message itself loads. No text preview is stored — the
+     banner resolves the live message, so a message deleted for
+     everyone shows as unavailable instead of leaking its old
+     text from a snapshot. Any chat member may pin/unpin; the
+     rules shape-check the list (max 3, entry keys/types, unique
+     ids) and ordinary participant updates may not touch the
+     field, so the shape check cannot be bypassed. Until the
+     updated rules publish, the live ordinary-update branch does
+     not name `pinned`, so a pin write may already succeed there
+     (client-capped at 3, just not server shape-checked); if it is
+     denied instead, app.js says pinning needs the updated rules
+     and never fakes success. */
+  var PINNED_KINDS = ['text', 'image', 'video', 'voice', 'file',
+    'poll', 'groupList', 'groupEvent', 'expenseSplit',
+    'live-location', 'sticker'];
+  var PINNED_MAX = 3;
+  function sanitizePinnedEntries(entries) {
+    var out = [];
+    var seen = {};
+    (Array.isArray(entries) ? entries : []).forEach(function (e) {
+      if (!e || out.length >= PINNED_MAX) return;
+      var id = String(e.id || '').slice(0, 128);
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      out.push({
+        id: id,
+        by: String(e.by || '').slice(0, 128),
+        at: (typeof e.at === 'number' && e.at > 0) ? Math.floor(e.at) : Date.now(),
+        kind: PINNED_KINDS.indexOf(e.kind) !== -1 ? e.kind : 'text'
+      });
+    });
+    return out;
+  }
+  F.sanitizePinnedEntries = sanitizePinnedEntries;
+  F.PINNED_MAX = PINNED_MAX;
+  /* One-shot chat doc read (fresh pinned list before a pin write,
+     so two members pinning at once clobber as little as possible;
+     the chat listener remains the live source). */
+  F.getChatDoc = function (chatId) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return resilientRead('Loading the chat', function () {
+      return fs.getDoc(fs.doc(F._db, 'chats', chatId));
+    }).then(function (snap) {
+      if (!snap.exists()) return null;
+      var data = snap.data(); data._id = snap.id; return data;
+    });
+  };
+  F.setPinnedMessages = function (chatId, entries) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    var pinned = sanitizePinnedEntries(entries);
+    return resilientWrite('Saving pinned messages', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+        pinned: pinned,
+        updatedAt: fs.serverTimestamp()
+      });
+    }).then(function () { return pinned; });
+  };
+  /* One message by id — resolves a pinned banner entry whose
+     message is outside the loaded history window, so the banner
+     can show its live text or the deleted placeholder. */
+  F.getChatMessage = function (chatId, msgId) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return resilientRead('Loading the pinned message', function () {
+      return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId));
+    }).then(function (snap) {
+      if (!snap.exists()) return null;
+      var data = snap.data(); data._id = snap.id; return data;
     });
   };
   /* ---------- blocking (private per-user subcollection) ----------
@@ -568,23 +1152,29 @@ window.KsriFirebase = (function () {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
     var ref = fs.doc(F._db, 'users', F.user.uid, 'blocks', uid);
-    if (!blocked) return fs.deleteDoc(ref);
-    return fs.setDoc(ref, {
-      blockedUid: uid,
-      name: String(name || '').slice(0, 100),
-      createdAt: fs.serverTimestamp()
+    if (!blocked) {
+      return resilientWrite('Unblocking', function () {
+        return fs.deleteDoc(ref);
+      });
+    }
+    return resilientWrite('Blocking', function () {
+      return fs.setDoc(ref, {
+        blockedUid: uid,
+        name: String(name || '').slice(0, 100),
+        createdAt: fs.serverTimestamp()
+      });
     });
   };
   F.listenBlockedUsers = function (cb) {
     if (!F._fns || !F.user) { cb([], new Error('Sign in first.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.collection(F._db, 'users', F.user.uid, 'blocks'), function (snap) {
+    return listenResilient(function () {
+      return fs.collection(F._db, 'users', F.user.uid, 'blocks');
+    }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data.uid = d.id; docs.push(data); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, [], { permissionRetryMs: 5000 });
   };
   /* ---------- group invite links + join requests ----------
      The invite token lives in chats/{id}/private/invite, readable
@@ -601,43 +1191,53 @@ window.KsriFirebase = (function () {
   F.getGroupInvite = function (chatId) {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
-    return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'private', 'invite')).then(function (snap) {
+    return resilientRead('Loading the invite link', function () {
+      return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'private', 'invite'));
+    }).then(function (snap) {
       return snap.exists() ? snap.data() : null;
     });
   };
   F.setGroupInvite = function (chatId, invite) {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
-    return fs.setDoc(fs.doc(F._db, 'chats', chatId, 'private', 'invite'), {
-      token: invite && invite.token ? String(invite.token) : null,
-      approvalRequired: !!(invite && invite.approvalRequired),
-      updatedBy: F.user.uid,
-      updatedAt: fs.serverTimestamp()
+    return resilientWrite('Saving the invite link', function () {
+      return fs.setDoc(fs.doc(F._db, 'chats', chatId, 'private', 'invite'), {
+            token: invite && invite.token ? String(invite.token) : null,
+            approvalRequired: !!(invite && invite.approvalRequired),
+        updatedBy: F.user.uid,
+        updatedAt: fs.serverTimestamp()
+          });
     });
   };
   F.requestGroupJoin = function (chatId, token, displayName) {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
-    return fs.setDoc(fs.doc(F._db, 'chats', chatId, 'joinRequests', F.user.uid), {
-      uid: F.user.uid,
-      token: String(token || ''),
-      displayName: String(displayName || '').slice(0, 100),
-      status: 'pending',
-      createdAt: fs.serverTimestamp()
+    return resilientWrite('Requesting to join', function () {
+      return fs.setDoc(fs.doc(F._db, 'chats', chatId, 'joinRequests', F.user.uid), {
+        uid: F.user.uid,
+            token: String(token || ''),
+        displayName: String(displayName || '').slice(0, 100),
+        status: 'pending',
+        createdAt: fs.serverTimestamp()
+          });
     });
   };
   F.joinGroupWithInvite = function (chatId) {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
-      participants: fs.arrayUnion(F.user.uid),
-      updatedAt: fs.serverTimestamp()
+    return resilientWrite('Joining the group', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+        participants: fs.arrayUnion(F.user.uid),
+        updatedAt: fs.serverTimestamp()
+      });
     });
   };
   F.listJoinRequests = function (chatId) {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
-    return fs.getDocs(fs.collection(F._db, 'chats', chatId, 'joinRequests')).then(function (snap) {
+    return resilientRead('Loading join requests', function () {
+      return fs.getDocs(fs.collection(F._db, 'chats', chatId, 'joinRequests'));
+    }).then(function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       return docs;
@@ -646,7 +1246,9 @@ window.KsriFirebase = (function () {
   F.deleteJoinRequest = function (chatId, uid) {
     if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
     var fs = F._fns.fs;
-    return fs.deleteDoc(fs.doc(F._db, 'chats', chatId, 'joinRequests', uid));
+    return resilientWrite('Removing the join request', function () {
+      return fs.deleteDoc(fs.doc(F._db, 'chats', chatId, 'joinRequests', uid));
+    });
   };
   /* Online presence: the app writes online:true + a fresh lastSeen
      on a heartbeat while it is open, and online:false when it goes
@@ -658,8 +1260,10 @@ window.KsriFirebase = (function () {
     var fs = F._fns.fs;
     /* updateDoc, NOT setDoc-merge — same reason as updateLastSeen:
        the heartbeat must not mint an identity-less profile doc. */
-    return fs.updateDoc(fs.doc(F._db, 'users', F.user.uid),
-      { online: !!online, lastSeen: fs.serverTimestamp() }).catch(function () { /* no doc yet — setup writes it */ });
+    return resilientBestEffort('Updating presence', function () {
+      return fs.updateDoc(fs.doc(F._db, 'users', F.user.uid),
+        { online: !!online, lastSeen: fs.serverTimestamp() });
+    }, { trackPending: false }); /* no doc yet — setup writes it; failure stays silent */
   };
 
   /* Milliseconds for a Firestore Timestamp (or 0 when missing/pending).
@@ -681,16 +1285,15 @@ window.KsriFirebase = (function () {
        that combination failed with "Could not load real chats"
        (failed-precondition) on the phone. Newest-first ordering is done
        client-side below instead. */
-    var q = fs.query(fs.collection(F._db, 'chats'),
-      fs.where('participants', 'array-contains', F.user.uid));
-    var unsub = fs.onSnapshot(q, function (snap) {
+    return listenResilient(function () {
+      return fs.query(fs.collection(F._db, 'chats'),
+        fs.where('participants', 'array-contains', F.user.uid));
+    }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       docs.sort(function (a, b) { return tsMillis(b.updatedAt) - tsMillis(a.updatedAt); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, [], { permissionRetryMs: 5000 });
   };
   /* ---------- message history: paging, media, search ----------
      Cursor choice (loadOlderMessages / loadMessageContext / the
@@ -821,7 +1424,9 @@ window.KsriFirebase = (function () {
       return Promise.reject(new Error('A message cursor ({ id, time }) is needed to page from.'));
     if (cur.snapshot && cur.parts) return Promise.resolve(cur);
     if (!cur.id || typeof fs.getDoc !== 'function') return Promise.resolve(cur);
-    return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'messages', cur.id)).then(function (snap) {
+    return resilientRead('Loading messages', function () {
+      return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'messages', cur.id));
+    }).then(function (snap) {
       var exists = snap && (typeof snap.exists === 'function' ? snap.exists() : !!snap.data);
       if (exists) {
         cur.snapshot = snap;
@@ -873,16 +1478,17 @@ window.KsriFirebase = (function () {
     var pageSize = clampInt(
       (typeof opts === 'number') ? opts : (opts && (opts.pageSize !== undefined ? opts.pageSize : opts.limit)),
       100, 1, 500);
-    var q = fs.query(messagesCol(fs, chatId),
-      fs.orderBy('createdAt', 'asc'), fs.limitToLast(pageSize + 1));
-    var unsub = fs.onSnapshot(q, function (snap) {
+    return listenResilient(function () {
+      return fs.query(messagesCol(fs, chatId),
+        fs.orderBy('createdAt', 'asc'), fs.limitToLast(pageSize + 1));
+    }, function (snap) {
       var docs = snapEntries(snap).map(function (e) { return e.data; });
       var hasMoreOlder = docs.length > pageSize;
       if (hasMoreOlder) docs = docs.slice(docs.length - pageSize);
       cb(docs, null, { hasMoreOlder: hasMoreOlder });
-    }, function (err) { cb([], err, { hasMoreOlder: false }); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, function (docs, err) {
+      cb(docs || [], err, { hasMoreOlder: false });
+    }, []);
   };
 
   /* One page strictly older than `before`, ascending. Fetches
@@ -899,7 +1505,9 @@ window.KsriFirebase = (function () {
         fs.orderBy('createdAt', 'asc'),
         cur.snapshot ? fs.endBefore(cur.snapshot) : fs.endBefore(cursorValue(fs, cur)),
         fs.limitToLast(pageLimit + 1));
-      return fs.getDocs(q).then(function (snap) {
+      return resilientRead('Loading older messages', function () {
+        return fs.getDocs(q);
+      }).then(function (snap) {
         var seen = {};
         var docs = [];
         snapEntries(snap).forEach(function (e) {
@@ -928,7 +1536,9 @@ window.KsriFirebase = (function () {
     var fs = F._fns.fs;
     var nBefore = clampInt(beforeCount, 40, 0, 200);
     var nAfter = clampInt(afterCount, 40, 0, 200);
-    return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'messages', messageId)).then(function (snap) {
+    return resilientRead('Opening that message', function () {
+      return fs.getDoc(fs.doc(F._db, 'chats', chatId, 'messages', messageId));
+    }).then(function (snap) {
       var exists = snap && (typeof snap.exists === 'function' ? snap.exists() : !!snap.data);
       if (!exists) return { docs: [], found: false, hasMoreOlder: false, hasMoreNewer: false };
       var target = snapEntries({ forEach: function (fn) { fn(snap); } })[0].data;
@@ -939,7 +1549,10 @@ window.KsriFirebase = (function () {
         fs.orderBy('createdAt', 'asc'), fs.endBefore(snap), fs.limitToLast(nBefore + 1));
       var newerQ = fs.query(messagesCol(fs, chatId),
         fs.orderBy('createdAt', 'asc'), fs.startAfter(snap), fs.limit(nAfter + 1));
-      return Promise.all([fs.getDocs(olderQ), fs.getDocs(newerQ)]).then(function (snaps) {
+      return Promise.all([
+        resilientRead('Opening that message', function () { return fs.getDocs(olderQ); }),
+        resilientRead('Opening that message', function () { return fs.getDocs(newerQ); })
+      ]).then(function (snaps) {
         var seen = {};
         seen[target._id] = true;
         var older = [];
@@ -1002,7 +1615,9 @@ window.KsriFirebase = (function () {
           constraints.push(fs.startAfter(startCur.snapshot || cursorValue(fs, startCur)));
         constraints.push(fs.limit(batchSize));
         var q = fs.query.apply(null, [messagesCol(fs, chatId)].concat(constraints));
-        return fs.getDocs(q).then(function (snap) {
+        return resilientRead('Searching messages', function () {
+          return fs.getDocs(q);
+        }).then(function (snap) {
           var entries = snapEntries(snap);
           if (!entries.length)
             return { docs: matched, scanned: scanned, hasMore: false, nextBefore: null };
@@ -1245,7 +1860,25 @@ window.KsriFirebase = (function () {
         return isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 0;
       });
     }
-    return fs.addDoc(fs.collection(F._db, 'chats', chatId, 'messages'), data).then(function (ref) {
+    /* Client-generated message id: a transport retry reuses it
+       (with an already-landed check) instead of duplicating the
+       message, and a timeout can name the exact doc that is
+       still waiting to sync. A caller may pin the id via
+       extra.clientMessageId to make its own resend idempotent. */
+    var messageId = (extra && typeof extra.clientMessageId === 'string' &&
+        /^[A-Za-z0-9_-]{8,128}$/.test(extra.clientMessageId))
+      ? extra.clientMessageId
+      : newDocId(fs.collection(F._db, 'chats', chatId, 'messages'));
+    var messageRef = fs.doc(F._db, 'chats', chatId, 'messages', messageId);
+    return resilientWrite('Sending the message', function () {
+      return fs.setDoc(messageRef, data);
+    }, { id: messageId,
+      alreadyLanded: function () {
+        return alreadyLanded(messageRef, function (d) {
+          return d.senderId === F.user.uid;
+        });
+      },
+      landedValue: undefined }).then(function () {
       var label = text;
       if (data.type === 'poll') label = '📊 Poll';
       else if (data.type === 'image') label = data.sticker ? 'Sticker' : '📷 Photo';
@@ -1253,7 +1886,8 @@ window.KsriFirebase = (function () {
       else if (data.type === 'voice') label = '🎙️ Voice message';
       else if (data.type === 'live-location') label = '📍 Live location';
       else if (data.type === 'file') label = '📎 ' + (data.fileName || 'File');
-      return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
+      var stamp = function () {
+        return fs.updateDoc(fs.doc(F._db, 'chats', chatId), {
         lastMessage: label,
         /* Who sent it + which message — the other phones watch the
            chat list and notify on a NEW lastMessageId from someone
@@ -1261,9 +1895,14 @@ window.KsriFirebase = (function () {
            update rule only guards the participants list, so no
            rules change is needed for these two fields. */
         lastMessageBy: F.user.uid,
-        lastMessageId: ref && ref.id ? ref.id : null,
-        updatedAt: fs.serverTimestamp()
-      }).then(function () { return ref && ref.id ? ref.id : null; });
+          lastMessageId: messageId,
+          updatedAt: fs.serverTimestamp()
+        });
+      };
+      /* The message itself is already confirmed above; the
+         last-message stamp is a list/notification convenience.
+         Its failure must not report the send as failed. */
+      return resilientBestEffort('Updating the chat list', stamp).then(function () { return messageId; });
     });
   };
   /* ---------- real 1:1 calls (WebRTC signalling over Firestore) ----------
@@ -1305,26 +1944,76 @@ window.KsriFirebase = (function () {
     return !!(err && (err.code === 'permission-denied'
       || /missing or insufficient permissions/i.test(String(err.message || ''))));
   }
-  function listenResilient(makeRef, onSnap, cb, errValue) {
+  var listenerSeq = 0;
+  function listenResilient(makeRef, onSnap, cb, errValue, opts) {
     var fs = F._fns.fs;
     var stopped = false, timer = null, unsub = null;
     var startedAt = Date.now(), delay = 500;
-    var RETRY_MS = 30000;
+    var gotSnapshot = false, transportRetries = 0, retrying = false;
+    /* Default 30s early-denial window (call-doc race). Structural
+       query listeners whose denial is a rules answer, not a race,
+       pass a shorter window so the honest error is not delayed. */
+    var RETRY_MS = (opts && typeof opts.permissionRetryMs === 'number')
+      ? opts.permissionRetryMs : 30000;
+    var key = 'listener-' + (++listenerSeq);
+    function setRetrying(on) {
+      if (retrying === on) return;
+      retrying = on;
+      conn.listenerRetries = Math.max(0,
+        conn.listenerRetries + (on ? 1 : -1));
+      emitConnection();
+    }
+    function schedule() {
+      setRetrying(true);
+      timer = setTimeout(function () {
+        timer = null;
+        setRetrying(false);
+        attach();
+      }, delay);
+      delay = Math.min(delay * 2, 4000);
+    }
     function attach() {
       if (stopped) return;
-      unsub = fs.onSnapshot(makeRef(), onSnap, function (err) {
+      unsub = fs.onSnapshot(makeRef(), function (snap) {
+        gotSnapshot = true;
+        transportRetries = 0;
+        delay = 500;
+        noteSnapshotMetadata(snap, key);
+        onSnap(snap);
+      }, function (err) {
         if (stopped) return;
-        if (isPermissionDeniedErr(err) && Date.now() - startedAt < RETRY_MS) {
-          timer = setTimeout(attach, delay);
-          delay = Math.min(delay * 2, 4000);
+        /* Early denial: the listen raced its own doc's creation
+           (resource.data still null server-side). Retry inside
+           the window; a denial after a good snapshot is a real
+           access change and surfaces at once. */
+        if (isPermissionDeniedErr(err) && !gotSnapshot &&
+            Date.now() - startedAt < RETRY_MS) {
+          schedule();
           return;
         }
+        /* Terminal transport error: Firestore normally reconnects
+           listeners itself, so an error here means this listener
+           is dead. Re-attach with backoff, bounded — never die
+           permanently on a transient, never loop forever. */
+        if ((isTransportErr(err) || errCode(err) === 'internal') &&
+            transportRetries < 5) {
+          transportRetries++;
+          noteTransportProblem(err);
+          schedule();
+          return;
+        }
+        if (isTransportErr(err)) noteTransportProblem(err);
         cb(errValue, err);
       });
     }
     attach();
     var stop = function () {
       stopped = true;
+      setRetrying(false);
+      if (conn.snapshotPending[key]) {
+        delete conn.snapshotPending[key];
+        emitConnection();
+      }
       if (timer) { clearTimeout(timer); timer = null; }
       if (unsub) { try { unsub(); } catch (e) { /* already gone */ } unsub = null; }
     };
@@ -1336,10 +2025,19 @@ window.KsriFirebase = (function () {
      the rules and would be lost forever (best-effort catch in
      app.js). Retry permission-denied a bounded number of times so
      early candidates survive a slow call-doc write. */
-  function sendCandidateResilient(writeFn) {
+  function sendCandidateResilient(writeFn, candidateRef) {
     var attempt = 0;
     function go() {
-      return writeFn().catch(function (err) {
+      return resilientWrite('Sending the call signal', writeFn, {
+        trackPending: false,
+        id: candidateRef ? candidateRef.id : null,
+        alreadyLanded: candidateRef ? function () {
+          return alreadyLanded(candidateRef, function (d) {
+            return d.from === (F.user && F.user.uid);
+          });
+        } : null,
+        landedValue: undefined
+      }).catch(function (err) {
         attempt++;
         if (isPermissionDeniedErr(err) && attempt <= 6) {
           return new Promise(function (resolve) { setTimeout(resolve, Math.min(500 * attempt, 3000)); }).then(go);
@@ -1355,11 +2053,22 @@ window.KsriFirebase = (function () {
     if (!F.user) return { callId: null, written: Promise.reject(new Error('Sign in first to call someone.')) };
     var fs = F._fns.fs;
     var ref = fs.doc(fs.collection(F._db, 'calls'));
-    var written = fs.setDoc(ref, {
+    var callData = {
       from: F.user.uid, to: peerUid, type: type || 'voice',
       status: 'ringing', offer: offer || null, answer: null,
       createdAt: fs.serverTimestamp()
-    });
+    };
+    /* 45s, matching the ring timeout: setup itself never awaits
+       this, but the promise must not hang silently either. */
+    var written = resilientWrite('Starting the call', function () {
+      return fs.setDoc(ref, callData);
+    }, { id: ref.id, timeoutMs: 45000,
+      alreadyLanded: function () {
+        return alreadyLanded(ref, function (d) {
+          return d.from === F.user.uid;
+        });
+      },
+      landedValue: undefined });
     return { callId: ref.id, written: written };
   };
   F.createCall = function (peerUid, type, offer) {
@@ -1369,8 +2078,10 @@ window.KsriFirebase = (function () {
   F.answerCall = function (callId, answer) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'calls', callId), {
-      answer: answer || null, status: 'connected', answeredAt: fs.serverTimestamp()
+    return resilientWrite('Answering the call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'calls', callId), {
+            answer: answer || null, status: 'connected', answeredAt: fs.serverTimestamp()
+          });
     });
   };
   /* ICE-restart renegotiation: after a mid-call ICE failure (e.g.
@@ -1381,22 +2092,30 @@ window.KsriFirebase = (function () {
   F.updateCallOffer = function (callId, offer) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'calls', callId), { offer: offer || null });
+    return resilientWrite('Updating the call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'calls', callId), { offer: offer || null });
+    });
   };
   F.updateCallAnswer = function (callId, answer) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'calls', callId), { answer: answer || null });
+    return resilientWrite('Updating the call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'calls', callId), { answer: answer || null });
+    });
   };
   F.declineCall = function (callId) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'calls', callId), { status: 'declined' });
+    return resilientWrite('Declining the call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'calls', callId), { status: 'declined' });
+    });
   };
   F.endCall = function (callId) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'calls', callId), { status: 'ended', endedAt: fs.serverTimestamp() });
+    return resilientWrite('Ending the call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'calls', callId), { status: 'ended', endedAt: fs.serverTimestamp() });
+    });
   };
   F.listenToCall = function (callId, cb) {
     if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
@@ -1413,7 +2132,9 @@ window.KsriFirebase = (function () {
   F.getCallDoc = function (callId) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.getDoc(fs.doc(F._db, 'calls', callId)).then(function (snap) {
+    return resilientRead('Checking the call', function () {
+      return fs.getDoc(fs.doc(F._db, 'calls', callId));
+    }).then(function (snap) {
       if (!snap.exists()) return null;
       var data = snap.data(); data._id = snap.id; return data;
     });
@@ -1421,27 +2142,27 @@ window.KsriFirebase = (function () {
   F.listenForIncomingCalls = function (cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var q = fs.query(fs.collection(F._db, 'calls'),
-      fs.where('to', '==', F.user.uid),
-      fs.where('status', '==', 'ringing'));
-    var unsub = fs.onSnapshot(q, function (snap) {
+    return listenResilient(function () {
+      return fs.query(fs.collection(F._db, 'calls'),
+        fs.where('to', '==', F.user.uid),
+        fs.where('status', '==', 'ringing'));
+    }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, [], { permissionRetryMs: 5000 });
   };
   F.sendIceCandidate = function (callId, candidate) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
     var fs = F._fns.fs;
     var c = (candidate && candidate.toJSON) ? candidate.toJSON() : candidate;
+    var candRef = fs.doc(fs.collection(F._db, 'calls', callId, 'candidates'));
     return sendCandidateResilient(function () {
-      return fs.addDoc(fs.collection(F._db, 'calls', callId, 'candidates'), {
+      return fs.setDoc(candRef, {
         from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
       });
-    }).then(function () { return true; });
+    }, candRef).then(function () { return true; });
   };
   F.listenToIceCandidates = function (callId, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
@@ -1483,7 +2204,9 @@ window.KsriFirebase = (function () {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to send a file.'));
     var fs = F._fns.fs;
-    return fs.addDoc(fs.collection(F._db, 'transfers'), {
+    var transferId = newDocId(fs.collection(F._db, 'transfers'));
+    var transferRef = fs.doc(F._db, 'transfers', transferId);
+    var transferData = {
       from: F.user.uid, to: toUid, chatId: chatId || null,
       fileName: (meta && meta.fileName) || 'file',
       fileSize: (meta && meta.fileSize) || 0,
@@ -1495,12 +2218,23 @@ window.KsriFirebase = (function () {
       viewOnce: !!(meta && meta.viewOnce),
       status: 'offered', offer: null, answer: null,
       createdAt: fs.serverTimestamp()
-    }).then(function (ref) { return ref.id; });
+    };
+    return resilientWrite('Starting the transfer', function () {
+      return fs.setDoc(transferRef, transferData);
+    }, { id: transferId,
+      alreadyLanded: function () {
+        return alreadyLanded(transferRef, function (d) {
+          return d.from === F.user.uid;
+        });
+      },
+      landedValue: undefined }).then(function () { return transferId; });
   };
   F.updateTransferOffer = function (transferId, offer) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { offer: offer || null });
+    return resilientWrite('Updating the transfer', function () {
+      return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { offer: offer || null });
+    });
   };
   F.answerTransfer = function (transferId, answer, resumeFrom) {
     if (!F._fns) return notInitialised();
@@ -1513,60 +2247,68 @@ window.KsriFirebase = (function () {
        there instead of starting over. Only written when > 0, so a
        fresh 1:1 answer is byte-identical to v1. */
     if (typeof resumeFrom === 'number' && resumeFrom > 0) patch.resumeFrom = resumeFrom;
-    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), patch);
+    return resilientWrite('Accepting the transfer', function () {
+      return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), patch);
+    });
   };
   F.declineTransfer = function (transferId) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { status: 'declined' });
+    return resilientWrite('Declining the transfer', function () {
+      return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { status: 'declined' });
+    });
   };
   F.endTransfer = function (transferId, status) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { status: status || 'done', endedAt: fs.serverTimestamp() });
+    return resilientWrite('Ending the transfer', function () {
+      return fs.updateDoc(fs.doc(F._db, 'transfers', transferId), { status: status || 'done', endedAt: fs.serverTimestamp() });
+    });
   };
   F.listenToTransfer = function (transferId, cb) {
     if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.doc(F._db, 'transfers', transferId), function (snap) {
+    return listenResilient(function () {
+      return fs.doc(F._db, 'transfers', transferId);
+    }, function (snap) {
       cb(snap.exists() ? snap.data() : null);
-    }, function (err) { cb(null, err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, null);
   };
   F.listenForIncomingTransfers = function (cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var q = fs.query(fs.collection(F._db, 'transfers'),
-      fs.where('to', '==', F.user.uid),
-      fs.where('status', '==', 'offered'));
-    var unsub = fs.onSnapshot(q, function (snap) {
+    return listenResilient(function () {
+      return fs.query(fs.collection(F._db, 'transfers'),
+        fs.where('to', '==', F.user.uid),
+        fs.where('status', '==', 'offered'));
+    }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, [], { permissionRetryMs: 5000 });
   };
   F.sendTransferCandidate = function (transferId, candidate) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to send a file.'));
     var fs = F._fns.fs;
     var c = (candidate && candidate.toJSON) ? candidate.toJSON() : candidate;
-    return fs.addDoc(fs.collection(F._db, 'transfers', transferId, 'candidates'), {
-      from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
-    }).then(function () { return true; });
+    var candRef = fs.doc(fs.collection(F._db, 'transfers', transferId, 'candidates'));
+    return sendCandidateResilient(function () {
+      return fs.setDoc(candRef, {
+        from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
+      });
+    }, candRef).then(function () { return true; });
   };
   F.listenToTransferCandidates = function (transferId, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.collection(F._db, 'transfers', transferId, 'candidates'), function (snap) {
+    return listenResilient(function () {
+      return fs.collection(F._db, 'transfers', transferId, 'candidates');
+    }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, []);
   };
   /* ---------- live location sharing ----------
      One doc per (chat + user) in `liveLocations`:
@@ -1589,45 +2331,50 @@ window.KsriFirebase = (function () {
     var fs = F._fns.fs;
     var expiresAt = Date.now() + (durationMs || 15 * 60000);
     var docId = F.liveLocationDocId(chatId);
-    return fs.setDoc(fs.doc(F._db, 'liveLocations', docId), {
+    return resilientWrite('Sharing live location', function () {
+      return fs.setDoc(fs.doc(F._db, 'liveLocations', docId), {
       chatId: chatId, userId: F.user.uid,
       lat: (pos && typeof pos.lat === 'number') ? pos.lat : 0,
       lng: (pos && typeof pos.lng === 'number') ? pos.lng : 0,
       accuracy: (pos && typeof pos.accuracy === 'number') ? pos.accuracy : null,
-      updatedAt: fs.serverTimestamp(), expiresAt: expiresAt
+        updatedAt: fs.serverTimestamp(), expiresAt: expiresAt
+      });
     }).then(function () { return { docId: docId, expiresAt: expiresAt }; });
   };
   F.updateLiveLocation = function (chatId, pos) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to share your location.'));
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'liveLocations', F.liveLocationDocId(chatId)), {
+    return resilientBestEffort('Updating live location', function () {
+      return fs.updateDoc(fs.doc(F._db, 'liveLocations', F.liveLocationDocId(chatId)), {
       lat: (pos && typeof pos.lat === 'number') ? pos.lat : 0,
       lng: (pos && typeof pos.lng === 'number') ? pos.lng : 0,
-      accuracy: (pos && typeof pos.accuracy === 'number') ? pos.accuracy : null,
-      updatedAt: fs.serverTimestamp()
-    });
+        accuracy: (pos && typeof pos.accuracy === 'number') ? pos.accuracy : null,
+        updatedAt: fs.serverTimestamp()
+      });
+    }, { trackPending: false });
   };
   F.stopLiveLocation = function (chatId) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.resolve();
     var fs = F._fns.fs;
-    return fs.deleteDoc(fs.doc(F._db, 'liveLocations', F.liveLocationDocId(chatId))).catch(function () { /* already gone */ });
+    return resilientBestEffort('Stopping live location', function () {
+      return fs.deleteDoc(fs.doc(F._db, 'liveLocations', F.liveLocationDocId(chatId)));
+    }); /* already gone is fine — failure stays silent */
   };
   F.listenToLiveLocations = function (chatId, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
     /* Single-field equality query only — no orderBy, so no composite
        index is needed (see listenToMyChats). */
-    var q = fs.query(fs.collection(F._db, 'liveLocations'),
-      fs.where('chatId', '==', chatId));
-    var unsub = fs.onSnapshot(q, function (snap) {
+    return listenResilient(function () {
+      return fs.query(fs.collection(F._db, 'liveLocations'),
+        fs.where('chatId', '==', chatId));
+    }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, [], { permissionRetryMs: 5000 });
   };
   /* ---------- real statuses (24h, synced) ----------
      Status used to be local-only — the other phone never saw it.
@@ -1702,7 +2449,9 @@ window.KsriFirebase = (function () {
       bg = STATUS_BG_IDS.indexOf(rawBg) !== -1 ? rawBg : 'teal';
       font = STATUS_FONT_IDS.indexOf(rawFont) !== -1 ? rawFont : 'classic';
     }
-    return fs.addDoc(fs.collection(F._db, 'statuses'), {
+    var statusId = newDocId(fs.collection(F._db, 'statuses'));
+    var statusRef = fs.doc(F._db, 'statuses', statusId);
+    var statusData = {
       userId: F.user.uid,
       text: String(text == null ? '' : text).slice(0, 500),
       dataUrl: kind === 'text' ? null : (dataUrl || null),
@@ -1713,7 +2462,16 @@ window.KsriFirebase = (function () {
       visibleTo: visibleTo,
       createdAt: fs.serverTimestamp(),
       expiresAt: fs.Timestamp.fromMillis(Date.now() + STATUS_TTL_MS)
-    }).then(function (ref) { return ref.id; });
+    };
+    return resilientWrite('Posting the status', function () {
+      return fs.setDoc(statusRef, statusData);
+    }, { id: statusId,
+      alreadyLanded: function () {
+        return alreadyLanded(statusRef, function (d) {
+          return d.userId === F.user.uid;
+        });
+      },
+      landedValue: undefined }).then(function () { return statusId; });
   };
   F.listenToStatuses = function (uids, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
@@ -1771,15 +2529,16 @@ window.KsriFirebase = (function () {
       cb(all);
     }
     queries.forEach(function (entry, idx) {
-      var unsub = fs.onSnapshot(entry.q, function (snap) {
-        var docs = [];
-        snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
-        latest[idx] = docs;
-        emit();
-      }, function (err) {
-        if (entry.kind === 'closeFriends') { latest[idx] = []; emit(); return; }
-        cb([], err);
-      });
+      var unsub = listenResilient(function () { return entry.q; },
+        function (snap) {
+          var docs = [];
+          snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+          latest[idx] = docs;
+          emit();
+        }, function (docs, err) {
+          if (entry.kind === 'closeFriends') { latest[idx] = []; emit(); return; }
+          cb([], err);
+        }, [], { permissionRetryMs: entry.kind === 'closeFriends' ? 0 : 5000 });
       unsubs.push(unsub);
     });
     var stop = function () { unsubs.forEach(function (u) { try { u(); } catch (e) { /* ignore */ } }); };
@@ -1795,7 +2554,9 @@ window.KsriFirebase = (function () {
        the views read rule get()s the (now missing) parent to find
        its owner and denies when it cannot — but they are not
        erased. See docs/STATUS_UPGRADES.md. */
-    return fs.deleteDoc(fs.doc(F._db, 'statuses', statusId));
+    return resilientWrite('Deleting the status', function () {
+      return fs.deleteDoc(fs.doc(F._db, 'statuses', statusId));
+    });
   };
   /* Record that I viewed a status: one doc per viewer at
      statuses/{statusId}/views/{myUid}, merged so re-viewing just
@@ -1815,11 +2576,13 @@ window.KsriFirebase = (function () {
     var fs = F._fns.fs;
     var name = String(viewerName || F.user.displayName || F.user.email || 'Ksri user')
       .replace(/\s+/g, ' ').trim().slice(0, 100) || 'Ksri user';
-    return fs.setDoc(fs.doc(F._db, 'statuses', statusId, 'views', F.user.uid), {
-      uid: F.user.uid,
-      name: name,
-      at: fs.serverTimestamp()
-    }, { merge: true });
+    return resilientWrite('Recording the status view', function () {
+      return fs.setDoc(fs.doc(F._db, 'statuses', statusId, 'views', F.user.uid), {
+        uid: F.user.uid,
+        name: name,
+        at: fs.serverTimestamp()
+      }, { merge: true });
+    }, { trackPending: false });
   };
   /* Live recorded-viewers list for MY status. cb(docs) with
      { _id, uid, name, at } rows (feed them to
@@ -1835,16 +2598,13 @@ window.KsriFirebase = (function () {
       return function () {};
     }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(
-      fs.collection(F._db, 'statuses', statusId, 'views'),
-      function (snap) {
-        var docs = [];
-        snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
-        cb(docs);
-      },
-      function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    return listenResilient(function () {
+      return fs.collection(F._db, 'statuses', statusId, 'views');
+    }, function (snap) {
+      var docs = [];
+      snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
+      cb(docs);
+    }, cb, []);
   };
   /* ---------- real group calls (mesh WebRTC over Firestore) ----------
      Same idea as the 1:1 calls, but one peer connection per pair of
@@ -1887,7 +2647,7 @@ window.KsriFirebase = (function () {
     var members = {};
     participants.forEach(function (u) { members[u] = (u === F.user.uid) ? 'joined' : 'ringing'; });
     var ref = fs.doc(fs.collection(F._db, 'groupCalls'));
-    var written = fs.setDoc(ref, {
+    var groupCallData = {
       hostUid: F.user.uid,
       groupChatId: (opts && opts.groupChatId) || null,
       groupName: (opts && opts.groupName) || 'Group',
@@ -1896,7 +2656,22 @@ window.KsriFirebase = (function () {
       participants: participants,
       members: members,
       createdAt: fs.serverTimestamp()
-    });
+    };
+    /* Call-link session (docs/CALL_LINKS.md): the doc names its
+       link token, may start with the host alone, and signed-in
+       link holders self-add under the rules (cap 5 preserved).
+       groupChatId stays null for link calls — joining the call
+       never joins a group chat. */
+    if (opts && opts.callLinkId) groupCallData.callLinkId = String(opts.callLinkId);
+    var written = resilientWrite('Starting the group call', function () {
+      return fs.setDoc(ref, groupCallData);
+    }, { id: ref.id, timeoutMs: 45000,
+      alreadyLanded: function () {
+        return alreadyLanded(ref, function (d) {
+          return d.hostUid === F.user.uid;
+        });
+      },
+      landedValue: undefined });
     return { groupCallId: ref.id, written: written };
   };
   F.createGroupCall = function (opts) {
@@ -1908,7 +2683,9 @@ window.KsriFirebase = (function () {
     var fs = F._fns.fs;
     var patch = {};
     patch['members.' + uid] = state;
-    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch);
+    return resilientWrite('Updating the group call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch);
+    });
   };
   /* In-call signals (raise hand, mic state, reactions, request-mute)
      ride the SAME groupCalls doc as tiny dotted-key patches, e.g.
@@ -1922,7 +2699,9 @@ window.KsriFirebase = (function () {
   F.updateGroupCallSignal = function (groupCallId, patch) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch || {});
+    return resilientWrite('Sending the group call signal', function () {
+      return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch || {});
+    });
   };
   /* Host adds a participant mid-call: participants grows (or swaps
      out a member who already left/declined, keeping the mesh cap of
@@ -1954,12 +2733,16 @@ window.KsriFirebase = (function () {
         patch['hands.' + replacedUid] = false;
       }
     }
-    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch);
+    return resilientWrite('Inviting to the group call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch);
+    });
   };
   F.endGroupCall = function (groupCallId) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), { status: 'ended', endedAt: fs.serverTimestamp() });
+    return resilientWrite('Ending the group call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), { status: 'ended', endedAt: fs.serverTimestamp() });
+    });
   };
   F.listenToGroupCall = function (groupCallId, cb) {
     if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
@@ -1974,7 +2757,9 @@ window.KsriFirebase = (function () {
   F.getGroupCallDoc = function (groupCallId) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.getDoc(fs.doc(F._db, 'groupCalls', groupCallId)).then(function (snap) {
+    return resilientRead('Checking the group call', function () {
+      return fs.getDoc(fs.doc(F._db, 'groupCalls', groupCallId));
+    }).then(function (snap) {
       if (!snap.exists()) return null;
       var data = snap.data(); data._id = snap.id; return data;
     });
@@ -1982,16 +2767,15 @@ window.KsriFirebase = (function () {
   F.listenForIncomingGroupCalls = function (cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var q = fs.query(fs.collection(F._db, 'groupCalls'),
-      fs.where('participants', 'array-contains', F.user.uid),
-      fs.where('status', '==', 'ringing'));
-    var unsub = fs.onSnapshot(q, function (snap) {
+    return listenResilient(function () {
+      return fs.query(fs.collection(F._db, 'groupCalls'),
+        fs.where('participants', 'array-contains', F.user.uid),
+        fs.where('status', '==', 'ringing'));
+    }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, [], { permissionRetryMs: 5000 });
   };
   F.createGroupPair = function (groupCallId, pairId, fromUid, toUid, offer, attempt) {
     if (!F._fns) return notInitialised();
@@ -2006,12 +2790,14 @@ window.KsriFirebase = (function () {
        from that list — a bare collection listen plus an OR rule on
        from/to is rejected by Firestore, so the filter is what makes
        the listener work at all (see the rules comment). */
-    return fs.setDoc(fs.doc(F._db, 'groupCalls', groupCallId, 'pairs', pairId), {
+    return resilientWrite('Connecting the group call', function () {
+      return fs.setDoc(fs.doc(F._db, 'groupCalls', groupCallId, 'pairs', pairId), {
       from: fromUid, to: toUid, parties: [fromUid, toUid],
       offer: offer || null, answer: null,
-      attempt: attempt || 1,
-      createdAt: fs.serverTimestamp()
-    }, { merge: true });
+        attempt: attempt || 1,
+        createdAt: fs.serverTimestamp()
+      }, { merge: true });
+    });
   };
   F.answerGroupPair = function (groupCallId, pairId, answer, attempt) {
     if (!F._fns) return notInitialised();
@@ -2019,8 +2805,10 @@ window.KsriFirebase = (function () {
     /* `answerAttempt` stamps which offer this answer belongs to, so
        the offerer never applies an answer to an old attempt after a
        retry overwrote the pair doc. */
-    return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId, 'pairs', pairId), {
-      answer: answer || null, answerAttempt: attempt || 1, answeredAt: fs.serverTimestamp()
+    return resilientWrite('Answering the group call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId, 'pairs', pairId), {
+            answer: answer || null, answerAttempt: attempt || 1, answeredAt: fs.serverTimestamp()
+          });
     });
   };
   F.listenToGroupPairs = function (groupCallId, cb) {
@@ -2035,26 +2823,26 @@ window.KsriFirebase = (function () {
        where('parties','array-contains', me) proves the rule —
        uid in resource.data.parties — for every returned document,
        the same shape as the working groupCalls invites query. */
-    var q = fs.query(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs'),
-      fs.where('parties', 'array-contains', F.user.uid));
-    var unsub = fs.onSnapshot(q, function (snap) {
+    return listenResilient(function () {
+      return fs.query(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs'),
+        fs.where('parties', 'array-contains', F.user.uid));
+    }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, []);
   };
   F.sendGroupPairCandidate = function (groupCallId, pairId, candidate) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
     var fs = F._fns.fs;
     var c = (candidate && candidate.toJSON) ? candidate.toJSON() : candidate;
+    var candRef = fs.doc(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs', pairId, 'candidates'));
     return sendCandidateResilient(function () {
-      return fs.addDoc(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs', pairId, 'candidates'), {
+      return fs.setDoc(candRef, {
         from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
       });
-    }).then(function () { return true; });
+    }, candRef).then(function () { return true; });
   };
   F.listenToGroupPairCandidates = function (groupCallId, pairId, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
@@ -2064,6 +2852,150 @@ window.KsriFirebase = (function () {
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
     }, cb, []);
+  };
+  /* ---------- call links (docs/CALL_LINKS.md) ----------
+     callLinks/{token}: the token (128-bit random, generated in
+     www/call-links.js) IS the doc id, so knowing the link is the
+     capability — the rules allow a signed-in `get` by token but
+     only the owner may `list` (their own links), create, update
+     (revoke / expiry / reset is create-new + revoke-old) or
+     delete. The one non-owner write is the session pointer: a
+     signed-in holder who starts the call may set
+     activeGroupCallId to a ringing groupCalls doc they host that
+     names this token, and only while no live session is pointed
+     at — so two people tapping Join at once cannot split the
+     call; the loser is denied, re-reads, and joins the winner.
+     Expiry is a Firestore Timestamp (or null = never) so the
+     rules can enforce it against request.time. Until the updated
+     rules publish there is no callLinks match and every call
+     here is permission-denied; the UI says so and invents no
+     link. No guest/web join exists: joiners need Ksri signed in
+     with Google. */
+  function callLinkExpiresValue(fs, expiresAtMs) {
+    if (!expiresAtMs) return null;
+    if (fs.Timestamp && fs.Timestamp.fromMillis) {
+      return fs.Timestamp.fromMillis(expiresAtMs);
+    }
+    return expiresAtMs;
+  }
+  function normalizeCallLink(data, token) {
+    var out = data || {};
+    out._id = token;
+    out.token = token;
+    out.expiresAtMs = out.expiresAt ? tsMillis(out.expiresAt) : null;
+    out.createdAtMs = tsMillis(out.createdAt) || 0;
+    return out;
+  }
+  F.createCallLink = function (token, input) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    var ref = fs.doc(F._db, 'callLinks', token);
+    var data = {
+      ownerUid: F.user.uid,
+      ownerName: String((input && input.ownerName) || '').slice(0, 100),
+      groupChatId: (input && input.groupChatId) || null,
+      groupName: String((input && input.groupName) || 'Ksri call').slice(0, 100),
+      type: (input && input.type) === 'video' ? 'video' : 'voice',
+      expiresAt: callLinkExpiresValue(fs, input && input.expiresAtMs),
+      revoked: false,
+      activeGroupCallId: null,
+      createdAt: fs.serverTimestamp(),
+      updatedAt: fs.serverTimestamp()
+    };
+    return resilientWrite('Creating the call link', function () {
+      return fs.setDoc(ref, data);
+    }, { id: token,
+      alreadyLanded: function () {
+        return alreadyLanded(ref, function (d) {
+          return d.ownerUid === F.user.uid;
+        });
+      },
+      landedValue: undefined }).then(function () {
+        return normalizeCallLink({
+          ownerUid: data.ownerUid, ownerName: data.ownerName,
+          groupChatId: data.groupChatId, groupName: data.groupName,
+          type: data.type, revoked: false, activeGroupCallId: null,
+          expiresAt: (input && input.expiresAtMs) || null,
+          createdAt: Date.now()
+        }, token);
+      });
+  };
+  F.getCallLink = function (token) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return resilientRead('Loading the call link', function () {
+      return fs.getDoc(fs.doc(F._db, 'callLinks', token));
+    }).then(function (snap) {
+      return snap.exists() ? normalizeCallLink(snap.data(), token) : null;
+    });
+  };
+  F.listMyCallLinks = function () {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return resilientRead('Loading your call links', function () {
+      return fs.getDocs(fs.query(fs.collection(F._db, 'callLinks'),
+        fs.where('ownerUid', '==', F.user.uid)));
+    }).then(function (snap) {
+      var out = [];
+      snap.forEach(function (d) { out.push(normalizeCallLink(d.data(), d.id)); });
+      out.sort(function (a, b) { return b.createdAtMs - a.createdAtMs; });
+      return out;
+    });
+  };
+  /* Owner edits (revoke, expiry, name, type) and the session
+     pointer share one whitelisted patch path; the rules decide
+     which of those a non-owner starter may touch (pointer only). */
+  F.updateCallLink = function (token, patch) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    var data = { updatedAt: fs.serverTimestamp() };
+    if (patch && patch.revoked !== undefined) data.revoked = !!patch.revoked;
+    if (patch && patch.type !== undefined) {
+      data.type = patch.type === 'video' ? 'video' : 'voice';
+    }
+    if (patch && patch.groupName !== undefined) {
+      data.groupName = String(patch.groupName || 'Ksri call').slice(0, 100);
+    }
+    if (patch && patch.ownerName !== undefined) {
+      data.ownerName = String(patch.ownerName || '').slice(0, 100);
+    }
+    if (patch && patch.expiresAtMs !== undefined) {
+      data.expiresAt = callLinkExpiresValue(fs, patch.expiresAtMs);
+    }
+    if (patch && patch.activeGroupCallId !== undefined) {
+      data.activeGroupCallId = patch.activeGroupCallId || null;
+    }
+    return resilientWrite('Saving the call link', function () {
+      return fs.updateDoc(fs.doc(F._db, 'callLinks', token), data);
+    });
+  };
+  F.deleteCallLink = function (token) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    return resilientWrite('Deleting the call link', function () {
+      return fs.deleteDoc(fs.doc(F._db, 'callLinks', token));
+    });
+  };
+  /* A link holder joins the live session: participants becomes
+     the caller-computed list (me appended, or swapped in for a
+     member who already left/declined so the array never exceeds
+     the mesh cap of 5) and my member state flips straight to
+     'joined' — media is already granted by then (app.js
+     joinGroupCall beforeJoinedWrite), so no ghost 'ringing'
+     slot and no incoming prompt on my own phone. The rules
+     re-check everything: link live (not revoked/expired),
+     pointer matches this call, only I am added, anyone removed
+     had left/declined, cap holds, host has not blocked me. A
+     denial is classified by the caller after re-reading the
+     link and call (full / revoked / expired / needs-rules). */
+  F.joinGroupCallWithLink = function (groupCallId, participants) {
+    if (!F._fns || !F.user) return Promise.reject(new Error('Sign in first.'));
+    var fs = F._fns.fs;
+    var patch = { participants: participants };
+    patch['members.' + F.user.uid] = 'joined';
+    return resilientWrite('Joining the call', function () {
+      return fs.updateDoc(fs.doc(F._db, 'groupCalls', groupCallId), patch);
+    });
   };
   /* Receipts. Both markers examine the newest 50 messages of
      the chat (one bounded read window — the same window the old
@@ -2084,7 +3016,9 @@ window.KsriFirebase = (function () {
     var me = F.user.uid;
     var q = fs.query(messagesCol(fs, chatId),
       fs.orderBy('createdAt', 'desc'), fs.limit(50));
-    return fs.getDocs(q).then(function (snap) {
+    return resilientRead('Updating message receipts', function () {
+      return fs.getDocs(q);
+    }).then(function (snap) {
       var updates = [];
       snapEntries(snap).forEach(function (e) {
         var m = e.data;
@@ -2109,12 +3043,17 @@ window.KsriFirebase = (function () {
       });
       if (!updates.length) return 0;
       if (typeof fs.writeBatch === 'function') {
-        var batch = fs.writeBatch(F._db);
-        updates.forEach(function (u) { batch.update(u.ref, u.patch); });
-        return batch.commit().then(function () { return updates.length; });
+        return resilientBestEffort('Updating message receipts', function () {
+          var batch = fs.writeBatch(F._db);
+          updates.forEach(function (u) { batch.update(u.ref, u.patch); });
+          return batch.commit();
+        }, { trackPending: false }).then(function () { return updates.length; });
       }
-      return Promise.all(updates.map(function (u) { return fs.updateDoc(u.ref, u.patch); }))
-        .then(function () { return updates.length; });
+      return Promise.all(updates.map(function (u) {
+        return resilientBestEffort('Updating message receipts', function () {
+          return fs.updateDoc(u.ref, u.patch);
+        }, { trackPending: false });
+      })).then(function () { return updates.length; });
     }).catch(function () { return 0; /* best effort */ });
   }
   /* Stamp readBy.<me> (and deliveredBy.<me> where still missing)
@@ -2133,32 +3072,44 @@ window.KsriFirebase = (function () {
     var fs = F._fns.fs;
     var patch = {};
     patch['typing.' + F.user.uid] = !!typing;
-    fs.updateDoc(fs.doc(F._db, 'chats', chatId), patch).catch(function () { /* best effort */ });
+    resilientBestEffort('Updating typing', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId), patch);
+    }, { trackPending: false }); /* best effort */
   };
   F.reactToMessage = function (chatId, msgId, emoji, on) {
     var fs = F._fns.fs;
     var patch = {};
     patch['reactions.' + emoji] = !!on;
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), patch);
+    return resilientWrite('Saving the reaction', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), patch);
+    });
   };
   F.editMessage = function (chatId, msgId, text) {
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), { text: text, edited: true });
+    return resilientWrite('Saving the edit', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), { text: text, edited: true });
+    });
   };
   F.deleteMessageForEveryone = function (chatId, msgId) {
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), { deleted: true, text: '' });
+    return resilientWrite('Deleting the message', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), { deleted: true, text: '' });
+    });
   };
   F.deleteMessageForMe = function (chatId, msgId) {
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), {
-      deletedFor: fs.arrayUnion(F.user.uid)
+    return resilientWrite('Deleting the message', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), {
+            deletedFor: fs.arrayUnion(F.user.uid)
+          });
     });
   };
   /* Generic field update (used for real-mode poll votes). */
   F.updateMessageFields = function (chatId, msgId, patch) {
     var fs = F._fns.fs;
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), patch);
+    return resilientWrite('Saving the change', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), patch);
+    });
   };
   /* View-once viewed: flip the state AND remove the media from the
      document, so the photo/video cannot be re-read from Firestore
@@ -2175,7 +3126,9 @@ window.KsriFirebase = (function () {
       patch.dataUrl = null;
       patch.fileUrl = null;
     }
-    return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), patch);
+    return resilientWrite('Marking as viewed', function () {
+      return fs.updateDoc(fs.doc(F._db, 'chats', chatId, 'messages', msgId), patch);
+    });
   };
 
   /* ===== USERNAME-HANDLES BEGIN (www/username.js, docs/USERNAME.md) =====
@@ -2239,24 +3192,17 @@ window.KsriFirebase = (function () {
     return String((err && err.code) || '').replace(/^firestore\//, '');
   }
   function usernameWriteTimeout(promise, code, message) {
-    return new Promise(function (resolve, reject) {
-      var done = false;
-      var timer = setTimeout(function () {
-        if (!done) { done = true; reject(usernameError(code, message)); }
-      }, 15000);
-      Promise.resolve(promise).then(function (v) {
-        if (!done) { done = true; clearTimeout(timer); resolve(v); }
-      }, function (e) {
-        if (!done) { done = true; clearTimeout(timer); reject(e); }
-      });
-    });
+    return trackedTimeout(promise, F._writeTimeoutMs || 15000,
+      function () { return usernameError(code, message); }, true);
   }
   function usernameServerGet(ref) {
     var fs = F._fns.fs;
-    if (typeof fs.getDocFromServer === 'function') {
-      return fs.getDocFromServer(ref);
-    }
-    return fs.getDoc(ref);
+    return resilientRead('Checking the username', function () {
+      if (typeof fs.getDocFromServer === 'function') {
+        return fs.getDocFromServer(ref);
+      }
+      return fs.getDoc(ref);
+    });
   }
   /* Create the claim doc, or resolve if it turns out to be mine
      already (a queued write that landed, or a race I won). A
@@ -2395,7 +3341,8 @@ window.KsriFirebase = (function () {
      retrying them through another path would only muddy them. */
   function runUsernameWrite(txFn, seqFn) {
     function attempt(n) {
-      return txFn().catch(function (err) {
+      return usernameWriteTimeout(txFn(), 'username/unconfirmed',
+        'That was not confirmed yet.').catch(function (err) {
         var code = usernameErrCode(err);
         if (code.indexOf('username/') === 0 ||
             code === 'permission-denied' ||
@@ -2419,7 +3366,9 @@ window.KsriFirebase = (function () {
     if (!F.user) return Promise.reject(new Error('Sign in first to use usernames.'));
     if (!usernameFormatOk(handle)) return Promise.resolve(null);
     var fs = F._fns.fs;
-    return fs.getDoc(fs.doc(F._db, 'usernames', handle)).then(function (snap) {
+    return resilientRead('Checking the username', function () {
+      return fs.getDoc(fs.doc(F._db, 'usernames', handle));
+    }).then(function (snap) {
       if (!snap.exists()) return null;
       var data = snap.data() || {};
       return {
@@ -2676,18 +3625,11 @@ window.KsriFirebase = (function () {
     if (id) e.channelId = id;
     return e;
   }
-  function channelWriteTimeout(promise, what, id) {
-    return new Promise(function (resolve, reject) {
-      var done = false;
-      var timer = setTimeout(function () {
-        if (!done) { done = true; reject(channelUnconfirmed(what, id)); }
-      }, F._channelWriteTimeoutMs || 15000);
-      Promise.resolve(promise).then(function (v) {
-        if (!done) { done = true; clearTimeout(timer); resolve(v); }
-      }, function (e) {
-        if (!done) { done = true; clearTimeout(timer); reject(e); }
-      });
-    });
+  function channelWriteTimeout(promise, what, id, track) {
+    return trackedTimeout(promise,
+      F._channelWriteTimeoutMs || F._writeTimeoutMs || 15000,
+      function () { return channelUnconfirmed(what, id); },
+      track !== false);
   }
   function channelNewId(collectionRef) {
     var fs = F._fns.fs;
@@ -2706,6 +3648,24 @@ window.KsriFirebase = (function () {
     var c = channelErrCode(err);
     return c === 'unavailable' || c === 'aborted' ||
       c === 'deadline-exceeded';
+  }
+  /* The remaining channel writes (settings, admins, invite,
+     join request, reactions, votes, post delete) get the same
+     timeout + one transport retry, keeping the channel/
+     unconfirmed error family the UI already classifies. All are
+     idempotent same-doc writes, so the retry cannot duplicate. */
+  function channelResilientWrite(what, id, makePromise) {
+    function attempt(isRetry) {
+      return channelWriteTimeout(
+        Promise.resolve().then(makePromise), what, id)
+        .catch(function (err) {
+          if (!isRetry && channelTransportRetryable(err)) {
+            return attempt(true);
+          }
+          throw err;
+        });
+    }
+    return attempt(false);
   }
   /* Optional channelId: the UI keeps one id per create attempt
      (including across an unconfirmed timeout) so retrying can
@@ -2733,7 +3693,7 @@ window.KsriFirebase = (function () {
          rewriting it (a full setDoc would be an update the
          rules rightly deny). */
       var preCheck = isRetry
-        ? channelWriteTimeout(fs.getDoc(ref), 'Creating the channel', id)
+        ? channelWriteTimeout(fs.getDoc(ref), 'Creating the channel', id, false)
             .then(function (snap) {
               if (snap.exists()) {
                 if ((snap.data() || {}).ownerUid === me) return id;
@@ -2763,7 +3723,9 @@ window.KsriFirebase = (function () {
     var data = channelSettingsData(input);
     if (!data.name) return Promise.reject(new Error('Give the channel a name.'));
     data.updatedAt = fs.serverTimestamp();
-    return fs.updateDoc(fs.doc(F._db, 'channels', channelId), data);
+    return channelResilientWrite('Saving the channel', channelId, function () {
+      return fs.updateDoc(fs.doc(F._db, 'channels', channelId), data);
+    });
   };
   F.setChannelAdmins = function (channelId, admins) {
     if (!F._fns) return notInitialised();
@@ -2773,8 +3735,10 @@ window.KsriFirebase = (function () {
     (Array.isArray(admins) ? admins : []).forEach(function (u) {
       if (typeof u === 'string' && u && list.indexOf(u) === -1) list.push(u);
     });
-    return fs.updateDoc(fs.doc(F._db, 'channels', channelId), {
-      admins: list, updatedAt: fs.serverTimestamp()
+    return channelResilientWrite('Saving channel admins', channelId, function () {
+      return fs.updateDoc(fs.doc(F._db, 'channels', channelId), {
+        admins: list, updatedAt: fs.serverTimestamp()
+      });
     });
   };
   /* Deleting the channel doc orphans its subcollections (Firestore
@@ -2804,7 +3768,9 @@ window.KsriFirebase = (function () {
   F.getChannel = function (channelId) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.getDoc(fs.doc(F._db, 'channels', channelId)).then(function (snap) {
+    return resilientRead('Loading the channel', function () {
+      return fs.getDoc(fs.doc(F._db, 'channels', channelId));
+    }).then(function (snap) {
       if (!snap.exists()) return null;
       var data = snap.data(); data._id = snap.id; return data;
     });
@@ -2812,12 +3778,12 @@ window.KsriFirebase = (function () {
   F.listenToChannel = function (channelId, cb) {
     if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.doc(F._db, 'channels', channelId), function (snap) {
+    return listenResilient(function () {
+      return fs.doc(F._db, 'channels', channelId);
+    }, function (snap) {
       if (!snap.exists()) { cb(null); return; }
       var data = snap.data(); data._id = snap.id; cb(data);
-    }, function (err) { cb(null, err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, null);
   };
   /* My channels: two branch-proving queries (admins / followers
      array-contains me), merged — the read rule is public OR admin
@@ -2845,12 +3811,13 @@ window.KsriFirebase = (function () {
       cb(Object.keys(byId).map(function (id) { return byId[id]; }));
     }
     var unsubs = queries.map(function (q, idx) {
-      return fs.onSnapshot(q, function (snap) {
-        latest[idx] = channelDocs(snap);
-        emit();
-      }, function (err) {
-        if (!failed) { failed = true; cb([], err); }
-      });
+      return listenResilient(function () { return q; },
+        function (snap) {
+          latest[idx] = channelDocs(snap);
+          emit();
+        }, function (docs, err) {
+          if (!failed) { failed = true; cb([], err); }
+        }, [], { permissionRetryMs: 5000 });
     });
     var stop = function () {
       unsubs.forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
@@ -2865,13 +3832,12 @@ window.KsriFirebase = (function () {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     if (!F.user) { cb([], new Error('Sign in first to discover channels.')); return function () {}; }
     var fs = F._fns.fs;
-    var q = fs.query(fs.collection(F._db, 'channels'),
-      fs.where('visibility', '==', 'public'), fs.limit(50));
-    var unsub = fs.onSnapshot(q, function (snap) {
+    return listenResilient(function () {
+      return fs.query(fs.collection(F._db, 'channels'),
+        fs.where('visibility', '==', 'public'), fs.limit(50));
+    }, function (snap) {
       cb(channelDocs(snap));
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, [], { permissionRetryMs: 5000 });
   };
   /* Follow = follower doc + followers-array mirror in ONE batch,
      so the count and the mirror can never half-land. Each write
@@ -2900,7 +3866,10 @@ window.KsriFirebase = (function () {
        the mirror to grow by exactly me — denies the whole batch
        as permission-denied. Check first; when already mirrored,
        only the follower doc needs (re)writing. */
-    return fs.getDoc(channelRef).then(function (snap) {
+    function attempt(isRetry) {
+      return resilientRead('Loading the channel', function () {
+        return fs.getDoc(channelRef);
+      }).then(function (snap) {
       var data = snap.exists() ? (snap.data() || {}) : null;
       if (data && Array.isArray(data.followers) &&
           data.followers.indexOf(me) !== -1) {
@@ -2917,7 +3886,14 @@ window.KsriFirebase = (function () {
       return channelWriteTimeout(fs.updateDoc(channelRef, patch)
         .then(function () { return fs.setDoc(followerRef, followerData); }),
         'Following the channel', channelId);
-    });
+      }).catch(function (err) {
+        if (!isRetry && channelTransportRetryable(err)) {
+          return attempt(true);
+        }
+        throw err;
+      });
+    }
+    return attempt(false);
   };
   F.unfollowChannel = function (channelId) {
     if (!F._fns) return notInitialised();
@@ -2934,7 +3910,10 @@ window.KsriFirebase = (function () {
        arrayRemove changes nothing and the self-unfollow branch
        denies the batch. Then only the follower doc needs
        deleting. */
-    return fs.getDoc(channelRef).then(function (snap) {
+    function attempt(isRetry) {
+      return resilientRead('Loading the channel', function () {
+        return fs.getDoc(channelRef);
+      }).then(function (snap) {
       var data = snap.exists() ? (snap.data() || {}) : null;
       if (!data || !Array.isArray(data.followers) ||
           data.followers.indexOf(me) === -1) {
@@ -2951,33 +3930,41 @@ window.KsriFirebase = (function () {
       return channelWriteTimeout(fs.deleteDoc(followerRef)
         .then(function () { return fs.updateDoc(channelRef, patch); }),
         'Unfollowing the channel', channelId);
-    });
+      }).catch(function (err) {
+        if (!isRetry && channelTransportRetryable(err)) {
+          return attempt(true);
+        }
+        throw err;
+      });
+    }
+    return attempt(false);
   };
   F.listenToChannelFollowers = function (channelId, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     if (!F.user) { cb([], new Error('Sign in first to see followers.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(
-      fs.collection(F._db, 'channels', channelId, 'followers'),
-      function (snap) { cb(channelDocs(snap)); },
-      function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    return listenResilient(function () {
+      return fs.collection(F._db, 'channels', channelId, 'followers');
+    }, function (snap) { cb(channelDocs(snap)); },
+    cb, [], { permissionRetryMs: 0 });
   };
   F.getChannelInvite = function (channelId) {
     if (!F._fns) return notInitialised();
     var fs = F._fns.fs;
-    return fs.getDoc(fs.doc(F._db, 'channels', channelId, 'private', 'invite'))
-      .then(function (snap) { return snap.exists() ? snap.data() : null; });
+    return resilientRead('Loading the invite link', function () {
+      return fs.getDoc(fs.doc(F._db, 'channels', channelId, 'private', 'invite'));
+    }).then(function (snap) { return snap.exists() ? snap.data() : null; });
   };
   F.setChannelInvite = function (channelId, invite) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to manage the invite link.'));
     var fs = F._fns.fs;
-    return fs.setDoc(fs.doc(F._db, 'channels', channelId, 'private', 'invite'), {
-      token: (invite && invite.token) || null,
-      updatedBy: F.user.uid,
-      updatedAt: fs.serverTimestamp()
+    return channelResilientWrite('Saving the invite link', channelId, function () {
+      return fs.setDoc(fs.doc(F._db, 'channels', channelId, 'private', 'invite'), {
+            token: (invite && invite.token) || null,
+        updatedBy: F.user.uid,
+        updatedAt: fs.serverTimestamp()
+      });
     });
   };
   /* Token proof for a private channel, exactly like group joins:
@@ -2987,25 +3974,26 @@ window.KsriFirebase = (function () {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to join a channel.'));
     var fs = F._fns.fs;
-    return fs.setDoc(fs.doc(F._db, 'channels', channelId, 'joinRequests', F.user.uid), {
-      uid: F.user.uid,
-      token: String(token || ''),
-      displayName: channelText(displayName || 'Ksri user', 100),
-      status: 'pending',
-      createdAt: fs.serverTimestamp()
+    return channelResilientWrite('Requesting to join', channelId, function () {
+      return fs.setDoc(fs.doc(F._db, 'channels', channelId, 'joinRequests', F.user.uid), {
+        uid: F.user.uid,
+            token: String(token || ''),
+        displayName: channelText(displayName || 'Ksri user', 100),
+        status: 'pending',
+        createdAt: fs.serverTimestamp()
+          });
     });
   };
   F.listenToChannelPosts = function (channelId, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     if (!F.user) { cb([], new Error('Sign in first to see channel posts.')); return function () {}; }
     var fs = F._fns.fs;
-    var q = fs.query(fs.collection(F._db, 'channels', channelId, 'posts'),
-      fs.orderBy('createdAt', 'desc'), fs.limit(50));
-    var unsub = fs.onSnapshot(q, function (snap) {
+    return listenResilient(function () {
+      return fs.query(fs.collection(F._db, 'channels', channelId, 'posts'),
+        fs.orderBy('createdAt', 'desc'), fs.limit(50));
+    }, function (snap) {
       cb(channelDocs(snap));
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, []);
   };
   F.createChannelPost = function (channelId, input) {
     if (!F._fns) return notInitialised();
@@ -3051,7 +4039,7 @@ window.KsriFirebase = (function () {
     var postRef = fs.doc(F._db, 'channels', channelId, 'posts', postId);
     function postAttempt(isRetry) {
       var preCheck = isRetry
-        ? channelWriteTimeout(fs.getDoc(postRef), 'Posting', channelId)
+        ? channelWriteTimeout(fs.getDoc(postRef), 'Posting', channelId, false)
             .then(function (snap) {
               return snap.exists() ? postId : null;
             })
@@ -3077,21 +4065,22 @@ window.KsriFirebase = (function () {
         /* Preview is a convenience copy for list rows; if this
            second write fails the post still exists and the next
            post refreshes the preview. */
-        return fs.updateDoc(fs.doc(F._db, 'channels', channelId), {
-          lastPostPreview: channelText(preview, 160),
-          lastPostAt: fs.serverTimestamp(),
-          updatedAt: fs.serverTimestamp()
-        }).catch(function () { /* preview only */ })
-          .then(function () { return ref.id; });
+        return resilientBestEffort('Updating the channel preview', function () {
+          return fs.updateDoc(fs.doc(F._db, 'channels', channelId), {
+            lastPostPreview: channelText(preview, 160),
+            lastPostAt: fs.serverTimestamp(),
+        updatedAt: fs.serverTimestamp()
+          });
+        }).then(function () { return ref.id; }); /* preview only */
       });
   };
   F.deleteChannelPost = function (channelId, postId) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to delete a post.'));
     var fs = F._fns.fs;
-    return channelWriteTimeout(
-      fs.deleteDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId)),
-      'Deleting the post', postId);
+    return channelResilientWrite('Deleting the post', postId, function () {
+      return fs.deleteDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId));
+    });
   };
   /* Reactions/votes write only my own dotted key; null removes it.
      The rules diff the map and refuse any other key changing. */
@@ -3102,7 +4091,9 @@ window.KsriFirebase = (function () {
     var patch = {};
     patch['reactions.' + F.user.uid] =
       emoji ? String(emoji) : (fs.deleteField ? fs.deleteField() : null);
-    return fs.updateDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId), patch);
+    return channelResilientWrite('Saving the reaction', channelId, function () {
+      return fs.updateDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId), patch);
+    });
   };
   F.voteChannelPoll = function (channelId, postId, optionIndex) {
     if (!F._fns) return notInitialised();
@@ -3115,7 +4106,9 @@ window.KsriFirebase = (function () {
       (typeof optionIndex === 'number' && isFinite(optionIndex))
         ? Math.floor(optionIndex)
         : (fs.deleteField ? fs.deleteField() : null);
-    return fs.updateDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId), patch);
+    return channelResilientWrite('Saving the vote', channelId, function () {
+      return fs.updateDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId), patch);
+    });
   };
   /* ===== CHANNELS END ===== */
 

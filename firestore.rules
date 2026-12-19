@@ -8,15 +8,25 @@ rules_version = '2';
 // ONE publish of this file covers the build-131 controls
 // (blocking, group roles/invites, only-admins messaging), the
 // status upgrades (Close friends visibility, text statuses, view
-// receipts — docs/STATUS_UPGRADES.md), AND real Channels
-// (docs/CHANNELS.md) plus username handles (docs/USERNAME.md).
-// The build-131 + status rules were published and verified live
-// on 2026-12-19; Channels and usernames need this newer file
-// published once. Until then the app degrades honestly: Channels
-// shows "needs the latest Firestore rules published" and shows no
-// channels at all (nothing is invented), and no username can be
-// claimed; everything else (chats, calls, groups, statuses)
-// works under the live rules and this ruleset alike.
+// receipts — docs/STATUS_UPGRADES.md), real Channels
+// (docs/CHANNELS.md), username handles (docs/USERNAME.md), AND
+// pinned messages (docs/PINNED_MESSAGES.md) plus call links
+// (docs/CALL_LINKS.md).
+// Everything through Channels + usernames was published and
+// verified live on 2026-12-19 (1,243 lines); pinned messages and
+// call links need this newer file published once. Until then the
+// app degrades honestly: call links show "needs the updated
+// Firestore rules published" and invent no link (there is no
+// callLinks match in the live rules, so every call-link read and
+// write is denied). A pin write may already succeed under the
+// live rules — their ordinary-update branch does not name the
+// `pinned` field — but only client-capped at 3; this file adds
+// the server shape check (max 3, entry keys/types, unique ids)
+// and closes the ordinary branch so it cannot be bypassed. If a
+// pin write is denied, the app says pinning needs the updated
+// rules and never fakes success. Everything else (chats, calls,
+// groups, statuses, channels, usernames) works under the live
+// rules and this ruleset alike.
 //
 // Summary:
 // - Anyone signed in can READ user profiles (needed to find people by
@@ -70,6 +80,26 @@ rules_version = '2';
 //   channel doc's `followers` array is its batch-written mirror
 //   for query proof). Someone the owner blocked cannot follow,
 //   react, vote or read posts.
+// - Pinned messages: chats/{id}.pinned is a list of at most 3
+//   entries { id, by, at, kind } (message id, pinner uid, client
+//   ms, kind snapshot — no text, so a deleted message cannot
+//   leak through the banner). Any member may pin/unpin through
+//   the shape-checked pinnedUpdate branch only; ordinary
+//   participant updates may not touch the field. A blocked
+//   person cannot pin in the DM they are blocked from.
+// - Call links live in `callLinks/{token}` (the 128-bit token
+//   is the doc id): a signed-in holder may `get` it, only the
+//   owner may list/create/update/delete it. Expiry is a
+//   timestamp enforced against request.time; revoked links
+//   admit nobody new. A session is a groupCalls doc carrying
+//   callLinkId, allowed to start with the host alone; a holder
+//   self-adds under linkJoinUpdate (cap 5, only themselves
+//   added, only left/declined slots swapped out, host has not
+//   blocked them, link live and pointing at this call). The one
+//   non-owner callLinks write is the session pointer, and only
+//   to a ringing call the writer hosts while no live session is
+//   pointed at. Joining a call never joins a group chat, and
+//   there is no guest access: every branch needs sign-in.
 // - Username handles live in `usernames/{handle}` { uid,
 //   createdAt } (docs/USERNAME.md): signed-in read, create only
 //   while the handle is unclaimed and only as yourself, delete
@@ -195,6 +225,34 @@ service cloud.firestore {
         return data.type == 'dm' && data.participants.size() == 2
           && blockedBy(otherDmUid(data), request.auth.uid);
       }
+      // Pinned messages (docs/PINNED_MESSAGES.md): at most 3
+      // entries { id, by, at, kind } — message id, pinner uid,
+      // client ms, kind snapshot. No preview text is stored, so
+      // the banner resolves the live message and a message
+      // deleted for everyone cannot leak through a snapshot.
+      // Rules cannot loop, so each of the (at most 3) slots is
+      // shape-checked explicitly, ids must be unique, and `by`
+      // is informational only (the original pinner may since
+      // have left the group; unpinning must still work).
+      function validPinnedEntry(e) {
+        return e is map
+          && e.keys().hasOnly(['id', 'by', 'at', 'kind'])
+          && e.id is string && e.id.size() >= 1 && e.id.size() <= 128
+          && e.by is string && e.by.size() <= 128
+          && e.at is number && e.at > 0
+          && e.kind in ['text', 'image', 'video', 'voice', 'file',
+            'poll', 'groupList', 'groupEvent', 'expenseSplit',
+            'live-location', 'sticker'];
+      }
+      function validPinned(p) {
+        return p is list && p.size() <= 3
+          && (p.size() <= 0 || validPinnedEntry(p[0]))
+          && (p.size() <= 1 || validPinnedEntry(p[1]))
+          && (p.size() <= 2 || validPinnedEntry(p[2]))
+          && (p.size() <= 1 || p[0].id != p[1].id)
+          && (p.size() <= 2 || (p[0].id != p[2].id
+            && p[1].id != p[2].id));
+      }
       allow read: if isParticipant();
 
       // Creation: a DM is exactly its two people under the
@@ -203,6 +261,8 @@ service cloud.firestore {
       // with its creator as owner/admin and valid settings. Older
       // builds create groups with only `admin` — still accepted.
       allow create: if creatingAsParticipant()
+        && (!('pinned' in request.resource.data)
+          || request.resource.data.pinned == [])
         && request.resource.data.participants is list
         && request.resource.data.participants.size()
           == request.resource.data.participants.toSet().size()
@@ -243,7 +303,7 @@ service cloud.firestore {
           && request.resource.data.participants == resource.data.participants
           && !affected().hasAny(['participants', 'admin', 'admins',
             'ownerUid', 'name', 'description', 'icon',
-            'onlyAdminsCanMessage', 'type', 'createdAt'])
+            'onlyAdminsCanMessage', 'type', 'createdAt', 'pinned'])
           && (!affected().hasAny(['lastMessageBy'])
             || request.resource.data.lastMessageBy == request.auth.uid)
           && (!affected().hasAny(['typing'])
@@ -369,7 +429,19 @@ service cloud.firestore {
           && invite.get('approvalRequired', false) == false;
       }
 
+      // Pin/unpin: any member (pinning is not sending, so an
+      // only-admins group still allows it), only the pinned list
+      // itself may change, shape-checked above. A blocked person
+      // cannot touch the DM doc, pinned included.
+      function pinnedUpdate() {
+        return isParticipant()
+          && affected().hasOnly(['pinned', 'updatedAt'])
+          && validPinned(request.resource.data.pinned)
+          && !dmBlocked(resource.data);
+      }
+
       allow update: if ordinaryUpdate()
+        || pinnedUpdate()
         || membershipUpdate()
         || selfLeaveUpdate()
         || groupSettingsUpdate()
@@ -762,6 +834,34 @@ service cloud.firestore {
         return signedIn()
           && request.auth.uid in resource.data.participants;
       }
+      // Call-link session helpers (docs/CALL_LINKS.md). The link
+      // doc is keyed by its 128-bit token; a session names it in
+      // callLinkId. A link is live when it exists, is not
+      // revoked, and has not expired (expiry is a timestamp, so
+      // request.time enforces it server-side).
+      function callLinkData(token) {
+        // Never interpolate a null/non-string into a path: that
+        // errors the whole expression instead of denying cleanly.
+        let safe = token is string ? token : '__none__';
+        let path = /databases/$(database)/documents/callLinks/$(safe);
+        return exists(path) ? get(path).data : {};
+      }
+      function callLinkLive(token) {
+        let link = callLinkData(token);
+        return link.get('ownerUid', null) != null
+          && link.get('revoked', true) == false
+          && (link.get('expiresAt', null) == null
+            || link.expiresAt > request.time);
+      }
+      // This call is the live session of a live link: the link
+      // points at it and still admits joiners.
+      function linkSessionLive() {
+        let token = resource.data.get('callLinkId', null);
+        return token is string
+          && callLinkLive(token)
+          && callLinkData(token).get('activeGroupCallId', null)
+            == groupCallId;
+      }
       function noInviteeBlockedHost() {
         let p = request.resource.data.participants;
         return (p.size() <= 1 || !blockedBy(p[1], request.auth.uid))
@@ -769,11 +869,31 @@ service cloud.firestore {
           && (p.size() <= 3 || !blockedBy(p[3], request.auth.uid))
           && (p.size() <= 4 || !blockedBy(p[4], request.auth.uid));
       }
-      allow read: if inGroupCall();
+      // Participants read their call. A signed-in call-link
+      // holder may also read the one live session their link
+      // points at (to see who is in and whether it is full)
+      // before self-adding — the token capability is proved by
+      // the link doc naming this call, and a revoked/expired
+      // link reads nothing.
+      allow read: if inGroupCall() || linkSessionLive();
+      // Creation: normally host + at least one invitee. A
+      // call-link session may start with the host alone (joiners
+      // self-add under linkJoinUpdate) when it names a live
+      // link, keeps groupChatId null (joining the call never
+      // joins a group chat), and matches the link's call type.
+      // The starter need not be the link owner — whoever taps
+      // Join first hosts that session.
       allow create: if signedIn()
         && request.auth.uid == request.resource.data.hostUid
         && request.resource.data.participants is list
-        && request.resource.data.participants.size() >= 2
+        && (request.resource.data.participants.size() >= 2
+          || (request.resource.data.participants.size() == 1
+            && request.resource.data.get('callLinkId', null) is string
+            && callLinkLive(request.resource.data.callLinkId)
+            && request.resource.data.get('groupChatId', null) == null
+            && request.resource.data.type
+              == callLinkData(request.resource.data.callLinkId)
+                .get('type', null)))
         && request.resource.data.participants.size() <= 5
         && request.resource.data.participants.size()
           == request.resource.data.participants.toSet().size()
@@ -811,7 +931,7 @@ service cloud.firestore {
           && noInviteeBlockedHost()
           && (request.resource.data.get('groupChatId', null) == null
             || (request.resource.data.groupChatId is string
-              && newP.toSet()
+              && newP.toSet().difference(oldP.toSet())
                 .difference(chatData(request.resource.data.groupChatId)
                   .participants.toSet()).size() == 0))
           && (oldP.size() <= 0 || oldP[0] in newP
@@ -825,11 +945,68 @@ service cloud.firestore {
           && (oldP.size() <= 4 || oldP[4] in newP
             || resource.data.get('members', {}).get(oldP[4], '') in ['left', 'declined']);
       }
-      allow update: if inGroupCall()
-        && request.resource.data.hostUid == resource.data.hostUid
-        && request.resource.data.groupChatId == resource.data.groupChatId
-        && (request.resource.data.participants == resource.data.participants
-          || hostAddParticipant());
+      // A call-link holder self-adds to the live session: only
+      // themselves are added (as 'joined' — media is already
+      // granted client-side, so no ghost ringing slot), the only
+      // participants who may drop out had already left/declined
+      // (their slot is swapped, keeping the array within the
+      // mesh cap of 5), host/group/type/link are untouched, the
+      // link is live and points at this call, and the host has
+      // not blocked the joiner. Any subset may join — one
+      // joiner is enough, and late joins work while the session
+      // is ringing.
+      function linkJoinUpdate() {
+        let oldP = resource.data.participants;
+        let newP = request.resource.data.participants;
+        return signedIn()
+          && !(request.auth.uid in oldP)
+          && request.auth.uid in newP
+          && resource.data.status == 'ringing'
+          && request.resource.data.status == 'ringing'
+          && request.resource.data.hostUid == resource.data.hostUid
+          && request.resource.data.groupChatId
+            == resource.data.groupChatId
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.get('callLinkId', null)
+            == resource.data.get('callLinkId', null)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['participants', 'members'])
+          && newP is list
+          && newP.size() >= 1 && newP.size() <= 5
+          && newP.size() == newP.toSet().size()
+          && newP.toSet().difference(oldP.toSet())
+            .hasOnly([request.auth.uid])
+          && (oldP.size() <= 0 || oldP[0] in newP
+            || resource.data.get('members', {}).get(oldP[0], '')
+              in ['left', 'declined'])
+          && (oldP.size() <= 1 || oldP[1] in newP
+            || resource.data.get('members', {}).get(oldP[1], '')
+              in ['left', 'declined'])
+          && (oldP.size() <= 2 || oldP[2] in newP
+            || resource.data.get('members', {}).get(oldP[2], '')
+              in ['left', 'declined'])
+          && (oldP.size() <= 3 || oldP[3] in newP
+            || resource.data.get('members', {}).get(oldP[3], '')
+              in ['left', 'declined'])
+          && (oldP.size() <= 4 || oldP[4] in newP
+            || resource.data.get('members', {}).get(oldP[4], '')
+              in ['left', 'declined'])
+          && request.resource.data.members
+            .diff(resource.data.get('members', {}))
+            .affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.members.get(request.auth.uid, '')
+            in ['ringing', 'joined']
+          && linkSessionLive()
+          && !blockedBy(resource.data.hostUid, request.auth.uid);
+      }
+      allow update: if (inGroupCall()
+          && request.resource.data.hostUid == resource.data.hostUid
+          && request.resource.data.groupChatId == resource.data.groupChatId
+          && request.resource.data.get('callLinkId', null)
+            == resource.data.get('callLinkId', null)
+          && (request.resource.data.participants == resource.data.participants
+            || hostAddParticipant()))
+        || linkJoinUpdate();
       allow delete: if false;
 
       // Per-pair signalling: only the two parties of that pair can
@@ -1213,6 +1390,121 @@ service cloud.firestore {
         allow delete: if requestUid == request.auth.uid
           || isChAdminData(parentChannel());
       }
+    }
+
+    // Call links (docs/CALL_LINKS.md): callLinks/{token} is the
+    // shareable-link record — the doc id IS the 128-bit token, so
+    // knowing the link is the capability. A signed-in holder may
+    // `get` one link by token; listing is owner-only (the query
+    // where ownerUid == me proves it), so links cannot be
+    // enumerated. Only the owner creates/updates/deletes, except
+    // the session pointer: a signed-in holder who starts the
+    // call may point activeGroupCallId at a ringing session they
+    // host that names this token, and only while the current
+    // pointer is empty or names an ended/missing session — two
+    // people tapping Join at once cannot split the call, and a
+    // live session can never be hijacked by repointing. Expiry
+    // is a timestamp (null = never, at most 90 days out),
+    // enforced against request.time here and in every join/read
+    // branch. Reset = create a new token + revoke the old one;
+    // revoking stops new joiners, anyone already in a call stays.
+    // A link created from a group names that group (creator must
+    // be a member, so a link cannot impersonate a group its
+    // creator is not in) — but joining the call never joins the
+    // group chat, and there is no guest access anywhere.
+    match /callLinks/{callLinkId} {
+      function validCallLinkToken() {
+        return callLinkId.matches('^[A-Za-z0-9_-]{32,64}$');
+      }
+      function validCallLinkExpiry(v) {
+        return v == null
+          || (v is timestamp && v > request.time
+            && v <= request.time + duration.value(90, 'd'));
+      }
+      function callLinkNotExpired(data) {
+        return data.get('expiresAt', null) == null
+          || data.expiresAt > request.time;
+      }
+      allow get: if signedIn() && validCallLinkToken();
+      allow list: if signedIn()
+        && resource.data.ownerUid == request.auth.uid;
+      allow create: if signedIn()
+        && validCallLinkToken()
+        && request.resource.data.keys().hasOnly(['ownerUid',
+          'ownerName', 'groupChatId', 'groupName', 'type',
+          'expiresAt', 'revoked', 'activeGroupCallId',
+          'createdAt', 'updatedAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerName is string
+        && request.resource.data.ownerName.size() <= 100
+        && request.resource.data.groupName is string
+        && request.resource.data.groupName.size() >= 1
+        && request.resource.data.groupName.size() <= 100
+        && request.resource.data.type in ['voice', 'video']
+        && validCallLinkExpiry(request.resource.data.expiresAt)
+        && request.resource.data.revoked == false
+        && request.resource.data.activeGroupCallId == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.groupChatId == null
+          || (request.resource.data.groupChatId is string
+            && chatData(request.resource.data.groupChatId).type
+              == 'group'
+            && request.auth.uid in
+              chatData(request.resource.data.groupChatId)
+                .participants));
+      // Owner edits: revoke, expiry, name, type, pointer. Owner,
+      // group and creation time are immutable (affected-keys).
+      function callLinkOwnerUpdate() {
+        return resource.data.ownerUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['revoked', 'expiresAt', 'type', 'groupName',
+              'ownerName', 'activeGroupCallId', 'updatedAt'])
+          && request.resource.data.revoked is bool
+          && request.resource.data.type in ['voice', 'video']
+          && request.resource.data.groupName is string
+          && request.resource.data.groupName.size() >= 1
+          && request.resource.data.groupName.size() <= 100
+          && request.resource.data.ownerName is string
+          && request.resource.data.ownerName.size() <= 100
+          && validCallLinkExpiry(request.resource.data.expiresAt)
+          && (request.resource.data.activeGroupCallId == null
+            || (request.resource.data.activeGroupCallId is string
+              && request.resource.data.activeGroupCallId.size()
+                <= 128));
+      }
+      // Session pointer by whoever starts the call (owner or any
+      // signed-in holder): only the pointer moves, only to a
+      // ringing session the writer hosts that names this token,
+      // and only while no live session is pointed at.
+      function callLinkPointerUpdate() {
+        // Null-safe path building (see callLinkData): a missing
+        // pointer interpolates a placeholder id that cannot
+        // exist, and the explicit null checks below decide.
+        let oldIdRaw = resource.data.get('activeGroupCallId', null);
+        let oldId = oldIdRaw is string ? oldIdRaw : '__none__';
+        let oldPath = /databases/$(database)/documents/groupCalls/$(oldId);
+        let newIdRaw = request.resource.data
+          .get('activeGroupCallId', null);
+        let newId = newIdRaw is string ? newIdRaw : '__none__';
+        let newPath = /databases/$(database)/documents/groupCalls/$(newId);
+        return signedIn()
+          && resource.data.revoked == false
+          && callLinkNotExpired(resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['activeGroupCallId', 'updatedAt'])
+          && newIdRaw is string && newIdRaw.size() <= 128
+          && (oldIdRaw == null || !exists(oldPath)
+            || get(oldPath).data.status == 'ended')
+          && exists(newPath)
+          && get(newPath).data.hostUid == request.auth.uid
+          && get(newPath).data.get('callLinkId', null) == callLinkId
+          && get(newPath).data.status == 'ringing';
+      }
+      allow update: if validCallLinkToken()
+        && (callLinkOwnerUpdate() || callLinkPointerUpdate());
+      allow delete: if signedIn()
+        && resource.data.ownerUid == request.auth.uid;
     }
 
     // Username handles (docs/USERNAME.md): usernames/{handle} is

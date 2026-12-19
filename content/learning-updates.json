@@ -290,6 +290,66 @@
         "example": "Hold on a moment while I find your file.",
         "meaning": "Asking someone to wait briefly.",
         "title": "Hold on a moment."
+      },
+      {
+        "example": "Fancy meeting you here — I thought you were abroad!",
+        "meaning": "Expressing pleasant surprise at meeting someone unexpectedly.",
+        "title": "Fancy meeting you here."
+      },
+      {
+        "example": "Many happy returns, and here is a small gift.",
+        "meaning": "A birthday greeting wishing someone many more birthdays.",
+        "title": "Many happy returns."
+      },
+      {
+        "example": "All the best with the interview tomorrow.",
+        "meaning": "A warm way to wish someone success or good luck.",
+        "title": "All the best."
+      },
+      {
+        "example": "“The report was accepted.” — “Glad to hear it.”",
+        "meaning": "Expressing pleasure at good news.",
+        "title": "Glad to hear it."
+      },
+      {
+        "example": "Sorry to hear that — please rest and recover.",
+        "meaning": "Expressing sympathy at bad news.",
+        "title": "Sorry to hear that."
+      },
+      {
+        "example": "The train is only five minutes late — what a relief!",
+        "meaning": "Expressing that worry has ended.",
+        "title": "What a relief!"
+      },
+      {
+        "example": "You got the scholarship? Good for you!",
+        "meaning": "Praising someone for an achievement or good fortune.",
+        "title": "Good for you!"
+      },
+      {
+        "example": "You copied his work — shame on you.",
+        "meaning": "Saying someone should feel ashamed of what they did.",
+        "title": "Shame on you."
+      },
+      {
+        "example": "How dare you speak to her like that!",
+        "meaning": "Expressing shock and anger at someone's behaviour.",
+        "title": "How dare you!"
+      },
+      {
+        "example": "Achoo! — “Bless you.”",
+        "meaning": "Said to someone who has just sneezed.",
+        "title": "Bless you."
+      },
+      {
+        "example": "“To a year of good health.” — “Cheers to that.”",
+        "meaning": "Agreeing warmly while raising a glass or celebrating.",
+        "title": "Cheers to that."
+      },
+      {
+        "example": "Welcome aboard — your desk is by the window.",
+        "meaning": "Welcoming someone joining a team or group.",
+        "title": "Welcome aboard."
       }
     ],
     "idioms": [
@@ -582,6 +642,66 @@
         "example": "Since the argument, we all walk on eggshells around him.",
         "meaning": "To be very careful about what you say so as not to upset someone.",
         "title": "To walk on eggshells"
+      },
+      {
+        "example": "Residents were up in arms about the road closure.",
+        "meaning": "To be very angry and protesting about something.",
+        "title": "To be up in arms"
+      },
+      {
+        "example": "The rival launch caught us napping.",
+        "meaning": "To be unprepared when something happens.",
+        "title": "To be caught napping"
+      },
+      {
+        "example": "A house in that street would cost the earth.",
+        "meaning": "To be extremely expensive.",
+        "title": "To cost the earth"
+      },
+      {
+        "example": "The children were full of beans after the long nap.",
+        "meaning": "To be lively and full of energy.",
+        "title": "To be full of beans"
+      },
+      {
+        "example": "She had a change of heart and accepted the offer.",
+        "meaning": "To change your opinion or feelings about something.",
+        "title": "To have a change of heart"
+      },
+      {
+        "example": "We were on pins and needles awaiting the results.",
+        "meaning": "To be anxiously waiting for something.",
+        "title": "To be on pins and needles"
+      },
+      {
+        "example": "Arriving unprepared would let the side down.",
+        "meaning": "To disappoint a group by failing to do your part.",
+        "title": "To let the side down"
+      },
+      {
+        "example": "With the shop shut, he was at a loose end all day.",
+        "meaning": "To have nothing to do; to be idle.",
+        "title": "To be at a loose end"
+      },
+      {
+        "example": "Keep your nose clean during the probation period.",
+        "meaning": "To stay out of trouble.",
+        "title": "To keep your nose clean"
+      },
+      {
+        "example": "Their support team is in the same league as ours.",
+        "meaning": "To be of a similar quality or standard.",
+        "title": "To be in the same league"
+      },
+      {
+        "example": "She threw caution to the wind and booked the trip.",
+        "meaning": "To act boldly without worrying about the risk.",
+        "title": "To throw caution to the wind"
+      },
+      {
+        "example": "You will have your work cut out finishing by Friday.",
+        "meaning": "To face a difficult task.",
+        "title": "To have your work cut out"
       }
     ],
     "phrases": [
@@ -874,6 +994,66 @@
         "example": "Let me sort out the tickets, and you book the hotel.",
         "meaning": "To organise something or solve a problem.",
         "title": "To sort something out"
+      },
+      {
+        "example": "Keep tabs on the delivery dates so nothing slips.",
+        "meaning": "To watch or check something regularly.",
+        "title": "To keep tabs on something"
+      },
+      {
+        "example": "Signing the agreement set the wheels in motion.",
+        "meaning": "To start a process or course of events.",
+        "title": "To set the wheels in motion"
+      },
+      {
+        "example": "The figures gave us pause for thought.",
+        "meaning": "To stop briefly and think before continuing.",
+        "title": "To pause for thought"
+      },
+      {
+        "example": "We left no stone unturned in the search for a venue.",
+        "meaning": "To try every possible way of achieving something.",
+        "title": "To leave no stone unturned"
+      },
+      {
+        "example": "Her report shed light on why costs had risen.",
+        "meaning": "To make something clearer or easier to understand.",
+        "title": "To shed light on something"
+      },
+      {
+        "example": "He held his ground when the client asked for a discount.",
+        "meaning": "To refuse to change your position under pressure.",
+        "title": "To hold your ground"
+      },
+      {
+        "example": "The shorter presentation went down well with the board.",
+        "meaning": "To be received with approval or pleasure.",
+        "title": "To go down well"
+      },
+      {
+        "example": "She made a clean break and moved to a new city.",
+        "meaning": "To end something completely and start afresh.",
+        "title": "To make a clean break"
+      },
+      {
+        "example": "It was hard to keep a straight face during the rehearsal.",
+        "meaning": "To avoid laughing or showing amusement.",
+        "title": "To keep a straight face"
+      },
+      {
+        "example": "Take the weekend to weigh your options before signing.",
+        "meaning": "To consider the choices available before deciding.",
+        "title": "To weigh your options"
+      },
+      {
+        "example": "Allowing one late submission may set a precedent.",
+        "meaning": "To do something that becomes an example for the future.",
+        "title": "To set a precedent"
+      },
+      {
+        "example": "Her final song brought the house down.",
+        "meaning": "To make an audience applaud or laugh with great enthusiasm.",
+        "title": "To bring the house down"
       }
     ],
     "words": [
@@ -893,14 +1073,14 @@
         "title": "Eloquent"
       },
       {
-        "title": "Prudent",
+        "example": "A prudent manager keeps some budget aside for surprises.",
         "meaning": "Wise and careful in making decisions.",
-        "example": "A prudent manager keeps some budget aside for surprises."
+        "title": "Prudent"
       },
       {
-        "title": "Subtle",
+        "example": "There is a subtle difference between the two designs.",
         "meaning": "Not obvious; delicate and hard to notice.",
-        "example": "There is a subtle difference between the two designs."
+        "title": "Subtle"
       },
       {
         "example": "His lucid summary made the research easy to follow.",
@@ -918,9 +1098,9 @@
         "title": "Scrutinise"
       },
       {
-        "title": "Astute",
+        "example": "An astute investor spotted the trend early.",
         "meaning": "Quick to understand situations and use them well.",
-        "example": "An astute investor spotted the trend early."
+        "title": "Astute"
       },
       {
         "example": "A versatile player can defend, pass and score.",
@@ -1166,6 +1346,66 @@
         "example": "She gave a vivid description of her childhood home.",
         "meaning": "Bright, clear and full of life; easy to picture.",
         "title": "Vivid"
+      },
+      {
+        "example": "Her incisive questions exposed the flaw in the plan.",
+        "meaning": "Clear, sharp and direct in thought or expression.",
+        "title": "Incisive"
+      },
+      {
+        "example": "Unyielding in defence, the team held the lead.",
+        "meaning": "Not giving way under pressure; firm.",
+        "title": "Unyielding"
+      },
+      {
+        "example": "A perspicacious judge of character, she hired well.",
+        "meaning": "Quick to notice and understand things.",
+        "title": "Perspicacious"
+      },
+      {
+        "example": "A sagacious mentor knows when to stay silent.",
+        "meaning": "Showing good judgement and wisdom.",
+        "title": "Sagacious"
+      },
+      {
+        "example": "The loquacious host kept the table laughing.",
+        "meaning": "Very talkative.",
+        "title": "Loquacious"
+      },
+      {
+        "example": "He recalled the halcyon summers of his childhood.",
+        "meaning": "Calm, peaceful and happy, especially in the past.",
+        "title": "Halcyon"
+      },
+      {
+        "example": "A tactful reply calmed the unhappy customer.",
+        "meaning": "Careful not to offend when speaking or acting.",
+        "title": "Tactful"
+      },
+      {
+        "example": "She gave a wistful smile at the old photograph.",
+        "meaning": "Longing for something past, with gentle sadness.",
+        "title": "Wistful"
+      },
+      {
+        "example": "Her vivacious manner brightened every meeting.",
+        "meaning": "Lively, animated and full of energy.",
+        "title": "Vivacious"
+      },
+      {
+        "example": "He grew pensive as the train left his hometown.",
+        "meaning": "Deep in thought, often a little sad.",
+        "title": "Pensive"
+      },
+      {
+        "example": "His unwavering support carried the team through.",
+        "meaning": "Steady and firm; not changing or weakening.",
+        "title": "Unwavering"
+      },
+      {
+        "example": "Her mellifluous voice made the poem sing.",
+        "meaning": "Sweetly flowing, like honey, especially of a voice.",
+        "title": "Mellifluous"
       }
     ]
   },
@@ -1694,6 +1934,111 @@
       "letter": "रास्ता",
       "name": "Practice word",
       "roman": "rāstā"
+    },
+    {
+      "example": "सूर् + य = सूर्य",
+      "hint": "Sun.",
+      "letter": "सूर्य",
+      "name": "Practice word",
+      "roman": "sūrya"
+    },
+    {
+      "example": "ज + ल = जल",
+      "hint": "Water.",
+      "letter": "जल",
+      "name": "Practice word",
+      "roman": "jal"
+    },
+    {
+      "example": "द + ही = दही",
+      "hint": "Curd; yoghurt.",
+      "letter": "दही",
+      "name": "Practice word",
+      "roman": "dahī"
+    },
+    {
+      "example": "कॉ + फ़ी = कॉफ़ी",
+      "hint": "Coffee.",
+      "letter": "कॉफ़ी",
+      "name": "Practice word",
+      "roman": "kŏfī"
+    },
+    {
+      "example": "रो + टी = रोटी",
+      "hint": "Bread; roti.",
+      "letter": "रोटी",
+      "name": "Practice word",
+      "roman": "roṭī"
+    },
+    {
+      "example": "नि + वास = निवास",
+      "hint": "Residence; dwelling.",
+      "letter": "निवास",
+      "name": "Practice word",
+      "roman": "nivās"
+    },
+    {
+      "example": "कम + रा = कमरा",
+      "hint": "Room.",
+      "letter": "कमरा",
+      "name": "Practice word",
+      "roman": "kamrā"
+    },
+    {
+      "example": "कॉ + पी = कॉपी",
+      "hint": "Notebook.",
+      "letter": "कॉपी",
+      "name": "Practice word",
+      "roman": "kŏpī"
+    },
+    {
+      "example": "का + गज़ = कागज़",
+      "hint": "Paper.",
+      "letter": "कागज़",
+      "name": "Practice word",
+      "roman": "kāgaz"
+    },
+    {
+      "example": "सु + बह = सुबह",
+      "hint": "Morning.",
+      "letter": "सुबह",
+      "name": "Practice word",
+      "roman": "subah"
+    },
+    {
+      "example": "रा + त्रि = रात्रि",
+      "hint": "Night.",
+      "letter": "रात्रि",
+      "name": "Practice word",
+      "roman": "rātri"
+    },
+    {
+      "example": "हफ़् + ता = हफ़्ता",
+      "hint": "Week.",
+      "letter": "हफ़्ता",
+      "name": "Practice word",
+      "roman": "haftā"
+    },
+    {
+      "example": "सा + ल = साल",
+      "hint": "Year.",
+      "letter": "साल",
+      "name": "Practice word",
+      "roman": "sāl"
+    },
+    {
+      "example": "बा + लक = बालक",
+      "hint": "Child.",
+      "letter": "बालक",
+      "name": "Practice word",
+      "roman": "bālak"
+    },
+    {
+      "example": "ज़ + मीन = ज़मीन",
+      "hint": "Ground; earth.",
+      "letter": "ज़मीन",
+      "name": "Practice word",
+      "roman": "zamīn"
     }
   ],
   "note": "Extra Learning hub content for Ksri. The app fetches this file from GitHub when the user taps Update in the Learning hub and merges new items into the lists on the phone. To grow the lists further, add items here and raise the version number. English entries carry title + meaning + example. Telugu and Hindi entries are reading-practice words in the same shape as the Level 5 entries in www/learning-content.js (letter + name + roman + hint + example). Items already in the app are skipped automatically, so nothing is ever duplicated.",
@@ -2222,8 +2567,113 @@
       "letter": "దారి",
       "name": "Practice word",
       "roman": "dāri"
+    },
+    {
+      "example": "సూ + ర్యు + డు = సూర్యుడు",
+      "hint": "Sun.",
+      "letter": "సూర్యుడు",
+      "name": "Practice word",
+      "roman": "sūryuḍu"
+    },
+    {
+      "example": "నీ + రు = నీరు",
+      "hint": "Water.",
+      "letter": "నీరు",
+      "name": "Practice word",
+      "roman": "nīru"
+    },
+    {
+      "example": "పె + రు + గు = పెరుగు",
+      "hint": "Curd; yoghurt.",
+      "letter": "పెరుగు",
+      "name": "Practice word",
+      "roman": "perugu"
+    },
+    {
+      "example": "కా + ఫీ = కాఫీ",
+      "hint": "Coffee.",
+      "letter": "కాఫీ",
+      "name": "Practice word",
+      "roman": "kāphī"
+    },
+    {
+      "example": "రొ + ట్టె = రొట్టె",
+      "hint": "Bread; roti.",
+      "letter": "రొట్టె",
+      "name": "Practice word",
+      "roman": "roṭṭe"
+    },
+    {
+      "example": "ని + వా + సం = నివాసం",
+      "hint": "Residence; dwelling.",
+      "letter": "నివాసం",
+      "name": "Practice word",
+      "roman": "nivāsaṁ"
+    },
+    {
+      "example": "గ + ది = గది",
+      "hint": "Room.",
+      "letter": "గది",
+      "name": "Practice word",
+      "roman": "gadi"
+    },
+    {
+      "example": "నో + టు + పు + స్త + కం = నోటుపుస్తకం",
+      "hint": "Notebook.",
+      "letter": "నోటుపుస్తకం",
+      "name": "Practice word",
+      "roman": "nōṭupustakaṁ"
+    },
+    {
+      "example": "కా + గి + తం = కాగితం",
+      "hint": "Paper.",
+      "letter": "కాగితం",
+      "name": "Practice word",
+      "roman": "kāgitaṁ"
+    },
+    {
+      "example": "ఉ + ద + యం = ఉదయం",
+      "hint": "Morning.",
+      "letter": "ఉదయం",
+      "name": "Practice word",
+      "roman": "udayaṁ"
+    },
+    {
+      "example": "రా + త్రి = రాత్రి",
+      "hint": "Night.",
+      "letter": "రాత్రి",
+      "name": "Practice word",
+      "roman": "rātri"
+    },
+    {
+      "example": "వా + రం = వారం",
+      "hint": "Week.",
+      "letter": "వారం",
+      "name": "Practice word",
+      "roman": "vāraṁ"
+    },
+    {
+      "example": "సం + వ + త్స + రం = సంవత్సరం",
+      "hint": "Year.",
+      "letter": "సంవత్సరం",
+      "name": "Practice word",
+      "roman": "saṁvatsaraṁ"
+    },
+    {
+      "example": "బి + డ్డ = బిడ్డ",
+      "hint": "Child.",
+      "letter": "బిడ్డ",
+      "name": "Practice word",
+      "roman": "biḍḍa"
+    },
+    {
+      "example": "నే + ల = నేల",
+      "hint": "Ground; earth.",
+      "letter": "నేల",
+      "name": "Practice word",
+      "roman": "nēla"
     }
   ],
   "updated": "2026-12-19",
-  "version": 5
+  "version": 6
 }

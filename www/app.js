@@ -401,15 +401,66 @@ function plainError(err, fallback) {
   if (err && err.code && String(err.code).indexOf('auth/') === 0 && window.KsriFirebase && window.KsriFirebase.friendlyAuthError) {
     return window.KsriFirebase.friendlyAuthError(err);
   }
+  var code = err && err.code ? String(err.code).replace(/^firestore\//, '') : '';
+  /* Connection resilience classification (docs/
+     CONNECTION_RESILIENCE.md): a denial, a transport failure, a
+     quota exhaustion and an unconfirmed (queued, may still land)
+     write are different problems. Never report an unconfirmed
+     write as "could not send" without saying it is saved on
+     this phone and will sync; never report a denial as a
+     connection problem. The real code rides along as Details. */
+  if (code.indexOf('unconfirmed') !== -1) {
+    var umsg = (err && err.message) ? String(err.message) : '';
+    if (!umsg || umsg.indexOf('may still') === -1) {
+      umsg = 'That was not confirmed yet. It is saved on this ' +
+        'phone and may still go through — it will sync when the ' +
+        'connection returns.';
+    }
+    return umsg.indexOf('Details:') !== -1
+      ? umsg : umsg + ' (Details: ' + code + ')';
+  }
+  if (code === 'unavailable' || code === 'deadline-exceeded') {
+    return 'Ksri could not reach its server just now. Changes ' +
+      'are saved on this phone and will sync when the connection ' +
+      'returns. (Details: ' + code + ')';
+  }
+  if (code === 'aborted') {
+    return 'That clashed with another update and was rolled ' +
+      'back. Try again. (Details: aborted)';
+  }
+  if (code === 'resource-exhausted') {
+    return 'Ksri has hit today\'s free server limit, so this ' +
+      'cannot go through right now. Try again later today. ' +
+      '(Details: resource-exhausted)';
+  }
+  if (code === 'unauthenticated') {
+    return 'Your sign-in needs refreshing. Sign out and back ' +
+      'in, then try again. (Details: unauthenticated)';
+  }
   var msg = '';
   if (typeof err === 'string') msg = err;
   else if (err && err.message) msg = String(err.message);
   msg = msg.replace(/^Firebase:\s*Error\s*\([^)]*\)\.?\s*/i, '').trim();
-  if (/missing or insufficient permissions/i.test(msg)) msg = 'You do not have access to that chat yet.';
+  if (/missing or insufficient permissions/i.test(msg) || code === 'permission-denied') {
+    msg = 'You do not have access to that chat yet.';
+    return code ? msg + ' (Details: ' + code + ')' : msg;
+  }
   if (/longer than 1048487/i.test(msg)) msg = 'That file is too large to send — try a smaller one.';
   if (!msg || msg === '[object Object]') return fallback || 'Something went wrong. Please try again.';
   if (msg.length > 140) msg = msg.slice(0, 137) + '…';
-  return msg;
+  return code && msg.indexOf('Details:') === -1
+    ? msg + ' (Details: ' + code + ')' : msg;
+}
+/* Live connection label for Settings (www/connection.js +
+   KsriFirebase.connectionState). Falls back to an honest
+   "Checking connection…" — never a guessed "Connected". */
+function connectionSettingsValue() {
+  if (window.KsriConnection && window.KsriFirebase &&
+      window.KsriFirebase.connectionState) {
+    return window.KsriConnection.settingsValue(
+      window.KsriFirebase.connectionState());
+  }
+  return 'Checking connection…';
 }
 /* Call-path errors must name the real cause. plainError maps every
    permission-denied to "You do not have access to that chat yet" —
@@ -1786,6 +1837,7 @@ function closeChat() {
   updateComposerForChat(null);
   stopRealMessages();
   currentChatId = null;
+  renderPinnedBanner(null);
   $('chat-screen').classList.add('hidden');
   $('app-screen').classList.remove('hidden');
   renderChats();
@@ -1825,6 +1877,7 @@ function renderMessages() {
   }
   lastMsgChatId = currentChatId;
   lastMsgShown = shown;
+  renderPinnedBanner(chat);
   updateChatStatus(chat);
   /* The shared voice player survives this re-render; repaint its
      bubble (play/pause, progress) from live player state. */
@@ -1941,9 +1994,11 @@ function messageHtml(chat, m, isNew) {
   var ticks = '';
   if (out && !m.deleted) ticks = '<span class="ticks"' + (m.status === 'delivered' ? ' style="color:var(--muted)" title="Delivered"' : '') + '>' + (m.ticks >= 2 || m.status === 'delivered' ? '✓✓' : '✓') + '</span>';
   var star = m.starred ? '<span class="star">★</span> ' : '';
+  var pinMark = isMessagePinned(chat, m.id)
+    ? '<span class="msg-pin" title="Pinned">' + ic('pushpin') + '</span> ' : '';
   return '<div class="' + cls + '" data-mid="' + m.id + '" onclick="onMsgTap(\'' + m.id + '\',event)" oncontextmenu="event.preventDefault();openMessageMenu(\'' + m.id + '\')">' +
     sender + reply + body + reacts +
-    '<span class="meta">' + star + nowTime(m.time) + ' ' + ticks + '</span></div>';
+    '<span class="meta">' + pinMark + star + nowTime(m.time) + ' ' + ticks + '</span></div>';
 }
 /* ---------- VIEW-ONCE PHOTOS & VIDEOS ----------
    A view-once photo/video is seen exactly once, then it is gone:
@@ -4913,6 +4968,11 @@ function openMessageMenu(mid) {
     (m.type === 'image' && m.dataUrl && !m.viewOnce && !m.deleted ? '<button class="menu-item" onclick="makeStickerFromMessage(\'' + mid + '\')">' + ic('sticker') + ' Make sticker</button>' : '') +
     ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) && !m.viewOnce ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\')">' + ic('download') + ' Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
     '<button class="menu-item" onclick="starMessage(\'' + mid + '\')">' + ic('star') + ' ' + (m.starred ? 'Unstar message' : 'Star message') + '</button>' +
+    (chat.real && !chat.restored && mid !== 'preview' && isMessagePinned(chat, mid)
+      ? '<button class="menu-item" onclick="togglePinMessage(\'' + mid + '\')">' + ic('pushpin') + ' Unpin message</button>'
+      : chat.real && !chat.restored && mid !== 'preview' && !m.deleted && !m.viewOnce
+        ? '<button class="menu-item" onclick="togglePinMessage(\'' + mid + '\')">' + ic('pushpin') + ' Pin message</button>'
+        : '') +
     '<button class="menu-item" onclick="translateMessage(\'' + mid + '\')">' + ic('globe') + ' Translate…</button>' +
     '<button class="menu-item" onclick="remindMessage(\'' + mid + '\')">' + ic('bell') + (msgReminder ? ' Remind me · set for ' + esc(window.KsriReminders.fmtWhen(msgReminder.at)) : ' Remind me about this') + '</button>' +
     (m.type !== 'groupList' && m.type !== 'groupEvent' && m.type !== 'expenseSplit' ? '<button class="menu-item" onclick="forwardMessage(\'' + mid + '\')">' + ic('forward') + ' Forward…</button>' : '') +
@@ -5504,6 +5564,7 @@ function openChatMenuFor(id) {
       '<button class="menu-item" onclick="toggleArchive(\'' + id + '\')">' + (chat.archived ? ic('upload') + ' Unarchive chat' : ic('archive') + ' Archive chat') + '</button>' +
       '<button class="menu-item" onclick="toggleLock(\'' + id + '\')">' + (chat.locked ? ic('unlock') + ' Unlock chat' : ic('lock') + ' Lock chat (PIN)') + '</button>' +
       '<button class="menu-item" onclick="viewStarred()">' + ic('star') + ' View starred messages</button>' +
+      '<button class="menu-item" onclick="openExportChat(\'' + id + '\')">' + ic('download') + ' Export chat</button>' +
       '<button class="menu-item danger" onclick="deleteChat(\'' + id + '\')">' + ic('trash') + ' Delete restored copy</button>' +
       '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>');
     return;
@@ -5530,6 +5591,8 @@ function openChatMenuFor(id) {
     '<button class="menu-item" onclick="markUnread(\'' + id + '\')">● Mark as unread</button>' +
     '<button class="menu-item" onclick="openWallpaperPicker(\'' + id + '\')">' + ic('image') + ' Chat wallpaper &amp; theme</button>' +
     '<button class="menu-item" onclick="openDisappearing(\'' + id + '\')">' + ic('hourglass') + ' Disappearing messages: ' + (chat.disappearing === 'off' ? 'Off' : chat.disappearing) + '</button>' +
+    '<button class="menu-item" onclick="openExportChat(\'' + id + '\')">' + ic('download') + ' Export chat</button>' +
+    '<button class="menu-item" onclick="openShareContactCard(\'' + id + '\')">' + ic('user') + ' Share contact card</button>' +
     '<button class="menu-item" onclick="openChatInfoFor(\'' + id + '\')">' + ic('info') + ' ' + (chat.isGroup ? 'Group info' : 'Contact info') + '</button>' +
     '<button class="menu-item" onclick="viewStarred()">' + ic('star') + ' View starred messages</button>' +
     '<button class="menu-item danger" onclick="deleteChat(\'' + id + '\')">' + ic('trash') + ' Delete chat</button>' +
@@ -5872,7 +5935,10 @@ function openChatInfoFor(id) {
   var media = chat.messages.filter(function (m) { return m.type === 'image'; }).length;
   var starred = chat.messages.filter(function (m) { return m.starred; }).length;
   var counts = '<div class="muted small">' + ic('image') + ' ' + media + ' photos shared · ' + ic('star') + ' ' + starred + ' starred</div>';
-  var closeBtn = chatMediaButtons(chat) + (chat.real ? '<button class="btn-outline" onclick="openGroupListsOverview(\'' + id + '\')">' + ic('check-square') + ' Lists &amp; events</button>' : '') + '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
+  var closeBtn = chatMediaButtons(chat) + (chat.real ? '<button class="btn-outline" onclick="openGroupListsOverview(\'' + id + '\')">' + ic('check-square') + ' Lists &amp; events</button>' : '') +
+    '<button class="btn-outline" onclick="openExportChat(\'' + id + '\')">' + ic('download') + ' Export chat</button>' +
+    (chat.restored ? '' : '<button class="btn-outline" onclick="openShareContactCard(\'' + id + '\')">' + ic('user') + ' Share contact card</button>') +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
   /* REAL 1:1 — the other person's LIVE profile (name, bio, phone /
      email) from the profile subscription, so the name shown is the
      name they have right now, not the one from when the chat was
@@ -5953,6 +6019,7 @@ function openChatInfoFor(id) {
           '<div class="val">' + (chat.onlyAdminsCanMessage ? 'On — members can react and vote, not send' : 'Off — everyone can send messages') + '</div></div>' +
           '<div class="toggle' + (chat.onlyAdminsCanMessage ? ' on' : '') + '" onclick="toggleOnlyAdminsCanMessage(\'' + id + '\')"></div></div>'
         : '<p class="muted small">Only admins can edit this group, manage members and share its invite link.</p>') +
+      '<button class="btn-outline" onclick="openCallLinks(\'' + id + '\')">' + ic('link') + ' Call link</button>' +
       '<h3 style="margin-top:10px">Members</h3>' + rows +
       '<div class="settings-row">' + avatarHtml(state.user.color, state.user.name, state.user.photo, '') +
       '<div style="flex:1;min-width:0"><div class="lbl">You</div><div class="val">' + (myRole !== 'Member' ? ic('crown') + ' ' + esc(myRole) : 'Member') + '</div></div></div>' +
@@ -6861,6 +6928,260 @@ function jumpToMessage(chatId, messageId) {
     return finish();
   }).catch(function (e) { toastError('Could not open that message: ' + plainError(e)); return false; });
 }
+/* ---------- PINNED MESSAGES (docs/PINNED_MESSAGES.md) ----------
+   Up to 3 messages pinned per real chat/group, stored on the
+   chat doc as pinned: [{ id, by, at, kind }] and synced to every
+   member through the chat listener (upsertRealChat maps it to
+   chat.pinnedMessages — chat.pinned stays the local chat-list
+   pin, a different feature). Long-press a message to pin/unpin;
+   the banner under the chat header shows the pinned messages
+   and tapping one jumps to it (jumpToMessage, loading history
+   context when needed). No text preview is stored on the chat
+   doc: the banner resolves the live message (loaded copy, or
+   one getChatMessage read for an older pin), so a message
+   deleted for everyone shows the unavailable placeholder
+   instead of leaking its old text. Any member may pin/unpin;
+   the rules shape-check the list. Until the updated rules
+   publish, a pin write may already succeed under the live
+   ordinary-update branch (which does not name `pinned`) — the
+   client cap of 3 applies either way — and if it is denied,
+   the toast says pinning needs the updated rules and nothing
+   is faked locally. */
+var PINNED_MESSAGES_MAX = 3;
+var PINNED_KIND_LABELS = {
+  text: 'Message', image: 'Photo', video: 'Video',
+  voice: 'Voice message', file: 'File', poll: 'Poll',
+  groupList: 'Shared list', groupEvent: 'Event',
+  expenseSplit: 'Expense split', 'live-location': 'Live location',
+  sticker: 'Sticker'
+};
+function normalizePinnedEntries(raw) {
+  var out = [];
+  var seen = {};
+  (Array.isArray(raw) ? raw : []).forEach(function (e) {
+    if (!e || out.length >= PINNED_MESSAGES_MAX) return;
+    var id = String(e.id || '').slice(0, 128);
+    if (!id || seen[id]) return;
+    seen[id] = true;
+    out.push({
+      id: id,
+      by: String(e.by || '').slice(0, 128),
+      at: (typeof e.at === 'number' && e.at > 0) ? e.at : 0,
+      kind: PINNED_KIND_LABELS[e.kind] ? e.kind : 'text'
+    });
+  });
+  return out;
+}
+function pinnedEntries(chat) {
+  return (chat && Array.isArray(chat.pinnedMessages))
+    ? chat.pinnedMessages : [];
+}
+function isMessagePinned(chat, mid) {
+  return pinnedEntries(chat).some(function (e) { return e.id === mid; });
+}
+function pinnedKindOf(m) {
+  if (!m) return 'text';
+  if (m.sticker) return 'sticker';
+  return PINNED_KIND_LABELS[m.type] ? m.type : 'text';
+}
+function pinnedPreviewText(m) {
+  if (!m) return 'Pinned message';
+  var kind = pinnedKindOf(m);
+  var text = String(m.text || '').replace(/\s+/g, ' ').trim();
+  if (kind === 'text') return text ? text.slice(0, 90) : 'Message';
+  if (kind === 'file') {
+    return 'File' + (m.fileName ? ': ' + String(m.fileName).slice(0, 60) : '');
+  }
+  if (kind === 'poll') {
+    var q = m.poll && m.poll.question ? String(m.poll.question) : '';
+    return 'Poll' + (q ? ': ' + q.slice(0, 60) : '');
+  }
+  var label = PINNED_KIND_LABELS[kind] || 'Message';
+  return text ? label + ' · ' + text.slice(0, 60) : label;
+}
+/* Resolved pinned entries outside the loaded history window:
+   chatId + '/' + msgId -> { state:'loading'|'ok'|'unavailable'|
+   'error', preview, senderName }. One bounded read per pin per
+   session; a loaded message always wins over the cache, so an
+   edit or delete-for-everyone shows live. */
+var pinnedResolveCache = {};
+function pinnedBannerRowHtml(chat, entry) {
+  var loaded = (chat.messages || []).find(function (m) {
+    return m.id === entry.id;
+  });
+  var preview, sender = '', unavailable = false;
+  if (loaded) {
+    if (loaded.deleted || loaded._hiddenForMe) unavailable = true;
+    else {
+      preview = pinnedPreviewText(loaded);
+      sender = loaded.from === 'me' ? 'You' : (loaded.from || '');
+    }
+  } else {
+    var key = chat.id + '/' + entry.id;
+    var cached = pinnedResolveCache[key];
+    /* Recheck a resolved entry after a minute: the sender may
+       have deleted the message for everyone while this chat sat
+       open, and a cached preview must not outlive that. While
+       rechecking, the generic loading label shows — never the
+       possibly-deleted text. */
+    if (cached && cached.state !== 'loading' && cached.at &&
+        Date.now() - cached.at > 60000) cached = null;
+    if (!cached) {
+      pinnedResolveCache[key] = { state: 'loading', at: Date.now() };
+      if (chat.real && window.KsriFirebase &&
+          window.KsriFirebase.getChatMessage) {
+        window.KsriFirebase.getChatMessage(chat.id, entry.id)
+          .then(function (doc) {
+            var me = myUid();
+            if (!doc || doc.deleted ||
+                (Array.isArray(doc.deletedFor) &&
+                 doc.deletedFor.indexOf(me) !== -1)) {
+              pinnedResolveCache[key] = { state: 'unavailable', at: Date.now() };
+            } else {
+              pinnedResolveCache[key] = {
+                state: 'ok', at: Date.now(),
+                preview: pinnedPreviewText(doc),
+                senderName: doc.senderId === me ? 'You'
+                  : (chat.isGroup ? groupPeerName(doc.senderId)
+                     : (chat.name || ''))
+              };
+            }
+            if (currentChatId === chat.id) renderPinnedBanner(chat);
+          }).catch(function () {
+            pinnedResolveCache[key] = { state: 'error', at: Date.now() };
+            if (currentChatId === chat.id) renderPinnedBanner(chat);
+          });
+      } else {
+        pinnedResolveCache[key] = { state: 'error', at: Date.now() };
+      }
+      cached = pinnedResolveCache[key];
+    }
+    if (cached.state === 'ok') {
+      preview = cached.preview;
+      sender = cached.senderName || '';
+    } else if (cached.state === 'unavailable') {
+      unavailable = true;
+    } else if (cached.state === 'loading') {
+      preview = 'Pinned ' +
+        (PINNED_KIND_LABELS[entry.kind] || 'message').toLowerCase() +
+        ' — loading…';
+    } else {
+      preview = 'Pinned ' +
+        (PINNED_KIND_LABELS[entry.kind] || 'message').toLowerCase() +
+        ' — tap to open';
+    }
+  }
+  if (unavailable) preview = 'This pinned message is unavailable';
+  return '<div class="pinned-banner-row' +
+    (unavailable ? ' pinned-banner-unavailable' : '') + '">' +
+    '<button class="pinned-banner-main" onclick="jumpToMessage(\'' +
+    esc(chat.id) + '\',\'' + esc(entry.id) + '\')">' +
+    ic('pushpin') +
+    '<span class="pinned-banner-text"><b>Pinned message</b>' +
+    (sender ? ' · ' + esc(sender) : '') + '<br>' +
+    '<span class="pinned-banner-preview">' + esc(preview) +
+    '</span></span></button>' +
+    '<button class="pinned-banner-unpin" aria-label="Unpin message" ' +
+    'title="Unpin" onclick="unpinPinnedMessage(\'' + esc(entry.id) +
+    '\')">' + ic('x') + '</button></div>';
+}
+function renderPinnedBanner(chat) {
+  var el = $('pinned-banner');
+  if (!el) return;
+  var entries = chat ? pinnedEntries(chat) : [];
+  if (!chat || !entries.length) {
+    el.innerHTML = '';
+    el.classList.add('hidden');
+    return;
+  }
+  el.innerHTML = entries.map(function (entry) {
+    return pinnedBannerRowHtml(chat, entry);
+  }).join('');
+  el.classList.remove('hidden');
+}
+function pinErrorText(err, pinning) {
+  if (isPermissionDenied(err)) {
+    return (pinning ? 'Pinning messages' : 'Unpinning messages') +
+      ' is not available yet. ' + rulesPublishHint() +
+      ' (Details: ' + ((err && err.code) || 'permission-denied') + ')';
+  }
+  return plainError(err);
+}
+/* Pin/unpin one message. The fresh pinned list is read from the
+   chat doc first (not just local state) so two members pinning
+   at once clobber as little as possible; the write itself is
+   the resilient timeout/retry/classified path in firebase.js.
+   Local state changes only on the server ack — an unconfirmed
+   write may still land and the chat listener then delivers it,
+   which the toast says plainly. */
+function setPinnedForMessage(mid, wantPinned) {
+  var chat = getChat(currentChatId);
+  if (!chat || !mid) return Promise.resolve(false);
+  var m = (chat.messages || []).find(function (x) { return x.id === mid; });
+  var currently = isMessagePinned(chat, mid);
+  var pinning = wantPinned === null ? !currently : !!wantPinned;
+  if (!chat.real || chat.restored) {
+    toast('Pinned messages work in real chats signed in with Google.');
+    return Promise.resolve(false);
+  }
+  if (pinning && m && m.deleted) {
+    toast('A deleted message cannot be pinned.');
+    return Promise.resolve(false);
+  }
+  if (pinning && m && m.viewOnce) {
+    toast('View-once messages cannot be pinned.');
+    return Promise.resolve(false);
+  }
+  if (!window.KsriFirebase || !window.KsriFirebase.setPinnedMessages ||
+      !window.KsriFirebase.getChatDoc) {
+    toastError('Sign in to pin messages.');
+    return Promise.resolve(false);
+  }
+  closeModal();
+  return window.KsriFirebase.getChatDoc(chat.id).then(function (doc) {
+    if (!doc) throw new Error('That chat could not be found.');
+    var fresh = normalizePinnedEntries(doc.pinned);
+    var exists = fresh.some(function (e) { return e.id === mid; });
+    if (pinning && exists) {
+      chat.pinnedMessages = fresh;
+      renderMessages();
+      toast('Message already pinned');
+      return true;
+    }
+    if (!pinning && !exists) {
+      chat.pinnedMessages = fresh;
+      renderMessages();
+      toast('Message already unpinned');
+      return true;
+    }
+    if (pinning && fresh.length >= PINNED_MESSAGES_MAX) {
+      chat.pinnedMessages = fresh;
+      renderMessages();
+      toastError('You can pin up to ' + PINNED_MESSAGES_MAX +
+        ' messages in a chat. Unpin one first.');
+      return false;
+    }
+    var next = pinning
+      ? fresh.concat([{
+          id: mid, by: myUid() || '', at: Date.now(),
+          kind: pinnedKindOf(m)
+        }])
+      : fresh.filter(function (e) { return e.id !== mid; });
+    return window.KsriFirebase.setPinnedMessages(chat.id, next)
+      .then(function (saved) {
+        chat.pinnedMessages = normalizePinnedEntries(saved);
+        save();
+        if (currentChatId === chat.id) renderMessages();
+        toast(pinning ? 'Message pinned' : 'Message unpinned');
+        return true;
+      });
+  }).catch(function (err) {
+    toastError(pinErrorText(err, pinning));
+    return false;
+  });
+}
+function togglePinMessage(mid) { return setPinnedForMessage(mid, null); }
+function unpinPinnedMessage(mid) { return setPinnedForMessage(mid, false); }
 var inChatSearchTimer = null;
 var inChatSearchSeq = 0;
 function openInChatSearch() {
@@ -8567,6 +8888,7 @@ function renderC2Stories(head, row) {
       '<div class="learn-body">' +
       '<div class="learn-entry"><div class="c2-story-text">' + c2StoryHighlightedHtml(story) + '</div>' +
       '<div class="s">Highlighted words are the target vocabulary. Authored reference material; levels are approximate.</div></div>' +
+      (learnRec() ? learnRec().panelHtml(learnRec().c2StoryKey(story.id)) : '') +
       '<div class="micro-label">Target vocabulary</div>' +
       (story.vocab || []).map(function (v) {
         return '<div class="learn-entry"><div class="t">' + esc(v.term) + '</div>' +
@@ -8602,6 +8924,11 @@ function renderC2Stories(head, row) {
 }
 /* ==== END C2 STORIES ==== */
 
+/* Record-and-compare (www/learning-record.js): guarded so the
+   hub renders exactly as before if the module is absent. */
+function learnRec() {
+  return (typeof window !== 'undefined' && window.KsriLearningRecord) || null;
+}
 function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
   var head = function (title, sub, extra) {
@@ -8628,13 +8955,16 @@ function renderLearningHub() {
     var storyHtml = story ? '<div class="micro-label">Story — ' + esc(story.title || 'The story') + '</div>' +
       '<div class="learn-entry"><div class="m" style="line-height:1.6">' + esc(story.text) + '</div>' +
       '<div class="s">Reference: ' + esc(story.reference || '') + '</div></div>' +
-      '<div style="margin:2px 0 10px"><button class="btn-outline" style="margin:0" onclick="speakLearningStory(\'' + stage.id + '\',\'' + lesson.id + '\')">' + ic('volume') + ' ' + (learningSpeaking ? 'Stop' : 'Listen') + '</button></div>' : '';
+      '<div style="margin:2px 0 10px"><button class="btn-outline" style="margin:0" onclick="speakLearningStory(\'' + stage.id + '\',\'' + lesson.id + '\')">' + ic('volume') + ' ' + (learningSpeaking ? 'Stop' : 'Listen') + '</button></div>' +
+      (learnRec() ? learnRec().panelHtml(learnRec().lessonStoryKey(stage.id, lesson.id)) : '') : '';
     var dlgHtml = story ? '' : '<div class="micro-label">Practice dialogue — ' + esc(dlg.title || 'Practice') + '</div>' +
       (dlg.scene ? '<div class="muted small" style="margin-bottom:6px">' + esc(dlg.scene) + '</div>' : '') +
       '<div style="margin:2px 0 10px"><button class="btn-outline" style="margin:0" onclick="speakLearningLessonDialogue(\'' + stage.id + '\',\'' + lesson.id + '\')">' + ic('volume') + ' ' + (learningSpeaking ? 'Stop' : 'Listen') + '</button></div>' +
-      (dlg.lines || []).map(function (l) {
-        return '<div class="learn-line"><b>' + esc(l.who) + '</b><div>' + esc(l.text) + '</div></div>';
-      }).join('');
+      (dlg.lines || []).map(function (l, li) {
+        return '<div class="learn-line"><b>' + esc(l.who) + '</b><div>' + esc(l.text) + '</div>' +
+          (learnRec() ? learnRec().lineControlsHtml(learnRec().lessonLineKey(stage.id, lesson.id, li)) : '') + '</div>';
+      }).join('') +
+      (learnRec() ? learnRec().noteHtml() : '');
     el.innerHTML = head(lesson.title, stage.title + ' · ' + (lesson.intro || ''), doneBtn) +
       '<div class="learn-body">' +
       storyHtml +
@@ -8708,9 +9038,11 @@ function renderLearningHub() {
     var listenBtn = '<button class="btn-outline" style="margin:0" onclick="speakLearningDialogue(\'' + convo.id + '\')">' + ic('volume') + ' ' + (learningSpeaking ? 'Stop' : 'Listen') + '</button>';
     el.innerHTML = head(convo.title, convo.scene, listenBtn) +
       '<div class="learn-body"><div class="micro-label">Transcript</div>' +
-      convo.lines.map(function (l) {
-        return '<div class="learn-line"><b>' + esc(l.who) + '</b><div>' + esc(l.text) + '</div></div>';
-      }).join('') + '</div>';
+      convo.lines.map(function (l, li) {
+        return '<div class="learn-line"><b>' + esc(l.who) + '</b><div>' + esc(l.text) + '</div>' +
+          (learnRec() ? learnRec().lineControlsHtml(learnRec().convoLineKey(convo.id, li)) : '') + '</div>';
+      }).join('') +
+      (learnRec() ? learnRec().noteHtml() : '') + '</div>';
     return;
   }
   if (learningView.level) {
@@ -13415,7 +13747,8 @@ function showGroupCallScreen() {
     '<button class="call-ctrl" id="group-react-btn" onclick="toggleGroupReactionBar()">😊<small>React</small></button>' +
     '<button class="call-ctrl" id="group-people-btn" onclick="openGroupParticipants()">' + ic('users') + '<small>People</small></button>' +
     (call.role === 'host' ? '<button class="call-ctrl" id="group-add-btn" onclick="openAddGroupParticipant()">' + ic('plus') + '<small>Add</small></button>' : '') +
-    '<button class="call-ctrl" id="group-chat-btn" onclick="openInCallChat()">' + ic('chat') + '<small>Chat</small></button>' +
+    (call.callLinkId ? '<button class="call-ctrl" id="group-share-link-btn" onclick="shareCallLinkInCall()">' + ic('link') + '<small>Share link</small></button>' : '') +
+    (call.chatId ? '<button class="call-ctrl" id="group-chat-btn" onclick="openInCallChat()">' + ic('chat') + '<small>Chat</small></button>' : '') +
     '<button class="call-ctrl end" onclick="endGroupCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
   cs.classList.remove('video-on');
   cs.classList.remove('ringing');
@@ -13842,6 +14175,7 @@ function joinGroupCall(doc, opts) {
   var call = null;
   var mediaGranted = false;
   var joinedWritten = false;
+  var preJoinDone = false;
   function restorePrompt() {
     if (!opts.fromPrompt || activeCallInfo()) return;
     if (!ringingDocFresh(doc, RINGING_GROUP_CALL_FRESH_MS)) return;
@@ -13857,7 +14191,19 @@ function joinGroupCall(doc, opts) {
        we are in. On failure, stop the media we just acquired and
        say so plainly instead of joining a call that is not a call. */
     toast('Joining the call…');
-    return writeGroupMemberWithRetry(doc._id, me, 'joined').then(function () {
+    /* Call-link join (docs/CALL_LINKS.md): opts.beforeJoinedWrite
+       self-adds me to participants as 'joined' — after media is
+       granted, so a denied camera leaves no ghost slot, and as
+       'joined' directly, so my own phone never sees an incoming
+       prompt for a call I chose to join. Its classified errors
+       (full / revoked / expired / needs-rules) surface as-is. */
+    var preJoin = opts.beforeJoinedWrite
+      ? Promise.resolve().then(opts.beforeJoinedWrite)
+          .then(function () { preJoinDone = true; })
+      : Promise.resolve();
+    return preJoin.then(function () {
+      return writeGroupMemberWithRetry(doc._id, me, 'joined');
+    }).then(function () {
       joinedWritten = true;
       return stream;
     });
@@ -13865,9 +14211,11 @@ function joinGroupCall(doc, opts) {
     if (!stream) return;
     if (token.cancelled) {
       stopStreamTracks(stream);
-      /* The joined write landed after cancellation: mark me left so
-         the group does not wait on a ghost member. */
-      if (joinedWritten && window.KsriFirebase.updateGroupCallMember) {
+      /* The joined write (or the call-link self-add) landed after
+         cancellation: mark me left so the group does not wait on
+         a ghost member. */
+      if ((joinedWritten || preJoinDone) &&
+          window.KsriFirebase.updateGroupCallMember) {
         window.KsriFirebase.updateGroupCallMember(doc._id, me, 'left').catch(function () { /* best effort */ });
       }
       return;
@@ -13876,7 +14224,12 @@ function joinGroupCall(doc, opts) {
       groupCallId: doc._id, chatId: doc.groupChatId || null, groupName: doc.groupName || 'Group',
       type: doc.type || 'voice', participants: doc.participants || [me],
       members: doc.members || {}, peers: {}, localStream: stream, unsubs: [],
-      role: 'member', hostUid: doc.hostUid || null, connected: false, ended: false, remoteEnded: false,
+      /* Rejoining a session I host keeps host controls (End for
+         everyone); everyone else is a member. */
+      role: doc.hostUid === me ? 'host' : 'member',
+      hostUid: doc.hostUid || null,
+      callLinkId: doc.callLinkId || null,
+      connected: false, ended: false, remoteEnded: false,
       setupToken: token,
       ringTimeout: null, pairDocs: {}, startedAt: null, mediaFailedToastShown: false
     };
@@ -13912,9 +14265,210 @@ function joinGroupCall(doc, opts) {
     } else {
       stopStreamTracks(token.stream);
       hideCallSetupScreen();
+      /* Self-add landed but joining then failed: do not leave a
+         ghost 'joined' member in the session. */
+      if (preJoinDone && !joinedWritten &&
+          window.KsriFirebase.updateGroupCallMember) {
+        window.KsriFirebase.updateGroupCallMember(doc._id, me, 'left')
+          .catch(function () { /* best effort */ });
+      }
       toastError('Could not join the call: ' + plainError(err));
     }
   });
+}
+/* ---------- CALL LINK SESSIONS (docs/CALL_LINKS.md) ----------
+   Start a mesh session from a call link (www/call-links.js owns
+   the link UI; this owns media + call setup, like
+   startRealGroupCall). The host starts alone — participants
+   [me], groupChatId null, callLinkId naming the token — then
+   points the link at this session. The pointer write is the
+   race arbiter: the rules only let it move while no live
+   session is pointed at, so if two people tap Join at once the
+   loser is denied, ends their empty session, and joins the
+   winner's instead of splitting the call. Joiners then self-add
+   (joinGroupCall beforeJoinedWrite) up to the cap of 5; one
+   joiner is enough and anyone can join late while the host
+   keeps the call open. */
+function shareCallLinkInCall() {
+  var call = realGroupCall;
+  if (!call || !call.callLinkId || !window.KsriCallLinks) return;
+  window.KsriCallLinks.shareLinkByToken(call.callLinkId);
+}
+function startCallLinkSession(token, link) {
+  pauseVoicePlayback(); cancelVoiceRecording();
+  if (!token || !link) return Promise.resolve(false);
+  if (!ensureNoActiveCall(function () {
+    startCallLinkSession(token, link);
+  })) return Promise.resolve(false);
+  if (!realCallSupported()) {
+    toastError('Calling is not supported in this WebView — use the installed app.');
+    return Promise.resolve(false);
+  }
+  var me = myUid(); if (!me) return Promise.resolve(false);
+  var type = link.type === 'video' ? 'video' : 'voice';
+  var name = link.groupName || 'Ksri call';
+  var setup = reserveCallSetup('group', name);
+  if (!setup) {
+    ensureNoActiveCall(function () { startCallLinkSession(token, link); });
+    return Promise.resolve(false);
+  }
+  showCallSetupScreen(name, type, 'Starting call…');
+  var mediaGranted = false;
+  var groupCallId = null;
+  function failSession(err, message) {
+    releaseCallSetup(setup);
+    hideCallSetupScreen();
+    if (setup.stream) stopStreamTracks(setup.stream);
+    if (groupCallId && window.KsriFirebase.endGroupCall) {
+      window.KsriFirebase.endGroupCall(groupCallId)
+        .catch(function () { /* best effort */ });
+    }
+    if (message) toastError(message);
+    else if (isPermissionDenied(err)) {
+      toastError('Call links are not available yet. ' +
+        rulesPublishHint() + ' (Details: ' +
+        ((err && err.code) || 'permission-denied') + ')');
+    } else {
+      toastError('Could not start the call: ' + plainError(err));
+    }
+    return false;
+  }
+  function enterLinkSession(stream) {
+    var members = {};
+    members[me] = 'joined';
+    var call = {
+      groupCallId: groupCallId, chatId: null, groupName: name,
+      type: type, participants: [me], members: members,
+      peers: {}, localStream: stream, unsubs: [], role: 'host',
+      hostUid: me, callLinkId: token,
+      connected: false, ended: false, remoteEnded: false,
+      setupToken: setup, ringTimeout: null, pairDocs: {},
+      startedAt: null, mediaFailedToastShown: false
+    };
+    setup.groupCall = call;
+    realGroupCall = call;
+    stampCallLifecycle(call, 'setup');
+    startCallWatchdog(call, 'group');
+    initGroupCallExtras(call, null);
+    showGroupCallScreen();
+    startRingtone('ringback');
+    startGroupCallRingTimeout();
+    attachGroupCallListeners();
+    stampCallLifecycle(call, 'ringing');
+    releaseCallSetup(setup);
+    toast('Call started — share the link and people can join ' +
+      'while you wait. Up to 5 people can be in the call.');
+    return true;
+  }
+  return requestMedia(type === 'video' ? 'both' : 'audio')
+    .then(function (stream) {
+      mediaGranted = true;
+      if (setup.cancelled) { stopStreamTracks(stream); return null; }
+      setup.stream = stream;
+      var started = window.KsriFirebase.startGroupCallDoc({
+        participants: [me], groupChatId: null,
+        groupName: name, type: type, callLinkId: token
+      });
+      if (!started || !started.groupCallId) {
+        throw new Error('Could not start the call.');
+      }
+      groupCallId = started.groupCallId;
+      setup.groupCallId = groupCallId;
+      /* The pointer write's rules read this doc back, so its ack
+         must land first (resilientWrite bounds the wait). */
+      return Promise.resolve(started.written).then(function () {
+        return stream;
+      });
+    }).then(function (stream) {
+      if (!stream) return null;
+      if (setup.cancelled) {
+        stopStreamTracks(stream);
+        if (window.KsriFirebase.endGroupCall) {
+          window.KsriFirebase.endGroupCall(groupCallId)
+            .catch(function () { /* best effort */ });
+        }
+        return null;
+      }
+      return window.KsriFirebase.updateCallLink(token, {
+        activeGroupCallId: groupCallId
+      }).then(function () {
+        return window.KsriFirebase.getCallLink(token)
+          .catch(function () { return null; });
+      }).then(function (fresh) {
+        if (fresh && fresh.activeGroupCallId &&
+            fresh.activeGroupCallId !== groupCallId) {
+          /* Lost the start race: someone else's session is the
+             pointed one. End mine and join theirs. */
+          releaseCallSetup(setup);
+          hideCallSetupScreen();
+          stopStreamTracks(stream);
+          if (window.KsriFirebase.endGroupCall) {
+            window.KsriFirebase.endGroupCall(groupCallId)
+              .catch(function () { /* best effort */ });
+          }
+          toast('Someone else just started this call — joining theirs…');
+          return window.KsriCallLinks
+            ? window.KsriCallLinks.startOrJoinCallLink(token)
+            : false;
+        }
+        return enterLinkSession(stream);
+      }).catch(function (err) {
+        if (setup.cancelled) return false;
+        /* Pointer denied: race, revoked/expired, or rules not
+           published. Re-read the link and name the real cause. */
+        return window.KsriFirebase.getCallLink(token)
+          .then(function (fresh) {
+            if (fresh && fresh.activeGroupCallId &&
+                fresh.activeGroupCallId !== groupCallId &&
+                !fresh.revoked) {
+              releaseCallSetup(setup);
+              hideCallSetupScreen();
+              stopStreamTracks(stream);
+              if (window.KsriFirebase.endGroupCall) {
+                window.KsriFirebase.endGroupCall(groupCallId)
+                  .catch(function () { /* best effort */ });
+              }
+              toast('Someone else just started this call — joining theirs…');
+              return window.KsriCallLinks
+                ? window.KsriCallLinks.startOrJoinCallLink(token)
+                : false;
+            }
+            if (fresh && fresh.activeGroupCallId === groupCallId &&
+                !fresh.revoked) {
+              /* The pointer write landed; only its ack was lost
+                 (unconfirmed timeout). This session is live. */
+              return enterLinkSession(stream);
+            }
+            if (fresh && fresh.revoked) {
+              return failSession(err,
+                'This call link has been revoked. Ask for a new link.');
+            }
+            if (fresh && fresh.expiresAtMs &&
+                fresh.expiresAtMs <= Date.now()) {
+              return failSession(err,
+                'This call link has expired. Ask for a new link.');
+            }
+            return failSession(err);
+          }).catch(function () { return failSession(err); });
+      });
+    }).catch(function (err) {
+      if (setup.cancelled) return false;
+      if (!mediaGranted) {
+        releaseCallSetup(setup);
+        hideCallSetupScreen();
+        showMediaDenied(type === 'video' ? 'both' : 'audio',
+          err && err.message ? err.message
+            : 'Microphone/camera unavailable.');
+        return false;
+      }
+      if (err && String(err.code || '').indexOf('unconfirmed') !== -1) {
+        return failSession(err,
+          'The call could not be confirmed — Ksri could not reach ' +
+          'its server. Check your connection and tap the link ' +
+          'again. (Details: ' + err.code + ')');
+      }
+      return failSession(err);
+    });
 }
 function simulateIncomingCall() {
   var name = 'Rahul Sharma';
@@ -14332,7 +14886,7 @@ function renderSettings() {
     return '<div class="settings-row"><div><div class="lbl">' + label + '</div><div class="val">' + val + '</div></div><div class="toggle' + (on ? ' on' : '') + '" onclick="' + onclick + '"></div></div>';
   };
   $('settings-list').innerHTML =
-    row(ic('wifi') + ' Connection', 'Connected' + (state.user && state.user.value ? ' · ' + esc(state.user.value) : ''), 'openModeInfo()') +
+    row(ic('wifi') + ' Connection', '<span id="connection-settings-value">' + esc(connectionSettingsValue()) + '</span>' + (state.user && state.user.value ? ' · ' + esc(state.user.value) : ''), 'openModeInfo()') +
     row(ic('phone') + ' Test call connection', 'Checks the direct path and your Metered relay (STUN/TURN)', 'runIceDiagnostics()') +
     row(ic('user') + ' Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
     row(ic('qr') + ' QR code', 'My code, scan to add people', 'openQrAdd()') +
@@ -19525,8 +20079,13 @@ function isFileApp() {
   return (window.location.href || '').indexOf('file:') === 0;
 }
 function openModeInfo() {
-  var html = '<h3>' + ic('wifi') + ' Connection</h3>' +
-    '<p>You are connected to Ksri: messages are stored in Cloud Firestore and reach other signed-in phones live.</p>' +
+  if (window.KsriConnection) window.KsriConnection.refresh();
+  var connHtml = (window.KsriConnection && window.KsriFirebase &&
+      window.KsriFirebase.connectionState)
+    ? window.KsriConnection.modalHtml(window.KsriFirebase.connectionState())
+    : '<p><b>Checking connection…</b></p>';
+  var html = '<h3>' + ic('wifi') + ' Connection</h3>' + connHtml +
+    '<p>Messages are stored in Cloud Firestore and reach other signed-in phones live.</p>' +
     '<p class="muted small">Signed in as <b>' + esc(state.user ? state.user.value : '') + '</b> · ' +
     'Chats sync live · Works offline and syncs later · Only chat participants can read a chat (see firestore.rules).</p>' +
     '<p class="muted small">Messages are secured in transit and stored in Firebase — they are not end-to-end encrypted. Keyword replies and dictionary translation run on this device. Voice and video calls are real (WebRTC).</p>';
@@ -19995,6 +20554,10 @@ function upsertRealChat(doc) {
   chat.description = typeof doc.description === 'string' ? doc.description.slice(0, GROUP_DESCRIPTION_MAX) : '';
   chat.icon = (typeof doc.icon === 'string' && validGroupIcon(doc.icon)) ? doc.icon : null;
   chat.onlyAdminsCanMessage = doc.onlyAdminsCanMessage === true;
+  /* Pinned messages (docs/PINNED_MESSAGES.md): the chat doc's
+     `pinned` list, normalised to max 3 well-shaped entries.
+     chat.pinned stays the local chat-list pin. */
+  chat.pinnedMessages = normalizePinnedEntries(doc.pinned);
   chat.folder = chat.isGroup ? 'groups' : 'personal';
   if (chat.isGroup) { chat.name = doc.name || 'Group'; chat.photo = groupIconOf(chat); }
   var typingMap = doc.typing || {};
@@ -21630,6 +22193,36 @@ function setupShortcuts() {
   }
 }
 
+/* ---------- EXPORT / CONTACT-CARD BRIDGES (www/export-contact.js) ----------
+   The module loads before app.js and reads these at call time:
+   a sender-name resolver (live profile cache), the DM partner's
+   @username for a card opened from contact info, and the local
+   (Notes to Self / on-phone chat) card send. */
+function ksriSenderName(chat, uid) {
+  if (!uid) return null;
+  if (uid === myUid()) return state.user ? state.user.name : 'You';
+  var p = realUserCache[uid];
+  if (p && (p.displayName || p.phone || p.email)) {
+    return p.displayName || p.phone || p.email;
+  }
+  if (chat && !chat.isGroup && chat.otherUid === uid) return chat.name;
+  var peer = groupPeerName(uid);
+  return (peer && peer !== uid && peer !== uid.slice(0, 10)) ? peer : null;
+}
+function ksriProfileUsername(uid) {
+  var p = uid && realUserCache[uid];
+  return (p && p.username) || '';
+}
+function pushLocalCardMessage(chat, text, pngDataUrl) {
+  if (!chat) return;
+  var m = msg('me', text, 0, { ticks: 2 });
+  if (pngDataUrl) { m.type = 'image'; m.dataUrl = pngDataUrl; }
+  pushMessage(chat, m);
+  save();
+  if (currentChatId === chat.id) renderMessages();
+  renderChats();
+}
+
 /* ---------- PUBLISH HANDLERS ON window ---------- */
 /* The hosted preview serves this file's inline scripts bundled inside
    a single function scope, so top-level function declarations never
@@ -21808,6 +22401,14 @@ try {
     importBackup: importBackup,
     insertEmoji: insertEmoji,
     joinGroupCall: joinGroupCall,
+    togglePinMessage: togglePinMessage,
+    unpinPinnedMessage: unpinPinnedMessage,
+    renderPinnedBanner: renderPinnedBanner,
+    normalizePinnedEntries: normalizePinnedEntries,
+    pinnedPreviewText: pinnedPreviewText,
+    isMessagePinned: isMessagePinned,
+    startCallLinkSession: startCallLinkSession,
+    shareCallLinkInCall: shareCallLinkInCall,
     ksriConfirmYes: ksriConfirmYes,
     linkifyHtml: linkifyHtml,
     lockAllChats: lockAllChats,
@@ -22282,6 +22883,9 @@ try {
     tryInstallDownloadedUpdate: tryInstallDownloadedUpdate,
     openUpdateInstallSettings: openUpdateInstallSettings,
     dismissUpdateBanner: dismissUpdateBanner,
+    ksriSenderName: ksriSenderName,
+    ksriProfileUsername: ksriProfileUsername,
+    pushLocalCardMessage: pushLocalCardMessage,
     backupCollectExport: backupCollectExport,
     backupEncryptText: backupEncryptText,
     esc: esc,

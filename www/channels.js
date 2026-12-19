@@ -400,7 +400,7 @@
         message: 'You may not have access, or the channel owner ' +
           'may have blocked you.' };
     }
-    if (code === 'channel/unconfirmed') {
+    if (code === 'channel/unconfirmed' || code === 'ksri/unconfirmed') {
       return { kind: 'unconfirmed', code: code, details: details,
         message: 'Ksri could not confirm this reached the server. ' +
           'It may still go through — wait a moment and check ' +
