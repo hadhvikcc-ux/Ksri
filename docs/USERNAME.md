@@ -192,9 +192,11 @@ denied, delete own only. Remaining hardening, neither blocking:
 
 ## Honest limitations
 
-- Availability/claim/search need internet (transactions do not
-  queue offline); offline attempts fail plainly and claim
-  nothing.
+- Availability/search need internet. Claim/change try a
+  transaction first (does not queue offline), then a sequential
+  fallback whose writes do queue — an offline claim is reported
+  as not confirmed yet, never as claimed or as nothing claimed
+  (see Claim resilience below).
 - Handles are public identifiers: anyone signed in who knows or
   guesses a handle can find the profile (same exposure as
   find-by-email today). Blocking still applies.
@@ -221,3 +223,30 @@ denied, delete own only. Remaining hardening, neither blocking:
    message, no silent chat; Unblock and chat is a separate tap.
 7. Sign out and back in: handle still yours. Before the rules
    publish: claim/search show the needs-rules message.
+
+## Claim resilience (2026-12-19)
+
+Claiming @kishor on build 137 failed with a generic "check your
+connection" message even though the rules were published and the
+app showed Connected. Audit result: the claim write shape matches
+the published rules exactly ({uid, createdAt: serverTimestamp()}
++ profile username, handle valid, createdAt == request.time), and
+the error shown was the client's generic fallback — i.e. a
+non-permission Firestore error (unavailable/aborted family:
+transactions need a live server round-trip and fail when the
+Firestore connection is wedged, while cached reads still work).
+Fix, client-only, no rules change:
+
+- Errors are classified truthfully (denied / offline / conflict /
+  quota / auth / precondition / unconfirmed / unknown) with the
+  real error code in a Details line. A denial never masquerades
+  as a connection problem.
+- Claim/change retry the transaction once on aborted/unavailable,
+  then fall back to sequential writes the rules still make safe
+  (setDoc on usernames/{handle} is create-if-absent because update
+  is denied; a race loser is refused, never overwritten).
+  Sequential writes queue offline, so each is timeout-wrapped: a
+  timeout reports "not confirmed yet — may still go through",
+  never "nothing was claimed". A later claim of the same handle
+  recognises a landed claim as yours and repairs the profile
+  pointer.

@@ -236,6 +236,71 @@
     var s = String((err && (err.code || err.message)) || err || '');
     return /permission-denied|missing or insufficient permissions/i.test(s);
   }
+  /* Truthful error classification. A rules denial must never
+     masquerade as a connection problem, and a transport failure
+     must never claim "nothing was claimed" when a queued write
+     may still land (username/unconfirmed). Every message carries
+     the real error code in a details line so a screenshot is
+     diagnosable. Kinds: denied | offline | conflict | quota |
+     auth | precondition | unconfirmed | unknown. */
+  function classifyUsernameError(err) {
+    var code = String((err && err.code) || '');
+    var bare = code.replace(/^firestore\//, '');
+    var details = code ? 'Details: ' + code : '';
+    if (bare === 'username/unconfirmed') {
+      return { kind: 'unconfirmed', code: code, details: details,
+        message: 'That was not confirmed yet — Ksri could not reach its ' +
+          'server to finish. It may still go through: reopen Username ' +
+          'in a minute, or tap Claim again. If it landed, Ksri will ' +
+          'recognise the name as yours. Nothing is shown as yours ' +
+          'until the server confirms it.' };
+    }
+    if (bare === 'username/unconfirmed-pointer') {
+      return { kind: 'unconfirmed', code: code, details: details,
+        message: 'The name is reserved for you, but finishing your ' +
+          'profile did not complete. Tap Claim again with the same ' +
+          'name to finish — nobody else can take it meanwhile.' };
+    }
+    if (isPermissionDenied(err)) {
+      return { kind: 'denied', code: code, details: details,
+        message: COPY.rulesNeeded };
+    }
+    if (bare === 'unavailable' || bare === 'deadline-exceeded') {
+      return { kind: 'offline', code: code, details: details,
+        message: 'Ksri could not reach its server just now, even ' +
+          'though the phone looks connected. Wait a moment and try ' +
+          'again.' };
+    }
+    if (bare === 'aborted') {
+      return { kind: 'conflict', code: code, details: details,
+        message: 'That clashed with another update and was rolled ' +
+          'back. Try again.' };
+    }
+    if (bare === 'resource-exhausted') {
+      return { kind: 'quota', code: code, details: details,
+        message: 'Ksri has hit today\'s free server limit, so this ' +
+          'cannot go through right now. Try again later today.' };
+    }
+    if (bare === 'unauthenticated' || bare.indexOf('auth/') === 0) {
+      return { kind: 'auth', code: code, details: details,
+        message: 'Your sign-in needs refreshing. Sign out and back ' +
+          'in, then try again.' };
+    }
+    if (bare === 'failed-precondition') {
+      return { kind: 'precondition', code: code, details: details,
+        message: 'Ksri\'s local storage is in a bad state for this. ' +
+          'Fully close Ksri, reopen it, and try again.' };
+    }
+    return { kind: 'unknown', code: code, details: details,
+      message: 'Something unexpected went wrong' +
+        (err && err.message ? ': ' + String(err.message).slice(0, 120) : '') +
+        '. Try again.' };
+  }
+  function withDetails(message, classified) {
+    return classified && classified.details
+      ? message + ' (' + classified.details + ')'
+      : message;
+  }
   function fb() { return global.KsriFirebase || null; }
 
   /* ---------- claim / change screen ---------- */
@@ -293,8 +358,11 @@
         view.mode = 'denied';
       } else {
         view.mode = 'error';
-        view.message = 'Could not check your username. Check your ' +
-          'connection and try again — nothing was changed.';
+        view.message = withDetails(
+          'Could not check your username. ' +
+          classifyUsernameError(err).message +
+          ' Nothing was changed.',
+          classifyUsernameError(err));
       }
       renderUsernameSettings();
       return view;
@@ -450,8 +518,10 @@
       if (isPermissionDenied(err)) {
         setAvailability(handle, 'denied', COPY.rulesNeeded);
       } else {
+        var classified = classifyUsernameError(err);
         setAvailability(handle, 'error',
-          'Could not check @' + handle + '. Check your connection and try again.');
+          withDetails('Could not check @' + handle + '. ' +
+            classified.message, classified));
       }
       return availability;
     });
@@ -536,12 +606,16 @@
         setAvailability(typed, 'error',
           'Finish setting up your Ksri profile first, then claim a username.');
       } else {
+        var classified = classifyUsernameError(err);
         renderUsernameSettings();
         setAvailability(typed, 'error',
-          'Could not claim @' + typed + '. Check your connection and try ' +
-          'again — nothing was claimed' +
-          (view.mode === 'current'
-            ? ' and @' + view.current + ' is still yours.' : '.'));
+          withDetails('Could not claim @' + typed + '. ' +
+            classified.message +
+            (classified.kind === 'unconfirmed' ? ''
+              : ' Nothing was claimed' +
+                (view.mode === 'current'
+                  ? ' and @' + view.current + ' is still yours.' : '.')),
+            classified));
       }
       return false;
     });
@@ -593,9 +667,11 @@
     }).catch(function (err) {
       if (token !== searchToken) return null;
       if (box) {
+        var classified = classifyUsernameError(err);
         box.innerHTML = '<p class="error">' + esc(isPermissionDenied(err)
           ? COPY.searchRulesNeeded
-          : 'Search failed. Check your connection and try again.') + '</p>';
+          : withDetails('Search failed. ' + classified.message,
+              classified)) + '</p>';
       }
       return null;
     });
@@ -677,6 +753,7 @@
     isReserved: isReserved,
     formatHandle: formatHandle,
     cooldownState: cooldownState,
+    classifyUsernameError: classifyUsernameError,
     myHandle: myHandle,
     settingsValue: settingsValue,
     openUsernameSettings: openUsernameSettings,

@@ -208,3 +208,25 @@ usernames both start working; Retry (or reopening Updates) picks it up.
   private channel, share the invite link, join from B, reset the link
   and confirm the old one fails; block B and confirm follow/react are
   refused; mute; delete a post and the channel.
+
+## Write-path audit (2026-12-19)
+
+Client writes audited field-by-field against the published rules
+(create/post/follow/unfollow/react/vote/invite/join-request).
+Fixes, client-only, no rules change:
+
+- Voice posts: Android WebView MediaRecorder mime
+  (audio/webm;codecs=opus) produced data URLs neither the client
+  check nor the rules regex accepts — every voice post would be
+  refused. MIME parameters are now stripped before validation.
+- Re-follow/re-unfollow: if the followers mirror already (or no
+  longer) lists me, arrayUnion/arrayRemove changes nothing and
+  the rules' self-follow branches deny the whole batch as
+  permission-denied. Follow/unfollow now pre-check the mirror
+  and write only the follower doc when already in that state.
+- Poll create refuses client-side when question/options would
+  fail the rules, instead of dying as permission-denied; vote
+  index is floored to the int the rules require.
+- Write errors are classified truthfully (denied / offline /
+  conflict / quota / auth / precondition / unknown) with the
+  real error code in a Details suffix.

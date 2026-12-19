@@ -233,6 +233,16 @@
       return { ok: true, data: { type: type, text: text, dataUrl: dataUrl, voiceSecs: null, poll: null } };
     }
     if (type === 'voice') {
+      /* Android WebView MediaRecorder reports e.g.
+         audio/webm;codecs=opus, so FileReader produces
+         data:audio/webm;codecs=opus;base64,... — which neither
+         this check nor the rules regex accepts, so every voice
+         post would be refused. Strip MIME parameters; the audio
+         bytes are unchanged and playback is unaffected. */
+      if (dataUrl) {
+        dataUrl = dataUrl.replace(
+          /^data:(audio\/[a-z0-9.+-]+);[^,]*;base64,/i, 'data:$1;base64,');
+      }
       if (!dataUrl || !/^data:audio\/(mpeg|wav|ogg|mp4|webm|x-wav);base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) {
         return { ok: false, error: 'That voice note could not be recorded. Try again.' };
       }
@@ -376,6 +386,49 @@
     var s = String((err && (err.code || err.message)) || err || '');
     return /permission-denied|missing or insufficient permissions/i.test(s);
   }
+  /* Truthful write-error classification: a rules/access denial,
+     a transport failure, a quota exhaustion and an auth expiry
+     are different problems with different next steps, and the
+     real error code rides along in a details suffix so a
+     screenshot is diagnosable. */
+  function classifyChannelError(err) {
+    var code = String((err && err.code) || '');
+    var bare = code.replace(/^firestore\//, '');
+    var details = code ? ' (Details: ' + code + ')' : '';
+    if (isPermissionDenied(err)) {
+      return { kind: 'denied', code: code, details: details,
+        message: 'You may not have access, or the channel owner ' +
+          'may have blocked you.' };
+    }
+    if (bare === 'unavailable' || bare === 'deadline-exceeded') {
+      return { kind: 'offline', code: code, details: details,
+        message: 'Ksri could not reach its server just now, even ' +
+          'though the phone looks connected. Wait a moment and ' +
+          'try again.' };
+    }
+    if (bare === 'aborted') {
+      return { kind: 'conflict', code: code, details: details,
+        message: 'That clashed with another update and was ' +
+          'rolled back. Try again.' };
+    }
+    if (bare === 'resource-exhausted') {
+      return { kind: 'quota', code: code, details: details,
+        message: 'Ksri has hit today\'s free server limit, so ' +
+          'this cannot go through right now. Try again later today.' };
+    }
+    if (bare === 'unauthenticated' || bare.indexOf('auth/') === 0) {
+      return { kind: 'auth', code: code, details: details,
+        message: 'Your sign-in needs refreshing. Sign out and ' +
+          'back in, then try again.' };
+    }
+    if (bare === 'failed-precondition') {
+      return { kind: 'precondition', code: code, details: details,
+        message: 'Ksri\'s local storage is in a bad state for ' +
+          'this. Fully close Ksri, reopen it, and try again.' };
+    }
+    return { kind: 'unknown', code: code, details: details,
+      message: plainError(err) };
+  }
   function postPreview(post) {
     if (!post) return '';
     if (post.type === 'photo') return post.text || 'Photo';
@@ -506,12 +559,13 @@
   }
   function writeError(err, what) {
     noteError(err);
-    if (isPermissionDenied(err)) {
+    var classified = classifyChannelError(err);
+    if (classified.kind === 'denied') {
       toastError(what + ' ' + (ui.rulesPending && !ui.mine.length && !ui.channel
         ? COPY.rulesPendingShort
-        : 'You may not have access, or the channel owner may have blocked you.'));
+        : classified.message) + classified.details);
     } else {
-      toastError(what + ' ' + plainError(err));
+      toastError(what + ' ' + classified.message + classified.details);
     }
     renderChannelsSection();
     if (ui.view) renderChannelsScreen();
@@ -1660,6 +1714,7 @@
     sanitizeChannelInput: sanitizeChannelInput,
     sanitizeChannel: sanitizeChannel,
     sanitizePostInput: sanitizePostInput,
+    classifyChannelError: classifyChannelError,
     sanitizePost: sanitizePost,
     sanitizePoll: sanitizePoll,
     isChannelAdmin: isChannelAdmin,

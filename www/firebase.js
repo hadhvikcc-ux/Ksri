@@ -2157,6 +2157,199 @@ window.KsriFirebase = (function () {
     if (typeof v === 'number') return v;
     return 0;
   }
+  /* Claim/change resilience (2026-12-19 phone report: claiming
+     @kishor failed with a non-permission Firestore error while
+     the app showed Connected — the write shape matches the
+     published rules exactly, so the failure was transport-level:
+     transactions need a live server round-trip and fail
+     unavailable/aborted when the Firestore connection is wedged,
+     even though cached reads still work). Strategy: transaction
+     first (atomic), one retry on aborted/unavailable, then a
+     sequential fallback that the rules still make safe —
+     setDoc on usernames/{handle} is create-if-absent because
+     update is denied, so a race loser is refused, never
+     overwritten. Sequential writes queue offline instead of
+     failing, so each is timeout-wrapped: a timeout is reported
+     as username/unconfirmed (it may still land; a later claim of
+     the same handle recognises it as yours and repairs the
+     profile pointer), never as "nothing was claimed". */
+  function usernameErrCode(err) {
+    return String((err && err.code) || '').replace(/^firestore\//, '');
+  }
+  function usernameWriteTimeout(promise, code, message) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (!done) { done = true; reject(usernameError(code, message)); }
+      }, 15000);
+      Promise.resolve(promise).then(function (v) {
+        if (!done) { done = true; clearTimeout(timer); resolve(v); }
+      }, function (e) {
+        if (!done) { done = true; clearTimeout(timer); reject(e); }
+      });
+    });
+  }
+  function usernameServerGet(ref) {
+    var fs = F._fns.fs;
+    if (typeof fs.getDocFromServer === 'function') {
+      return fs.getDocFromServer(ref);
+    }
+    return fs.getDoc(ref);
+  }
+  /* Create the claim doc, or resolve if it turns out to be mine
+     already (a queued write that landed, or a race I won). A
+     permission-denied with the doc still absent is a genuine
+     rules denial and propagates as such. */
+  function usernameCreateClaimDoc(handleRef, handle, me) {
+    var fs = F._fns.fs;
+    return usernameWriteTimeout(
+      fs.setDoc(handleRef, { uid: me, createdAt: fs.serverTimestamp() }),
+      'username/unconfirmed',
+      'Claiming @' + handle + ' was not confirmed yet.').catch(function (err) {
+      if (usernameErrCode(err) !== 'permission-denied') throw err;
+      return usernameServerGet(handleRef).then(function (snap) {
+        if (snap.exists() && (snap.data() || {}).uid !== me) {
+          throw usernameError('username/taken', '@' + handle + ' is taken.');
+        }
+        if (snap.exists()) return null; /* mine already */
+        throw err;
+      });
+    });
+  }
+  function usernamePointProfile(profileRef, handle) {
+    var fs = F._fns.fs;
+    return usernameWriteTimeout(
+      fs.updateDoc(profileRef, { username: handle }),
+      'username/unconfirmed-pointer',
+      '@' + handle + ' is reserved for you, but finishing your profile ' +
+      'was not confirmed yet.').catch(function (err) {
+      if (err && err.code === 'username/unconfirmed-pointer') throw err;
+      /* The claim doc landed; only the pointer failed. Say so —
+         tapping Claim again repairs it via the already-mine path. */
+      throw usernameError('username/unconfirmed-pointer',
+        '@' + handle + ' is reserved for you, but finishing your profile ' +
+        'did not complete.', { causeCode: usernameErrCode(err) });
+    });
+  }
+  function claimUsernameSequential(handle) {
+    var fs = F._fns.fs;
+    var me = F.user.uid;
+    var handleRef = fs.doc(F._db, 'usernames', handle);
+    var profileRef = fs.doc(F._db, 'users', me);
+    return usernameServerGet(handleRef).then(function (handleSnap) {
+      if (handleSnap.exists()) {
+        if ((handleSnap.data() || {}).uid !== me) {
+          throw usernameError('username/taken', '@' + handle + ' is taken.');
+        }
+        return usernamePointProfile(profileRef, handle)
+          .then(function () { return { handle: handle, alreadyYours: true }; });
+      }
+      return usernameServerGet(profileRef).then(function (profileSnap) {
+        var profile = profileSnap.exists() ? (profileSnap.data() || {}) : null;
+        if (!profile) {
+          throw usernameError('username/profile-missing',
+            'Finish setting up your Ksri profile first.');
+        }
+        var current = usernameFormatOk(profile.username) ? profile.username : '';
+        var checkCurrent = (current && current !== handle)
+          ? usernameServerGet(fs.doc(F._db, 'usernames', current))
+          : Promise.resolve(null);
+        return checkCurrent.then(function (currentSnap) {
+          if (currentSnap && currentSnap.exists() &&
+              (currentSnap.data() || {}).uid === me) {
+            throw usernameError('username/already-has',
+              'You already have @' + current + '.', { current: current });
+          }
+          return usernameCreateClaimDoc(handleRef, handle, me)
+            .then(function () { return usernamePointProfile(profileRef, handle); })
+            .then(function () { return { handle: handle }; });
+        });
+      });
+    });
+  }
+  function changeUsernameSequential(oldHandle, newHandle) {
+    var fs = F._fns.fs;
+    var me = F.user.uid;
+    var newRef = fs.doc(F._db, 'usernames', newHandle);
+    var oldRef = fs.doc(F._db, 'usernames', oldHandle);
+    var profileRef = fs.doc(F._db, 'users', me);
+    return usernameServerGet(newRef).then(function (newSnap) {
+      if (newSnap.exists()) {
+        if ((newSnap.data() || {}).uid === me) {
+          throw usernameError('username/already-yours',
+            '@' + newHandle + ' is already yours.');
+        }
+        throw usernameError('username/taken', '@' + newHandle + ' is taken.');
+      }
+      return usernameServerGet(oldRef).then(function (oldSnap) {
+        if (!oldSnap.exists() || (oldSnap.data() || {}).uid !== me) {
+          throw usernameError('username/not-yours',
+            '@' + oldHandle + ' is not confirmed as yours.');
+        }
+        var createdAtMs = usernameTimestampMs((oldSnap.data() || {}).createdAt);
+        var untilMs = createdAtMs
+          ? createdAtMs + USERNAME_CHANGE_COOLDOWN_MS : 0;
+        if (untilMs && Date.now() < untilMs) {
+          throw usernameError('username/cooldown',
+            'You can change your username once every 30 days.',
+            { untilMs: untilMs });
+        }
+        return usernameServerGet(profileRef).then(function (profileSnap) {
+          var profile = profileSnap.exists() ? (profileSnap.data() || {}) : null;
+          if (!profile) {
+            throw usernameError('username/profile-missing',
+              'Finish setting up your Ksri profile first.');
+          }
+          if (profile.username !== oldHandle) {
+            throw usernameError('username/not-yours',
+              'Your profile username has changed — reopen Username settings.');
+          }
+          return usernameCreateClaimDoc(newRef, newHandle, me)
+            .then(function () {
+              return usernamePointProfile(profileRef, newHandle);
+            })
+            .then(function () {
+              /* Releasing the old handle is last: if it fails or
+                 times out the change still stands and the old doc
+                 is an orphan owned by me (claiming it again would
+                 repair the pointer back). Report it, don't hide it. */
+              return usernameWriteTimeout(fs.deleteDoc(oldRef),
+                'username/unconfirmed',
+                'Releasing @' + oldHandle + ' was not confirmed yet.')
+                .then(function () {
+                  return { handle: newHandle, released: oldHandle };
+                }, function () {
+                  return { handle: newHandle, released: oldHandle,
+                    releasePending: true };
+                });
+            });
+        });
+      });
+    });
+  }
+  /* Transaction first, sequential fallback for transport-level
+     failures only. Coded username/* outcomes, permission-denied,
+     unauthenticated and resource-exhausted are final answers —
+     retrying them through another path would only muddy them. */
+  function runUsernameWrite(txFn, seqFn) {
+    function attempt(n) {
+      return txFn().catch(function (err) {
+        var code = usernameErrCode(err);
+        if (code.indexOf('username/') === 0 ||
+            code === 'permission-denied' ||
+            code === 'unauthenticated' ||
+            code === 'resource-exhausted') throw err;
+        if ((code === 'aborted' || code === 'unavailable' ||
+             code === 'deadline-exceeded') && n < 1) {
+          return new Promise(function (resolve) {
+            setTimeout(resolve, 700);
+          }).then(function () { return attempt(n + 1); });
+        }
+        return seqFn();
+      });
+    }
+    return attempt(0);
+  }
   /* One usernames/{handle} doc, or null. Permission-denied (rules
      not published yet) propagates so the UI can say so honestly. */
   F.getUsername = function (handle) {
@@ -2181,18 +2374,9 @@ window.KsriFirebase = (function () {
      owns a different confirmed handle), username/profile-missing,
      or the raw Firestore error (permission-denied until the rules
      are published, unavailable offline). */
-  F.claimUsername = function (handle) {
-    if (!F._fns) return notInitialised();
-    if (!F.user) return Promise.reject(new Error('Sign in first to claim a username.'));
-    if (!usernameFormatOk(handle)) {
-      return Promise.reject(usernameError('username/invalid',
-        'That username format is not allowed.'));
-    }
+  function claimUsernameTx(handle) {
     var fs = F._fns.fs;
     var me = F.user.uid;
-    if (typeof fs.runTransaction !== 'function') {
-      return Promise.reject(new Error('Username claiming is not available in this build.'));
-    }
     return fs.runTransaction(F._db, function (tx) {
       var handleRef = fs.doc(F._db, 'usernames', handle);
       var profileRef = fs.doc(F._db, 'users', me);
@@ -2237,6 +2421,20 @@ window.KsriFirebase = (function () {
         });
       });
     });
+  }
+  F.claimUsername = function (handle) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to claim a username.'));
+    if (!usernameFormatOk(handle)) {
+      return Promise.reject(usernameError('username/invalid',
+        'That username format is not allowed.'));
+    }
+    if (typeof F._fns.fs.runTransaction !== 'function') {
+      return claimUsernameSequential(handle);
+    }
+    return runUsernameWrite(
+      function () { return claimUsernameTx(handle); },
+      function () { return claimUsernameSequential(handle); });
   };
   /* Change handles atomically: create the new doc, move the
      profile pointer, delete the old doc — one transaction, so
@@ -2244,21 +2442,9 @@ window.KsriFirebase = (function () {
      any failure. Cooldown: the current handle must be at least
      30 days old (its createdAt); a missing createdAt allows the
      change (anti-churn, not a security boundary). */
-  F.changeUsername = function (oldHandle, newHandle) {
-    if (!F._fns) return notInitialised();
-    if (!F.user) return Promise.reject(new Error('Sign in first to change your username.'));
-    if (!usernameFormatOk(oldHandle) || !usernameFormatOk(newHandle)) {
-      return Promise.reject(usernameError('username/invalid',
-        'That username format is not allowed.'));
-    }
-    if (oldHandle === newHandle) {
-      return Promise.resolve({ handle: newHandle, alreadyYours: true });
-    }
+  function changeUsernameTx(oldHandle, newHandle) {
     var fs = F._fns.fs;
     var me = F.user.uid;
-    if (typeof fs.runTransaction !== 'function') {
-      return Promise.reject(new Error('Username changes are not available in this build.'));
-    }
     return fs.runTransaction(F._db, function (tx) {
       var newRef = fs.doc(F._db, 'usernames', newHandle);
       var oldRef = fs.doc(F._db, 'usernames', oldHandle);
@@ -2303,6 +2489,23 @@ window.KsriFirebase = (function () {
         });
       });
     });
+  }
+  F.changeUsername = function (oldHandle, newHandle) {
+    if (!F._fns) return notInitialised();
+    if (!F.user) return Promise.reject(new Error('Sign in first to change your username.'));
+    if (!usernameFormatOk(oldHandle) || !usernameFormatOk(newHandle)) {
+      return Promise.reject(usernameError('username/invalid',
+        'That username format is not allowed.'));
+    }
+    if (oldHandle === newHandle) {
+      return Promise.resolve({ handle: newHandle, alreadyYours: true });
+    }
+    if (typeof F._fns.fs.runTransaction !== 'function') {
+      return changeUsernameSequential(oldHandle, newHandle);
+    }
+    return runUsernameWrite(
+      function () { return changeUsernameTx(oldHandle, newHandle); },
+      function () { return changeUsernameSequential(oldHandle, newHandle); });
   };
   /* Exact lookup for find-people: usernames/{handle} -> uid ->
      profile, verified both ways. A claim doc whose profile no
@@ -2527,14 +2730,27 @@ window.KsriFirebase = (function () {
       followers: fs.arrayUnion(me),
       updatedAt: fs.serverTimestamp()
     };
-    if (typeof fs.writeBatch === 'function') {
-      var batch = fs.writeBatch(F._db);
-      batch.update(channelRef, patch);
-      batch.set(followerRef, followerData);
-      return batch.commit();
-    }
-    return fs.updateDoc(channelRef, patch).then(function () {
-      return fs.setDoc(followerRef, followerData);
+    /* Re-follow trap: if the mirror already lists me (follower doc
+       lost, or a double-tap after a lost ack), arrayUnion changes
+       nothing and the rules' self-follow branch — which requires
+       the mirror to grow by exactly me — denies the whole batch
+       as permission-denied. Check first; when already mirrored,
+       only the follower doc needs (re)writing. */
+    return fs.getDoc(channelRef).then(function (snap) {
+      var data = snap.exists() ? (snap.data() || {}) : null;
+      if (data && Array.isArray(data.followers) &&
+          data.followers.indexOf(me) !== -1) {
+        return fs.setDoc(followerRef, followerData);
+      }
+      if (typeof fs.writeBatch === 'function') {
+        var batch = fs.writeBatch(F._db);
+        batch.update(channelRef, patch);
+        batch.set(followerRef, followerData);
+        return batch.commit();
+      }
+      return fs.updateDoc(channelRef, patch).then(function () {
+        return fs.setDoc(followerRef, followerData);
+      });
     });
   };
   F.unfollowChannel = function (channelId) {
@@ -2548,14 +2764,25 @@ window.KsriFirebase = (function () {
       followers: fs.arrayRemove(me),
       updatedAt: fs.serverTimestamp()
     };
-    if (typeof fs.writeBatch === 'function') {
-      var batch = fs.writeBatch(F._db);
-      batch.update(channelRef, patch);
-      batch.delete(followerRef);
-      return batch.commit();
-    }
-    return fs.deleteDoc(followerRef).then(function () {
-      return fs.updateDoc(channelRef, patch);
+    /* Mirror-image trap: if the mirror no longer lists me,
+       arrayRemove changes nothing and the self-unfollow branch
+       denies the batch. Then only the follower doc needs
+       deleting. */
+    return fs.getDoc(channelRef).then(function (snap) {
+      var data = snap.exists() ? (snap.data() || {}) : null;
+      if (!data || !Array.isArray(data.followers) ||
+          data.followers.indexOf(me) === -1) {
+        return fs.deleteDoc(followerRef);
+      }
+      if (typeof fs.writeBatch === 'function') {
+        var batch = fs.writeBatch(F._db);
+        batch.update(channelRef, patch);
+        batch.delete(followerRef);
+        return batch.commit();
+      }
+      return fs.deleteDoc(followerRef).then(function () {
+        return fs.updateDoc(channelRef, patch);
+      });
     });
   };
   F.listenToChannelFollowers = function (channelId, cb) {
@@ -2627,6 +2854,16 @@ window.KsriFirebase = (function () {
             return { text: channelText(opt && opt.text, 120) };
           }).filter(function (opt) { return opt.text; })
       };
+      /* The rules require a 1-300 char question and 2-6 options;
+         refuse here with a plain sentence instead of letting the
+         write die as an unexplained permission-denied. */
+      if (!poll.question || poll.options.length < 2) {
+        return Promise.reject(new Error(
+          'A poll needs a question and at least two options.'));
+      }
+    } else if (type === 'poll') {
+      return Promise.reject(new Error(
+        'A poll needs a question and at least two options.'));
     }
     var data = {
       authorUid: F.user.uid,
@@ -2680,9 +2917,12 @@ window.KsriFirebase = (function () {
     if (!F.user) return Promise.reject(new Error('Sign in first to vote.'));
     var fs = F._fns.fs;
     var patch = {};
+    /* Rules require an int option index; a fractional number
+       would be denied as permission-denied. */
     patch['pollVotes.' + F.user.uid] =
-      (typeof optionIndex === 'number')
-        ? optionIndex : (fs.deleteField ? fs.deleteField() : null);
+      (typeof optionIndex === 'number' && isFinite(optionIndex))
+        ? Math.floor(optionIndex)
+        : (fs.deleteField ? fs.deleteField() : null);
     return fs.updateDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId), patch);
   };
   /* ===== CHANNELS END ===== */

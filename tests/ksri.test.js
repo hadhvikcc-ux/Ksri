@@ -8642,6 +8642,125 @@ test('channels: create/post validation, admin-only posting, real counts', () => 
   assert.match(rules, /ONE publish of this file covers/);
   assert.match(rules, /Channels and usernames need this newer file/);
 });
+
+/* Claim-failure fix (2026-12-19, @kishor on build 137): the
+   claim write shape already matched the published rules; the
+   failure was a non-permission transport error misreported as
+   a generic connection problem. Pin truthful classification,
+   the retry/fallback path, handle parity client vs rules, and
+   channel write shapes vs rules hasOnly lists. */
+test('username: truthful error classification with details', () => {
+  const U = require(path.join(root, 'www', 'username.js'));
+  const mk = (code) => { const e = new Error(code); e.code = code; return e; };
+  assert.equal(U.classifyUsernameError(mk('permission-denied')).kind, 'denied');
+  assert.match(U.classifyUsernameError(mk('permission-denied')).message,
+    /Firestore rules published/);
+  assert.doesNotMatch(U.classifyUsernameError(mk('permission-denied')).message,
+    /check your connection/i, 'a denial never masquerades as connection');
+  assert.equal(U.classifyUsernameError(mk('unavailable')).kind, 'offline');
+  assert.equal(U.classifyUsernameError(mk('deadline-exceeded')).kind, 'offline');
+  assert.equal(U.classifyUsernameError(mk('aborted')).kind, 'conflict');
+  assert.equal(U.classifyUsernameError(mk('resource-exhausted')).kind, 'quota');
+  assert.match(U.classifyUsernameError(mk('resource-exhausted')).message,
+    /free server limit/);
+  assert.equal(U.classifyUsernameError(mk('unauthenticated')).kind, 'auth');
+  assert.equal(U.classifyUsernameError(mk('failed-precondition')).kind, 'precondition');
+  const unc = U.classifyUsernameError(mk('username/unconfirmed'));
+  assert.equal(unc.kind, 'unconfirmed');
+  assert.match(unc.message, /may still go through/);
+  assert.doesNotMatch(unc.message, /Nothing was claimed/,
+    'unconfirmed must not claim nothing was claimed');
+  assert.equal(U.classifyUsernameError(mk('username/unconfirmed-pointer')).kind,
+    'unconfirmed');
+  assert.equal(U.classifyUsernameError(mk('internal')).kind, 'unknown');
+  for (const code of ['unavailable', 'aborted', 'internal']) {
+    assert.match(U.classifyUsernameError(mk(code)).details,
+      new RegExp('Details: ' + code), code + ' surfaced in details');
+  }
+  // Retry + sequential fallback pins in firebase.js.
+  for (const s of ['runUsernameWrite', 'claimUsernameSequential',
+    'changeUsernameSequential', 'username/unconfirmed',
+    'username/unconfirmed-pointer', 'getDocFromServer',
+    'usernameCreateClaimDoc']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  assert.match(usernameJs, /classifyUsernameError/);
+  assert.doesNotMatch(usernameJs, /Check your connection and try/,
+    'generic connection copy is gone from username errors');
+});
+
+test('username: handle validation parity client vs rules', () => {
+  const U = require(path.join(root, 'www', 'username.js'));
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  // Reserved list extracted from the rules must equal the client's.
+  const reservedBlock = rules.match(/!\(h in \[([\s\S]*?)\]\)/);
+  assert.ok(reservedBlock, 'rules reserved list found');
+  const rulesReserved = [...reservedBlock[1].matchAll(/'([a-z]+)'/g)]
+    .map((m) => m[1]).sort();
+  assert.deepEqual(rulesReserved, U.RESERVED.slice().sort(),
+    'reserved lists identical client and rules');
+  // Rules-side simulation from the extracted regex + conditions.
+  const rulesOk = (h) => typeof h === 'string' &&
+    /^[a-z][a-z0-9_]{2,19}$/.test(h) && !/__/.test(h) && !/_$/.test(h) &&
+    !/^ksri/.test(h) && !rulesReserved.includes(h);
+  const corpus = ['kishor', 'hadhvik', 'abc', 'a'.repeat(20), 'a_b_c',
+    'user123', 'ab', 'a'.repeat(21), '9abc', '_abc', 'abc_', 'a__b',
+    'Admin', 'admin', 'ksri', 'ksrihelp', 'ksri_help', 'support',
+    'a b', 'a.b', 'a-b', '', 'owner', 'channel', 'z9_9'];
+  for (const h of corpus) {
+    assert.equal(U.isValidHandle(h), rulesOk(h),
+      'parity for ' + JSON.stringify(h));
+  }
+  assert.equal(U.isValidHandle('kishor'), true, 'the reported handle is valid');
+});
+
+test('channels: voice mime, error classification, write shapes vs rules', () => {
+  const CH = require(path.join(root, 'www', 'channels.js'));
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  // Android WebView MediaRecorder mime with codecs parameter.
+  const voice = CH.sanitizePostInput({ type: 'voice',
+    dataUrl: 'data:audio/webm;codecs=opus;base64,AAAA', voiceSecs: 5 });
+  assert.equal(voice.ok, true, 'codecs-parameter voice note accepted');
+  assert.equal(voice.data.dataUrl, 'data:audio/webm;base64,AAAA',
+    'mime parameters stripped to the rules-accepted shape');
+  assert.equal(CH.sanitizePostInput({ type: 'voice',
+    dataUrl: 'data:audio/ogg;codecs=opus;base64,AAAA', voiceSecs: 5 }).ok, true);
+  // Truthful classification + details.
+  const mk = (code) => { const e = new Error(code); e.code = code; return e; };
+  assert.equal(CH.classifyChannelError(mk('permission-denied')).kind, 'denied');
+  assert.equal(CH.classifyChannelError(mk('unavailable')).kind, 'offline');
+  assert.equal(CH.classifyChannelError(mk('resource-exhausted')).kind, 'quota');
+  assert.equal(CH.classifyChannelError(mk('unauthenticated')).kind, 'auth');
+  assert.match(CH.classifyChannelError(mk('unavailable')).details,
+    /Details: unavailable/);
+  // Write shapes: rules hasOnly lists are exactly the client fields.
+  const hasOnlySets = [...rules.matchAll(/keys\(\)\s*\n?\s*\.hasOnly\(\[([^\]]*)\]\)/g)]
+    .map((m) => [...m[1].matchAll(/'([A-Za-z]+)'/g)].map((x) => x[1]).sort().join(','));
+  for (const expected of [
+    ['name', 'description', 'icon', 'color', 'visibility', 'ownerUid',
+      'admins', 'followers', 'followerListVisible', 'lastPostPreview',
+      'lastPostAt', 'createdAt', 'updatedAt'].sort().join(','),
+    ['authorUid', 'authorName', 'type', 'text', 'dataUrl', 'voiceSecs',
+      'poll', 'pollVotes', 'reactions', 'createdAt'].sort().join(','),
+    ['uid', 'displayName', 'joinedAt'].sort().join(','),
+    ['token', 'updatedBy', 'updatedAt'].sort().join(','),
+    ['uid', 'token', 'displayName', 'status', 'createdAt'].sort().join(','),
+    ['uid', 'createdAt'].sort().join(','),
+  ]) {
+    assert.ok(hasOnlySets.includes(expected),
+      'rules hasOnly set present: ' + expected);
+  }
+  // Client writes exactly those fields (firebase.js pins).
+  for (const s of ['data.ownerUid = F.user.uid', 'data.followers = []',
+    'joinedAt: fs.serverTimestamp()', 'pollVotes: {}', 'reactions: {}',
+    'A poll needs a question and at least two options',
+    'Math.floor(optionIndex)']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  // Re-follow / re-unfollow mirror traps guarded by pre-checks.
+  assert.match(firebaseJs, /Re-follow trap/);
+  assert.match(firebaseJs, /Mirror-image trap/);
+});
 /* ==== END CHANNELS tests ==== */
 
 /* ==== MESSAGE REMINDERS + SMART FOLDERS tests (www/reminders.js) ==== */
