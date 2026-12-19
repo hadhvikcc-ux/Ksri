@@ -8792,6 +8792,33 @@ test('channels: create/post resilience — idempotent ids, timeout, unconfirmed'
     assert.ok(channelsJs.includes(s), 'channels.js should contain ' + s);
   }
 });
+test('channels: duplicate cleanup plan — owner-only, keep oldest, skip content', () => {
+  const CH = require(path.join(root, 'www', 'channels.js'));
+  const mk = (id, over) => Object.assign({ _id: id, name: 'AI Updates',
+    description: 'Daily AI Updates', visibility: 'public',
+    ownerUid: 'me', followers: [], lastPostAtMs: 0,
+    createdAtMs: 1000 }, over || {});
+  const plan = CH.planDuplicateCleanup([
+    mk('b', { createdAtMs: 2000 }),
+    mk('a', { createdAtMs: 1000 }),
+    mk('c', { createdAtMs: 3000, lastPostAtMs: 5000 }),
+    mk('d', { createdAtMs: 4000, followers: ['someone'] }),
+    mk('e', { createdAtMs: 5000, ownerUid: 'other' }),
+    mk('f', { createdAtMs: 6000, name: 'Different' }),
+  ], 'me');
+  assert.deepEqual(plan.keepers.map((c) => c._id), ['a'], 'oldest kept');
+  assert.deepEqual(plan.deletable.map((c) => c._id), ['b'],
+    'only empty owned duplicates deletable');
+  assert.deepEqual(plan.skipped.map((c) => c._id).sort(), ['c', 'd'],
+    'posts/followers skipped, never auto-deleted');
+  const channelsJs = fs.readFileSync(
+    path.join(root, 'www', 'channels.js'), 'utf8');
+  assert.ok(channelsJs.includes('cleanupDuplicateChannelsUi'),
+    'cleanup handler published');
+  assert.ok(channelsJs.includes('Delete ') &&
+    channelsJs.includes('duplicate'),
+    'duplicate banner rendered in section');
+});
 /* ==== END CHANNELS tests ==== */
 
 /* ==== MESSAGE REMINDERS + SMART FOLDERS tests (www/reminders.js) ==== */

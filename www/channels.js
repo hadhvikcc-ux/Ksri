@@ -657,6 +657,39 @@
     }), loadLocal().muted);
   }
 
+
+  /* Duplicate-channel cleanup plan (2026-12-19: repeated Create
+     taps before idempotent create each made a real channel).
+     Owner-only, same name+description+visibility, keep the
+     oldest. Only duplicates with no posts and no followers are
+     deletable here; anything with content or an audience is
+     skipped and must be deleted manually from channel info. */
+  function planDuplicateCleanup(channels, uid) {
+    var groups = {};
+    (Array.isArray(channels) ? channels : []).forEach(function (c) {
+      if (!c || !uid || c.ownerUid !== uid) return;
+      var key = c.name + '\u0000' + c.description + '\u0000' + c.visibility;
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(c);
+    });
+    var deletable = [], skipped = [], keepers = [];
+    Object.keys(groups).forEach(function (key) {
+      var list = groups[key].slice().sort(function (a, b) {
+        return (a.createdAtMs || 0) - (b.createdAtMs || 0) ||
+          (a._id < b._id ? -1 : 1);
+      });
+      if (list.length < 2) return;
+      keepers.push(list[0]);
+      list.slice(1).forEach(function (c) {
+        if (!c.lastPostAtMs && !(c.followers && c.followers.length)) {
+          deletable.push(c);
+        } else {
+          skipped.push(c);
+        }
+      });
+    });
+    return { deletable: deletable, skipped: skipped, keepers: keepers };
+  }
   function renderChannelsSection() {
     var host = el('channels-section');
     if (!host) return;
@@ -692,7 +725,20 @@
       return;
     }
     var rows = visibleMine();
-    host.innerHTML = head + (rows.length
+    var dupPlan = planDuplicateCleanup(ui.mine, myUid());
+    var dupBanner = dupPlan.deletable.length
+      ? '<div class="ch-banner">' + ic('info') + '<div>You have ' +
+        dupPlan.deletable.length + ' duplicate channel' +
+        (dupPlan.deletable.length === 1 ? '' : 's') +
+        ' you own (same name and description, no posts or followers). ' +
+        'The oldest copy is kept.' +
+        '<div style="margin-top:8px"><button class="btn-outline ch-small-btn" ' +
+        'onclick="cleanupDuplicateChannelsUi()">Delete ' +
+        dupPlan.deletable.length + ' duplicate' +
+        (dupPlan.deletable.length === 1 ? '' : 's') +
+        '</button></div></div></div>'
+      : '';
+    host.innerHTML = head + dupBanner + (rows.length
       ? '<div class="list">' + rows.map(channelRowHtml).join('') + '</div>'
       : '<p class="muted small ch-pad">' + esc(COPY.noChannelsYet) + '</p>');
   }
@@ -1317,6 +1363,55 @@
       return false;
     });
   }
+
+  var dupCleanupInFlight = false;
+  function cleanupDuplicateChannelsUi() {
+    var F = fb();
+    if (dupCleanupInFlight) { toast('Deleting duplicates…'); return Promise.resolve(false); }
+    if (!F || !F.user || !F.deleteChannel) {
+      toastError(COPY.signIn); return Promise.resolve(false);
+    }
+    var plan = planDuplicateCleanup(ui.mine, myUid());
+    if (!plan.deletable.length) {
+      toast('No empty duplicate channels to delete.');
+      return Promise.resolve(false);
+    }
+    var names = plan.keepers.map(function (c) { return c.name; })
+      .filter(function (n, i, a) { return a.indexOf(n) === i; });
+    var msg = 'Delete ' + plan.deletable.length + ' duplicate channel' +
+      (plan.deletable.length === 1 ? '' : 's') + ' (' + names.join(', ') +
+      ')? The oldest copy of each is kept. Only duplicates with no ' +
+      'posts and no followers are deleted' +
+      (plan.skipped.length
+        ? '; ' + plan.skipped.length + ' duplicate' +
+          (plan.skipped.length === 1 ? '' : 's') +
+          ' with posts or followers will be skipped'
+        : '') +
+      '. This cannot be undone.';
+    var doCleanup = function () {
+      dupCleanupInFlight = true;
+      toast('Deleting duplicates…');
+      var deleted = 0, failed = 0;
+      var chain = Promise.resolve();
+      plan.deletable.forEach(function (c) {
+        chain = chain.then(function () {
+          return F.deleteChannel(c._id).then(function () { deleted++; },
+            function () { failed++; });
+        });
+      });
+      return chain.then(function () {
+        dupCleanupInFlight = false;
+        toast('Deleted ' + deleted + ' duplicate channel' +
+          (deleted === 1 ? '' : 's') +
+          (failed ? '; ' + failed + ' could not be deleted' : '') + '.');
+        renderChannelsSection();
+        return deleted > 0;
+      });
+    };
+    var confirm = appFn('confirmModal');
+    if (confirm) { confirm(msg, doCleanup); return Promise.resolve(true); }
+    return doCleanup();
+  }
   function deleteChannelUi() {
     var c = ui.channel;
     var F = fb();
@@ -1738,6 +1833,7 @@
     sanitizeChannel: sanitizeChannel,
     sanitizePostInput: sanitizePostInput,
     classifyChannelError: classifyChannelError,
+    planDuplicateCleanup: planDuplicateCleanup,
     sanitizePost: sanitizePost,
     sanitizePoll: sanitizePoll,
     isChannelAdmin: isChannelAdmin,
@@ -1781,6 +1877,7 @@
     global.clearChannelEditIcon = clearChannelEditIcon;
     global.saveChannelEdit = saveChannelEdit;
     global.deleteChannelUi = deleteChannelUi;
+    global.cleanupDuplicateChannelsUi = cleanupDuplicateChannelsUi;
     global.promoteChannelAdmin = promoteChannelAdmin;
     global.demoteChannelAdmin = demoteChannelAdmin;
     global.openChannelInvite = openChannelInvite;

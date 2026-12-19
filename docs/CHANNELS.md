@@ -246,3 +246,12 @@ aborted/unavailable/deadline-exceeded with an already-landed
 check, and double-tap guards with "Creating the channel…" /
 "Posting…" feedback. Follow/unfollow writes are timeout-wrapped
 the same way. No rules change.
+
+Duplicate cleanup: channels created by repeated taps before
+idempotent create can be removed from the Channels section —
+when owned duplicates (same name/description/visibility) with
+no posts and no followers exist, a banner offers one-tap
+deletion keeping the oldest copy, after a confirmation naming
+the count. Duplicates with posts or followers are skipped by
+the helper and deleted manually from channel info (owner-only
+Delete channel).
