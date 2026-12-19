@@ -1390,22 +1390,53 @@
       '. This cannot be undone.';
     var doCleanup = function () {
       dupCleanupInFlight = true;
-      toast('Deleting duplicates…');
-      var deleted = 0, failed = 0;
-      var chain = Promise.resolve();
-      plan.deletable.forEach(function (c) {
-        chain = chain.then(function () {
-          return F.deleteChannel(c._id).then(function () { deleted++; },
-            function () { failed++; });
+      var total = plan.deletable.length;
+      var deleted = 0, failed = 0, unconfirmed = 0, firstErr = null;
+      toast('Deleting ' + total + ' duplicate' +
+        (total === 1 ? '' : 's') + '…');
+      /* Independent concurrent deletes: one hung/failed delete
+         must never block the rest (the old sequential chain
+         stuck forever on the first wedged ack). Each delete is
+         timeout-wrapped in firebase.js; already-gone counts as
+         deleted (Firestore delete is idempotent). */
+      var jobs = plan.deletable.map(function (c) {
+        return F.deleteChannel(c._id).then(function () {
+          deleted++;
+          ui.mine = ui.mine.filter(function (x) { return x._id !== c._id; });
+        }, function (err) {
+          if (err && err.code === 'channel/unconfirmed') {
+            unconfirmed++;
+            ui.mine = ui.mine.filter(function (x) { return x._id !== c._id; });
+          } else {
+            failed++;
+            if (!firstErr) firstErr = err;
+          }
+        }).then(function () {
+          toast('Deleting duplicates… ' +
+            (deleted + failed + unconfirmed) + ' of ' + total);
+          renderChannelsSection();
         });
       });
-      return chain.then(function () {
+      return Promise.all(jobs).then(function () {
         dupCleanupInFlight = false;
-        toast('Deleted ' + deleted + ' duplicate channel' +
-          (deleted === 1 ? '' : 's') +
-          (failed ? '; ' + failed + ' could not be deleted' : '') + '.');
+        var parts = [];
+        if (deleted) parts.push('Deleted ' + deleted + ' duplicate' +
+          (deleted === 1 ? '' : 's'));
+        if (unconfirmed) parts.push(unconfirmed +
+          ' not confirmed yet — they should disappear once the ' +
+          'connection catches up; tapping Delete again is safe');
+        if (failed) {
+          var cls = classifyChannelError(firstErr);
+          parts.push(failed + ' could not be deleted: ' +
+            cls.message + cls.details);
+        }
+        toast(parts.join('. ') + '.');
         renderChannelsSection();
-        return deleted > 0;
+        return deleted > 0 || unconfirmed > 0;
+      }, function () {
+        dupCleanupInFlight = false;
+        renderChannelsSection();
+        return false;
       });
     };
     var confirm = appFn('confirmModal');
@@ -1428,6 +1459,14 @@
         closeChannelsScreen();
         return true;
       }).catch(function (err) {
+        if (err && err.code === 'channel/unconfirmed') {
+          var closeModal2 = appFn('closeModal');
+          if (closeModal2) closeModal2();
+          toast('Delete not confirmed yet — the channel should ' +
+            'disappear once the connection catches up.');
+          closeChannelsScreen();
+          return true;
+        }
         writeError(err, 'Could not delete the channel.');
         return false;
       });

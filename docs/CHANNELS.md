@@ -255,3 +255,18 @@ deletion keeping the oldest copy, after a confirmation naming
 the count. Duplicates with posts or followers are skipped by
 the helper and deleted manually from channel info (owner-only
 Delete channel).
+
+
+## Duplicate-delete hang fix (2026-12-19)
+
+`F.deleteChannel` was a bare `deleteDoc`: on a wedged Firestore
+connection its ack never resolves, so the sequential duplicate
+cleanup stuck on the first of 18 deletes with no feedback and
+the in-flight guard never reset ("Unable to delete"). Rules
+already allow owner delete of the channel doc; subcollections
+orphan unreadably. Fix: delete (and post delete) timeout-wrapped
+with one transport retry, `channel/unconfirmed` on timeout;
+duplicate cleanup runs independent concurrent deletes with
+progress, per-channel success/unconfirmed/failed counts and a
+classified Details code; banner updates as copies drop; oldest
+copy always kept. Manual channel delete shares the path.

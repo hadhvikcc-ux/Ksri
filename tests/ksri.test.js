@@ -8819,6 +8819,33 @@ test('channels: duplicate cleanup plan — owner-only, keep oldest, skip content
     channelsJs.includes('duplicate'),
     'duplicate banner rendered in section');
 });
+test('channels: duplicate delete — timeout-wrapped, concurrent, truthful counts', () => {
+  const firebaseJs = fs.readFileSync(
+    path.join(root, 'www', 'firebase.js'), 'utf8');
+  const del = firebaseJs.slice(firebaseJs.indexOf('F.deleteChannel ='),
+    firebaseJs.indexOf('F.getChannel ='));
+  assert.ok(del.includes('channelWriteTimeout'),
+    'deleteChannel must timeout-wrap the ack (wedged connection)');
+  assert.ok(del.includes('channelTransportRetryable'),
+    'deleteChannel retries transport failures once');
+  const channelsJs = fs.readFileSync(
+    path.join(root, 'www', 'channels.js'), 'utf8');
+  const cleanup = channelsJs.slice(
+    channelsJs.indexOf('function cleanupDuplicateChannelsUi'),
+    channelsJs.indexOf('function deleteChannelUi'));
+  assert.ok(cleanup.includes('Promise.all'),
+    'duplicate deletes are independent/concurrent, not a blocking chain');
+  assert.ok(cleanup.includes('unconfirmed'),
+    'unconfirmed deletes reported truthfully, not as failures');
+  assert.ok(cleanup.includes('classifyChannelError'),
+    'failed deletes carry classified error + Details code');
+  assert.ok(cleanup.includes('dupCleanupInFlight = false'),
+    'in-flight guard always resets');
+  // Rules: owner-only channel delete, no subcollection cleanup needed.
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  assert.ok(/allow delete: if signedIn\(\)\s*&& request\.auth\.uid == resource\.data\.ownerUid;/.test(rules),
+    'rules allow owner channel delete');
+});
 /* ==== END CHANNELS tests ==== */
 
 /* ==== MESSAGE REMINDERS + SMART FOLDERS tests (www/reminders.js) ==== */

@@ -2718,11 +2718,26 @@ window.KsriFirebase = (function () {
   /* Deleting the channel doc orphans its subcollections (Firestore
      never cascades); the posts/followers rules get() the parent,
      so orphaned docs become unreadable. See docs/CHANNELS.md. */
+  /* Delete is timeout-wrapped + one transport retry, like
+     create/post: a bare deleteDoc ack hangs forever on a wedged
+     connection (2026-12-19 duplicate cleanup stuck on the first
+     of 18 sequential deletes, no feedback, in-flight never
+     reset). Deleting an already-gone doc succeeds in Firestore,
+     so retrying is idempotent; a timeout reports
+     channel/unconfirmed, never silence. */
   F.deleteChannel = function (channelId) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to delete a channel.'));
     var fs = F._fns.fs;
-    return fs.deleteDoc(fs.doc(F._db, 'channels', channelId));
+    function attempt(isRetry) {
+      return channelWriteTimeout(
+        fs.deleteDoc(fs.doc(F._db, 'channels', channelId)),
+        'Deleting the channel', channelId).catch(function (err) {
+        if (!isRetry && channelTransportRetryable(err)) return attempt(true);
+        throw err;
+      });
+    }
+    return attempt(false);
   };
   F.getChannel = function (channelId) {
     if (!F._fns) return notInitialised();
@@ -3012,7 +3027,9 @@ window.KsriFirebase = (function () {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to delete a post.'));
     var fs = F._fns.fs;
-    return fs.deleteDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId));
+    return channelWriteTimeout(
+      fs.deleteDoc(fs.doc(F._db, 'channels', channelId, 'posts', postId)),
+      'Deleting the post', postId);
   };
   /* Reactions/votes write only my own dotted key; null removes it.
      The rules diff the map and refuse any other key changing. */
