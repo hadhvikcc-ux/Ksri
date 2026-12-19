@@ -411,6 +411,20 @@ function plainError(err, fallback) {
   if (msg.length > 140) msg = msg.slice(0, 137) + '…';
   return msg;
 }
+/* Call-path errors must name the real cause. plainError maps every
+   permission-denied to "You do not have access to that chat yet" —
+   true for a chat join, misleading for a call (2026-12-19 report:
+   the call listener raced the call doc's own creation and the toast
+   blamed chat access). Call failures keep the plain sentence plus
+   the Details code so the next screenshot self-diagnoses. */
+function callErrorText(err) {
+  if (isPermissionDenied(err)) {
+    return 'the call could not be set up — this person may have blocked you, or the connection is stuck. (Details: ' + ((err && err.code) || 'permission-denied') + ')';
+  }
+  var msg = plainError(err);
+  var code = err && err.code ? String(err.code) : '';
+  return code ? msg + ' (Details: ' + code + ')' : msg;
+}
 function save() {
   /* Pending upload bubbles are local-only UI — never persist them:
      a reload mid-upload would otherwise resurrect a stuck
@@ -10689,7 +10703,7 @@ function startRealCall(chat, type, opts) {
     startRingTimeout(call);
     call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
       if (realCall !== call) return;
-      if (err) { endRealCall('Call failed: ' + plainError(err), call); return; }
+      if (err) { endRealCall('Call failed: ' + callErrorText(err), call); return; }
       onRealCallDoc(call, doc);
     }));
     call.unsubs.push(window.KsriFirebase.listenToIceCandidates(callId, function (docs) {
@@ -11447,7 +11461,7 @@ function acceptRealCall(callId, type) {
        call instead of stranding it on "Connecting…" forever. */
     call.unsubs.push(window.KsriFirebase.listenToCall(callId, function (doc, err) {
       if (realCall !== call) return;
-      if (err) { endRealCall('Call failed: ' + plainError(err), call); return; }
+      if (err) { endRealCall('Call failed: ' + callErrorText(err), call); return; }
       onRealCallDoc(call, doc);
     }));
     showRealCallScreen(call, 'Connecting…');
@@ -13034,7 +13048,7 @@ function attachGroupCallListeners() {
   var F = window.KsriFirebase;
   call.unsubs.push(F.listenToGroupCall(call.groupCallId, function (data, err) {
     if (realGroupCall !== call) return;
-    if (err) { endGroupCallLocal('failed', call); toast('Group call failed: ' + plainError(err)); return; }
+    if (err) { endGroupCallLocal('failed', call); toast('Group call failed: ' + callErrorText(err)); return; }
     /* A deleted doc is an ended call. Ignoring it (the old code)
        left the local group call alive forever, blocking every
        later call — the 1:1 listener already ended on deletion. */
@@ -13099,7 +13113,7 @@ function attachGroupCallListeners() {
        offer and every pair failed with no message at all. Say so
        plainly now — the call itself stays up for the members who
        did connect. */
-    if (err) { toastError('Group call setup failed: ' + plainError(err)); return; }
+    if (err) { toastError('Group call setup failed: ' + callErrorText(err)); return; }
     (pairs || []).forEach(function (doc) { handleGroupPairDoc(doc); });
   }));
 }

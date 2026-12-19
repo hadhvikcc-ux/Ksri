@@ -62,3 +62,34 @@ Open **Notes to Self**, tap the voice/video call icon (a simulated
 call screen), then tap **End** — that clears the stuck state. Then
 place the real call. If setup hangs again, repeat; the update is
 the real fix.
+
+## Call listener races its own doc creation (2026-12-19)
+
+Report: tapping video call in a working DM showed "Call failed:
+You do not have access to that chat yet." Messages in the same chat
+were fine; the chat was never the problem.
+
+Root cause: `startCallDoc` / `startGroupCallDoc` deliberately do
+not await the Firestore write ack (stuck-call fix above), and the
+call listener attaches immediately. On a slow or wedged connection
+the listen can reach the server before the call doc exists there.
+The read rules name the parties off `resource.data` (calls:
+`from`/`to`; groupCalls: `participants`), and `resource` is null
+for a doc that does not exist yet — the rule errors and Firestore
+kills the listener with `permission-denied`. `plainError` then
+mapped that to the chat-access sentence.
+
+Fix (client-only, no rules change): `listenResilient` in
+`www/firebase.js` re-attaches the 1:1 call, group call, and ICE
+candidate listeners with backoff when they are denied within 30s of
+attaching — once the write lands, the listener succeeds. A denial
+that outlives the window is reported truthfully via `callErrorText`
+in `www/app.js`, which names the real cause and carries a
+`(Details: code)` suffix instead of blaming chat access. Early ICE
+candidate writes race the same creation (their rules `get()` the
+parent doc), so `sendCandidateResilient` retries a denied candidate
+write a bounded number of times instead of losing the candidate.
+
+Phone proof: video call Chandu from the DM; voice call; group call
+host start. If a call still fails, the toast now shows the real
+reason with a Details code — screenshot that.

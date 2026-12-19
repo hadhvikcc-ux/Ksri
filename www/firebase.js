@@ -1284,6 +1284,72 @@ window.KsriFirebase = (function () {
      app.js attaches listeners and shows the call screen at once;
      `written` still rejects on a real failure (e.g. blocked) so the
      caller can end the call plainly. */
+
+  /* Listener for a doc this phone may have JUST created with a
+     client-generated id (startCallDoc / startGroupCallDoc): the
+     write ack is deliberately not awaited, so on a slow or wedged
+     Firestore connection the listen can reach the server BEFORE the
+     doc exists there. The read rules name the parties off
+     resource.data (calls: from/to; groupCalls: participants), and
+     resource is null for a doc that does not exist yet — the rule
+     errors and Firestore kills the listener with permission-denied.
+     That is the 2026-12-19 "Call failed: You do not have access to
+     that chat yet" report: the call doc was fine, the listener raced
+     its own creation and lost. A permission-denied within the retry
+     window is therefore retried with backoff instead of reported;
+     once the write lands the re-attached listener succeeds. A
+     denial that outlives the window is reported truthfully. The
+     same applies to candidates collections under a not-yet-created
+     call/pair doc (their rules get() the parent). */
+  function isPermissionDeniedErr(err) {
+    return !!(err && (err.code === 'permission-denied'
+      || /missing or insufficient permissions/i.test(String(err.message || ''))));
+  }
+  function listenResilient(makeRef, onSnap, cb, errValue) {
+    var fs = F._fns.fs;
+    var stopped = false, timer = null, unsub = null;
+    var startedAt = Date.now(), delay = 500;
+    var RETRY_MS = 30000;
+    function attach() {
+      if (stopped) return;
+      unsub = fs.onSnapshot(makeRef(), onSnap, function (err) {
+        if (stopped) return;
+        if (isPermissionDeniedErr(err) && Date.now() - startedAt < RETRY_MS) {
+          timer = setTimeout(attach, delay);
+          delay = Math.min(delay * 2, 4000);
+          return;
+        }
+        cb(errValue, err);
+      });
+    }
+    attach();
+    var stop = function () {
+      stopped = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (unsub) { try { unsub(); } catch (e) { /* already gone */ } unsub = null; }
+    };
+    F._unsubs.push(stop);
+    return stop;
+  }
+  /* ICE candidate writes race the same creation: a candidate sent
+     before the call/pair doc lands is denied by the parent get() in
+     the rules and would be lost forever (best-effort catch in
+     app.js). Retry permission-denied a bounded number of times so
+     early candidates survive a slow call-doc write. */
+  function sendCandidateResilient(writeFn) {
+    var attempt = 0;
+    function go() {
+      return writeFn().catch(function (err) {
+        attempt++;
+        if (isPermissionDeniedErr(err) && attempt <= 6) {
+          return new Promise(function (resolve) { setTimeout(resolve, Math.min(500 * attempt, 3000)); }).then(go);
+        }
+        throw err;
+      });
+    }
+    return go();
+  }
+
   F.startCallDoc = function (peerUid, type, offer) {
     if (!F._fns) return { callId: null, written: notInitialised() };
     if (!F.user) return { callId: null, written: Promise.reject(new Error('Sign in first to call someone.')) };
@@ -1335,11 +1401,9 @@ window.KsriFirebase = (function () {
   F.listenToCall = function (callId, cb) {
     if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.doc(F._db, 'calls', callId), function (snap) {
+    return listenResilient(function () { return fs.doc(F._db, 'calls', callId); }, function (snap) {
       cb(snap.exists() ? snap.data() : null);
-    }, function (err) { cb(null, err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, null);
   };
   /* One-shot read for call-state reconciliation in app.js: when the
      local call state and the visible UI disagree (the stuck "You
@@ -1373,20 +1437,20 @@ window.KsriFirebase = (function () {
     if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
     var fs = F._fns.fs;
     var c = (candidate && candidate.toJSON) ? candidate.toJSON() : candidate;
-    return fs.addDoc(fs.collection(F._db, 'calls', callId, 'candidates'), {
-      from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
+    return sendCandidateResilient(function () {
+      return fs.addDoc(fs.collection(F._db, 'calls', callId, 'candidates'), {
+        from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
+      });
     }).then(function () { return true; });
   };
   F.listenToIceCandidates = function (callId, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.collection(F._db, 'calls', callId, 'candidates'), function (snap) {
+    return listenResilient(function () { return fs.collection(F._db, 'calls', callId, 'candidates'); }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, []);
   };
   /* ---------- direct (P2P) file transfers (WebRTC data channel) ----
      Big files travel phone-to-phone over a data channel — no server
@@ -1900,11 +1964,9 @@ window.KsriFirebase = (function () {
   F.listenToGroupCall = function (groupCallId, cb) {
     if (!F._fns) { cb(null, new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.doc(F._db, 'groupCalls', groupCallId), function (snap) {
+    return listenResilient(function () { return fs.doc(F._db, 'groupCalls', groupCallId); }, function (snap) {
       cb(snap.exists() ? snap.data() : null);
-    }, function (err) { cb(null, err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, null);
   };
   /* One-shot read for group-call reconciliation (see getCallDoc).
      A deleted group-call doc used to be ignored by the listener
@@ -1988,20 +2050,20 @@ window.KsriFirebase = (function () {
     if (!F.user) return Promise.reject(new Error('Sign in first to call someone.'));
     var fs = F._fns.fs;
     var c = (candidate && candidate.toJSON) ? candidate.toJSON() : candidate;
-    return fs.addDoc(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs', pairId, 'candidates'), {
-      from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
+    return sendCandidateResilient(function () {
+      return fs.addDoc(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs', pairId, 'candidates'), {
+        from: F.user.uid, candidate: c, createdAt: fs.serverTimestamp()
+      });
     }).then(function () { return true; });
   };
   F.listenToGroupPairCandidates = function (groupCallId, pairId, cb) {
     if (!F._fns) { cb([], new Error('Firebase is not ready yet.')); return function () {}; }
     var fs = F._fns.fs;
-    var unsub = fs.onSnapshot(fs.collection(F._db, 'groupCalls', groupCallId, 'pairs', pairId, 'candidates'), function (snap) {
+    return listenResilient(function () { return fs.collection(F._db, 'groupCalls', groupCallId, 'pairs', pairId, 'candidates'); }, function (snap) {
       var docs = [];
       snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
       cb(docs);
-    }, function (err) { cb([], err); });
-    F._unsubs.push(unsub);
-    return unsub;
+    }, cb, []);
   };
   /* Receipts. Both markers examine the newest 50 messages of
      the chat (one bounded read window — the same window the old

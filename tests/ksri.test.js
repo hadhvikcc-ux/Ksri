@@ -2990,7 +2990,7 @@ test('real group calls: pairs rule and query match on parties', () => {
   assert.match(firebaseJs, /where\('parties', 'array-contains', F\.user\.uid\)/);
   // The app surfaces a pairs-listener error instead of swallowing it.
   assert.match(appJs, /function \(pairs, err\)/);
-  assert.match(appJs, /Group call setup failed: ' \+ plainError\(err\)/);
+  assert.match(appJs, /Group call setup failed: ' \+ callErrorText\(err\)/);
 });
 
 test('notifications for messages and calls (local, not push)', () => {
@@ -8996,3 +8996,67 @@ test('message reminders + smart folders: wiring, handlers, docs', () => {
   }
 });
 /* ==== END MESSAGE REMINDERS + SMART FOLDERS tests ==== */
+
+test('call listener races its own doc creation: permission-denied retried, candidates survive', async () => {
+  // 2026-12-19: "Call failed: You do not have access to that chat
+  // yet." on a 1:1 video call. startCallDoc does not await the write
+  // ack, so the listener can reach Firestore before the call doc
+  // exists there; the read rule names parties off resource.data,
+  // resource is null for a missing doc, and the listener dies with
+  // permission-denied. listenResilient must re-attach instead of
+  // reporting, and early ICE candidates must retry the same denial.
+  assert.match(firebaseJs, /function listenResilient\(makeRef, onSnap, cb, errValue\)/);
+  assert.match(firebaseJs, /function sendCandidateResilient\(writeFn\)/);
+  for (const fn of ['listenToCall', 'listenToIceCandidates', 'listenToGroupCall', 'listenToGroupPairCandidates']) {
+    const i = firebaseJs.indexOf('F.' + fn + ' = function');
+    assert.ok(i !== -1 && firebaseJs.slice(i, i + 600).includes('listenResilient('), fn + ' uses listenResilient');
+  }
+  for (const fn of ['sendIceCandidate', 'sendGroupPairCandidate']) {
+    const i = firebaseJs.indexOf('F.' + fn + ' = function');
+    assert.ok(i !== -1 && firebaseJs.slice(i, i + 700).includes('sendCandidateResilient('), fn + ' uses sendCandidateResilient');
+  }
+  // Call errors name the real cause with a Details code, never the
+  // chat-access sentence.
+  assert.match(appJs, /function callErrorText\(err\)/);
+  assert.match(appJs, /Call failed: ' \+ callErrorText\(err\)/);
+  const doc = fs.readFileSync(path.join(root, 'docs', 'CALL_RECOVERY.md'), 'utf8');
+  assert.match(doc, /listener races|races its own/i);
+
+  // Behavioural: first listen denied (doc not there yet), retry
+  // delivers the doc; no error reaches the callback.
+  const vm = require('node:vm');
+  let listenCalls = 0, candCalls = 0;
+  const denied = () => { const e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; return e; };
+  const fakeFs = {
+    collection: (db, ...parts) => ({ __path: parts.join('/') }),
+    doc: (db, ...parts) => (db && db.__path && !parts.length)
+      ? { __path: db.__path + '/call_1', id: 'call_1' }
+      : { __path: parts.join('/'), id: parts[parts.length - 1] },
+    setDoc: () => Promise.resolve(),
+    addDoc: () => { candCalls++; return candCalls === 1 ? Promise.reject(denied()) : Promise.resolve({ id: 'c1' }); },
+    onSnapshot: (ref, cb, errCb) => {
+      listenCalls++;
+      if (listenCalls === 1) errCb(denied());
+      else cb({ exists: () => true, data: () => ({ from: 'u1', to: 'u2', status: 'ringing' }), forEach: () => {} });
+      return () => {};
+    },
+    serverTimestamp: () => 'ts'
+  };
+  const ctx = { console, setTimeout, clearTimeout, Promise, Error, JSON, Math, Date, Object, Array, RegExp };
+  ctx.window = ctx;
+  ctx.CustomEvent = function (type, opts) { this.type = type; this.detail = (opts && opts.detail) || null; };
+  ctx.window.dispatchEvent = () => true;
+  vm.createContext(ctx);
+  vm.runInContext(firebaseJs, ctx, { filename: 'firebase.js' });
+  const FB = ctx.KsriFirebase;
+  FB._fns = { fs: fakeFs };
+  FB.user = { uid: 'u1' };
+  const got = await new Promise((resolve) => {
+    FB.listenToCall('call_1', (data, err) => resolve({ data, err }));
+  });
+  assert.equal(got.err, undefined, 'transient denial never reaches the callback');
+  assert.equal(got.data.status, 'ringing');
+  assert.equal(listenCalls, 2, 'listener re-attached once');
+  await FB.sendIceCandidate('call_1', { candidate: 'c1' });
+  assert.equal(candCalls, 2, 'candidate write retried after denial');
+});
