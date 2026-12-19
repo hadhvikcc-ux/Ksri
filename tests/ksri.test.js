@@ -8751,7 +8751,7 @@ test('channels: voice mime, error classification, write shapes vs rules', () => 
       'rules hasOnly set present: ' + expected);
   }
   // Client writes exactly those fields (firebase.js pins).
-  for (const s of ['data.ownerUid = F.user.uid', 'data.followers = []',
+  for (const s of ['data.ownerUid = me', 'data.followers = []',
     'joinedAt: fs.serverTimestamp()', 'pollVotes: {}', 'reactions: {}',
     'A poll needs a question and at least two options',
     'Math.floor(optionIndex)']) {
@@ -8760,6 +8760,37 @@ test('channels: voice mime, error classification, write shapes vs rules', () => 
   // Re-follow / re-unfollow mirror traps guarded by pre-checks.
   assert.match(firebaseJs, /Re-follow trap/);
   assert.match(firebaseJs, /Mirror-image trap/);
+});
+test('channels: create/post resilience — idempotent ids, timeout, unconfirmed', () => {
+  const CH = require(path.join(root, 'www', 'channels.js'));
+  const mk = (code) => { const e = new Error(code); e.code = code; return e; };
+  const unc = CH.classifyChannelError(mk('channel/unconfirmed'));
+  assert.equal(unc.kind, 'unconfirmed');
+  assert.match(unc.message, /may still go through/);
+  assert.match(unc.message, /will not duplicate/);
+  assert.doesNotMatch(unc.message, /nothing was/);
+  // firebase.js: client-generated ids, timeout wrapper, one
+  // transport retry, already-landed recognition, no addDoc on
+  // the create/post paths (addDoc ack hangs on a wedged queue).
+  for (const s of ['channelWriteTimeout', 'channelNewId',
+    "e.code = 'channel/unconfirmed'", 'channelTransportRetryable',
+    'F.createChannel = function (input, channelId)',
+    'err.channelId = id', 'err.postId = postId']) {
+    assert.ok(firebaseJs.includes(s), 'firebase.js should contain ' + s);
+  }
+  const chSection = firebaseJs.slice(
+    firebaseJs.indexOf('CHANNELS BEGIN'),
+    firebaseJs.indexOf('CHANNELS END'));
+  assert.ok(!chSection.includes('fs.addDoc'),
+    'channel create/post must not use addDoc (unbounded ack wait)');
+  // channels.js: double-tap guards + pending id kept across
+  // an unconfirmed timeout.
+  const channelsJs = fs.readFileSync(
+    path.join(root, 'www', 'channels.js'), 'utf8');
+  for (const s of ['createInFlight', 'postInFlight',
+    'createDraft.channelId', 'Creating the channel']) {
+    assert.ok(channelsJs.includes(s), 'channels.js should contain ' + s);
+  }
 });
 /* ==== END CHANNELS tests ==== */
 

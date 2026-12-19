@@ -230,3 +230,19 @@ Fixes, client-only, no rules change:
 - Write errors are classified truthfully (denied / offline /
   conflict / quota / auth / precondition / unknown) with the
   real error code in a Details suffix.
+
+## Create/post resilience (2026-12-19)
+
+Creating "AI Updates" on build 137 appeared to do nothing: the
+create write shape matched the published rules exactly, but
+`addDoc` resolves only on server commit, so on a wedged
+Firestore connection the promise hung with no feedback, and
+repeated taps could queue duplicate channels. Channel create
+and post now use client-generated ids (one id per attempt, kept
+across retries so a retry can never duplicate), a 15s timeout
+reported truthfully as `channel/unconfirmed` ("may still go
+through — trying again will not duplicate it"), one retry on
+aborted/unavailable/deadline-exceeded with an already-landed
+check, and double-tap guards with "Creating the channel…" /
+"Posting…" feedback. Follow/unfollow writes are timeout-wrapped
+the same way. No rules change.

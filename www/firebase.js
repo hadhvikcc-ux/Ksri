@@ -2591,21 +2591,108 @@ window.KsriFirebase = (function () {
     snap.forEach(function (d) { var data = d.data(); data._id = d.id; docs.push(data); });
     return docs;
   }
-  F.createChannel = function (input) {
+
+  /* Channel write resilience (2026-12-19 phone report: creating
+     "AI Updates" appeared to do nothing). The create write shape
+     matches the published rules exactly; the failure is
+     transport-level — addDoc/setDoc promises resolve only on
+     server commit, so on a wedged Firestore connection (known
+     on his phone: stuck-call queue, username claim) the promise
+     hangs indefinitely and the modal sits silent. Fix, mirroring
+     the username claim: client-generated ids so retries are
+     idempotent (a retry reuses the same id and first checks
+     whether the doc already landed as mine), a 15s timeout
+     reported truthfully as channel/unconfirmed (it may still
+     land; never "nothing was created"), and one retry on
+     aborted/unavailable/deadline-exceeded. */
+  function channelErrCode(err) {
+    return String((err && err.code) || '').replace(/^firestore\//, '');
+  }
+  function channelUnconfirmed(what, id) {
+    var e = new Error(what + ' was not confirmed yet.');
+    e.code = 'channel/unconfirmed';
+    if (id) e.channelId = id;
+    return e;
+  }
+  function channelWriteTimeout(promise, what, id) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (!done) { done = true; reject(channelUnconfirmed(what, id)); }
+      }, F._channelWriteTimeoutMs || 15000);
+      Promise.resolve(promise).then(function (v) {
+        if (!done) { done = true; clearTimeout(timer); resolve(v); }
+      }, function (e) {
+        if (!done) { done = true; clearTimeout(timer); reject(e); }
+      });
+    });
+  }
+  function channelNewId(collectionRef) {
+    var fs = F._fns.fs;
+    try {
+      var ref = fs.doc(collectionRef);
+      if (ref && ref.id) return ref.id;
+    } catch (e) { /* fall through to random */ }
+    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    var id = '';
+    for (var i = 0; i < 20; i++) {
+      id += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return id;
+  }
+  function channelTransportRetryable(err) {
+    var c = channelErrCode(err);
+    return c === 'unavailable' || c === 'aborted' ||
+      c === 'deadline-exceeded';
+  }
+  /* Optional channelId: the UI keeps one id per create attempt
+     (including across an unconfirmed timeout) so retrying can
+     never create a duplicate channel. */
+  F.createChannel = function (input, channelId) {
     if (!F._fns) return notInitialised();
     if (!F.user) return Promise.reject(new Error('Sign in first to create a channel.'));
     var fs = F._fns.fs;
     var data = channelSettingsData(input);
     if (!data.name) return Promise.reject(new Error('Give the channel a name.'));
-    data.ownerUid = F.user.uid;
-    data.admins = [F.user.uid];
+    var me = F.user.uid;
+    data.ownerUid = me;
+    data.admins = [me];
     data.followers = [];
     data.lastPostPreview = '';
     data.lastPostAt = null;
     data.createdAt = fs.serverTimestamp();
     data.updatedAt = fs.serverTimestamp();
-    return fs.addDoc(fs.collection(F._db, 'channels'), data)
-      .then(function (ref) { return ref.id; });
+    var id = (typeof channelId === 'string' && channelId)
+      ? channelId : channelNewId(fs.collection(F._db, 'channels'));
+    var ref = fs.doc(F._db, 'channels', id);
+    function attempt(isRetry) {
+      /* On a retry, the first write may have landed after its
+         ack was lost: recognise my own channel instead of
+         rewriting it (a full setDoc would be an update the
+         rules rightly deny). */
+      var preCheck = isRetry
+        ? channelWriteTimeout(fs.getDoc(ref), 'Creating the channel', id)
+            .then(function (snap) {
+              if (snap.exists()) {
+                if ((snap.data() || {}).ownerUid === me) return id;
+                var taken = new Error('That channel id is already in use.');
+                taken.code = 'channel/id-taken';
+                throw taken;
+              }
+              return null;
+            })
+        : Promise.resolve(null);
+      return preCheck.then(function (already) {
+        if (already) return already;
+        return channelWriteTimeout(fs.setDoc(ref, data),
+          'Creating the channel', id).then(function () { return id; });
+      }).catch(function (err) {
+        if (!isRetry && channelTransportRetryable(err)) return attempt(true);
+        if (err && !err.channelId) err.channelId = id;
+        throw err;
+      });
+    }
+    return attempt(false);
   };
   F.updateChannelSettings = function (channelId, input) {
     if (!F._fns) return notInitialised();
@@ -2740,17 +2827,19 @@ window.KsriFirebase = (function () {
       var data = snap.exists() ? (snap.data() || {}) : null;
       if (data && Array.isArray(data.followers) &&
           data.followers.indexOf(me) !== -1) {
-        return fs.setDoc(followerRef, followerData);
+        return channelWriteTimeout(fs.setDoc(followerRef, followerData),
+          'Following the channel', channelId);
       }
       if (typeof fs.writeBatch === 'function') {
         var batch = fs.writeBatch(F._db);
         batch.update(channelRef, patch);
         batch.set(followerRef, followerData);
-        return batch.commit();
+        return channelWriteTimeout(batch.commit(),
+          'Following the channel', channelId);
       }
-      return fs.updateDoc(channelRef, patch).then(function () {
-        return fs.setDoc(followerRef, followerData);
-      });
+      return channelWriteTimeout(fs.updateDoc(channelRef, patch)
+        .then(function () { return fs.setDoc(followerRef, followerData); }),
+        'Following the channel', channelId);
     });
   };
   F.unfollowChannel = function (channelId) {
@@ -2772,17 +2861,19 @@ window.KsriFirebase = (function () {
       var data = snap.exists() ? (snap.data() || {}) : null;
       if (!data || !Array.isArray(data.followers) ||
           data.followers.indexOf(me) === -1) {
-        return fs.deleteDoc(followerRef);
+        return channelWriteTimeout(fs.deleteDoc(followerRef),
+          'Unfollowing the channel', channelId);
       }
       if (typeof fs.writeBatch === 'function') {
         var batch = fs.writeBatch(F._db);
         batch.update(channelRef, patch);
         batch.delete(followerRef);
-        return batch.commit();
+        return channelWriteTimeout(batch.commit(),
+          'Unfollowing the channel', channelId);
       }
-      return fs.deleteDoc(followerRef).then(function () {
-        return fs.updateDoc(channelRef, patch);
-      });
+      return channelWriteTimeout(fs.deleteDoc(followerRef)
+        .then(function () { return fs.updateDoc(channelRef, patch); }),
+        'Unfollowing the channel', channelId);
     });
   };
   F.listenToChannelFollowers = function (channelId, cb) {
@@ -2878,8 +2969,30 @@ window.KsriFirebase = (function () {
       reactions: {},
       createdAt: fs.serverTimestamp()
     };
-    return fs.addDoc(fs.collection(F._db, 'channels', channelId, 'posts'), data)
-      .then(function (ref) {
+    var postId = (typeof o.postId === 'string' && o.postId) ? o.postId
+      : channelNewId(fs.collection(F._db, 'channels', channelId, 'posts'));
+    var postRef = fs.doc(F._db, 'channels', channelId, 'posts', postId);
+    function postAttempt(isRetry) {
+      var preCheck = isRetry
+        ? channelWriteTimeout(fs.getDoc(postRef), 'Posting', channelId)
+            .then(function (snap) {
+              return snap.exists() ? postId : null;
+            })
+        : Promise.resolve(null);
+      return preCheck.then(function (already) {
+        if (already) return already;
+        return channelWriteTimeout(fs.setDoc(postRef, data),
+          'Posting', channelId).then(function () { return postId; });
+      }).catch(function (err) {
+        if (!isRetry && channelTransportRetryable(err)) {
+          return postAttempt(true);
+        }
+        if (err && !err.postId) err.postId = postId;
+        throw err;
+      });
+    }
+    return postAttempt(false)
+      .then(function (refId) { var ref = { id: refId };
         var preview = type === 'photo' ? (data.text || 'Photo')
           : type === 'voice' ? (data.text || 'Voice note')
           : type === 'poll' ? (poll ? poll.question : 'Poll')

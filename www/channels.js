@@ -400,6 +400,12 @@
         message: 'You may not have access, or the channel owner ' +
           'may have blocked you.' };
     }
+    if (code === 'channel/unconfirmed') {
+      return { kind: 'unconfirmed', code: code, details: details,
+        message: 'Ksri could not confirm this reached the server. ' +
+          'It may still go through — wait a moment and check ' +
+          'before trying again. Trying again will not duplicate it.' };
+    }
     if (bare === 'unavailable' || bare === 'deadline-exceeded') {
       return { kind: 'offline', code: code, details: details,
         message: 'Ksri could not reach its server just now, even ' +
@@ -1082,7 +1088,7 @@
     var F = fb();
     if (!F || !F.user) { toastError(COPY.signIn); return; }
     if (ui.rulesPending) { toastError(COPY.rulesPendingShort); return; }
-    createDraft = { color: COLORS[0], icon: null };
+    createDraft = { color: COLORS[0], icon: null, channelId: null };
     renderChannelCreate();
   }
   function renderChannelCreate(keep) {
@@ -1138,8 +1144,10 @@
       renderChannelCreate(true);
     });
   }
+  var createInFlight = false;
   function saveChannelCreate() {
     var F = fb();
+    if (createInFlight) { toast('Creating the channel…'); return Promise.resolve(false); }
     if (!F || !F.user || !F.createChannel) { toastError(COPY.signIn); return Promise.resolve(false); }
     var checked = sanitizeChannelInput({
       name: el('ch-create-name') ? el('ch-create-name').value : '',
@@ -1150,7 +1158,15 @@
       followerListVisible: el('ch-create-list') ? el('ch-create-list').checked : true
     });
     if (!checked.ok) { toastError(checked.error); return Promise.resolve(false); }
-    return F.createChannel(checked.data).then(function (id) {
+    createInFlight = true;
+    toast('Creating the channel…');
+    /* One id per create attempt, kept across an unconfirmed
+       timeout, so tapping Create again after a wedged
+       connection can never duplicate the channel. */
+    return F.createChannel(checked.data, createDraft.channelId || undefined)
+      .then(function (id) {
+      createInFlight = false;
+      createDraft.channelId = null;
       var closeModal = appFn('closeModal');
       if (closeModal) closeModal();
       toast('Channel created');
@@ -1160,6 +1176,8 @@
       }
       return true;
     }).catch(function (err) {
+      createInFlight = false;
+      if (err && err.channelId) createDraft.channelId = err.channelId;
       writeError(err, 'Could not create the channel.');
       return false;
     });
@@ -1502,21 +1520,26 @@
     }
     return true;
   }
+  var postInFlight = false;
   function publishPost(input) {
     var c = ui.channel;
     var F = fb();
+    if (postInFlight) { toast('Posting…'); return Promise.resolve(false); }
     if (!guardCanPost()) return Promise.resolve(false);
     var checked = sanitizePostInput(input);
     if (!checked.ok) { toastError(checked.error); return Promise.resolve(false); }
     if (!F || !F.createChannelPost) { toastError(COPY.signIn); return Promise.resolve(false); }
     var data = checked.data;
     data.authorName = myName();
+    postInFlight = true;
     return F.createChannelPost(c._id, data).then(function () {
+      postInFlight = false;
       var inputEl = el('ch-composer-input');
       if (inputEl) inputEl.value = '';
       toast('Posted to ' + c.name);
       return true;
     }).catch(function (err) {
+      postInFlight = false;
       writeError(err, 'Could not post.');
       return false;
     });
