@@ -1172,3 +1172,78 @@ mark.c2-vocab{background:rgba(var(--gold-rgb),.38);color:inherit;font-weight:600
 .maths-cell{padding:10px 4px; border:1px solid var(--border); border-radius:10px; background:transparent; color:var(--text); font-size:13px}
 .maths-cell b{display:block; font-size:17px; margin-top:2px}
 .maths-cell.sel{outline:2px solid var(--green); font-weight:700}
+
+/* Maths animated lessons v2: stage card, scene motion, transport
+   controls. Colourful but eye-friendly (soft gradients, no neon,
+   no flashing); dark-theme aware; reduced-motion respected. */
+.maths-visual{margin:8px 0 6px; padding:14px 10px 8px; border-radius:20px; color:var(--text);
+  background:linear-gradient(160deg,#FFF8EA 0%,#F4E9D4 55%,#E6EFE4 100%);
+  border:1px solid var(--border); box-shadow:0 8px 22px rgba(67,48,42,.10)}
+body.dark .maths-visual{background:linear-gradient(160deg,#1E2C34 0%,#16212A 60%,#1A2A25 100%); box-shadow:0 8px 22px rgba(0,0,0,.35)}
+.maths-stage{margin:10px 0 4px; padding:16px 16px 18px; border-radius:24px; color:var(--text);
+  background:linear-gradient(160deg,#FFF8EA 0%,#F4E9D4 55%,#E6EFE4 100%);
+  border:1px solid var(--border); box-shadow:0 12px 30px rgba(67,48,42,.14);
+  animation:mpStageIn .45s var(--ease-out) both}
+body.dark .maths-stage{background:linear-gradient(160deg,#1E2C34 0%,#16212A 60%,#1A2A25 100%); box-shadow:0 12px 30px rgba(0,0,0,.4)}
+@keyframes mpStageIn{from{opacity:0; transform:translateY(10px) scale(.99)} to{opacity:1; transform:none}}
+.maths-stage-top{display:flex; align-items:center; justify-content:space-between; margin-bottom:6px}
+.maths-chip{display:inline-block; padding:5px 12px; border-radius:999px; background:#2e7d6b; color:#fff;
+  font-size:var(--fs-12); font-weight:700; letter-spacing:.02em}
+.kind-formula .maths-chip{background:#c96f4a}
+.kind-why .maths-chip{background:#8a6db8}
+.kind-real .maths-chip{background:#3d6e9e}
+.kind-example .maths-chip{background:#b8860b}
+.kind-work .maths-chip{background:#2e7d6b}
+.kind-mistake .maths-chip{background:#a4442c}
+.kind-how .maths-chip{background:#3d6e9e}
+.maths-stage-count{font-size:var(--fs-13); font-weight:700; color:var(--muted)}
+.maths-scene{padding:4px 0 2px}
+.maths-scene .maths-svg{max-width:440px}
+.maths-stage-formula{margin:8px auto 2px; padding:12px 14px; max-width:420px; text-align:center;
+  font-size:var(--fs-20); font-weight:700; line-height:1.35; border-radius:16px; overflow-wrap:anywhere;
+  background:rgba(201,111,74,.14); border:1.5px dashed rgba(201,111,74,.55); animation:mpRise .5s ease both}
+body.dark .maths-stage-formula{background:rgba(201,111,74,.18)}
+.maths-caption2{margin-top:12px; font-size:var(--fs-17); line-height:1.55; font-weight:550; min-height:84px;
+  animation:mpCaptionIn .5s ease .08s both}
+@keyframes mpCaptionIn{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none}}
+.kind-mistake .maths-caption2{color:var(--danger)}
+.maths-dots{display:flex; justify-content:center; gap:6px; margin:14px 0 8px; flex-wrap:wrap}
+.maths-dot{width:9px; height:9px; padding:0; border-radius:999px; background:var(--border); transition:all .35s var(--spring)}
+.maths-dot.done{background:#2e7d6b; opacity:.55}
+.maths-dot.on{width:26px; background:#c96f4a}
+.maths-controls{display:flex; align-items:center; justify-content:center; gap:14px; margin:16px 0 4px}
+.maths-ctrl{width:50px; height:50px; border-radius:50%; border:1.5px solid var(--border);
+  background:var(--card); color:var(--text); font-size:19px; display:flex; align-items:center; justify-content:center;
+  transition:transform .3s var(--spring)}
+.maths-ctrl:active{transform:scale(.92)}
+.maths-play{width:68px; height:68px; border-radius:50%; background:linear-gradient(160deg,#d97f55,#b85a38);
+  color:#fff; font-size:24px; font-weight:700; display:flex; align-items:center; justify-content:center;
+  box-shadow:0 10px 24px rgba(184,90,56,.4); transition:transform .3s var(--spring)}
+.maths-play:active{transform:scale(.93)}
+.maths-speedrow{display:flex; align-items:center; justify-content:center; gap:8px; margin:12px 0 2px;
+  font-size:var(--fs-13); color:var(--muted); font-weight:600}
+.maths-speed{padding:6px 14px; border-radius:999px; border:1.5px solid var(--border);
+  background:transparent; color:var(--text); font-size:var(--fs-13); font-weight:700}
+.maths-speed.on{background:#2e7d6b; border-color:#2e7d6b; color:#fff}
+/* Scene motion (SVG groups/shapes) */
+.mp-pop{transform-box:fill-box; transform-origin:center; animation:mpPop .55s var(--spring) both}
+@keyframes mpPop{from{opacity:0; transform:scale(.4)} to{opacity:1; transform:scale(1)}}
+.mp-rise{animation:mpRise .55s ease both}
+@keyframes mpRise{from{opacity:0; transform:translateY(12px)} to{opacity:1; transform:none}}
+.mp-fade{animation:mpFade .6s ease both}
+@keyframes mpFade{from{opacity:0} to{opacity:1}}
+.mp-draw{stroke-dasharray:640; stroke-dashoffset:640; animation:mpDraw .6s ease forwards}
+@keyframes mpDraw{to{stroke-dashoffset:0}}
+.mp-grow{transform-box:fill-box; transform-origin:50% 100%; animation:mpGrow .6s var(--spring) both}
+@keyframes mpGrow{from{transform:scaleY(0)} to{transform:scaleY(1)}}
+.mp-tilt{animation:mpTilt .6s ease both}
+@keyframes mpTilt{0%{transform:rotate(-3.5deg)} 55%{transform:rotate(2deg)} 100%{transform:rotate(0)}}
+.mp-hand{animation:mpHand .6s ease both}
+@keyframes mpHand{from{transform:rotate(-120deg)} to{transform:rotate(0)}}
+.mp-sweep{animation:mpSweep .6s ease both}
+@keyframes mpSweep{from{transform:rotate(32deg); opacity:.3} to{transform:rotate(0); opacity:1}}
+@media (prefers-reduced-motion: reduce){
+  .maths-stage,.maths-caption2,.maths-stage-formula,
+  .mp-pop,.mp-rise,.mp-fade,.mp-draw,.mp-grow,.mp-tilt,.mp-hand,.mp-sweep{animation:none !important}
+  .mp-draw{stroke-dashoffset:0}
+}

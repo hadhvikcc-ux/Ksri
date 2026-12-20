@@ -57,3 +57,33 @@ plainly ("Animated visual lesson made in the app").
   no AI (removed by hadhvik's standing order).
 - Diagrams are schematic SVG teaching visuals, not to-scale geometry
   constructions.
+
+## Animated lessons v2 (2026-12-20, hadhvik feedback: "does not look good")
+
+The first player was a flat static diagram with opacity dimming cycling
+every three steps, fixed 3.2-second steps and a plain caption. v2
+redesigns the player and scenes; content, ids and progress keys are
+unchanged:
+
+- **Stage card**: soft gradient (light and dark theme), rounded,
+  shadowed; a colour-coded kind chip per step (Idea / Formula / Why it
+  exists / Real life / Example / Working / Watch out / How it works),
+  step counter, large caption, and a dashed formula banner on the
+  formula step.
+- **Scene illustrations**: gradient fills, rounded shapes, label pills,
+  bigger numbers; per-concept motion — number-line hop marker moves
+  with lesson progress, bars grow, fraction parts pop in sequence,
+  graph curve draws on with a travelling point, balance beam tilts
+  and settles, clock minute hand sweeps, angle arm sweeps open, grid
+  cells pop diagonally, place-value cards stagger in. Topic and
+  infographic pages get the same richer illustrations (static).
+- **Trick scenes**: finger tricks show ten fingers with the folded
+  finger highlighted, abacus tricks show a bead frame, percentage
+  shows a pie, division a fraction bar, doubling bars, speed addition
+  a number line — no longer one generic grid for every trick.
+- **Controls**: big round play/pause, previous/next, restart, Listen,
+  clickable progress dots plus bar, and 0.75×/1×/1.5× speed. Step time
+  follows caption length instead of a fixed interval.
+- Eye-friendly palette (no neon/flashing), portrait phone-first,
+  `prefers-reduced-motion` disables scene animation. Still offline,
+  lazy-loaded, no video files, no AI.

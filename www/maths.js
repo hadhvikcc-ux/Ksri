@@ -41,101 +41,231 @@
   }
   function trickById(id) { var ts = data().tricks; for (var i = 0; i < ts.length; i++) if (ts[i].id === id) return ts[i]; return null; }
 
-  /* ---------- SVG visual diagrams (eye-friendly palette) ---------- */
+  /* ---------- SVG visual diagrams (eye-friendly palette) ----------
+     Richer scene illustrations: soft gradients, rounded shapes,
+     larger labels on pills, and — inside the animated player —
+     staggered pop / rise / draw-on / grow motion so each step
+     visibly builds the picture. Static pages (topic, infographic)
+     get the same illustrations without the motion classes. */
   var C = ['#2e7d6b', '#c96f4a', '#3d6e9e', '#8a6db8', '#b8860b'];
+  var GRAD = [
+    ['#3fa08a', '#256b5a'], ['#e08a5f', '#b85a38'], ['#5b8ab5', '#33597e'],
+    ['#a58ac9', '#6f549c'], ['#d9a441', '#9c7414']
+  ];
+  function svgDefs() {
+    var s = '<defs>';
+    for (var i = 0; i < GRAD.length; i++)
+      s += '<linearGradient id="mg' + i + '" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="' + GRAD[i][0] + '"/><stop offset="1" stop-color="' + GRAD[i][1] + '"/></linearGradient>';
+    return s + '</defs>';
+  }
   function svgWrap(inner, label) {
-    return '<svg class="maths-svg" viewBox="0 0 320 170" role="img" aria-label="' + esc(label || 'maths diagram') + '">' + inner + '</svg>';
+    return '<svg class="maths-svg" viewBox="0 0 320 190" role="img" aria-label="' + esc(label || 'maths diagram') + '">' + svgDefs() + inner + '</svg>';
   }
-  function txt(x, y, s, size, fill, anchor) {
-    return '<text x="' + x + '" y="' + y + '" font-size="' + (size || 13) + '" fill="' + (fill || 'currentColor') + '" text-anchor="' + (anchor || 'middle') + '" font-family="inherit">' + esc(s) + '</text>';
+  function txt(x, y, s, size, fill, anchor, weight) {
+    return '<text x="' + x + '" y="' + y + '" font-size="' + (size || 13) + '" fill="' + (fill || 'currentColor') +
+      '" text-anchor="' + (anchor || 'middle') + '" font-family="inherit"' + (weight ? ' font-weight="' + weight + '"' : '') + '>' + esc(s) + '</text>';
   }
-  function visualSvg(v, stepIdx) {
+  function pill(x, y, s, fill, cls) {
+    s = String(s); if (s.length > 36) s = s.slice(0, 35) + '…';
+    var w = Math.min(300, Math.max(34, s.length * 7.4 + 18));
+    return '<g' + (cls || '') + '><rect x="' + (x - w / 2) + '" y="' + (y - 13) + '" width="' + w + '" height="24" rx="12" fill="' + fill + '"/>' +
+      txt(x, y + 4, s, 12.5, '#fff', 'middle', '700') + '</g>';
+  }
+  function visualSvg(v, stepIdx, animate, frac) {
     if (!v) return '';
     var labels = v.labels || [];
     var L = function (i, d) { return labels[i] != null ? String(labels[i]) : d; };
     var hi = (stepIdx == null) ? -1 : stepIdx % 3;
-    var op = function (i) { return (hi === -1 || hi === i) ? '1' : '0.35'; };
+    var f = (frac == null) ? (hi === -1 ? 1 : (hi + 1) / 3) : Math.max(0, Math.min(1, frac));
+    /* animation class + stagger, only inside the player */
+    var A = function (cls, delay) {
+      return animate ? ' class="' + cls + '" style="animation-delay:' + (delay || 0) + 'ms"' : '';
+    };
+    var dim = function (i) { return (hi === -1 || hi === i) ? '1' : '0.45'; };
     var s = '';
     switch (v.type) {
-      case 'numberline':
-        s = '<line x1="20" y1="90" x2="300" y2="90" stroke="' + C[0] + '" stroke-width="3"/>';
-        for (var i = 0; i <= 10; i++) { var x = 20 + i * 28; s += '<line x1="' + x + '" y1="82" x2="' + x + '" y2="98" stroke="' + C[0] + '" stroke-width="2"/>' + txt(x, 118, String(i), 12); }
-        s += '<circle cx="' + (20 + 7 * 28) + '" cy="90" r="10" fill="' + C[1] + '" opacity="' + op(0) + '"/>' + txt(216, 62, L(0, 'jump →'), 14, C[1]);
-        s += txt(160, 150, L(1, 'count forward to add, back to subtract'), 12);
+      case 'numberline': {
+        s = '<line x1="24" y1="105" x2="296" y2="105" stroke="' + C[0] + '" stroke-width="3.5" stroke-linecap="round"' + A('mp-draw') + '/>';
+        s += '<path d="M296 105 l-11 -6 v12 Z" fill="' + C[0] + '"/>';
+        for (var i = 0; i <= 10; i++) {
+          var x = 24 + i * 27;
+          s += '<g' + A('mp-pop', i * 45) + '><line x1="' + x + '" y1="96" x2="' + x + '" y2="114" stroke="' + C[0] + '" stroke-width="2.5" stroke-linecap="round"/>' +
+            txt(x, 136, String(i), 13, 'currentColor', 'middle', i % 5 === 0 ? '700' : '') + '</g>';
+        }
+        var mx = 24 + Math.round(f * 10) * 27;
+        s += '<path d="M51 88 Q ' + ((51 + mx) / 2) + ' ' + (88 - Math.max(26, (mx - 51) / 3)) + ' ' + mx + ' 88" fill="none" stroke="' + C[1] + '" stroke-width="3" stroke-dasharray="1 7" stroke-linecap="round"' + A('mp-fade', 350) + '/>';
+        s += '<g' + A('mp-pop', 450) + '><circle cx="' + mx + '" cy="105" r="17" fill="none" stroke="' + C[1] + '" stroke-width="2.5" opacity="0.55"/>' +
+          '<circle cx="' + mx + '" cy="105" r="11" fill="url(#mg1)"/>' + txt(mx, 110, String(Math.round(f * 10)), 12, '#fff', 'middle', '800') + '</g>';
+        s += pill(160, 34, L(0, 'jump forward to add'), C[1], A('mp-rise', 150));
+        s += txt(160, 168, L(1, 'count back to subtract'), 13, 'currentColor');
         break;
+      }
       case 'fraction': {
-        var parts = 4;
-        for (var f = 0; f < parts; f++) s += '<rect x="' + (30 + f * 65) + '" y="45" width="60" height="70" rx="8" fill="' + (f < 3 ? C[0] : 'none') + '" stroke="' + C[0] + '" stroke-width="2" opacity="' + op(f % 3) + '"/>';
-        s += txt(160, 140, L(0, '3 out of 4 equal parts = 3/4'), 14, C[0]) + txt(160, 30, L(1, 'equal parts matter!'), 13);
+        var parts = 4, filled = 3;
+        for (var fr = 0; fr < parts; fr++)
+          s += '<rect x="' + (28 + fr * 67) + '" y="52" width="60" height="74" rx="12" fill="' + (fr < filled ? 'url(#mg0)' : 'none') +
+            '" stroke="' + C[0] + '" stroke-width="2.5" opacity="' + dim(fr % 3) + '"' + A('mp-grow', fr * 140) + '/>';
+        s += txt(160, 42, L(1, 'equal parts matter!'), 14, 'currentColor', 'middle', '700');
+        s += '<g' + A('mp-pop', 600) + '>' + txt(160, 158, '3', 24, C[0], 'end', '800') +
+          '<line x1="166" y1="150" x2="186" y2="150" stroke="' + C[0] + '" stroke-width="3" stroke-linecap="round"/>' +
+          txt(192, 158, '4', 24, C[0], 'start', '800') + '</g>';
+        s += txt(160, 182, L(0, '3 out of 4 equal parts'), 13);
         break;
       }
       case 'shapes':
-        s += '<circle cx="70" cy="80" r="42" fill="' + C[2] + '" opacity="' + op(0) + '"/>' + txt(70, 145, L(0, 'circle'), 13);
-        s += '<rect x="140" y="38" width="84" height="84" rx="6" fill="' + C[1] + '" opacity="' + op(1) + '"/>' + txt(182, 145, L(1, 'square'), 13);
-        s += '<path d="M270 38 L312 122 L228 122 Z" fill="' + C[0] + '" opacity="' + op(2) + '"/>' + txt(270, 145, L(2, 'triangle'), 13);
+        s += '<g' + A('mp-pop', 0) + ' opacity="' + dim(0) + '"><circle cx="62" cy="88" r="44" fill="url(#mg2)"/>' +
+          '<circle cx="48" cy="72" r="13" fill="#fff" opacity="0.28"/></g>' + pill(62, 158, L(0, 'circle'), C[2], A('mp-rise', 250));
+        s += '<g' + A('mp-pop', 160) + ' opacity="' + dim(1) + '"><rect x="122" y="44" width="88" height="88" rx="14" fill="url(#mg1)"/>' +
+          '<rect x="136" y="56" width="30" height="22" rx="8" fill="#fff" opacity="0.25"/></g>' + pill(166, 158, L(1, 'square'), C[1], A('mp-rise', 400));
+        s += '<g' + A('mp-pop', 320) + ' opacity="' + dim(2) + '"><path d="M262 40 L306 132 L218 132 Z" fill="url(#mg0)" stroke-linejoin="round"/></g>' +
+          pill(262, 158, L(2, 'triangle'), C[0], A('mp-rise', 550));
         break;
       case 'bars': {
-        var vals = [50, 85, 35, 65];
-        for (var b = 0; b < 4; b++) { var h = vals[b]; s += '<rect x="' + (35 + b * 72) + '" y="' + (130 - h) + '" width="48" height="' + h + '" rx="5" fill="' + C[b % C.length] + '" opacity="' + op(b % 3) + '"/>' + txt(59 + b * 72, 148, L(b, 'ABCD'[b]), 12) + txt(59 + b * 72, 122 - h, String(h), 12); }
-        s += '<line x1="20" y1="130" x2="305" y2="130" stroke="currentColor" stroke-width="2"/>';
+        var vals = [52, 92, 38, 70];
+        for (var gl = 0; gl < 4; gl++)
+          s += '<line x1="26" y1="' + (140 - gl * 32) + '" x2="300" y2="' + (140 - gl * 32) + '" stroke="currentColor" stroke-width="1" opacity="0.14"/>';
+        for (var b = 0; b < 4; b++) {
+          var bh = vals[b];
+          s += '<rect x="' + (40 + b * 68) + '" y="' + (140 - bh) + '" width="46" height="' + bh + '" rx="9" fill="url(#mg' + (b % 5) + ')" opacity="' + dim(b % 3) + '"' + A('mp-grow', b * 150) + '/>';
+          s += '<g' + A('mp-fade', 350 + b * 150) + '>' + txt(63 + b * 68, 132 - bh, String(bh), 14, C[b % C.length], 'middle', '800') +
+            txt(63 + b * 68, 162, L(b, 'ABCD'[b]), 13, 'currentColor', 'middle', '700') + '</g>';
+        }
+        s += '<line x1="24" y1="140" x2="302" y2="140" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>';
         break;
       }
       case 'pie': {
-        var cx = 110, cy = 85, r = 62;
-        function slice(a0, a1, fill, o) {
+        var cx = 102, cy = 95, r = 68;
+        function slice(a0, a1, gi, o, delay) {
           var x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0), x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
-          return '<path d="M' + cx + ' ' + cy + ' L' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + r + ' ' + r + ' 0 ' + (a1 - a0 > Math.PI ? 1 : 0) + ' 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Z" fill="' + fill + '" opacity="' + o + '"/>';
+          return '<path d="M' + cx + ' ' + cy + ' L' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + r + ' ' + r + ' 0 ' +
+            (a1 - a0 > Math.PI ? 1 : 0) + ' 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' Z" fill="url(#mg' + gi + ')" stroke="#fff" stroke-width="2.5" opacity="' + o + '"' + A('mp-pop', delay) + '/>';
         }
-        s = slice(-Math.PI / 2, Math.PI / 2, C[0], op(0)) + slice(Math.PI / 2, Math.PI * 1.1, C[1], op(1)) + slice(Math.PI * 1.1, Math.PI * 1.5, C[2], op(2));
-        s += txt(235, 60, L(0, '50%'), 15, C[0]) + txt(235, 92, L(1, '30%'), 15, C[1]) + txt(235, 124, L(2, '20%'), 15, C[2]);
+        s = slice(-Math.PI / 2, Math.PI / 2, 0, dim(0), 0) + slice(Math.PI / 2, Math.PI * 1.1, 1, dim(1), 200) + slice(Math.PI * 1.1, Math.PI * 1.5, 2, dim(2), 400);
+        var leg = [[L(0, '50%'), C[0]], [L(1, '30%'), C[1]], [L(2, '20%'), C[2]]];
+        for (var li = 0; li < 3; li++)
+          s += '<g' + A('mp-rise', 300 + li * 160) + '><circle cx="205" cy="' + (58 + li * 38) + '" r="8" fill="' + leg[li][1] + '"/>' +
+            txt(222, 64 + li * 38, leg[li][0], 16, 'currentColor', 'start', '700') + '</g>';
         break;
       }
       case 'triangle':
-        s = '<path d="M60 135 L260 135 L60 35 Z" fill="' + C[2] + '" opacity="0.25" stroke="' + C[2] + '" stroke-width="3"/>';
-        s += '<rect x="60" y="115" width="20" height="20" fill="none" stroke="' + C[1] + '" stroke-width="2"/>';
-        s += txt(160, 155, L(0, 'base'), 14) + txt(38, 90, L(1, 'height'), 14) + txt(175, 75, L(2, 'hypotenuse'), 14, C[1]);
+        s = '<path d="M66 148 L268 148 L66 42 Z" fill="url(#mg2)" opacity="0.32"/>';
+        s += '<path d="M66 148 L268 148 L66 42 Z" fill="none" stroke="' + C[2] + '" stroke-width="4" stroke-linejoin="round"' + A('mp-draw') + '/>';
+        s += '<path d="M66 124 h24 v24" fill="none" stroke="' + C[1] + '" stroke-width="3"' + A('mp-fade', 700) + '/>';
+        s += pill(167, 172, L(0, 'base'), C[2], A('mp-rise', 500));
+        s += pill(40, 95, L(1, 'height'), C[0], A('mp-rise', 650));
+        s += '<g' + A('mp-fade', 800) + '>' + txt(190, 78, L(2, 'hypotenuse'), 15, C[1], 'middle', '800') + '</g>';
         break;
-      case 'graph':
-        s = '<line x1="45" y1="140" x2="300" y2="140" stroke="currentColor" stroke-width="2"/><line x1="45" y1="140" x2="45" y2="20" stroke="currentColor" stroke-width="2"/>';
-        s += '<path d="M45 140 Q140 130 185 85 T300 25" fill="none" stroke="' + C[1] + '" stroke-width="3.5"/>';
-        s += '<circle cx="185" cy="85" r="6" fill="' + C[0] + '" opacity="' + op(0) + '"/>' + txt(185, 68, L(0, 'point (x, y)'), 13, C[0]);
-        s += txt(290, 158, L(1, 'x →'), 13) + txt(28, 30, L(2, 'y ↑'), 13);
+      case 'graph': {
+        for (var gx2 = 0; gx2 < 6; gx2++)
+          s += '<line x1="' + (52 + gx2 * 48) + '" y1="24" x2="' + (52 + gx2 * 48) + '" y2="150" stroke="currentColor" stroke-width="1" opacity="0.12"/>';
+        for (var gy2 = 0; gy2 < 4; gy2++)
+          s += '<line x1="52" y1="' + (150 - gy2 * 42) + '" x2="300" y2="' + (150 - gy2 * 42) + '" stroke="currentColor" stroke-width="1" opacity="0.12"/>';
+        s += '<line x1="52" y1="150" x2="300" y2="150" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>' +
+          '<line x1="52" y1="150" x2="52" y2="22" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>';
+        s += '<path d="M52 148 Q150 140 198 92 T298 30" fill="none" stroke="' + C[1] + '" stroke-width="4.5" stroke-linecap="round"' + A('mp-draw') + '/>';
+        var px = 52 + f * 246, py = 148 - f * f * 118;
+        s += '<g' + A('mp-pop', 650) + '><circle cx="' + px.toFixed(0) + '" cy="' + py.toFixed(0) + '" r="15" fill="none" stroke="' + C[0] + '" stroke-width="2.5" opacity="0.55"/>' +
+          '<circle cx="' + px.toFixed(0) + '" cy="' + py.toFixed(0) + '" r="8" fill="url(#mg0)" stroke="#fff" stroke-width="2"/></g>';
+        s += pill(198, 62, L(0, 'point (x, y)'), C[0], A('mp-rise', 800));
+        s += txt(292, 172, L(1, 'x →'), 14, 'currentColor', 'middle', '700') + txt(34, 34, L(2, 'y ↑'), 14, 'currentColor', 'middle', '700');
         break;
+      }
       case 'placevalue': {
         var heads = [L(0, 'Thousands'), L(1, 'Hundreds'), L(2, 'Tens'), L(3, 'Ones')];
         var digits = ['4', '7', '2', '5'];
+        s += '<g' + A('mp-rise', 0) + '>' + txt(160, 30, '4,725', 24, C[1], 'middle', '800') + '</g>';
         for (var p = 0; p < 4; p++) {
-          s += '<rect x="' + (18 + p * 74) + '" y="35" width="66" height="80" rx="10" fill="' + C[p % C.length] + '" opacity="' + (hi === -1 ? '0.9' : op(p % 3)) + '"/>';
-          s += txt(51 + p * 74, 88, digits[p], 34, '#fff') + txt(51 + p * 74, 140, heads[p], 11);
+          s += '<g' + A('mp-pop', 150 + p * 160) + ' opacity="' + (hi === -1 ? '1' : dim(p % 3)) + '">' +
+            '<rect x="' + (16 + p * 74) + '" y="48" width="66" height="84" rx="14" fill="url(#mg' + (p % 5) + ')"/>' +
+            '<rect x="' + (26 + p * 74) + '" y="58" width="26" height="18" rx="7" fill="#fff" opacity="0.25"/>' +
+            txt(49 + p * 74, 104, digits[p], 38, '#fff', 'middle', '800') + '</g>';
+          s += txt(49 + p * 74, 156, heads[p], 11.5, 'currentColor', 'middle', '700');
         }
-        s += txt(160, 24, '4,725', 16, C[1]);
         break;
       }
       case 'balance':
-        s = '<line x1="160" y1="30" x2="160" y2="130" stroke="currentColor" stroke-width="4"/><line x1="45" y1="55" x2="275" y2="55" stroke="' + C[0] + '" stroke-width="4"/>';
-        s += '<path d="M20 95 Q45 115 70 95" fill="none" stroke="' + C[1] + '" stroke-width="3"/><path d="M250 95 Q275 115 300 95" fill="none" stroke="' + C[1] + '" stroke-width="3"/>';
-        s += '<line x1="45" y1="55" x2="25" y2="95" stroke="currentColor"/><line x1="45" y1="55" x2="65" y2="95" stroke="currentColor"/><line x1="275" y1="55" x2="255" y2="95" stroke="currentColor"/><line x1="275" y1="55" x2="295" y2="95" stroke="currentColor"/>';
-        s += txt(45, 88, L(0, 'x + 3'), 15, C[1]) + txt(275, 88, L(1, '10'), 15, C[1]) + txt(160, 155, L(2, 'both sides stay equal'), 13);
+        s = '<line x1="160" y1="34" x2="160" y2="142" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>' +
+          '<path d="M128 158 h64" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>' +
+          '<circle cx="160" cy="34" r="9" fill="url(#mg1)"/>';
+        s += '<g' + (animate ? ' class="mp-tilt" style="transform-origin:160px 52px"' : '') + '>' +
+          '<line x1="44" y1="52" x2="276" y2="52" stroke="' + C[0] + '" stroke-width="5" stroke-linecap="round"/>' +
+          '<line x1="44" y1="52" x2="22" y2="96" stroke="currentColor" stroke-width="2"/><line x1="44" y1="52" x2="66" y2="96" stroke="currentColor" stroke-width="2"/>' +
+          '<line x1="276" y1="52" x2="254" y2="96" stroke="currentColor" stroke-width="2"/><line x1="276" y1="52" x2="298" y2="96" stroke="currentColor" stroke-width="2"/>' +
+          '<path d="M14 96 Q44 122 74 96 Z" fill="url(#mg1)"/><path d="M246 96 Q276 122 306 96 Z" fill="url(#mg2)"/>' +
+          txt(44, 90, L(0, 'x + 3'), 16, C[1], 'middle', '800') + txt(276, 90, L(1, '10'), 16, C[2], 'middle', '800') + '</g>';
+        s += pill(160, 180, L(2, 'both sides stay equal'), C[0], A('mp-rise', 500));
         break;
       case 'grid': {
         for (var gy = 0; gy < 4; gy++) for (var gx = 0; gx < 6; gx++)
-          s += '<rect x="' + (45 + gx * 38) + '" y="' + (25 + gy * 28) + '" width="34" height="24" rx="4" fill="' + C[(gx + gy) % C.length] + '" opacity="' + (hi === -1 ? '0.75' : op((gx + gy) % 3)) + '"/>';
-        s += txt(160, 158, L(0, '6 × 4 = 24 squares'), 14, C[0]);
+          s += '<rect x="' + (44 + gx * 40) + '" y="' + (22 + gy * 30) + '" width="35" height="25" rx="6" fill="url(#mg' + ((gx + gy) % 5) + ')" opacity="' +
+            (hi === -1 ? '0.92' : dim((gx + gy) % 3)) + '"' + A('mp-pop', (gx + gy) * 55) + '/>';
+        s += pill(160, 168, L(0, '6 × 4 = 24 squares'), C[0], A('mp-rise', 650));
         break;
       }
-      case 'clock':
-        s = '<circle cx="160" cy="85" r="62" fill="none" stroke="' + C[2] + '" stroke-width="4"/>';
-        for (var ck = 0; ck < 12; ck++) { var a = ck * Math.PI / 6; s += txt(160 + 48 * Math.sin(a), 90 - 48 * Math.cos(a), String(ck === 0 ? 12 : ck), 12); }
-        s += '<line x1="160" y1="85" x2="185" y2="55" stroke="' + C[1] + '" stroke-width="5"/><line x1="160" y1="85" x2="160" y2="35" stroke="' + C[0] + '" stroke-width="3"/>';
-        s += txt(160, 163, L(0, 'short hand = hour, long hand = minutes'), 12);
+      case 'clock': {
+        s = '<circle cx="160" cy="92" r="70" fill="url(#mg2)" opacity="0.16"/>' +
+          '<circle cx="160" cy="92" r="70" fill="none" stroke="' + C[2] + '" stroke-width="5"/>';
+        for (var ck = 0; ck < 12; ck++) {
+          var a = ck * Math.PI / 6;
+          s += '<g' + A('mp-pop', ck * 40) + '>' + txt(160 + 54 * Math.sin(a), 98 - 54 * Math.cos(a), String(ck === 0 ? 12 : ck), 14, 'currentColor', 'middle', ck % 3 === 0 ? '800' : '') + '</g>';
+        }
+        s += '<g' + (animate ? ' class="mp-hand" style="transform-origin:160px 92px"' : '') + '>' +
+          '<line x1="160" y1="92" x2="160" y2="40" stroke="' + C[0] + '" stroke-width="4" stroke-linecap="round"/></g>';
+        s += '<line x1="160" y1="92" x2="192" y2="66" stroke="' + C[1] + '" stroke-width="6" stroke-linecap="round"/>' +
+          '<circle cx="160" cy="92" r="7" fill="url(#mg1)" stroke="#fff" stroke-width="2"/>';
+        s += txt(160, 182, L(0, 'short hand = hour · long hand = minutes'), 12.5);
         break;
+      }
       case 'angles':
-        s = '<line x1="60" y1="130" x2="290" y2="130" stroke="' + C[0] + '" stroke-width="3.5"/><line x1="60" y1="130" x2="215" y2="35" stroke="' + C[1] + '" stroke-width="3.5"/>';
-        s += '<path d="M115 130 A55 55 0 0 0 98 92" fill="none" stroke="' + C[2] + '" stroke-width="3"/>';
-        s += txt(135, 118, L(0, 'angle'), 15, C[2]) + txt(245, 45, L(1, 'arm'), 13) + txt(255, 148, L(2, 'arm'), 13);
+        s = '<line x1="56" y1="148" x2="296" y2="148" stroke="' + C[0] + '" stroke-width="4.5" stroke-linecap="round"' + A('mp-draw') + '/>';
+        s += '<g' + (animate ? ' class="mp-sweep" style="transform-origin:56px 148px"' : '') + '>' +
+          '<line x1="56" y1="148" x2="222" y2="42" stroke="' + C[1] + '" stroke-width="4.5" stroke-linecap="round"/></g>';
+        s += '<path d="M56 148 L126 148 A70 70 0 0 0 104 102 Z" fill="url(#mg2)" opacity="0.35"/>' +
+          '<path d="M126 148 A70 70 0 0 0 104 102" fill="none" stroke="' + C[2] + '" stroke-width="3.5"' + A('mp-draw') + '/>';
+        s += pill(140, 128, L(0, 'angle'), C[2], A('mp-rise', 600));
+        s += txt(248, 52, L(1, 'arm'), 14, 'currentColor', 'middle', '700') + txt(262, 168, L(2, 'arm'), 14, 'currentColor', 'middle', '700');
         break;
+      case 'fingers': {
+        for (var fg = 1; fg <= 10; fg++) {
+          var fx = 18 + (fg - 1) * 30, folded = fg === 7;
+          var fh = folded ? 46 : 92 + (fg % 3) * 10;
+          s += '<g' + A('mp-rise', fg * 60) + '><rect x="' + fx + '" y="' + (150 - fh) + '" width="23" height="' + fh + '" rx="11" fill="' +
+            (folded ? 'url(#mg1)' : 'url(#mg2)') + '" opacity="' + (folded ? '1' : '0.85') + '"/>' +
+            txt(fx + 11.5, 168, String(fg), 11.5, folded ? C[1] : 'currentColor', 'middle', '800') + '</g>';
+        }
+        s += pill(160, 26, L(0, 'fold finger 7 → 6 tens, 3 ones'), C[1], A('mp-rise', 200));
+        break;
+      }
+      case 'abacus': {
+        var rods = [0, 3, 7, 5];
+        s += '<rect x="34" y="26" width="252" height="128" rx="16" fill="none" stroke="' + C[3] + '" stroke-width="4"/>' +
+          '<line x1="34" y1="78" x2="286" y2="78" stroke="' + C[3] + '" stroke-width="4"/>';
+        for (var rd = 0; rd < 4; rd++) {
+          var rx = 72 + rd * 59, dv = rods[rd];
+          s += '<line x1="' + rx + '" y1="26" x2="' + rx + '" y2="154" stroke="currentColor" stroke-width="2" opacity="0.35"/>';
+          s += '<g' + A('mp-pop', rd * 160) + '><ellipse cx="' + rx + '" cy="' + (dv >= 5 ? 62 : 44) + '" rx="19" ry="12" fill="url(#mg1)"/></g>';
+          for (var bd = 0; bd < 4; bd++)
+            s += '<g' + A('mp-pop', rd * 160 + 80 + bd * 60) + '><ellipse cx="' + rx + '" cy="' + (bd < dv % 5 ? 92 + bd * 15 : 146 - (3 - bd) * 15) + '" rx="19" ry="8" fill="url(#mg0)" opacity="' + (bd < dv % 5 ? '1' : '0.4') + '"/></g>';
+          s += txt(rx, 176, String(dv), 15, C[3], 'middle', '800');
+        }
+        break;
+      }
+      case 'objects': {
+        var n = 3 + Math.round(f * 7);
+        for (var ob = 0; ob < 10; ob++) {
+          var ox = 44 + (ob % 5) * 58, oy = ob < 5 ? 62 : 122;
+          s += '<g' + A('mp-pop', ob * 90) + ' opacity="' + (ob < n ? '1' : '0.22') + '">' +
+            '<circle cx="' + ox + '" cy="' + oy + '" r="21" fill="url(#mg' + (ob % 5) + ')"/>' +
+            '<circle cx="' + (ox - 7) + '" cy="' + (oy - 8) + '" r="6" fill="#fff" opacity="0.35"/>' +
+            txt(ox, oy + 5, String(ob + 1), 13, '#fff', 'middle', '800') + '</g>';
+        }
+        s += pill(160, 172, L(0, 'count one by one'), C[0], A('mp-rise', 500));
+        break;
+      }
       default:
-        s = txt(160, 85, L(0, 'Maths'), 20, C[0]);
+        s = '<g' + A('mp-pop', 0) + '><circle cx="160" cy="88" r="52" fill="url(#mg0)"/>' +
+          txt(160, 104, '∑', 46, '#fff', 'middle', '800') + '</g>' + pill(160, 166, L(0, 'Maths'), C[0], A('mp-rise', 300));
     }
     return svgWrap(s, v.type + ' diagram');
   }
@@ -152,7 +282,7 @@
   }
   function go(v) { stack.push(view); view = v; render(); }
   function stopTimers() {
-    if (player && player.timer) { clearInterval(player.timer); player.timer = null; player.playing = false; }
+    if (player && player.timer) { clearTimeout(player.timer); player.timer = null; player.playing = false; }
     if (speed && speed.timer) { clearInterval(speed.timer); speed.timer = null; }
   }
 
@@ -313,32 +443,68 @@
     return h;
   }
 
-  /* ---------- animated lesson player ("short video") ---------- */
+  /* ---------- animated lesson player ("short video") ----------
+     A stage card with a kind chip (Idea / Formula / Why / Real life /
+     Example / Working / Watch out), the animated scene, a large
+     caption, progress dots + bar, and clear transport controls.
+     Step time follows caption length; speed is adjustable. */
+  var KIND = {
+    concept: '💡 Idea', formula: '∑ Formula', why: 'Why it exists', real: 'Real life',
+    example: 'Example', work: 'Working', mistake: '⚠ Watch out', how: 'How it works', step: 'Step'
+  };
+  function stepMs(text) {
+    var base = 2400 + String(text || '').length * 30;
+    return Math.max(2800, Math.min(7500, base)) / (player && player.speed ? player.speed : 1);
+  }
   function playerHtml() {
     var p = player, step = p.steps[p.i];
     var pct = Math.round((p.i + 1) / p.steps.length * 100);
-    var h = head(p.title, 'Animated lesson · step ' + (p.i + 1) + ' of ' + p.steps.length) + '<div class="learn-body">';
-    h += '<div class="maths-visual maths-anim">' + visualSvg(p.visual, p.i) + '</div>';
+    var frac = p.steps.length > 1 ? p.i / (p.steps.length - 1) : 1;
+    var h = head(p.title, 'Animated lesson') + '<div class="learn-body">';
+    h += '<div class="maths-stage kind-' + step.k + '">' +
+      '<div class="maths-stage-top"><span class="maths-chip">' + esc(KIND[step.k] || KIND.step) + '</span>' +
+      '<span class="maths-stage-count">' + (p.i + 1) + ' / ' + p.steps.length + '</span></div>' +
+      '<div class="maths-scene">' + visualSvg(p.visual, p.i, true, frac) + '</div>';
+    if (step.k === 'formula' && p.formula)
+      h += '<div class="maths-stage-formula">' + esc(p.formula) + '</div>';
+    h += '<div class="maths-caption2">' + esc(step.t) + '</div></div>';
+    h += '<div class="maths-dots">' + p.steps.map(function (_, i) {
+      return '<button class="maths-dot' + (i === p.i ? ' on' : i < p.i ? ' done' : '') +
+        '" onclick="mathsPlayerGo(' + i + ')" aria-label="Go to step ' + (i + 1) + '"></button>';
+    }).join('') + '</div>';
     h += '<div class="learn-progress"><div class="learn-progress-fill" style="width:' + pct + '%"></div></div>';
-    h += '<div class="maths-caption">' + esc(step) + '</div>';
-    h += '<div class="maths-actions">' +
-      '<button class="btn-primary" onclick="mathsPlayerToggle()">' + (p.playing ? '⏸ Pause' : '▶ Play') + '</button>' +
-      '<button class="btn-outline" onclick="mathsPlayerStep(-1)">← Back</button>' +
-      '<button class="btn-outline" onclick="mathsPlayerStep(1)">Next →</button>' +
-      '<button class="btn-outline" onclick="mathsPlayerRestart()">↺ Restart</button>' +
-      '<button class="btn-outline" onclick="mathsPlayerListen()">' + ic('volume') + ' Listen</button></div>';
+    h += '<div class="maths-controls">' +
+      '<button class="maths-ctrl" onclick="mathsPlayerRestart()" aria-label="Restart">↺</button>' +
+      '<button class="maths-ctrl" onclick="mathsPlayerStep(-1)" aria-label="Previous step">⏮</button>' +
+      '<button class="maths-play" onclick="mathsPlayerToggle()" aria-label="' + (p.playing ? 'Pause' : 'Play') + '">' + (p.playing ? '❙❙' : '▶') + '</button>' +
+      '<button class="maths-ctrl" onclick="mathsPlayerStep(1)" aria-label="Next step">⏭</button>' +
+      '<button class="maths-ctrl" onclick="mathsPlayerListen()" aria-label="Listen">' + ic('volume') + '</button></div>';
+    h += '<div class="maths-speedrow"><span>Speed</span>' + [0.75, 1, 1.5].map(function (sp) {
+      return '<button class="maths-speed' + (p.speed === sp ? ' on' : '') + '" onclick="mathsPlayerSpeed(' + sp + ')">' + sp + '×</button>';
+    }).join('') + '</div>';
     h += '<div class="learn-entry"><div class="s">Animated visual lesson made in the app — works offline, no video file needed.</div></div></div>';
     return h;
   }
-  function startPlayer(title, steps, visual) {
+  function scheduleStep() {
+    if (!player) return;
+    if (player.timer) { clearTimeout(player.timer); player.timer = null; }
+    if (!player.playing) return;
+    player.timer = setTimeout(function () {
+      if (!player || view.name !== 'player' || !player.playing) return;
+      if (player.i < player.steps.length - 1) { player.i++; render(); scheduleStep(); }
+      else { player.playing = false; player.timer = null; render(); }
+    }, stepMs(player.steps[player.i].t));
+  }
+  function startPlayer(title, steps, visual, formula) {
     stopTimers();
-    player = { title: title, steps: steps.filter(Boolean), i: 0, playing: true, timer: null, visual: visual };
+    player = {
+      title: title, i: 0, playing: true, timer: null, visual: visual, formula: formula || null, speed: 1,
+      steps: steps.filter(function (s) { return s && (s.t || s); }).map(function (s) {
+        return (typeof s === 'string') ? { k: 'step', t: s } : s;
+      })
+    };
     go({ name: 'player' });
-    player.timer = setInterval(function () {
-      if (!player || view.name !== 'player') return;
-      if (player.i < player.steps.length - 1) { player.i++; render(); }
-      else { player.playing = false; clearInterval(player.timer); player.timer = null; render(); }
-    }, 3200);
+    scheduleStep();
   }
 
   /* ---------- tests ---------- */
@@ -456,33 +622,57 @@
   };
   W.mathsPlayTopic = function (id) {
     var f = topicById(id); if (!f) return;
-    var t = f.topic, steps = [t.title + ' — ' + t.concept];
-    if (t.formula) { steps.push('The formula: ' + t.formula.text); steps.push('Why it exists: ' + t.formula.purpose); steps.push('Real-life use: ' + t.formula.real); }
-    if (t.example) { steps.push('Example: ' + t.example.q); (t.example.steps || []).forEach(function (s) { steps.push(s); }); }
-    if (t.mistake) steps.push('Watch out: ' + t.mistake);
-    startPlayer(t.title, steps, t.visual);
+    var t = f.topic, steps = [{ k: 'concept', t: t.concept }];
+    if (t.formula) {
+      steps.push({ k: 'formula', t: 'The formula: ' + t.formula.text });
+      steps.push({ k: 'why', t: t.formula.purpose });
+      steps.push({ k: 'real', t: t.formula.real });
+    }
+    if (t.example) {
+      steps.push({ k: 'example', t: t.example.q });
+      (t.example.steps || []).forEach(function (s) { steps.push({ k: 'work', t: s }); });
+    }
+    if (t.mistake) steps.push({ k: 'mistake', t: t.mistake });
+    startPlayer(t.title, steps, t.visual, t.formula ? t.formula.text : null);
   };
   W.mathsPlayTrick = function (id) {
     var t = trickById(id); if (!t) return;
-    startPlayer(t.title, [t.title, t.how, 'Example: ' + t.example, 'Why it works: ' + t.why], { type: 'grid', labels: [t.example] });
+    var vis = { 't-9s-finger-table': 'fingers', 't-finger-multiplication-6-10': 'fingers',
+      't-abacus-bead-values': 'abacus', 't-abacus-addition': 'abacus', 't-abacus-subtraction': 'abacus',
+      't-percentage-swap': 'pie', 't-division-by-5-25': 'fraction', 't-doubling-halving': 'bars',
+      't-speed-addition-left-to-right': 'numberline' }[t.id] || 'grid';
+    startPlayer(t.title, [
+      { k: 'concept', t: t.title }, { k: 'how', t: t.how },
+      { k: 'example', t: 'Example: ' + t.example }, { k: 'why', t: t.why }
+    ], { type: vis, labels: vis === 'grid' ? [t.example] : [] }, t.example);
   };
   W.mathsPlayerToggle = function () {
     if (!player) return;
     if (player.playing) { stopTimers(); render(); return; }
     if (player.i >= player.steps.length - 1) player.i = 0;
-    player.playing = true; render();
-    player.timer = setInterval(function () {
-      if (!player || view.name !== 'player') return;
-      if (player.i < player.steps.length - 1) { player.i++; render(); }
-      else stopTimers(), render();
-    }, 3200);
+    player.playing = true; render(); scheduleStep();
   };
   W.mathsPlayerStep = function (d) {
     if (!player) return; stopTimers();
     player.i = Math.max(0, Math.min(player.steps.length - 1, player.i + d)); render();
   };
-  W.mathsPlayerRestart = function () { if (!player) return; stopTimers(); player.i = 0; render(); };
-  W.mathsPlayerListen = function () { if (player && W.speakLearningText) W.speakLearningText(player.steps.join(' ')); };
+  W.mathsPlayerGo = function (i) {
+    if (!player) return; stopTimers();
+    player.i = Math.max(0, Math.min(player.steps.length - 1, i)); render();
+  };
+  W.mathsPlayerSpeed = function (sp) {
+    if (!player) return;
+    player.speed = sp; render();
+    if (player.playing) scheduleStep();
+  };
+  W.mathsPlayerRestart = function () {
+    if (!player) return; stopTimers();
+    player.i = 0; player.playing = true; render(); scheduleStep();
+  };
+  W.mathsPlayerListen = function () {
+    if (player && W.speakLearningText)
+      W.speakLearningText(player.title + '. ' + player.steps.map(function (s) { return s.t; }).join(' '));
+  };
   W.mathsStartClassTest = function (n) {
     var c = cls(n); if (!c) return;
     var qs = [];

@@ -10207,7 +10207,7 @@ test('maths: engine renders and behaves (fake DOM)', () => {
   const store = {};
   const screen = { innerHTML: '' };
   const sandbox = {
-    console, setInterval: () => 1, clearInterval: () => {},
+    console, setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {},
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
     document: { getElementById: id => (id === 'learning-screen' ? screen : null) },
   };
@@ -10231,9 +10231,10 @@ test('maths: engine renders and behaves (fake DOM)', () => {
   assert.match(screen.innerHTML, /Animated lesson/, 'animated lesson button rendered');
   assert.match(screen.innerHTML, /<svg/, 'visual diagram rendered');
   sandbox.mathsPlayTopic(topicId);
-  assert.match(screen.innerHTML, /Animated lesson · step 1/, 'player renders');
+  assert.match(screen.innerHTML, /maths-stage kind-concept/, 'player stage renders with kind chip');
+  assert.match(screen.innerHTML, /1 \/ \d+/, 'player step count renders');
   sandbox.mathsPlayerStep(1);
-  assert.match(screen.innerHTML, /step 2/, 'player advances');
+  assert.match(screen.innerHTML, /2 \/ \d+/, 'player advances');
   sandbox.mathsPlayerListen();
   assert.ok(spoken.length > 50, 'narration text built');
   assert.equal(sandbox.KsriMaths.back(), true, 'back to topic');
@@ -10251,5 +10252,60 @@ test('maths: engine renders and behaves (fake DOM)', () => {
   assert.match(screen.innerHTML, /7 × 8 = 5×10 \+ 3×2 = 50 \+ 6 = 56/, 'finger multiplication correct');
   sandbox.mathsStartSpeed();
   assert.match(screen.innerHTML, /Speed maths|60s/, 'speed challenge renders');
+});
+test('maths: animated lesson v2 stage, motion, controls, trick scenes', () => {
+  const vm = require('node:vm');
+  const store = {};
+  const screen = { innerHTML: '' };
+  const sandbox = {
+    console, setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {},
+    localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+    document: { getElementById: id => (id === 'learning-screen' ? screen : null) },
+  };
+  sandbox.window = sandbox;
+  sandbox.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  sandbox.ic = () => '';
+  sandbox.toast = () => {};
+  sandbox.speakLearningText = () => {};
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths-content.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths.js'), 'utf8'), sandbox);
+  sandbox.KsriMaths.open();
+  /* topic lesson: stage, chip, gradient scene, motion classes, dots, controls */
+  const topic = sandbox.KSRI_MATHS.classes[5].topics[0];
+  sandbox.mathsPlayTopic(topic.id);
+  assert.match(screen.innerHTML, /maths-stage kind-concept/, 'stage with concept kind');
+  assert.match(screen.innerHTML, /maths-chip/, 'kind chip rendered');
+  assert.match(screen.innerHTML, /linearGradient id="mg0"/, 'gradient scene fills');
+  assert.match(screen.innerHTML, /mp-(pop|rise|grow|draw|fade)/, 'scene motion classes present');
+  assert.match(screen.innerHTML, /maths-dot on/, 'progress dots rendered');
+  for (const fn of ['mathsPlayerToggle','mathsPlayerStep(-1)','mathsPlayerStep(1)','mathsPlayerRestart','mathsPlayerListen','mathsPlayerGo(0)','mathsPlayerSpeed(1.5)'])
+    assert.ok(screen.innerHTML.includes('onclick="' + fn + '()"') || screen.innerHTML.includes(fn), 'control ' + fn);
+  assert.match(screen.innerHTML, /maths-play/, 'big play/pause button');
+  /* formula step shows the formula banner */
+  sandbox.mathsPlayerGo(1);
+  assert.match(screen.innerHTML, /kind-formula/, 'formula kind step');
+  assert.match(screen.innerHTML, /maths-stage-formula/, 'formula banner shown');
+  /* speed + restart + toggle behave */
+  sandbox.mathsPlayerSpeed(1.5);
+  assert.match(screen.innerHTML, /maths-speed on/, 'speed selection highlighted');
+  sandbox.mathsPlayerRestart();
+  assert.match(screen.innerHTML, /1 \/ \d+/, 'restart returns to step 1');
+  sandbox.mathsPlayerToggle();
+  assert.match(screen.innerHTML, /aria-label="Play"/, 'pause toggles to play');
+  /* trick lessons use concept scenes, not one generic grid */
+  sandbox.mathsPlayTrick('t-9s-finger-table');
+  assert.match(screen.innerHTML, /fold finger 7/, 'finger trick scene');
+  sandbox.mathsPlayTrick('t-abacus-addition');
+  assert.match(screen.innerHTML, /abacus diagram/, 'abacus trick scene');
+  sandbox.mathsPlayTrick('t-percentage-swap');
+  assert.match(screen.innerHTML, /pie diagram/, 'percentage trick scene');
+  /* CSS: stage, dark theme, reduced motion */
+  const css = fs.readFileSync(path.join(root, 'www', 'styles.css'), 'utf8');
+  assert.match(css, /\.maths-stage\{/, 'stage styles');
+  assert.match(css, /body\.dark \.maths-stage\{/, 'dark stage styles');
+  assert.match(css, /prefers-reduced-motion: reduce/, 'reduced motion respected');
+  assert.match(css, /@keyframes mpPop/, 'pop keyframes');
+  assert.match(css, /@keyframes mpDraw/, 'draw-on keyframes');
 });
 /* ==== END MATHS LEARNING ==== */
