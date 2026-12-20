@@ -508,7 +508,16 @@ function save() {
       c.messages = c.messages.slice(-200);
     }
   });
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast('Storage full — some media was not saved'); }
+  var rawState = JSON.stringify(state);
+  var savedState = false;
+  try {
+    if (window.KsriStateStorage && window.KsriStateStorage.saveState) {
+      var sr = window.KsriStateStorage.saveState(KEY, rawState);
+      savedState = !!(sr && (sr.localOk || sr.idbScheduled));
+      if (sr && sr.quota && !sr.idbScheduled) toast('Storage full — some media was not saved');
+    }
+  } catch (e) { savedState = false; }
+  if (!savedState) { try { localStorage.setItem(KEY, rawState); } catch (e) { toast('Storage full — some media was not saved'); } }
   trimmedReal.forEach(function (p) { p[0].messages = p[1]; });
   viewOnceMedia.forEach(function (p) { if (p[1]) p[0].dataUrl = p[1]; if (p[2]) p[0].fileUrl = p[2]; });
   pending.forEach(function (p) { p[0].messages.splice(p[2], 0, p[1]); });
@@ -1628,7 +1637,7 @@ function toggleGlobalSearch() {
   var el = $('global-search');
   el.classList.toggle('hidden');
   if (!el.classList.contains('hidden')) $('global-search-input').focus();
-  else { $('global-search-input').value = ''; renderChats(); }
+  else { $('global-search-input').value = ''; globalSearchFilter = 'all'; renderChats(); }
 }
 function toggleArchived() { state.showArchived = !state.showArchived; save(); renderChats(); }
 
@@ -1661,6 +1670,7 @@ function renderChats() {
     if (state.folder === 'groups') list = list.filter(function (c) { return c.isGroup; });
   }
   if (q) list = list.filter(function (c) { return chatMatches(c, q); });
+  renderGlobalSearchResults(q);
   list = list.slice().sort(function (a, b) {
     if ((b.pinned ? 1 : 0) !== (a.pinned ? 1 : 0)) return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
     var la = lastMsg(a), lb = lastMsg(b);
@@ -4069,8 +4079,19 @@ function mediaDeniedMessage(err, kind) {
 function requestMedia(kind) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
     return Promise.reject(new Error('Microphone/camera are not available here — use the installed app.'));
-  var constraints = kind === 'audio' ? { audio: true } : kind === 'video' ? { video: true } : { audio: true, video: true };
-  return navigator.mediaDevices.getUserMedia(constraints).catch(function (err) {
+  var cq = window.KsriCallQuality;
+  var mediaPromise;
+  if (cq && cq.getUserMediaWithFallback) {
+    var ds = null; try { ds = dataSaverSettings(); } catch (e) { ds = null; }
+    mediaPromise = cq.getUserMediaWithFallback(navigator, {
+      video: kind !== 'audio', audio: kind !== 'video',
+      dataSaver: ds, networkHint: cq.networkHintFromNavigator ? cq.networkHintFromNavigator(navigator) : null
+    });
+  } else {
+    var constraints = kind === 'audio' ? { audio: true } : kind === 'video' ? { video: true } : { audio: true, video: true };
+    mediaPromise = navigator.mediaDevices.getUserMedia(constraints);
+  }
+  return mediaPromise.catch(function (err) {
     throw new Error(mediaDeniedMessage(err, kind));
   });
 }
@@ -8069,6 +8090,7 @@ function closeLearningHub() {
   learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: null };
 }
 function learningBack() {
+  if (dictationActive) { closeDictation(); return; }
   if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
   if (learningView.practice) { learningView.practice = null; renderLearningHub(); return; }
   if (learningView.lesson) { learningView.lesson = null; renderLearningHub(); return; }
@@ -9025,6 +9047,7 @@ function openMathsHub() {
 }
 function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
+  if (dictationActive) return; /* dictation owns the screen; speech must not wipe typing */
   if (mathsActive()) { window.KsriMaths.render(); return; }
   var head = function (title, sub, extra) {
     return '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
@@ -9132,6 +9155,8 @@ function renderLearningHub() {
           : ((c.levels || []).length + (learningExtras(c.id).length ? 1 : 0)) + ' levels';
         return row(c.icon || 'book', c.title, (c.blurb || '') + ' · ' + count, 'showLearningCategory(\'' + c.id + '\')');
       }).join('') + c2StoriesHubRow(row) +
+      '<div class="micro-label">Practice</div>' +
+      row('volume', 'Dictation & guided writing', 'Listen-and-type checking and writing prompts with self-check', 'openDictation()') +
       '<div class="micro-label">Maths</div>' +
       row('book', 'Maths Learning — Class 1 to 12', 'Concepts, smart tricks, abacus, fingers, animated lessons & tests', 'openMathsHub()') + '</div>';
     return;
@@ -11452,7 +11477,8 @@ function showRealCallScreen(call, statusText) {
     (isVideo ? '<button class="call-ctrl" id="real-flip-btn" onclick="flipRealCallCamera()">' + ic('flip') + '<small>Flip</small></button>' : '') +
     (isVideo ? '<button class="call-ctrl" id="real-share-btn" onclick="toggleRealCallScreenShare()">' + ic('screen') + '<small>Share</small></button>' : '') +
     '<button class="call-ctrl" id="real-chat-btn" onclick="openInCallChat()">' + ic('chat') + '<small>Chat</small></button>' +
-    '<button class="call-ctrl end" onclick="endRealCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>';
+    '<button class="call-ctrl end" onclick="endRealCall()">' + ic('phone', 'ic-end') + '<small>End</small></button></div>' +
+    '<div id="call-quality-slot"></div>';
   if (isVideo) cs.classList.add('video-on'); else cs.classList.remove('video-on');
   if ((statusText || '') === 'Connected') cs.classList.remove('ringing'); else cs.classList.add('ringing');
   /* A re-render while floated (e.g. the call connecting) must not
@@ -11470,6 +11496,7 @@ function showRealCallScreen(call, statusText) {
     playRemoteMedia($('remote-video'), call.remoteStream);
     playRemoteMedia($('remote-audio'), call.remoteStream);
   }
+  attachCallQuality(call);
 }
 function setCallStatus(text) { setCallTimerText(text); }
 /* The ringing pulse stops when the call connects. The caller side
@@ -11495,6 +11522,7 @@ function cleanupRealCallObject(call, writeEnded) {
   if (call.iceFailedTimer) { try { clearTimeout(call.iceFailedTimer); } catch (e) { /* ignore */ } call.iceFailedTimer = null; }
   (call.unsubs || []).forEach(function (u) { try { u(); } catch (e) { /* ignore */ } });
   call.unsubs = [];
+  if (call.cqStop) { try { call.cqStop(); } catch (e) { /* ignore */ } call.cqStop = null; }
   if (call.pc) { try { call.pc.close(); } catch (e) { /* ignore */ } }
   stopStreamTracks(call.localStream);
   /* A screen share outlives the camera tracks above — stop it too,
@@ -13601,6 +13629,7 @@ function ensureGroupPeer(peerUid, opts) {
   var peer = { pc: pc, remoteStream: null, connected: false, failed: false, seenCandidates: {}, candUnsub: null, timeout: null, offerHandled: false, answerApplied: false, attempt: opts.attempt || 1, retries: opts.retries || 0, offerAttempt: 0, answerAttempt: 0, appliedAnswerSdp: null, iceRestarting: false, graceTimer: null };
   call.peers[peerUid] = peer;
   if (call.localStream) call.localStream.getTracks().forEach(function (t) { try { pc.addTrack(t, call.localStream); } catch (e) { /* old WebView */ } });
+  attachGroupPeerQuality(call, peer);
   var pairId = groupPairId(myUid(), peerUid);
   pc.onicecandidate = function (e) {
     if (call.peers[peerUid] !== peer) return; /* stale pc after a retry */
@@ -13838,6 +13867,7 @@ function showGroupCallScreen() {
     '<div class="muted" style="color:#F2D3B8">' + (isVideo ? ic('video') + ' Video conference' : ic('phone') + ' Voice conference') + ' · real group call</div>' +
     '<div class="call-timer" id="call-timer">Ringing…</div>' +
     '<div id="group-call-count" class="muted" style="color:#F2D3B8"></div>' +
+    '<div id="call-quality-slot"></div>' +
     '<div class="group-tiles" id="group-tiles"></div>' +
     '<div id="group-mute-prompt" class="group-mute-prompt hidden"></div>' +
     '<div id="group-reaction-bar" class="group-reaction-bar hidden">' +
@@ -15019,6 +15049,7 @@ function renderSettings() {
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Chat backup', 'Back up or restore chats, notes & tasks', 'openBackup()') +
     row(ic('database') + ' Chat storage', 'See which chats use space on this phone and clear media', 'openStorageManager()') +
+    row(ic('database') + ' App storage health', stateStorageSettingsValue(), 'openStateStorageSettings()') +
     row(ic('download') + ' Data saver &amp; auto-download', dataSaverSettingsValue(), 'openDataSaverSettings()') +
     row(ic('image') + ' Home-screen widget', widgetSettingsValue(), 'openWidgetSettings()') +
     row(ic('zap') + ' App shortcuts &amp; direct share', shortcutsSettingsValue(), 'openShortcutsSettings()') +
@@ -16428,7 +16459,13 @@ function clearAllData() {
   confirmModal('Erase ALL Ksri data on this device (chats, statuses, settings)?', function () {
     localStorage.removeItem(KEY);
     try { localStorage.removeItem('ksri_auto_backup'); } catch (e) { /* ignore */ }
-    location.reload();
+    var doneClear = function () { location.reload(); };
+    try {
+      if (window.KsriStateStorage && window.KsriStateStorage.clearIdbCopy) {
+        window.KsriStateStorage.clearIdbCopy(KEY).then(doneClear, doneClear);
+        setTimeout(doneClear, 1500);
+      } else doneClear();
+    } catch (e) { doneClear(); }
   });
 }
 function openAbout() {
@@ -23059,3 +23096,229 @@ if (!('backupBusy' in window)) {
 // Re-trigger Android build after #121 failed at Build debug APK (app unchanged).
 // Re-trigger Android build after #123 failed at Build debug APK (app unchanged).
 // Re-trigger Android build after #126 failed at Build debug APK (app unchanged).
+
+/* ---------- SEVENTH WAVE INTEGRATION (2026-12-20) ----------
+   Call quality (www/call-quality.js), global search
+   (www/global-search.js), dictation + guided writing
+   (www/learning-dictation.js, lazy), app-state storage health
+   (www/state-storage.js). Maths depth lives in www/maths.js.
+   Every hook is guarded: if a module is absent the app behaves
+   exactly as before. Call signalling shapes/flows are untouched. */
+
+/* --- Global search across chats + loaded channel posts --- */
+var globalSearchFilter = 'all';
+function renderGlobalSearchResults(q) {
+  var box = $('global-search-results'); if (!box) return;
+  var GS = window.KsriGlobalSearch;
+  if (!GS || (!q && globalSearchFilter === 'all')) { box.innerHTML = ''; return; }
+  var channels = [], channelPosts = {};
+  try {
+    var ui = window.KsriChannels && window.KsriChannels._ui;
+    if (ui) {
+      channels = ui.mine || [];
+      if (ui.channel && ui.channel._id && Array.isArray(ui.posts)) channelPosts[ui.channel._id] = ui.posts;
+    }
+  } catch (e) { channels = []; channelPosts = {}; }
+  var detailed = GS.searchAllDetailed(
+    { chats: state.chats, channels: channels, channelPosts: channelPosts },
+    q || '', { filter: globalSearchFilter, includeLocked: !!state.unlocked });
+  box.innerHTML = GS.panelHtml(detailed);
+}
+function setGlobalSearchFilter(f) {
+  globalSearchFilter = f || 'all';
+  var q = ($('global-search-input') ? $('global-search-input').value.trim() : '');
+  renderGlobalSearchResults(q);
+}
+function openGlobalSearchResult(chatId, messageId, channelId) {
+  if (channelId) { if (window.openChannel) window.openChannel(channelId); return; }
+  if (chatId && messageId) jumpToMessage(chatId, messageId);
+}
+
+/* --- Dictation + guided writing (lazy module, own screen state) --- */
+var dictationActive = false;
+var dictationController = null;
+var dictationPromise = null;
+function openDictation() {
+  var el = $('learning-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  var lb = $('pill-learn'); if (lb) lb.classList.add('active');
+  el.innerHTML = '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>Dictation &amp; guided writing</b><span class="muted small">Listen-and-type checking · writing self-check</span></div></header>' +
+    '<div class="learn-body" id="dictation-body"><p class="muted">Loading…</p></div>';
+  dictationActive = true;
+  if (!dictationPromise) {
+    dictationPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = 'learning-dictation.js'; s.onload = resolve; s.onerror = reject;
+      (document.head || document.body).appendChild(s);
+    }).catch(function (e) { dictationPromise = null; throw e; });
+  }
+  Promise.all([dictationPromise, ensureLearningData().catch(function () { return false; })]).then(function () {
+    if (!dictationActive) return;
+    var body = $('dictation-body'); if (!body || !window.KsriDictation) return;
+    var sentences = [];
+    try {
+      sentences = window.KsriDictation.collectSentences({
+        course: window.KSRI_LEARNING_COURSE,
+        content: window.KSRI_LEARNING_CONTENT,
+        stories: window.KSRI_C2_STORIES
+      }, { limit: 1000 });
+    } catch (e) { sentences = []; }
+    if (dictationController) { try { dictationController.destroy(); } catch (e) { /* ignore */ } }
+    dictationController = window.KsriDictation.mount(body, {
+      sentences: sentences,
+      speak: speakLearningText,
+      stopSpeak: stopLearningSpeech
+    });
+  }, function () {
+    var body = $('dictation-body');
+    if (body) body.innerHTML = '<p class="muted">Could not load dictation from the app files. Please close and reopen Ksri, then try again.</p>' +
+      '<button class="btn-primary" onclick="openDictation()">Retry</button>';
+  });
+}
+function closeDictation() {
+  dictationActive = false;
+  try { stopLearningSpeech(); } catch (e) { /* ignore */ }
+  if (dictationController) { try { dictationController.destroy(); } catch (e) { /* ignore */ } dictationController = null; }
+  renderLearningHub();
+}
+
+/* --- App-state storage health (verified IDB mirror) --- */
+function stateStorageSettingsValue() {
+  var SS = window.KsriStateStorage;
+  if (!SS) return 'On-phone app data storage';
+  try {
+    var h = SS.health();
+    if (h && h.migrated) return 'Verified backup copy in IndexedDB · local copy kept';
+    return 'Tap to check storage health and make a verified copy';
+  } catch (e) { return 'On-phone app data storage'; }
+}
+function openStateStorageSettings() {
+  var SS = window.KsriStateStorage;
+  if (!SS) { toast('Storage health is not available in this build.'); return; }
+  var render = function () {
+    var h = null;
+    try { h = SS.health(); } catch (e) { h = null; }
+    openModal('<h3>' + ic('database') + ' App storage health</h3>' +
+      (h && SS.renderHealthHtml ? SS.renderHealthHtml(h) : '<p class="muted">Health check unavailable.</p>') +
+      (SS.migrationAdviceHtml ? SS.migrationAdviceHtml() : '') +
+      '<p class="muted small">Your app data stays in its current storage. The verified copy is an extra on-phone mirror in IndexedDB — it is not a cloud backup, and the current copy is never deleted.</p>' +
+      '<button class="btn-outline" style="width:100%" onclick="exportStateBackup()">Export state backup file first</button>' +
+      '<button class="btn-primary" style="width:100%" onclick="runStateStorageMigration()">Make verified IndexedDB copy</button>' +
+      '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+  };
+  render();
+  /* health() may refine asynchronously (quota estimate); re-render once. */
+  try {
+    var p = SS.healthAsync ? SS.healthAsync() : null;
+    if (p && p.then) p.then(function () { if ($('modal-card')) render(); }, function () { /* keep first render */ });
+  } catch (e) { /* ignore */ }
+}
+function exportStateBackup() {
+  var SS = window.KsriStateStorage; if (!SS) return;
+  try {
+    var r = SS.exportBackup(state, { download: true, key: KEY });
+    toast(r && r.downloaded ? 'State backup file saved — keep it private, it contains your app data.' :
+      'State backup prepared. If no file appeared, use Chat backup in Settings instead.');
+  } catch (e) { toastError('Could not export the state backup.'); }
+}
+function runStateStorageMigration() {
+  var SS = window.KsriStateStorage; if (!SS) return;
+  toast('Making verified copy…');
+  SS.migrateFromLocalStorage(KEY).then(function (r) {
+    if (r && r.ok) toast(r.already ? 'Verified copy already up to date.' : 'Verified IndexedDB copy made. Your current storage is unchanged.');
+    else toastError('Copy not made — your data is unchanged. ' + ((r && r.reason) || ''));
+    openStateStorageSettings();
+    renderSettings();
+  }, function () {
+    toastError('Copy not made — your data is unchanged.');
+  });
+}
+
+/* --- Call quality: stats monitor + poor-connection badge --- */
+function cqModule() { return window.KsriCallQuality || null; }
+function cqBadgeHtml(quality, audioOnly) {
+  var CQ = cqModule(); if (!CQ) return '';
+  try { return CQ.poorConnectionHtml(quality, { audioOnly: !!audioOnly }); } catch (e) { return ''; }
+}
+function cqRenderBadge(quality, audioOnly) {
+  var slot = $('call-quality-slot'); if (!slot) return;
+  slot.innerHTML = cqBadgeHtml(quality, audioOnly);
+}
+function attachCallQuality(call) {
+  var CQ = cqModule();
+  if (!CQ || !call || !call.pc || call.cqStop) return;
+  try {
+    call.cqStop = CQ.attachStatsMonitor(call.pc, {
+      video: call.type === 'video',
+      dataSaver: (function () { try { return dataSaverSettings(); } catch (e) { return null; } })(),
+      onQuality: function (q) {
+        call.cqQuality = q;
+        if (realCall === call) cqRenderBadge(q, call.cqAudioOnly);
+      }
+    });
+  } catch (e) { call.cqStop = null; }
+}
+function attachGroupPeerQuality(call, peer) {
+  var CQ = cqModule();
+  if (!CQ || !call || !peer || !peer.pc || peer.cqStop) return;
+  try {
+    peer.cqStop = CQ.attachStatsMonitor(peer.pc, {
+      video: call.type === 'video',
+      dataSaver: (function () { try { return dataSaverSettings(); } catch (e) { return null; } })(),
+      onQuality: function (q) {
+        peer.cqQuality = q;
+        /* Badge shows the worst peer quality. */
+        var worst = 'good';
+        Object.keys(call.peers || {}).forEach(function (uid) {
+          var pq = call.peers[uid].cqQuality;
+          if (pq === 'poor') worst = 'poor';
+          else if (pq === 'fair' && worst !== 'poor') worst = 'fair';
+        });
+        call.cqQuality = worst;
+        if (realGroupCall === call) cqRenderBadge(worst, call.cqAudioOnly);
+      }
+    });
+  } catch (e) { peer.cqStop = null; }
+}
+function cqSetAudioOnly(on) {
+  var CQ = cqModule(); if (!CQ) return;
+  var call = realCall || realGroupCall; if (!call) return;
+  var pcs = [];
+  if (realCall && realCall.pc) pcs = [realCall.pc];
+  else if (realGroupCall) pcs = Object.keys(realGroupCall.peers || {}).map(function (uid) { return realGroupCall.peers[uid].pc; }).filter(Boolean);
+  try {
+    if (on) CQ.applyAudioOnly(pcs, call.localStream, { mode: 'track' });
+    else CQ.restoreVideo(pcs, call.localStream, { mode: 'track' });
+  } catch (e) { /* badge state still updates honestly below */ }
+  call.cqAudioOnly = !!on;
+  cqRenderBadge(call.cqQuality || 'poor', call.cqAudioOnly);
+  toast(on ? 'Audio only — video paused to save the connection.' : 'Video back on.');
+}
+/* Delegated clicks for module-rendered buttons (data-action). */
+try {
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', function (e) {
+      var t = e && e.target;
+      var btn = t && t.closest ? t.closest('[data-action]') : null;
+      if (!btn) return;
+      var action = btn.getAttribute('data-action');
+      if (action === 'call-quality-audio-only') cqSetAudioOnly(true);
+      else if (action === 'call-quality-video-on') cqSetAudioOnly(false);
+      else if (action === 'call-quality-dismiss') { var slot = $('call-quality-slot'); if (slot) slot.innerHTML = ''; }
+      else if (action === 'global-search-filter') setGlobalSearchFilter(btn.getAttribute('data-filter') || 'all');
+      else if (action === 'global-search-open') {
+        openGlobalSearchResult(btn.getAttribute('data-chat-id'), btn.getAttribute('data-message-id'), btn.getAttribute('data-channel-id'));
+      }
+    });
+  }
+} catch (e) { /* delegation is an enhancement; core flows unaffected */ }
+try {
+  window.openDictation = openDictation;
+  window.openStateStorageSettings = openStateStorageSettings;
+  window.exportStateBackup = exportStateBackup;
+  window.runStateStorageMigration = runStateStorageMigration;
+  window.setGlobalSearchFilter = setGlobalSearchFilter;
+  window.openGlobalSearchResult = openGlobalSearchResult;
+  window.cqSetAudioOnly = cqSetAudioOnly;
+} catch (e) { /* ignore */ }

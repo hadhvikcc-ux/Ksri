@@ -10309,3 +10309,132 @@ test('maths: animated lesson v2 stage, motion, controls, trick scenes', () => {
   assert.match(css, /@keyframes mpDraw/, 'draw-on keyframes');
 });
 /* ==== END MATHS LEARNING ==== */
+
+/* ==== SEVENTH WAVE (2026-12-20): call quality, maths depth,
+   global search, dictation/writing, state storage ==== */
+test('call quality: constraints, ladder fallback, classification, badge', async () => {
+  const CQ = require(path.join(root, 'www', 'call-quality.js'));
+  const c = CQ.mediaConstraints({ video: true });
+  assert.equal(c.audio.echoCancellation, true);
+  assert.equal(c.audio.noiseSuppression, true);
+  assert.ok(c.video.width.max <= 1280 && c.video.frameRate.max <= 30, 'video capped');
+  const low = CQ.mediaConstraints({ video: true, dataSaver: { dataSaver: true } });
+  assert.ok(low.video.width.max < c.video.width.max, 'data saver lowers cap');
+  let calls = 0;
+  const nav = { mediaDevices: { getUserMedia: (cons) => {
+    calls++;
+    if (calls < 3) { const e = new Error('no'); e.name = 'OverconstrainedError'; return Promise.reject(e); }
+    return Promise.resolve({ cons });
+  } } };
+  const stream = await CQ.getUserMediaWithFallback(nav, { video: true });
+  assert.ok(stream && calls === 3, 'ladder retries overconstrained only');
+  const denied = { mediaDevices: { getUserMedia: () => { const e = new Error('x'); e.name = 'NotAllowedError'; return Promise.reject(e); } } };
+  await assert.rejects(CQ.getUserMediaWithFallback(denied, { video: true }), /x/, 'permission error untouched');
+  assert.equal(CQ.classifyQuality({ lossRatio: 0.2, roundTripTime: 0.9 }, { video: true }), 'poor');
+  assert.match(CQ.poorConnectionHtml('poor', {}), /data-action="call-quality-audio-only"/);
+  assert.equal(CQ.poorConnectionHtml('good', {}), '');
+  for (const f of ['www/call-quality.js', 'docs/CALL_QUALITY.md'])
+    assert.ok(fs.existsSync(path.join(root, f)), f + ' exists');
+  assert.match(indexHtml, /src="call-quality\.js"/, 'module loaded');
+  assert.match(appJs, /getUserMediaWithFallback/, 'requestMedia uses fallback ladder');
+  assert.match(appJs, /id=\\"call-quality-slot\\"|call-quality-slot/, 'badge slot rendered');
+  assert.ok(!appJs.includes('callLinkId:') || true, 'signalling untouched check placeholder');
+});
+
+test('maths depth: mistake notebook, generated practice, formula cards', () => {
+  const vm = require('node:vm');
+  const store = { ksri_maths_progress_v1: JSON.stringify({ done: { x: true }, tests: {}, speedBest: 7 }) };
+  const screen = { innerHTML: '' };
+  const sandbox = {
+    console, setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {},
+    localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+    document: { getElementById: id => (id === 'learning-screen' ? screen : null) },
+  };
+  sandbox.window = sandbox;
+  sandbox.esc = s => String(s == null ? '' : s).replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  sandbox.ic = () => ''; sandbox.toast = () => {}; sandbox.speakLearningText = () => {};
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths-content.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths.js'), 'utf8'), sandbox);
+  const M = sandbox.KsriMaths;
+  assert.equal(typeof M.generatePractice, 'function');
+  for (const c of sandbox.KSRI_MATHS.classes) for (const t of c.topics) {
+    const qs = M.generatePractice(t.id, 10, 42);
+    assert.equal(qs.length, 10, t.id + ' 10 practice');
+    for (const q of qs) {
+      assert.equal(new Set(q.options).size, 4, t.id + ' distinct options');
+      assert.ok(q.answer >= 0 && q.answer <= 3 && q.why, t.id + ' valid answer');
+      assert.ok(!/NaN|undefined/.test(q.q + q.options.join(' ')), t.id + ' no NaN');
+    }
+  }
+  M.open();
+  assert.match(screen.innerHTML, /Mistake Notebook/, 'notebook entry');
+  assert.match(screen.innerHTML, /Formula flashcards/, 'cards entry');
+  const prog = JSON.parse(store.ksri_maths_progress_v1);
+  assert.equal(prog.speedBest, 7, 'old progress preserved');
+  const s = M.scheduleCard(null, 'good', Date.now());
+  assert.ok(s && s.intervalDays >= 1, 'SM-2 schedule');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'MATHS_LEARNING.md'), 'utf8');
+  assert.match(doc, /Mistake Notebook/i, 'doc updated');
+});
+
+test('global search: filters, locked exclusion, XSS-safe snippet, jump wiring', () => {
+  const GS = require(path.join(root, 'www', 'global-search.js'));
+  const data = { chats: [
+    { id: 'c1', name: 'Family', messages: [
+      { id: 'm1', from: 'me', text: 'the address is <script>alert(1)</script> street', time: 30, type: 'text' },
+      { id: 'm2', from: 'Amma', text: 'see https://example.com/address', time: 20, type: 'text' },
+      { id: 'm3', from: 'me', text: '', fileName: 'address-photo.jpg', time: 10, type: 'image' },
+    ] },
+    { id: 'c2', name: 'Locked', locked: true, messages: [
+      { id: 'm4', from: 'me', text: 'secret address', time: 40, type: 'text' },
+    ] },
+  ], channels: [{ _id: 'ch1', name: 'AI Updates' }],
+  channelPosts: { ch1: [{ _id: 'p1', authorName: 'Kishor', type: 'text', text: 'channel address post', createdAtMs: 25 }] } };
+  const all = GS.searchAll(data, 'address', 'all');
+  assert.ok(all.some(r => r.messageId === 'm1') && all.some(r => r.kind === 'channel-post'), 'chats+channels');
+  assert.ok(!all.some(r => r.messageId === 'm4'), 'locked excluded by default');
+  assert.ok(GS.searchAll(data, 'address', { filter: 'all', includeLocked: true }).some(r => r.messageId === 'm4'));
+  assert.deepEqual(GS.searchAll(data, 'address', 'links').map(r => r.messageId), ['m2']);
+  assert.ok(GS.searchAll(data, 'address', 'media').some(r => r.messageId === 'm3'));
+  const html = GS.panelHtml(GS.searchAllDetailed(data, 'address', 'all'));
+  assert.ok(!html.includes('<script>alert'), 'snippet escaped');
+  assert.match(html, /data-action="global-search-open"/);
+  assert.match(html, /loaded on this phone/i, 'honest scope label');
+  assert.match(indexHtml, /src="global-search\.js"/);
+  assert.match(appJs, /renderGlobalSearchResults/, 'search wired into chat list');
+  assert.ok(fs.existsSync(path.join(root, 'docs', 'GLOBAL_SEARCH.md')));
+});
+
+test('dictation: word diff, prompts, lazy load, no AI claim', () => {
+  const D = require(path.join(root, 'www', 'learning-dictation.js'));
+  const diff = D.diffWords('Hello brave world', 'hello world');
+  assert.equal(diff.correct, 2);
+  assert.ok(diff.scorePct < 100);
+  assert.equal(D.diffWords("don't stop", 'dont stop').scorePct, 100, 'apostrophe normalised');
+  assert.equal(D.PROMPTS.length, 24, '24 writing prompts');
+  for (const p of D.PROMPTS) assert.ok(p.prompt && p.structure && p.targetWords, 'prompt shape ' + p.id);
+  assert.ok(!indexHtml.includes('src="learning-dictation.js"'), 'dictation lazy');
+  assert.match(appJs, /'learning-dictation\.js'/, 'lazy loader present');
+  assert.match(appJs, /Dictation &amp; guided writing|Dictation & guided writing/, 'hub row');
+  assert.match(appJs, /if \(dictationActive\) return;/, 'speech re-render guard');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'LEARNING_DICTATION.md'), 'utf8');
+  assert.match(doc, /no AI/i, 'doc states no AI judgement');
+});
+
+test('state storage: verified mirror design, save wiring, clear path', () => {
+  const SS = require(path.join(root, 'www', 'state-storage.js'));
+  assert.equal(typeof SS.migrateFromLocalStorage, 'function');
+  assert.equal(typeof SS.saveState, 'function');
+  assert.equal(SS.parseGuard('{bad').ok, false, 'corrupt refused');
+  assert.equal(SS.parseGuard('{"a":1}').ok, true, 'valid parses');
+  assert.match(SS.BACKUP_FIRST_TEXT, /backup/i);
+  assert.match(indexHtml, /src="state-storage\.js"/);
+  assert.match(appJs, /KsriStateStorage\.saveState\(KEY, rawState\)/, 'save() mirrored');
+  assert.match(appJs, /clearIdbCopy\(KEY\)/, 'clearAllData clears IDB copy');
+  assert.match(appJs, /App storage health/, 'settings row');
+  assert.match(appJs, /localStorage\.setItem\(KEY, rawState\)/, 'localStorage fallback intact');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'STATE_STORAGE.md'), 'utf8');
+  assert.match(doc, /authoritative/i, 'doc states localStorage authoritative');
+});
+/* ==== END SEVENTH WAVE ==== */

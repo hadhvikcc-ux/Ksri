@@ -170,6 +170,7 @@
     <div id="global-search" class="hidden">
       <input id="global-search-input" type="text" placeholder="Search chats, messages, contacts…" oninput="renderChats()">
       <button class="btn-link" onclick="toggleGlobalSearch()">Cancel</button>
+      <div id="global-search-results"></div>
     </div>
 
     <!-- Chats -->
@@ -434,6 +435,12 @@
 <script src="export-contact.js"></script>
 <!-- learning record-and-compare (www/learning-record.js) -->
 <script src="learning-record.js"></script>
+<!-- call quality: constraints, adaptive bitrate, poor-connection badge -->
+<script src="call-quality.js"></script>
+<!-- global search across chats + loaded channel posts -->
+<script src="global-search.js"></script>
+<!-- app-state storage: verified IndexedDB mirror, localStorage stays authoritative -->
+<script src="state-storage.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

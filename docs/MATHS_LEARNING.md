@@ -87,3 +87,69 @@ unchanged:
 - Eye-friendly palette (no neon/flashing), portrait phone-first,
   `prefers-reduced-motion` disables scene animation. Still offline,
   lazy-loaded, no video files, no AI.
+
+## Maths depth: Mistake Notebook, generated practice, formula flashcards (2026-12-20)
+
+All in `www/maths.js` only (content, animated lessons, lazy-load and
+existing ids/progress unchanged; no new CSS — existing classes reused).
+Progress extends `ksri_maths_progress_v1` compatibly: old progress
+(`{done, tests, speedBest}`) loads unchanged and the new keys are only
+written when a feature is first used.
+
+- **Mistake Notebook** (Maths hub → "Mistake Notebook", with a
+  "N to retry" count badge): a wrong answer in a topic mini test,
+  class test, trick quiz or generated practice is auto-collected
+  with the question, options, correct answer, explanation,
+  topic/trick reference, source, timestamp, retry count and wrong
+  count (`progress.mistakes[]`, capped at 200, oldest mastered
+  dropped first; the same question wrong again updates its entry
+  instead of duplicating). The result screen says how many were
+  saved and links to the notebook. Retry (all or per item) re-asks
+  with options reshuffled; a correct answer marks the mistake
+  mastered and removes it from the retry list, a wrong answer
+  re-queues it in the same session (retry-until-right; Back exits
+  with progress saved). Entries can be removed manually or opened
+  back to their topic/trick. Honest empty state explains the
+  auto-collection. The 60-second speed challenge does not collect
+  (timed, no explanations).
+- **Generated practice** (topic page → "Generated practice (10)"):
+  10-question sessions from per-topic class/level patterns for 69 of
+  72 topics (arithmetic, fractions, percentages, interest, ratio,
+  algebra, geometry/mensuration, trigonometry, AP, probability,
+  sets, permutations/combinations, binomial, limits/derivatives,
+  statistics, matrices, integrals, Bayes, …). Answers are computed
+  exactly in code from the generated numbers — never hardcoded —
+  with instant feedback and a worked explanation per question.
+  A seeded RNG makes a session reproducible for a given seed
+  (`KsriMaths.generatePractice(topicId, count, seed)`); each new
+  session uses a fresh seed. The last 2 questions of every session
+  are formula-recall. Three topics whose core is a proof/condition
+  rather than a computable pattern — Triangles and Congruence,
+  Continuity and Differentiability, Differential Equations — get a
+  clearly labelled **"Formula drill (10)"** instead, generated from
+  the topic's own authored formula, purpose, real-life use, common
+  mistake, worked example and concept, with same-class distractors.
+  Both are labelled honestly in the session header; no fake
+  questions. Wrong practice answers also land in the Mistake
+  Notebook.
+- **Formula flashcards** (Maths hub → "Formula flashcards" with a
+  due-count badge; also per class from each class page): all 72
+  topics' formula/key rule as cards — front is class + topic title
+  ("recall the formula"), flip reveals the formula, why it exists
+  and its real-life use. Scheduling mirrors the SM-2 variant in
+  `www/learning-practice.js` (ease starts 2.5, clamped 1.3–2.8;
+  Again = due in 10 minutes, ease −0.20, repetitions reset, lapse
+  counted; Hard 1d/3d/×1.2; Good 1d/6d/×ease; Easy 4d/10d/×ease×1.3)
+  but is stored maths-locally (`progress.cards[topicId]`, same card
+  shape), so English practice scheduling is untouched. Grade
+  buttons show the resulting interval. Sessions are up to 20 cards,
+  due first (most overdue first) then new; Again also relearns
+  in-session (capped at 2 re-queues per card so sessions end).
+  Deck overview shows due/new/reviewed counts, per-class breakdown
+  (or per-card status in a class deck), next due date, and an
+  honest "review ahead anyway" when nothing is due.
+
+Limits: generated practice is multiple-choice pattern practice, not
+free-form working or step-marking; small pattern spaces (e.g. shape
+sides) can repeat a question type within a session; flashcard
+grading is self-reported recall, as with English flashcards.
