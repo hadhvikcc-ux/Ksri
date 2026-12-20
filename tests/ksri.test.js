@@ -11,6 +11,7 @@ const appJs = fs.readFileSync(path.join(root, 'www', 'app.js'), 'utf8');
 const learningJs = fs.readFileSync(path.join(root, 'www', 'learning-content.js'), 'utf8');
 const courseJs = fs.readFileSync(path.join(root, 'www', 'learning-course.js'), 'utf8');
 const practiceJs = fs.readFileSync(path.join(root, 'www', 'learning-practice.js'), 'utf8');
+const storiesJs = fs.readFileSync(path.join(root, 'www', 'c2-stories.js'), 'utf8');
 const firebaseJs = fs.readFileSync(path.join(root, 'www', 'firebase.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'www', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'www', 'styles.css'), 'utf8');
@@ -1191,6 +1192,7 @@ function loadAppVm() {
   vm.runInContext(learningJs, ctx, { filename: 'learning-content.js' });
   vm.runInContext(courseJs, ctx, { filename: 'learning-course.js' });
   vm.runInContext(practiceJs, ctx, { filename: 'learning-practice.js' });
+  vm.runInContext(storiesJs, ctx, { filename: 'c2-stories.js' });
   vm.runInContext(appJs, ctx, { filename: 'app.js' });
   return ctx;
 }
@@ -3678,7 +3680,7 @@ test('Today home: renders online, events, pinned, unread from state, with empty 
 test('Learning hub: local content module, Today entry, Settings row, wiring, guarded Listen', () => {
   // Content module exists, loads before app.js, hub div + icon exist.
   assert.ok(fs.existsSync(path.join(root, 'www', 'learning-content.js')), 'learning-content.js exists');
-  assert.ok(indexHtml.indexOf('learning-content.js') !== -1 && indexHtml.indexOf('learning-content.js') < indexHtml.indexOf('app.js'), 'index.html loads the content module before app.js');
+  assert.ok(!indexHtml.includes('src="learning-content.js"'), 'learning-content.js is lazy-loaded, not in index.html');
   assert.ok(indexHtml.includes('id="learning-screen"'), 'index.html has the learning screen');
   assert.ok(indexHtml.includes('<symbol id="i-book"'), 'sprite has the book icon used by the hub');
   assert.ok(css.includes('.learning-screen'), 'styles.css has the learning screen styles');
@@ -3832,7 +3834,7 @@ test('Learning hub: local content module, Today entry, Settings row, wiring, gua
   // order, ten lessons each in the first four and five each in the
   // last two, progress in its own localStorage key.
   assert.ok(fs.existsSync(path.join(root, 'www', 'learning-course.js')), 'learning-course.js exists');
-  assert.ok(indexHtml.indexOf('learning-course.js') !== -1 && indexHtml.indexOf('learning-course.js') < indexHtml.indexOf('app.js'), 'index.html loads the course module before app.js');
+  assert.ok(!indexHtml.includes('src="learning-course.js"'), 'learning-course.js is lazy-loaded, not in index.html');
   assert.ok(css.includes('.learn-progress'), 'styles.css has the course progress bar styles');
   for (const fn of ['showLearningStage', 'showLearningLesson', 'toggleLearningLessonDone', 'continueLearning', 'learningProgressCount', 'learningNextLesson', 'speakLearningLessonDialogue', 'speakLearningStory']) {
     assert.ok(appJs.includes('function ' + fn), 'app.js defines ' + fn);
@@ -4766,7 +4768,7 @@ test('video editor: script tag, menu row, handler export, plugin dep', () => {
   // The editor module loads before app.js (app.js calls
   // window.KsriVideoEditor at runtime).
   assert.ok(fs.existsSync(path.join(root, 'www', 'video-editor.js')), 'www/video-editor.js should exist');
-  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>\s*<script src="learning-content\.js"><\/script>\s*<script src="learning-course\.js"><\/script>\s*<script src="learning-practice\.js"><\/script>\s*<script src="c2-stories\.js"><\/script>\s*<script src="qrcode-gen\.js"><\/script>\s*<script src="jsqr\.js"><\/script>\s*<script src="qr-add\.js"><\/script>\s*<script src="storage-manager\.js"><\/script>\s*<script src="group-lists\.js"><\/script>\s*<script src="auto-backup\.js"><\/script>\s*<script src="status-upgrades\.js"><\/script>\s*<script src="expenses\.js"><\/script>\s*<script src="doc-scanner\.js"><\/script>\s*<script src="data-saver\.js"><\/script>(?:\s*<!--[^>]*-->|\s*<script src="[a-z-]+\.js"><\/script>)*\s*<script src="app\.js"><\/script>/);
+  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>(?:\s*<!--[^>]*-->)*\s*<script src="learning-practice\.js"><\/script>\s*<script src="qrcode-gen\.js"><\/script>\s*<script src="jsqr\.js"><\/script>\s*<script src="qr-add\.js"><\/script>\s*<script src="storage-manager\.js"><\/script>\s*<script src="group-lists\.js"><\/script>\s*<script src="auto-backup\.js"><\/script>\s*<script src="status-upgrades\.js"><\/script>\s*<script src="expenses\.js"><\/script>\s*<script src="doc-scanner\.js"><\/script>\s*<script src="data-saver\.js"><\/script>(?:\s*<!--[^>]*-->|\s*<script src="[a-z-]+\.js"><\/script>)*\s*<script src="app\.js"><\/script>/);
   // Chat ⋮ menu offers the entry point, with the existing video icon.
   assert.match(appJs, /Create video from photos/);
   assert.match(appJs, /closeModal\(\);openVideoEditor\(\\'/);
@@ -8345,11 +8347,9 @@ test('c2 stories: exactly 100 stories, unique ids/titles, shape, themes, term-in
     'Interviews': 10, 'Leadership': 7, 'Customer Conversations': 7,
     'Workplace Small Talk': 6
   }, 'theme counts');
-  // Loaded alongside the other learning scripts, before app.js.
-  const order = ['learning-content.js', 'learning-course.js', 'learning-practice.js', 'c2-stories.js', 'app.js']
-    .map((f) => indexHtml.indexOf('src="' + f + '"'));
-  assert.ok(order.every((n) => n !== -1), 'index.html loads c2-stories.js');
-  assert.deepEqual(order, order.slice().sort((a, b) => a - b), 'c2-stories.js loads with the learning scripts, before app.js');
+  // Lazy-loaded with the other learning data (see docs/LEARNING_LAZY_LOAD.md).
+  assert.ok(!indexHtml.includes('src="c2-stories.js"'), 'c2-stories.js is lazy-loaded, not in index.html');
+  assert.ok(indexHtml.includes('src="learning-practice.js"'), 'the small practice engine stays eager');
   assert.match(css, /mark\.c2-vocab/, 'highlight style present');
   const doc = fs.readFileSync(path.join(root, 'docs', 'C2_STORIES.md'), 'utf8');
   assert.match(doc, /authored reference material/i, 'doc states authored reference material');
@@ -10120,3 +10120,24 @@ test('batch 6: counts, duplicate-freedom, Added 78 merge', () => {
     'repeat tap: Already up to date');
 });
 /* ==== END EXPORT + CONTACT CARD + LEARNING RECORD + BATCH 6 ==== */
+
+test('learning lazy load: data trio out of index.html, loader, guards, widget word cache', () => {
+  for (const f of ['learning-content.js', 'learning-course.js', 'c2-stories.js']) {
+    assert.ok(!indexHtml.includes('src="' + f + '"'), f + ' not eager in index.html');
+    assert.ok(appJs.includes("'" + f + "'"), 'ensureLearningData loads ' + f);
+  }
+  for (const fn of ['ensureLearningData', 'learningDataReady', 'retryLearningData']) {
+    assert.ok(appJs.includes('function ' + fn), 'app.js defines ' + fn);
+    assert.ok(appJs.includes(fn + ': ' + fn), 'KSRI_HANDLERS exports ' + fn);
+  }
+  assert.match(appJs, /Loading learning content/, 'hub shows a loading state');
+  assert.match(appJs, /onclick="retryLearningData\(\)"/, 'load failure offers Retry');
+  assert.match(appJs, /learningDataPromise = null; \/\* a later tap may retry \*\//, 'failed load can retry');
+  assert.match(appJs, /if \(!learningDataReady\(\)\) return built;/, 'practice pool never caches without data');
+  assert.match(appJs, /practiceItemsCache = null; practiceItemLookup = null;/, 'load clears stale practice pool');
+  assert.match(appJs, /ksri_widget_word/, 'widget word cached per day');
+  assert.match(appJs, /return ensureLearningData\(\)\.then\(function \(\) \{\s+return scheduleDailyWordNotifications/, 'daily word schedule awaits data');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'LEARNING_LAZY_LOAD.md'), 'utf8');
+  assert.match(doc, /637 KB/, 'doc records the deferred size');
+  assert.match(doc, /offline/i, 'doc states loading stays offline');
+});

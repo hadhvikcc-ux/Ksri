@@ -7925,6 +7925,54 @@ function learningCourse() {
   var c = (typeof window !== 'undefined' && window.KSRI_LEARNING_COURSE) || null;
   return (c && Array.isArray(c.stages)) ? c : { stages: [] };
 }
+/* Lazy learning data: learning-content.js + learning-course.js +
+   c2-stories.js (~637 KB of pure data) are NOT in index.html, so a
+   cold start no longer parses them before the chat list. They load
+   on first need (Learning hub, daily word, widget word) by script
+   injection from the bundled www files — still fully offline.
+   learning-practice.js (the small engine) stays eager because the
+   Learn-button dot reads it at startup. */
+var learningDataPromise = null;
+var learningDataError = '';
+function learningDataReady() {
+  return typeof window !== 'undefined' && !!window.KSRI_LEARNING_CONTENT &&
+    !!window.KSRI_LEARNING_COURSE && !!window.KSRI_C2_STORIES;
+}
+function ensureLearningData() {
+  if (learningDataReady()) return Promise.resolve(true);
+  if (learningDataPromise) return learningDataPromise;
+  if (typeof document === 'undefined' || !document.createElement) {
+    return Promise.reject(new Error('learning data unavailable'));
+  }
+  learningDataError = '';
+  var files = ['learning-content.js', 'learning-course.js', 'c2-stories.js'];
+  learningDataPromise = Promise.all(files.map(function (src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.onload = function () { resolve(src); };
+      s.onerror = function () { reject(new Error(src)); };
+      (document.head || document.body).appendChild(s);
+    });
+  })).then(function () {
+    if (!learningDataReady()) throw new Error('learning data incomplete');
+    /* Any practice pool built before the data arrived is stale. */
+    practiceItemsCache = null; practiceItemLookup = null;
+    return true;
+  }).catch(function (e) {
+    learningDataPromise = null; /* a later tap may retry */
+    learningDataError = 'Could not load the learning content from the app files. ' +
+      'Please close and reopen Ksri, then try again.';
+    throw e;
+  });
+  return learningDataPromise;
+}
+function retryLearningData() {
+  learningDataError = '';
+  renderLearningHub();
+  ensureLearningData().then(function () { renderLearningHub(); },
+    function () { renderLearningHub(); });
+}
 function learningStage(id) {
   var stages = learningCourse().stages;
   for (var i = 0; i < stages.length; i++) if (stages[i].id === id) return stages[i];
@@ -8003,6 +8051,13 @@ function openLearningHub() {
   el.classList.remove('hidden');
   var lb = $('pill-learn'); if (lb) lb.classList.add('active');
   renderLearningHub();
+  if (!learningDataReady()) {
+    ensureLearningData().then(function () {
+      if (!el.classList.contains('hidden')) renderLearningHub();
+    }, function () {
+      if (!el.classList.contains('hidden')) renderLearningHub();
+    });
+  }
 }
 function closeLearningHub() {
   stopLearningSpeech();
@@ -8314,7 +8369,9 @@ function practiceEngine() { return (typeof window !== 'undefined' && window.Ksri
 function practiceItems() {
   var P = practiceEngine(); if (!P) return [];
   if (!practiceItemsCache) {
-    practiceItemsCache = P.buildItems({ content: learningContent(), course: learningCourse(), extras: learningUpdates() });
+    var built = P.buildItems({ content: learningContent(), course: learningCourse(), extras: learningUpdates() });
+    if (!learningDataReady()) return built; /* extras-only pool: never cache it */
+    practiceItemsCache = built;
     practiceItemLookup = {};
     practiceItemsCache.forEach(function (x) { practiceItemLookup[x.term + '\u0000' + x.meaning] = x; });
   }
@@ -8621,7 +8678,9 @@ function refreshDailyWordSchedule() {
         'Allow notifications in Android Settings, then open Ksri again.';
       return cancelDailyWordNotifications(plugin).then(function () { return false; });
     }
-    return scheduleDailyWordNotifications(plugin, s.time).then(function () {
+    return ensureLearningData().then(function () {
+      return scheduleDailyWordNotifications(plugin, s.time);
+    }).then(function () {
       dailyWordError = '';
       return true;
     });
@@ -8773,6 +8832,13 @@ function openDailyWord(extra) {
   var el = $('learning-screen');
   if (el) el.classList.remove('hidden');
   renderLearningHub();
+  if (!learningDataReady()) {
+    ensureLearningData().then(function () {
+      if (el && !el.classList.contains('hidden')) renderLearningHub();
+    }, function () {
+      if (el && !el.classList.contains('hidden')) renderLearningHub();
+    });
+  }
   refreshDailyWordSchedule();
 }
 function consumePendingDailyWord() {
@@ -8940,6 +9006,14 @@ function renderLearningHub() {
       '<div class="body"><div class="top"><span class="name">' + esc(name) + '</span></div>' +
       '<div class="sub">' + esc(sub) + '</div></div><span>›</span></div>';
   };
+  if (!learningDataReady()) {
+    el.innerHTML = head('English learning', '') + '<div class="learn-body">' +
+      (learningDataError
+        ? '<p class="muted">' + esc(learningDataError) + '</p>' +
+          '<button class="btn-primary" onclick="retryLearningData()">Retry</button>'
+        : '<p class="muted">Loading learning content…</p>') + '</div>';
+    return;
+  }
   if (learningView.practice) { el.innerHTML = renderLearningPractice(head); return; }
   /* C2 STORIES: app.js-registered category (see block above). */
   if (learningView.cat === 'c2-stories') { el.innerHTML = renderC2Stories(head, row); return; }
@@ -21856,7 +21930,21 @@ function syncWidgetData() {
   var plugin = getWidgetPlugin();
   if (!plugin || !plugin.setWidgetData) return;
   var item = null, streak = 0;
-  try { item = dailyWordForDate(new Date()); } catch (e) { item = null; }
+  var cachedWord = null;
+  try { cachedWord = JSON.parse(localStorage.getItem('ksri_widget_word') || 'null'); } catch (e) { cachedWord = null; }
+  var todayKey = null;
+  try { var _P0 = practiceEngine(); todayKey = _P0 && _P0.dateKey ? _P0.dateKey(new Date()) : null; } catch (e) { todayKey = null; }
+  if (learningDataReady()) {
+    try { item = dailyWordForDate(new Date()); } catch (e) { item = null; }
+    if (item && todayKey) {
+      try { localStorage.setItem('ksri_widget_word', JSON.stringify({ d: todayKey, term: item.term || '', meaning: item.meaning || '' })); } catch (e) { /* ignore */ }
+    }
+  } else if (cachedWord && todayKey && cachedWord.d === todayKey) {
+    item = cachedWord; /* today's word already known: no 637 KB parse at startup */
+  } else {
+    if (cachedWord) item = cachedWord; /* keep yesterday's word until the load lands */
+    ensureLearningData().then(function () { syncWidgetData(); }, function () { /* widget is best-effort */ });
+  }
   try {
     var P = practiceEngine();
     if (P && P.streakInfo) streak = P.streakInfo(practiceState()).current || 0;
@@ -22840,6 +22928,9 @@ try {
     viewStatus: viewStatus,
     votePoll: votePoll,
     openLearningHub: openLearningHub,
+    ensureLearningData: ensureLearningData,
+    learningDataReady: learningDataReady,
+    retryLearningData: retryLearningData,
     closeLearningHub: closeLearningHub,
     renderLearningHub: renderLearningHub,
     showLearningCategory: showLearningCategory,
