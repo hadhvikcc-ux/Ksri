@@ -10141,3 +10141,115 @@ test('learning lazy load: data trio out of index.html, loader, guards, widget wo
   assert.match(doc, /637 KB/, 'doc records the deferred size');
   assert.match(doc, /offline/i, 'doc states loading stays offline');
 });
+
+/* ==== MATHS LEARNING (www/maths.js + www/maths-content.js,
+   docs/MATHS_LEARNING.md) — Class 1-12, tricks, abacus, fingers,
+   animated lessons, infographics, tests. Lazy-loaded. ==== */
+test('maths: content complete — 12 classes, 72 topics, tricks, infographics, valid quizzes', () => {
+  const vm = require('node:vm');
+  const sandbox = { window: {} };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths-content.js'), 'utf8'), sandbox);
+  const d = sandbox.window.KSRI_MATHS;
+  assert.equal(d.classes.length, 12, 'classes 1-12');
+  assert.equal(d.classes.map(c => c.class).join(','), '1,2,3,4,5,6,7,8,9,10,11,12');
+  const types = new Set(['numberline','fraction','shapes','bars','pie','triangle','graph','placevalue','balance','grid','clock','angles']);
+  const ids = new Set(); let topics = 0, quiz = 0;
+  for (const c of d.classes) {
+    assert.equal(c.topics.length, 6, 'class ' + c.class + ' has 6 topics');
+    for (const t of c.topics) {
+      topics++; assert.ok(!ids.has(t.id), 'unique ' + t.id); ids.add(t.id);
+      assert.ok(types.has(t.visual.type), t.id + ' visual type');
+      assert.ok(t.concept && t.mistake, t.id + ' concept+mistake');
+      assert.ok(t.formula.text && t.formula.purpose && t.formula.real, t.id + ' formula purpose+real');
+      assert.ok(t.example.q && t.example.steps.length >= 2, t.id + ' worked example');
+      assert.equal(t.quiz.length, 3, t.id + ' 3 quiz');
+      for (const q of t.quiz) {
+        quiz++;
+        assert.equal(q.options.length, 4, t.id + ' 4 options');
+        assert.equal(new Set(q.options).size, 4, t.id + ' distinct options');
+        assert.ok(q.answer >= 0 && q.answer <= 3 && q.why, t.id + ' answer+why');
+      }
+    }
+  }
+  assert.equal(topics, 72); assert.equal(quiz, 216);
+  assert.ok(d.tricks.length >= 14, 'tricks complete');
+  const cats = new Set(d.tricks.map(t => t.category));
+  for (const c of ['Tables','Multiplication','Division','Speed maths','Finger calculations','Abacus','Percentages'])
+    assert.ok(cats.has(c), 'trick category ' + c);
+  for (const t of d.tricks) assert.ok(t.how && t.example && t.why && t.quiz, 'trick ' + t.id);
+  assert.equal(d.infographics.length, 8, 'infographics');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'MATHS_LEARNING.md'), 'utf8');
+  assert.match(doc, /animated visual lessons/i, 'doc states short-video interpretation');
+  assert.match(doc, /authored/i, 'doc labels authored content');
+});
+
+test('maths: lazy load, hub entry, back/speech delegation, own progress key', () => {
+  for (const f of ['maths-content.js', 'maths.js']) {
+    assert.ok(!indexHtml.includes('src="' + f + '"'), f + ' not eager in index.html');
+    assert.ok(appJs.includes("'" + f + "'"), 'openMathsHub lazy-loads ' + f);
+  }
+  assert.match(appJs, /Maths Learning — Class 1 to 12/, 'hub row present');
+  assert.match(appJs, /onclick=\\?'openMathsHub|openMathsHub\(\)/, 'hub row handler');
+  assert.match(appJs, /if \(mathsActive\(\)\) \{ window\.KsriMaths\.render\(\); return; \}/,
+    'renderLearningHub delegates while maths active (speech re-render safe)');
+  assert.match(appJs, /if \(mathsActive\(\)\) \{ if \(!window\.KsriMaths\.back\(\)\)/,
+    'learningBack delegates to maths stack');
+  const mathsJs = fs.readFileSync(path.join(root, 'www', 'maths.js'), 'utf8');
+  assert.match(mathsJs, /ksri_maths_progress_v1/, 'own progress key');
+  assert.ok(!mathsJs.includes('ksri_learning_progress'), 'english progress untouched');
+  for (const fn of ['mathsOpenClass','mathsOpenTopic','mathsPlayTopic','mathsAbacusTap','mathsFinger9','mathsTable','mathsStartClassTest','mathsStartSpeed','mathsAnswer'])
+    assert.ok(mathsJs.includes('W.' + fn), 'handler ' + fn);
+});
+
+test('maths: engine renders and behaves (fake DOM)', () => {
+  const vm = require('node:vm');
+  const store = {};
+  const screen = { innerHTML: '' };
+  const sandbox = {
+    console, setInterval: () => 1, clearInterval: () => {},
+    localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+    document: { getElementById: id => (id === 'learning-screen' ? screen : null) },
+  };
+  sandbox.window = sandbox;
+  sandbox.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  sandbox.ic = () => '';
+  sandbox.toast = () => {};
+  let spoken = '';
+  sandbox.speakLearningText = t => { spoken = t; };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths-content.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths.js'), 'utf8'), sandbox);
+  sandbox.KsriMaths.open();
+  assert.match(screen.innerHTML, /Class 12/, 'home lists classes');
+  assert.match(screen.innerHTML, /Abacus simulator/, 'home lists tools');
+  sandbox.mathsOpenClass(10);
+  assert.match(screen.innerHTML, /Quadratic/, 'class 10 topics render');
+  const topicId = sandbox.KSRI_MATHS.classes[9].topics[1].id;
+  sandbox.mathsOpenTopic(topicId);
+  assert.match(screen.innerHTML, /Why this formula exists/, 'formula purpose shown');
+  assert.match(screen.innerHTML, /Animated lesson/, 'animated lesson button rendered');
+  assert.match(screen.innerHTML, /<svg/, 'visual diagram rendered');
+  sandbox.mathsPlayTopic(topicId);
+  assert.match(screen.innerHTML, /Animated lesson · step 1/, 'player renders');
+  sandbox.mathsPlayerStep(1);
+  assert.match(screen.innerHTML, /step 2/, 'player advances');
+  sandbox.mathsPlayerListen();
+  assert.ok(spoken.length > 50, 'narration text built');
+  assert.equal(sandbox.KsriMaths.back(), true, 'back to topic');
+  sandbox.mathsStartTopicTest(topicId);
+  assert.match(screen.innerHTML, /Question 1 of 3/, 'mini test renders');
+  sandbox.mathsAnswer(0);
+  assert.match(screen.innerHTML, /maths-option (right|wrong)/, 'instant feedback class');
+  sandbox.mathsOpenTool('abacus');
+  sandbox.mathsAbacusTap(3, 5); sandbox.mathsAbacusTap(3, 2); sandbox.mathsAbacusTap(2, 3);
+  assert.match(screen.innerHTML, /Number: 37/, 'abacus beads sum to 37');
+  sandbox.mathsOpenTool('finger');
+  sandbox.mathsFinger9(7);
+  assert.match(screen.innerHTML, /9 × 7 = 6 tens \+ 3 ones = 63/, 'finger 9s correct');
+  sandbox.mathsFingerAB(7, 8);
+  assert.match(screen.innerHTML, /7 × 8 = 5×10 \+ 3×2 = 50 \+ 6 = 56/, 'finger multiplication correct');
+  sandbox.mathsStartSpeed();
+  assert.match(screen.innerHTML, /Speed maths|60s/, 'speed challenge renders');
+});
+/* ==== END MATHS LEARNING ==== */

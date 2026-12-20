@@ -8060,6 +8060,7 @@ function openLearningHub() {
   }
 }
 function closeLearningHub() {
+  if (window.KsriMaths) window.KsriMaths.active = false;
   stopLearningSpeech();
   var el = $('learning-screen'); if (!el) return;
   el.classList.add('hidden'); el.innerHTML = '';
@@ -8068,6 +8069,7 @@ function closeLearningHub() {
   learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: null };
 }
 function learningBack() {
+  if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
   if (learningView.practice) { learningView.practice = null; renderLearningHub(); return; }
   if (learningView.lesson) { learningView.lesson = null; renderLearningHub(); return; }
   if (learningView.stage) { learningView.stage = null; renderLearningHub(); return; }
@@ -8995,8 +8997,35 @@ function renderC2Stories(head, row) {
 function learnRec() {
   return (typeof window !== 'undefined' && window.KsriLearningRecord) || null;
 }
+/* Maths Learning (www/maths.js + www/maths-content.js) lazy-loads
+   on first open, like the English data — cold start unaffected.
+   While maths is active it owns the learning screen, so speech
+   re-renders and the back button delegate to it. */
+var mathsDataPromise = null;
+function mathsActive() { return !!(window.KsriMaths && window.KsriMaths.active); }
+function openMathsHub() {
+  var el = $('learning-screen'); if (!el) return;
+  if (window.KsriMaths && window.KSRI_MATHS) { window.KsriMaths.open(); return; }
+  el.innerHTML = '<div class="learn-body"><p class="muted">Loading maths…</p></div>';
+  if (!mathsDataPromise) {
+    mathsDataPromise = Promise.all(['maths-content.js', 'maths.js'].map(function (src) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = src; s.onload = resolve; s.onerror = reject;
+        (document.head || document.body).appendChild(s);
+      });
+    })).catch(function (e) { mathsDataPromise = null; throw e; });
+  }
+  mathsDataPromise.then(function () {
+    if (window.KsriMaths) window.KsriMaths.open();
+  }, function () {
+    el.innerHTML = '<div class="learn-body"><p class="muted">Could not load maths from the app files. Please close and reopen Ksri, then try again.</p>' +
+      '<button class="btn-primary" onclick="openMathsHub()">Retry</button></div>';
+  });
+}
 function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
+  if (mathsActive()) { window.KsriMaths.render(); return; }
   var head = function (title, sub, extra) {
     return '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
       '<div class="learn-head-info"><b>' + esc(title) + '</b>' + (sub ? '<span class="muted small">' + esc(sub) + '</span>' : '') + '</div>' + (extra || '') + '</header>';
@@ -9102,7 +9131,9 @@ function renderLearningHub() {
           : c.kind === 'etiquette' ? 'Do’s & don’ts'
           : ((c.levels || []).length + (learningExtras(c.id).length ? 1 : 0)) + ' levels';
         return row(c.icon || 'book', c.title, (c.blurb || '') + ' · ' + count, 'showLearningCategory(\'' + c.id + '\')');
-      }).join('') + c2StoriesHubRow(row) + '</div>';
+      }).join('') + c2StoriesHubRow(row) +
+      '<div class="micro-label">Maths</div>' +
+      row('book', 'Maths Learning — Class 1 to 12', 'Concepts, smart tricks, abacus, fingers, animated lessons & tests', 'openMathsHub()') + '</div>';
     return;
   }
   if (learningView.convo) {
@@ -22928,6 +22959,7 @@ try {
     viewStatus: viewStatus,
     votePoll: votePoll,
     openLearningHub: openLearningHub,
+    openMathsHub: openMathsHub,
     ensureLearningData: ensureLearningData,
     learningDataReady: learningDataReady,
     retryLearningData: retryLearningData,
