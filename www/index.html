@@ -278,10 +278,10 @@
          writers keep working. -->
     <nav id="space-pill" aria-label="Spaces">
       <button class="pill-btn active" data-tab="chats" title="Chats" onclick="switchTab('chats')"><svg class="ic"><use href="#i-chat"/></svg><i class="pill-badge hidden" id="nav-unread"></i></button>
-      <button class="pill-btn" data-tab="status" title="Status" onclick="switchTab('status')"><svg class="ic"><use href="#i-status"/></svg></button>
+      <button class="pill-btn" data-tab="status" data-elder-hide title="Status" onclick="switchTab('status')"><svg class="ic"><use href="#i-status"/></svg></button>
       <button class="pill-btn" data-tab="calls" title="Calls" onclick="switchTab('calls')"><svg class="ic"><use href="#i-phone"/></svg></button>
-      <button class="pill-btn" data-tab="calendar" title="Calendar" onclick="switchTab('calendar')"><svg class="ic"><use href="#i-calendar"/></svg><i class="pill-badge hidden" id="nav-events"></i></button>
-      <button class="pill-btn" data-tab="tasks" title="Tasks" onclick="switchTab('tasks')"><svg class="ic"><use href="#i-check-square"/></svg><i class="pill-badge hidden" id="nav-tasks"></i></button>
+      <button class="pill-btn" data-tab="calendar" data-elder-hide title="Calendar" onclick="switchTab('calendar')"><svg class="ic"><use href="#i-calendar"/></svg><i class="pill-badge hidden" id="nav-events"></i></button>
+      <button class="pill-btn" data-tab="tasks" data-elder-hide title="Tasks" onclick="switchTab('tasks')"><svg class="ic"><use href="#i-check-square"/></svg><i class="pill-badge hidden" id="nav-tasks"></i></button>
       <button class="pill-btn pill-learn" id="pill-learn" title="Learn" aria-label="Learn — open the Learning hub" onclick="openLearningHub()"><svg class="ic"><use href="#i-book"/></svg><span>Learn</span><i class="pill-badge pill-dot hidden" id="nav-learn" title="Not practised today"></i></button>
       <button class="pill-btn" data-tab="settings" title="Settings" onclick="switchTab('settings')"><svg class="ic"><use href="#i-settings"/></svg></button>
       <span class="pill-div" aria-hidden="true"></span>
@@ -441,6 +441,11 @@
 <script src="global-search.js"></script>
 <!-- app-state storage: verified IndexedDB mirror, localStorage stays authoritative -->
 <script src="state-storage.js"></script>
+<script src="outbox.js"></script>
+<script src="readiness.js"></script>
+<script src="backup-complete.js"></script>
+<script src="elder-mode.js"></script>
+<script src="daily-plan.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

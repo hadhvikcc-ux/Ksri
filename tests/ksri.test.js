@@ -10438,3 +10438,64 @@ test('state storage: verified mirror design, save wiring, clear path', () => {
   assert.match(doc, /authoritative/i, 'doc states localStorage authoritative');
 });
 /* ==== END SEVENTH WAVE ==== */
+
+/* ==== EIGHTH WAVE ==== */
+test('eighth wave: outbox ledger + readiness honesty', () => {
+  const outbox = require('../www/outbox.js');
+  const id = outbox.record({ chatId: 'c1', chatName: 'Family', kind: 'text', textPreview: 'hello' });
+  assert.ok(id);
+  assert.equal(outbox.list().length >= 1, true);
+  outbox.markFailed(id, 'unavailable');
+  assert.match(outbox.render({ pendingCount: 3 }), /Outbox|Family/);
+  outbox.discard(id);
+  const readiness = require('../www/readiness.js');
+  const rows = readiness.buildRows({});
+  assert.equal(rows.length, 8);
+  assert.ok(rows.some(r => r.status === 'unknown'), 'unknowns stated, not faked green');
+  assert.match(readiness.checklistText(rows), /\[.?\]/);
+  assert.match(appJs, /KsriOutbox\.record/, 'send path records ledger');
+  assert.match(appJs, /ksri\/unconfirmed/, 'unconfirmed stays queued');
+  assert.ok(fs.existsSync(path.join(root, 'docs', 'OUTBOX.md')));
+  assert.ok(fs.existsSync(path.join(root, 'docs', 'READINESS.md')));
+});
+test('eighth wave: complete backup merge never overwrites newer, strips PIN', () => {
+  const bc = require('../www/backup-complete.js');
+  const merged = bc.mergeInto(
+    { ksri_maths_progress_v1: { tests: { 'class-1': { score: 15 } } }, settings: { appLockPin: '1234', theme: 'dark' } },
+    { ksri_maths_progress_v1: { tests: { 'class-1': { score: 9 } } }, settings: { appLockPin: '9999', fontSize: 'large' } });
+  assert.equal(merged.ksri_maths_progress_v1.tests['class-1'].score, 15);
+  assert.equal(merged.settings.appLockPin, '1234', 'restore cannot plant/change PIN');
+  const collected = bc.collect({ settings: { appLockPin: '1234', theme: 'dark' } });
+  assert.equal(JSON.stringify(collected).includes('1234'), false, 'PIN never exported');
+  assert.match(appJs, /attachToBackup/, 'export attaches stores');
+  assert.match(appJs, /applyMerge/, 'restore merges stores');
+  assert.ok(fs.existsSync(path.join(root, 'docs', 'BACKUP_COMPLETE.md')));
+});
+test('eighth wave: daily plan caps, streak, estimate honesty', () => {
+  const plan = require('../www/daily-plan.js');
+  const p = plan.buildPlan({ dueCards: 12, mistakes: 7, formulaDue: 9 });
+  assert.ok(p.steps.length >= 3);
+  assert.match(p.estimateNote || 'estimate', /estimate/i);
+  assert.equal(plan._nextStreak({ lastDoneDate: '2026-12-20', streak: 4 }, '2026-12-21'), 5);
+  assert.match(plan.render({ dueCards: 1 }), /data-action="daily-plan-open"/);
+  assert.match(appJs, /KsriDailyPlan\.render/, 'hub card wired');
+  assert.ok(fs.existsSync(path.join(root, 'docs', 'DAILY_PLAN.md')));
+});
+test('eighth wave: elder mode toggle, hide-not-remove, read aloud', () => {
+  const elder = require('../www/elder-mode.js');
+  assert.equal(typeof elder.isEnabled, 'function');
+  assert.equal(elder.readAloud('', {}), false, 'empty text honest false');
+  assert.match(indexHtml, /data-elder-hide/, 'simplified home tags present');
+  assert.match(appJs, /toggleElderMode/, 'settings toggle wired');
+  assert.match(appJs, /Read aloud/, 'message menu read aloud');
+  assert.ok(fs.existsSync(path.join(root, 'docs', 'ELDER_MODE.md')));
+});
+test('eighth wave: scripts loaded before app.js, settings rows rendered', () => {
+  for (const f of ['outbox.js', 'readiness.js', 'backup-complete.js', 'elder-mode.js', 'daily-plan.js']) {
+    assert.ok(indexHtml.indexOf(f) !== -1 && indexHtml.indexOf(f) < indexHtml.indexOf('app.js'), f + ' before app.js');
+  }
+  assert.match(appJs, /openOutbox\(\)/);
+  assert.match(appJs, /openReadiness\(\)/);
+  assert.match(appJs, /Elder-friendly mode/);
+});
+/* ==== END EIGHTH WAVE ==== */

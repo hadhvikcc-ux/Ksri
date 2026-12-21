@@ -2195,7 +2195,12 @@ function sendMessage() {
     input.value = ''; clearChatDraft(chat); replyToId = null; $('reply-preview').classList.add('hidden');
     onTypingInput();
     realTypingSent = false;
-    window.KsriFirebase.sendChatMessage(chat.id, text, extra).catch(function (e) {
+    var outboxId = null;
+    try { if (window.KsriOutbox) outboxId = window.KsriOutbox.record({ chatId: chat.id, chatName: chat.name, kind: 'text', textPreview: text }); } catch (e2) { /* ledger never blocks sending */ }
+    window.KsriFirebase.sendChatMessage(chat.id, text, extra).then(function () {
+      try { if (window.KsriOutbox && outboxId) window.KsriOutbox.markSent(outboxId); } catch (e2) {}
+    }).catch(function (e) {
+      try { if (window.KsriOutbox && outboxId && !(e && e.code === 'ksri/unconfirmed')) window.KsriOutbox.markFailed(outboxId, e && e.code); } catch (e2) {}
       if (isPermissionDenied(e) && !chat.isGroup) toastError('Message not sent — this person may have blocked you.');
       else if (isPermissionDenied(e) && chat.isGroup) toastError('Message not sent — only admins can send messages in this group.');
       else toastError('Could not send: ' + plainError(e));
@@ -4985,6 +4990,7 @@ function openMessageMenu(mid) {
      '<button class="menu-item" onclick="openMessageInfo(\'' + mid + '\')">' + ic('info') + ' Message info</button>' +
     '<button class="menu-item" onclick="setReply(\'' + mid + '\')">↩ Reply</button>' +
     '<button class="menu-item" onclick="copyMessage(\'' + mid + '\')">' + ic('copy') + ' Copy text</button>' +
+    (m.text && !m.deleted ? '<button class="menu-item" onclick="readAloudMessage(\'' + mid + '\')">' + ic('volume') + ' Read aloud</button>' : '') +
     (m.type === 'image' && m.dataUrl && !m.viewOnce ? '<button class="menu-item" onclick="saveSharedPhoto(\'' + mid + '\')">' + ic('download') + ' Save photo</button>' : '') +
     (m.type === 'image' && m.dataUrl && !m.viewOnce && !m.deleted ? '<button class="menu-item" onclick="makeStickerFromMessage(\'' + mid + '\')">' + ic('sticker') + ' Make sticker</button>' : '') +
     ((m.type === 'video' || m.type === 'file') && (m.dataUrl || m.fileUrl) && !m.viewOnce ? '<button class="menu-item" onclick="saveSharedFile(\'' + mid + '\')">' + ic('download') + ' Save ' + (m.type === 'video' ? 'video' : 'file') + '</button>' : '') +
@@ -9126,7 +9132,8 @@ function renderLearningHub() {
     var next = learningNextLesson();
     var pct = total ? Math.round(doneCount / total * 100) : 0;
     var progNow = learningProgress();
-    var courseHtml = '<div class="micro-label">Practice</div>' +
+    var courseHtml = (window.KsriDailyPlan ? window.KsriDailyPlan.render() : '') +
+      '<div class="micro-label">Practice</div>' +
       row('refresh', 'Flashcards, quiz & streak', 'Spaced repetition, daily quiz, bookmarks & search', "openLearningPractice('home')") +
       dailyWordCardHtml() +
       '<div class="micro-label">Your course</div>' +
@@ -15033,6 +15040,9 @@ function renderSettings() {
     (s.appLockPin ? tog(ic('shield') + ' Fingerprint unlock', appLockBiometricOn() ? 'Your fingerprint unlocks Ksri' : 'Fingerprint unlock is off', appLockBiometricOn(), 'toggleAppLockBiometric()') : '') +
     tog(ic('moon') + ' Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
     row(ic('type') + ' Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
+    tog(ic('type') + ' Elder-friendly mode', 'Extra-large text, bigger buttons, high contrast, simpler home', !!(window.KsriElderMode && window.KsriElderMode.isEnabled()), 'toggleElderMode()') +
+    row(ic('send') + ' Outbox', outboxSettingsValue(), 'openOutbox()') +
+    row(ic('check') + ' Family readiness check', 'Build, permissions, connection, username & backup on this phone', 'openReadiness()') +
     tog(ic('chat') + ' Message notifications', notifMessagesOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'New messages notify') : 'Message notifications off', notifMessagesOn(), 'toggleNotifMessages()') +
     tog(ic('phone') + ' Call notifications', notifCallsOn() ? (s.notifPermDenied ? 'Blocked in system settings — turn notifications on in Apps › Ksri › Notifications' : 'Incoming calls notify') : 'Call notifications off', notifCallsOn(), 'toggleNotifCalls()') +
     row(ic('zap') + ' Keep Ksri running', 'Ksri stays listening in the background — calls can ring even when the app is closed. On OnePlus, also turn battery optimization off for Ksri (Settings › Battery › Battery optimization), or the service may be killed and calls will not wake the phone', 'openBatterySettings()') +
@@ -16106,6 +16116,7 @@ function backupCollectExport(onProgress) {
       local: { notes: state.notes, todos: state.todos, events: state.events, reminders: state.reminders },
       bucket: backupBucket()
     });
+    try { if (window.KsriBackupComplete) window.KsriBackupComplete.attachToBackup(built.backup, { settings: state.settings }); } catch (e) { /* stores are additive */ }
     built.truncatedChats = truncated;
     built.fromCacheChats = fromCacheChats;
     return built;
@@ -16290,6 +16301,7 @@ function backupHandleRestoreText(text) {
       '<button class="btn-outline" style="width:100%" onclick="openBackup()">Back</button>');
     return;
   }
+  try { parsed.stores = window.KsriBackupComplete ? window.KsriBackupComplete.storesFromBackup(JSON.parse(text)) : null; } catch (e) { parsed.stores = null; }
   backupPendingRestore = parsed;
   backupShowRestoreSummary();
 }
@@ -16319,6 +16331,7 @@ function backupUnlock() {
         '<button class="btn-outline" style="width:100%" onclick="openBackup()">Back</button>');
       return;
     }
+    try { parsed.stores = window.KsriBackupComplete ? window.KsriBackupComplete.storesFromBackup(JSON.parse(text)) : null; } catch (e) { parsed.stores = null; }
     backupPendingRestore = parsed;
     backupShowRestoreSummary();
   }).catch(function (err) {
@@ -16366,6 +16379,7 @@ function backupShowRestoreSummary() {
     '<div>' + ic('image') + '<span>' + s.mediaEmbedded + ' photos / voice notes / small files stored in the file (' + formatFileSize(s.mediaEmbeddedBytes) + ')</span></div>' +
     '<div>' + ic('note') + '<span>' + s.notes + ' notes · ' + s.todos + ' tasks · ' + s.events + ' events · ' + s.reminders + ' reminders</span></div>' +
     '</div>' +
+    (pending.stores && window.KsriBackupComplete ? window.KsriBackupComplete.summaryHtml(window.KsriBackupComplete.summaryFor(pending.stores)) : '<p class="muted small">Older backup: learning progress/settings were not included in this file.</p>') +
     warnings.map(function (w) {
       return '<div class="backup-note backup-warn">' + ic('info') + '<span>' + esc(w) + '</span></div>';
     }).join('') +
@@ -16414,6 +16428,14 @@ function confirmBackupRestore() {
       '<button class="btn-outline" style="width:100%" onclick="openBackup()">Back</button>');
     return;
   }
+  try {
+    if (pending.stores && window.KsriBackupComplete) {
+      window.KsriBackupComplete.applyMerge(pending.stores, { applySettings: function (merged) { state.settings = merged; save(); } });
+      if (window.KsriElderMode) window.KsriElderMode.apply();
+      if (typeof loadStickerStore === 'function') loadStickerStore(true);
+      if (window.KsriReminders && window.KsriReminders.rescheduleAll) window.KsriReminders.rescheduleAll();
+    }
+  } catch (e) { /* chat restore already verified; stores merge is additive */ }
   renderChats();
   if (currentChatId) renderMessages();
   var totalAdded = 0, totalUpdated = 0, totalUnchanged = 0, newChats = 0;
@@ -23313,6 +23335,114 @@ try {
     });
   }
 } catch (e) { /* delegation is an enhancement; core flows unaffected */ }
+
+/* ---------- EIGHTH WAVE: outbox, readiness, elder mode, daily plan ---------- */
+function outboxSettingsValue() {
+  try {
+    var c = window.KsriOutbox ? window.KsriOutbox.counts() : null;
+    var n = c ? (c.queued + c.failed) : 0;
+    return n ? n + ' send(s) need attention' : 'Queued and failed sends on this phone';
+  } catch (e) { return 'Queued and failed sends on this phone'; }
+}
+function openOutbox() {
+  var pending = null;
+  try { if (window.KsriFirebase && window.KsriFirebase.connectionState) pending = window.KsriFirebase.connectionState().pendingWrites; } catch (e) {}
+  openModal('<h3>Outbox</h3>' + (window.KsriOutbox
+    ? window.KsriOutbox.render({ pendingCount: pending, transfers: (typeof p2pTransfers !== 'undefined' ? p2pTransfers : null) })
+    : '<p class="small">Outbox is not available in this build.</p>') +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+}
+function openReadiness() {
+  var deps = {};
+  try {
+    deps.currentBuild = updateState.currentBuild; deps.latestBuild = updateState.latestBuild;
+    if (window.KsriFirebase && window.KsriFirebase.connectionState) deps.connectionState = window.KsriFirebase.connectionState();
+    if (window.KsriUsername && window.KsriUsername.myHandle) deps.username = window.KsriUsername.myHandle() || '';
+    if (window.KsriAutoBackup && window.KsriAutoBackup.loadSettings) deps.lastBackupAt = window.KsriAutoBackup.loadSettings().lastSuccessAt || null;
+  } catch (e) { /* unknown rows stay honest */ }
+  openModal('<h3>Family readiness check</h3>' +
+    '<p class="muted small">Detect and guide only — Ksri cannot grant Android permissions itself.</p>' +
+    (window.KsriReadiness ? window.KsriReadiness.render(deps) : '<p class="small">Not available in this build.</p>') +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+  window._readinessDeps = deps;
+}
+function toggleElderMode() {
+  try { if (window.KsriElderMode) window.KsriElderMode.toggle(); } catch (e) {}
+  renderSettings();
+}
+function readAloudMessage(mid) {
+  var chat = getChat(currentChatId); if (!chat) return;
+  var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m || !m.text) return;
+  closeModal();
+  var ok = false;
+  try { ok = window.KsriElderMode && window.KsriElderMode.readAloud(m.text, { speak: speakLearningText }); } catch (e) {}
+  if (!ok) toastError('Read aloud is not available on this phone.');
+}
+function eighthWaveAction(action, btn) {
+  try {
+    if (action === 'elder-mode-toggle') { toggleElderMode(); return; }
+    if (action === 'outbox-discard') {
+      if (window.KsriOutbox) window.KsriOutbox.discard(btn.getAttribute('data-outbox-id'));
+      openOutbox(); renderSettings(); return;
+    }
+    if (action === 'outbox-edit' || action === 'outbox-retry') {
+      var d = window.KsriOutbox ? window.KsriOutbox.retryData(btn.getAttribute('data-outbox-id')) : null;
+      if (!d) { toastError('That outbox entry is gone.'); openOutbox(); return; }
+      if (d.kind !== 'text') { toastError('Attach that file again to resend it — the outbox does not store file bytes.'); return; }
+      closeModal(); openChat(d.chatId);
+      var input = $('msg-input'); if (input) { input.value = d.textPreview || ''; input.focus(); }
+      toast(action === 'outbox-edit' ? 'Edit the message, then tap Send.' : 'Check the message, then tap Send to resend.');
+      return;
+    }
+    if (action === 'daily-plan-done') {
+      if (window.KsriDailyPlan) window.KsriDailyPlan.markStepDone(btn.getAttribute('data-kind'));
+      renderLearningHub(); return;
+    }
+    if (action === 'daily-plan-open') {
+      var step = btn.getAttribute('data-step-action');
+      if (step === 'open-flashcards') startPracticeFlashcards();
+      else if (step === 'open-dictation') openDictation();
+      else if (step === 'open-daily-word') openDailyWord({});
+      else if (step === 'open-maths-mistakes' || step === 'open-formula-cards') {
+        openMathsHub();
+        setTimeout(function () {
+          try {
+            if (step === 'open-maths-mistakes' && window.mathsOpenNotebook) window.mathsOpenNotebook();
+            if (step === 'open-formula-cards' && window.mathsOpenCards) window.mathsOpenCards(0);
+          } catch (e) {}
+        }, 600);
+      }
+      return;
+    }
+    if (action.indexOf('readiness-') === 0) {
+      if (action === 'readiness-share') {
+        var text = window.KsriReadiness ? window.KsriReadiness.checklistText(window._readinessDeps || {}) : '';
+        if (navigator.share) navigator.share({ text: text }).catch(function () {});
+        else if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Checklist copied — paste it to family.'); });
+        return;
+      }
+      if (action === 'readiness-update' || action === 'readiness-check-updates') { closeModal(); openUpdateSettings(); return; }
+      if (action === 'readiness-reconnect') { if (typeof ksriReconnect === 'function') ksriReconnect(); return; }
+      if (action === 'readiness-username') { closeModal(); openUsernameSettings(); return; }
+      if (action === 'readiness-backup') { openBackup(); return; }
+      toast('Open Android Settings for Ksri to check this — Ksri cannot change it for you.');
+      return;
+    }
+  } catch (e) { /* eighth-wave actions never break core flows */ }
+}
+try {
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', function (e) {
+      var t = e && e.target;
+      var btn = t && t.closest ? t.closest('[data-action]') : null;
+      if (btn) eighthWaveAction(btn.getAttribute('data-action') || '', btn);
+    });
+  }
+  window.openOutbox = openOutbox;
+  window.openReadiness = openReadiness;
+  window.toggleElderMode = toggleElderMode;
+  window.readAloudMessage = readAloudMessage;
+} catch (e) { /* ignore */ }
 try {
   window.openDictation = openDictation;
   window.openStateStorageSettings = openStateStorageSettings;
