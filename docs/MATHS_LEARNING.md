@@ -53,8 +53,10 @@ plainly ("Animated visual lesson made in the app").
   or exercise; depth is concept + one worked example per topic.
 - Animated lessons are step animations with captions/narration, not
   filmed/animated video files.
-- No handwriting input, no step-marking of the learner's own working,
-  no AI (removed by hadhvik's standing order).
+- No handwriting input and no AI (removed by hadhvik's standing order).
+  Since 2026-12-21 guided practice checks typed numeric steps
+  individually (see MATHS_INTERACTIVE.md); free-form working is
+  still not marked.
 - Diagrams are schematic SVG teaching visuals, not to-scale geometry
   constructions.
 
@@ -153,3 +155,13 @@ Limits: generated practice is multiple-choice pattern practice, not
 free-form working or step-marking; small pattern spaces (e.g. shape
 sides) can repeat a question type within a session; flashcard
 grading is self-reported recall, as with English flashcards.
+
+## Interactive classes (2026-12-21, hadhvik: "Maths classes must be interactive")
+
+Every one of the 72 topics now has a slider/stepper concept
+explorer on its page, two try-it-yourself checks that pause its
+animated lesson, and guided step-by-step practice checked per step
+with hints; wrong checks/steps feed the Mistake Notebook. Tool
+links (abacus/tables/fingers) appear on relevant topics. Full
+detail and honest limits (schematic templates by concept kind, no
+handwriting/AI) in `docs/MATHS_INTERACTIVE.md`.

@@ -10309,6 +10309,148 @@ test('maths: animated lesson v2 stage, motion, controls, trick scenes', () => {
   assert.match(css, /@keyframes mpDraw/, 'draw-on keyframes');
 });
 /* ==== END MATHS LEARNING ==== */
+/* ==== MATHS INTERACTIVE CLASSES (2026-12-21, hadhvik: "Maths
+   classes must be interactive"; docs/MATHS_INTERACTIVE.md) ==== */
+function mathsInteractiveSandbox() {
+  const vm = require('node:vm');
+  const store = {};
+  const screen = { innerHTML: '' };
+  const sandbox = {
+    console, setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {},
+    localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+    document: { getElementById: id => (id === 'learning-screen' ? screen : null) },
+  };
+  sandbox.window = sandbox;
+  sandbox.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  sandbox.ic = () => '';
+  sandbox.toast = () => {};
+  sandbox.speakLearningText = () => {};
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths-content.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths.js'), 'utf8'), sandbox);
+  sandbox.KsriMaths.open();
+  return { sandbox, screen, store };
+}
+test('maths interactive: every one of 72 topics has a slider/stepper explorer + guided practice', () => {
+  const { sandbox, screen } = mathsInteractiveSandbox();
+  const kinds = new Set();
+  let topics = 0;
+  for (const c of sandbox.KSRI_MATHS.classes) {
+    for (const t of c.topics) {
+      topics++;
+      sandbox.mathsOpenTopic(t.id);
+      const m = screen.innerHTML.match(/data-explorer-kind="([a-z]+)"/);
+      assert.ok(m, t.id + ' renders an explorer');
+      kinds.add(m[1]);
+      assert.match(screen.innerHTML, /type="range"/, t.id + ' has a drag slider');
+      assert.match(screen.innerHTML, /mathsExplorerStep\('[a-d]',-1\)/, t.id + ' has tap steppers');
+      assert.match(screen.innerHTML, /mathsStartGuided\('/, t.id + ' guided practice button rendered');
+      assert.match(screen.innerHTML, /Schematic explorer for this concept kind/, t.id + ' honest schematic note');
+      const gp = sandbox.KsriMaths.guidedProblem(t.id, 42);
+      assert.ok(gp && gp.steps.length >= 2, t.id + ' guided problem has >=2 steps');
+      for (const st of gp.steps) {
+        assert.ok(Number.isFinite(st.answer), t.id + ' guided step answer computed');
+        assert.ok(st.hint, t.id + ' guided step has a hint');
+      }
+    }
+  }
+  assert.equal(topics, 72);
+  assert.ok(kinds.size >= 20, 'explorers span concept kinds, got ' + kinds.size);
+  /* tool links from relevant topics */
+  sandbox.mathsOpenTopic('c2-place-value');
+  assert.match(screen.innerHTML, /Try it on the abacus/, 'place value links to abacus');
+  sandbox.mathsOpenTopic('c3-multiplication');
+  assert.match(screen.innerHTML, /tables explorer/, 'multiplication links to tables');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'MATHS_INTERACTIVE.md'), 'utf8');
+  assert.match(doc, /schematic templates/i, 'doc states template honesty');
+  assert.match(doc, /no handwriting/i, 'doc states no handwriting/AI');
+});
+test('maths interactive: slider and stepper change the visual + readout live', () => {
+  const { sandbox, screen } = mathsInteractiveSandbox();
+  sandbox.mathsOpenTopic('c3-fractions');
+  const before = screen.innerHTML;
+  sandbox.mathsExplorerSet('b', 8);
+  sandbox.mathsExplorerSet('a', 3);
+  assert.notEqual(screen.innerHTML, before, 'slider re-renders explorer');
+  assert.match(screen.innerHTML, /3 out of 8 equal parts/, 'fraction bar follows sliders');
+  assert.match(screen.innerHTML, /3\/8/, 'readout follows sliders');
+  sandbox.mathsExplorerStep('a', 1);
+  assert.match(screen.innerHTML, /4 out of 8 equal parts/, 'stepper tap changes visual');
+  sandbox.mathsExplorerSet('a', 99);
+  assert.match(screen.innerHTML, /12 out of 8|more than one whole/, 'values clamp to control range');
+  /* angle + graph explorers compute exactly */
+  sandbox.mathsOpenTopic('c10-trigonometry-intro');
+  sandbox.mathsExplorerSet('a', 90);
+  assert.match(screen.innerHTML, /90° · right angle/, 'angle sweep names the angle');
+  assert.match(screen.innerHTML, /sin 90° ≈ 1/, 'trig readout exact');
+  sandbox.mathsOpenTopic('c9-linear-equations-two-variables');
+  sandbox.mathsExplorerSet('a', 2);
+  sandbox.mathsExplorerSet('b', 3);
+  assert.match(screen.innerHTML, /y = 2x \+ 3/, 'graph slope/intercept readout');
+});
+test('maths interactive: lesson pauses at 2 try-it checks, feedback + notebook', () => {
+  const { sandbox, screen } = mathsInteractiveSandbox();
+  sandbox.mathsPlayTopic('c5-percentage-intro');
+  let checks = 0, guard = 0;
+  while (guard++ < 30) {
+    if (screen.innerHTML.includes('Try it yourself — tap an answer') &&
+        screen.innerHTML.includes('lesson pauses here')) {
+      checks++;
+      const beforeMistakes = sandbox.KsriMaths.mistakeCount();
+      sandbox.mathsCheckAnswer(0);
+      assert.match(screen.innerHTML, /✓ Correct|✗ Not quite/, 'instant check feedback');
+      assert.match(screen.innerHTML, /Continue lesson/, 'continue offered after answering');
+      if (screen.innerHTML.includes('✗ Not quite'))
+        assert.ok(sandbox.KsriMaths.mistakeCount() > beforeMistakes, 'wrong check saved to notebook');
+      /* answering twice is a no-op */
+      const html = screen.innerHTML;
+      sandbox.mathsCheckAnswer(1);
+      assert.equal(screen.innerHTML, html, 'check cannot be re-answered');
+    }
+    const m = screen.innerHTML.match(/maths-stage-count">(\d+) \/ (\d+)/);
+    if (m && m[1] === m[2]) break;
+    sandbox.mathsPlayerStep(1);
+  }
+  assert.equal(checks, 2, 'exactly 2 interactive checks per topic lesson');
+});
+test('maths interactive: guided practice checks each step, hint, notebook on repeat miss', () => {
+  const { sandbox, screen, store } = mathsInteractiveSandbox();
+  sandbox.mathsOpenTopic('c5-percentage-intro');
+  sandbox.mathsStartGuided('c5-percentage-intro');
+  assert.match(screen.innerHTML, /Guided practice/, 'guided view renders');
+  assert.match(screen.innerHTML, /Step 1 of \d+/, 'step counter renders');
+  assert.match(screen.innerHTML, /id="maths-guided-input"/, 'numeric input rendered');
+  assert.match(screen.innerHTML, /mathsGuidedHint\(\)/, 'hint button rendered');
+  const state = sandbox.KsriMaths.guidedState();
+  assert.ok(state && state.steps.length >= 2, 'guided session state');
+  /* wrong once: hint appears, same step */
+  sandbox.mathsGuidedCheck('999999');
+  assert.match(screen.innerHTML, /Not quite/, 'wrong step feedback');
+  assert.match(screen.innerHTML, /Hint:/, 'hint shown after a miss');
+  assert.match(screen.innerHTML, /Step 1 of/, 'still on step 1');
+  /* wrong twice: saved to Mistake Notebook, source guided */
+  const beforeMistakes = sandbox.KsriMaths.mistakeCount();
+  sandbox.mathsGuidedCheck('999998');
+  assert.ok(sandbox.KsriMaths.mistakeCount() > beforeMistakes, 'repeat miss saved to notebook');
+  const progress = JSON.parse(store.ksri_maths_progress_v1);
+  assert.ok(progress.mistakes.some(m => m.source === 'guided'), 'guided source recorded');
+  /* correct answers advance step by step to finish */
+  let guard = 0;
+  while (!screen.innerHTML.includes('Finished') && guard++ < 10) {
+    const st = sandbox.KsriMaths.guidedState();
+    sandbox.mathsGuidedCheck(String(st.steps[st.i].answer));
+    assert.match(screen.innerHTML, /✓ Correct|Finished/, 'correct step feedback');
+  }
+  assert.match(screen.innerHTML, /Finished ✓/, 'guided problem completes');
+  assert.match(screen.innerHTML, /Another problem/, 'another-problem button rendered');
+  /* CSS: big touch targets + elder mode */
+  const css = fs.readFileSync(path.join(root, 'www', 'styles.css'), 'utf8');
+  assert.match(css, /\.maths-stepper\{[^}]*width:52px/, 'big stepper targets');
+  assert.match(css, /body\.elder-mode \.maths-stepper/, 'elder-mode bigger targets');
+  assert.match(css, /\.maths-guided-input\{/, 'guided input styles');
+});
+/* ==== END MATHS INTERACTIVE ==== */
+
 
 /* ==== SEVENTH WAVE (2026-12-20): call quality, maths depth,
    global search, dictation/writing, state storage ==== */

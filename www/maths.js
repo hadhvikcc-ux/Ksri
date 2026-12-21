@@ -6,7 +6,10 @@
    textbook text. "Short videos" are in-app animated visual lessons:
    pure code/SVG step-by-step animations with play/pause, captions
    and Listen narration via the shared native-TTS path — no video
-   files, no hosting, fully offline. Infographics are SVG/CSS
+   files, no hosting, fully offline. Classes are interactive
+   (2026-12-21): every topic has a slider/stepper concept explorer,
+   try-it-yourself checks inside its animated lesson, and guided
+   step-by-step practice checked per step. Infographics are SVG/CSS
    practical-understanding cards. Progress lives in its own
    localStorage key; English learning progress is untouched. */
 (function () {
@@ -411,7 +414,7 @@
     var doneN = Object.keys(p.done || {}).length;
     var h = head('Maths Learning', 'Class 1–12 · tricks · abacus · tests') + '<div class="learn-body">';
     h += '<div class="learn-entry"><div class="t">Maths, made visual</div>' +
-      '<div class="m">Authored lessons aligned to Indian school (NCERT) topics — concepts with diagrams, formula purpose, real-life use, animated lessons with narration, infographics and tests. Works fully offline. ' +
+      '<div class="m">Interactive classes: every topic has a hands-on explorer (drag the sliders), try-it-yourself checks inside its animated lesson, and guided step-by-step practice — plus concepts with diagrams, formula purpose, real-life use, narration, infographics and tests. Works fully offline. ' +
       doneN + ' of ' + totalTopics + ' topics marked complete.</div></div>';
     h += '<div class="micro-label">Classes 1–12</div>';
     h += d.classes.map(function (c) {
@@ -456,6 +459,7 @@
     var t = found.topic, p = progress(), done = !!p.done[t.id];
     var h = head(t.title, found.cls.title) + '<div class="learn-body">';
     h += '<div class="maths-visual">' + visualSvg(t.visual) + '</div>';
+    h += explorerHtml(found);
     h += '<div class="micro-label">Concept</div><div class="learn-entry"><div class="m" style="font-size:15px">' + esc(t.concept) + '</div></div>';
     if (t.formula) {
       h += '<div class="micro-label">Formula / key rule</div><div class="maths-formula">' + esc(t.formula.text) + '</div>';
@@ -473,6 +477,7 @@
       '<button class="btn-outline" onclick="mathsStartTopicTest(\'' + t.id + '\')">Mini test (3)</button>' +
       '<button class="btn-outline" onclick="mathsStartPractice(\'' + t.id + '\')">' +
       (isDrillOnly(t.id) ? 'Formula drill (10)' : 'Generated practice (10)') + '</button>' +
+      '<button class="btn-outline" onclick="mathsStartGuided(\'' + t.id + '\')">✏️ Guided practice</button>' +
       '<button class="btn-outline" onclick="mathsToggleDone(\'' + t.id + '\')">' + (done ? '✓ Completed — undo' : 'Mark complete') + '</button></div>';
     return h + '</div>';
   }
@@ -582,7 +587,7 @@
      Step time follows caption length; speed is adjustable. */
   var KIND = {
     concept: '💡 Idea', formula: '∑ Formula', why: 'Why it exists', real: 'Real life',
-    example: 'Example', work: 'Working', mistake: '⚠ Watch out', how: 'How it works', step: 'Step'
+    example: 'Example', work: 'Working', mistake: '⚠ Watch out', how: 'How it works', step: 'Step', check: '✋ Try it yourself'
   };
   function stepMs(text) {
     var base = 2400 + String(text || '').length * 30;
@@ -600,6 +605,26 @@
     if (step.k === 'formula' && p.formula)
       h += '<div class="maths-stage-formula">' + esc(p.formula) + '</div>';
     h += '<div class="maths-caption2">' + esc(step.t) + '</div></div>';
+    if (step.k === 'check' && step.q) {
+      var picked = p.checks[p.i];
+      h += '<div class="maths-check"><div class="micro-label">✋ Try it yourself — tap an answer</div>' +
+        '<div class="learn-entry"><div class="t" style="font-size:18px">' + esc(step.q.q) + '</div></div>' +
+        step.q.options.map(function (o, oi) {
+          var cls = 'maths-option';
+          if (picked != null) { if (oi === step.q.answer) cls += ' right'; else if (oi === picked) cls += ' wrong'; }
+          return '<button class="' + cls + '" onclick="mathsCheckAnswer(' + oi + ')">' + esc(o) + '</button>';
+        }).join('');
+      if (picked != null) {
+        h += '<div class="learn-entry"><div class="m">' + (picked === step.q.answer
+          ? '✓ Correct — well done. '
+          : '✗ Not quite — hint: ' + esc(step.q.why || 're-read the step above and try the idea again.') + ' ') +
+          (picked === step.q.answer ? esc(step.q.why || '') : 'Saved to your Mistake Notebook to retry later.') + '</div></div>' +
+          '<div class="maths-actions"><button class="btn-primary" onclick="mathsPlayerStep(1)">Continue lesson ›</button></div>';
+      } else {
+        h += '<div class="learn-entry"><div class="m">The lesson pauses here until you answer.</div></div>';
+      }
+      h += '</div>';
+    }
     h += '<div class="maths-dots">' + p.steps.map(function (_, i) {
       return '<button class="maths-dot' + (i === p.i ? ' on' : i < p.i ? ' done' : '') +
         '" onclick="mathsPlayerGo(' + i + ')" aria-label="Go to step ' + (i + 1) + '"></button>';
@@ -617,20 +642,26 @@
     h += '<div class="learn-entry"><div class="s">Animated visual lesson made in the app — works offline, no video file needed.</div></div></div>';
     return h;
   }
+  function playerAtCheck() {
+    return !!(player && player.steps[player.i] && player.steps[player.i].k === 'check' &&
+      player.checks[player.i] == null);
+  }
   function scheduleStep() {
     if (!player) return;
+    if (playerAtCheck()) { player.playing = false; if (player.timer) { clearTimeout(player.timer); player.timer = null; } return; }
     if (player.timer) { clearTimeout(player.timer); player.timer = null; }
     if (!player.playing) return;
     player.timer = setTimeout(function () {
       if (!player || view.name !== 'player' || !player.playing) return;
-      if (player.i < player.steps.length - 1) { player.i++; render(); scheduleStep(); }
+      if (player.i < player.steps.length - 1) { player.i++; if (playerAtCheck()) player.playing = false; render(); scheduleStep(); }
       else { player.playing = false; player.timer = null; render(); }
     }, stepMs(player.steps[player.i].t));
   }
-  function startPlayer(title, steps, visual, formula) {
+  function startPlayer(title, steps, visual, formula, topicId) {
     stopTimers();
     player = {
       title: title, i: 0, playing: true, timer: null, visual: visual, formula: formula || null, speed: 1,
+      checks: {}, topicId: topicId || null,
       steps: steps.filter(function (s) { return s && (s.t || s); }).map(function (s) {
         return (typeof s === 'string') ? { k: 'step', t: s } : s;
       })
@@ -707,7 +738,7 @@
   }
 
   /* ---------- Mistake Notebook ---------- */
-  var SOURCE_LABEL = { mini: 'mini test', class: 'class test', trick: 'trick quiz', practice: 'generated practice' };
+  var SOURCE_LABEL = { mini: 'mini test', class: 'class test', trick: 'trick quiz', practice: 'generated practice', lesson: 'interactive lesson check', guided: 'guided practice' };
   function dateLabel(at) {
     try { return new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); }
     catch (e) { return ''; }
@@ -1779,6 +1810,742 @@
     return qs;
   }
 
+  /* ---------- Interactive classes (2026-12-21, hadhvik: "Maths
+     classes must be interactive") ----------
+     Every one of the 72 topics gets hands-on interaction, not just
+     reading/watching:
+       1. A concept explorer on the topic page — sliders plus big
+          − / + stepper buttons (drag or tap) that change the SVG
+          visual and the worked readout instantly. Explorers are
+          reusable schematic templates mapped by concept kind (the
+          UI says so plainly); each topic seeds its own starting
+          numbers from its id, so no two topics open identically.
+       2. Try-it-yourself checks inside the animated lesson — the
+          player pauses at two check steps, the learner taps an
+          answer, gets instant right/wrong feedback with a hint,
+          then continues. Wrong checks land in the Mistake Notebook.
+       3. Guided step-by-step practice — enter each step of the
+          working, checked individually, with a hint button; a step
+          missed twice is saved to the Mistake Notebook.
+     All pure code/SVG, offline, lazy-loaded with this file, no AI,
+     no handwriting. Progress keys/ids/content are unchanged. */
+  var explorer = null; /* {topicId, kind, vals:{a,b,c,d}} */
+  var guided = null;   /* {topicId, title, problem, steps, i, attempts, hintShown, feedback, done, collected} */
+
+  function explorerKindFor(found) {
+    var id = found.topic.id;
+    var byId = {
+      'c1-counting': 'numberline', 'c1-addition': 'barsum', 'c1-subtraction': 'barsum',
+      'c1-shapes': 'polygon', 'c1-length': 'measure', 'c1-time-money': 'clock',
+      'c2-place-value': 'placevalue', 'c2-addition-carry': 'placevalue',
+      'c2-subtraction-borrow': 'placevalue', 'c2-multiplication-intro': 'array',
+      'c2-fractions-half-quarter': 'fraction', 'c2-patterns': 'sequence',
+      'c3-four-digit': 'placevalue', 'c3-multiplication': 'array',
+      'c3-division-intro': 'array', 'c3-fractions': 'fraction',
+      'c3-geometry-symmetry': 'polygon', 'c3-weight-capacity': 'measure',
+      'c4-large-numbers': 'placevalue', 'c4-factors-multiples': 'hcf',
+      'c4-equivalent-fractions': 'fraction', 'c4-decimals-intro': 'decimal',
+      'c4-perimeter-area': 'rectangle', 'c4-data-pictograph': 'barsmean',
+      'c5-fractions-operations': 'fraction', 'c5-decimals': 'decimal',
+      'c5-percentage-intro': 'percent', 'c5-area-perimeter': 'rectangle',
+      'c5-volume-intro': 'volume', 'c5-averages': 'barsmean',
+      'c6-integers': 'numberline', 'c6-hcf-lcm': 'hcf', 'c6-ratio-proportion': 'ratio',
+      'c6-algebra-variables': 'substitute', 'c6-angles-triangles': 'angle',
+      'c6-data-bar-graph': 'barsmean',
+      'c7-rational-numbers': 'fraction', 'c7-percentage-profit-loss': 'percent',
+      'c7-simple-interest': 'interest', 'c7-algebraic-expressions': 'substitute',
+      'c7-triangle-pythagoras': 'trianglelegs', 'c7-probability-intro': 'probability',
+      'c8-squares-cubes-roots': 'power', 'c8-exponents': 'power',
+      'c8-linear-equations': 'balance', 'c8-quadrilaterals': 'polygon',
+      'c8-mensuration-surface-volume': 'volume', 'c8-direct-inverse-proportion': 'ratio',
+      'c9-polynomials': 'parabola', 'c9-coordinate-geometry': 'point',
+      'c9-linear-equations-two-variables': 'graphline', 'c9-triangles-congruence': 'angle',
+      'c9-circles': 'circle', 'c9-surface-area-volume-heron': 'trianglelegs',
+      'c10-real-numbers-hcf': 'hcf', 'c10-quadratic-equations': 'parabola',
+      'c10-arithmetic-progressions': 'sequence', 'c10-trigonometry-intro': 'angle',
+      'c10-coordinate-geometry-distance-section': 'point', 'c10-probability': 'probability',
+      'c11-sets': 'sets', 'c11-trigonometric-functions': 'angle',
+      'c11-permutations-combinations': 'choose', 'c11-binomial-theorem': 'choose',
+      'c11-limits-derivatives-intro': 'tangent', 'c11-statistics-mean-variance': 'barsmean',
+      'c12-matrices-determinants': 'matrix', 'c12-continuity-differentiability': 'graphline',
+      'c12-applications-derivatives': 'tangent', 'c12-integrals': 'integral',
+      'c12-differential-equations': 'graphline', 'c12-probability-bayes': 'probability'
+    };
+    if (byId[id]) return byId[id];
+    var vt = found.topic.visual && found.topic.visual.type;
+    return { numberline: 'numberline', fraction: 'fraction', shapes: 'polygon',
+      bars: 'barsmean', pie: 'probability', triangle: 'angle', graph: 'graphline',
+      placevalue: 'placevalue', balance: 'balance', grid: 'array', clock: 'clock' }[vt] || 'array';
+  }
+
+  /* Control definitions per explorer kind: [key, label, min, max, step] */
+  var EXPLORER_CONTROLS = {
+    fraction: [['a', 'Numerator (shaded parts)', 0, 12, 1], ['b', 'Denominator (equal parts)', 1, 12, 1]],
+    numberline: [['a', 'Start at', -10, 10, 1], ['b', 'Jump (right + / left −)', -10, 10, 1]],
+    barsum: [['a', 'First group', 0, 20, 1], ['b', 'Second group', 0, 20, 1]],
+    percent: [['a', 'Percent (%)', 0, 100, 5], ['b', 'Whole amount (₹)', 20, 500, 20]],
+    interest: [['a', 'Principal (₹)', 500, 10000, 500], ['b', 'Rate (% per year)', 1, 15, 1], ['c', 'Years', 1, 10, 1]],
+    ratio: [['a', 'First part', 1, 10, 1], ['b', 'Second part', 1, 10, 1], ['c', 'Total to share (₹)', 30, 600, 30]],
+    probability: [['a', 'Favourable outcomes', 0, 20, 1], ['b', 'Other outcomes', 0, 20, 1]],
+    angle: [['a', 'Angle (degrees)', 0, 180, 5]],
+    trianglelegs: [['a', 'Base leg', 1, 12, 1], ['b', 'Height leg', 1, 12, 1]],
+    circle: [['a', 'Radius', 1, 14, 1]],
+    polygon: [['a', 'Number of sides', 3, 12, 1]],
+    rectangle: [['a', 'Length', 1, 20, 1], ['b', 'Breadth', 1, 20, 1]],
+    volume: [['a', 'Length', 1, 12, 1], ['b', 'Breadth', 1, 12, 1], ['c', 'Height', 1, 12, 1]],
+    placevalue: [['a', 'Thousands digit', 0, 9, 1], ['b', 'Hundreds digit', 0, 9, 1], ['c', 'Tens digit', 0, 9, 1], ['d', 'Ones digit', 0, 9, 1]],
+    array: [['a', 'Rows', 1, 12, 1], ['b', 'In each row', 1, 12, 1]],
+    sequence: [['a', 'First term', 0, 30, 1], ['b', 'Step (difference)', 1, 12, 1], ['c', 'Which term (n)', 1, 15, 1]],
+    decimal: [['a', 'Tenths (0.1 steps)', 0, 50, 1]],
+    clock: [['a', 'Hour', 1, 12, 1], ['b', 'Minutes', 0, 55, 5]],
+    measure: [['a', 'Kilograms / litres', 0, 10, 1], ['b', 'Extra grams / ml', 0, 900, 100]],
+    hcf: [['a', 'First number', 2, 36, 1], ['b', 'Second number', 2, 36, 1]],
+    barsmean: [['a', 'First value', 0, 50, 1], ['b', 'Second value', 0, 50, 1], ['c', 'Third value', 0, 50, 1]],
+    substitute: [['a', 'Value of x', 0, 12, 1], ['b', 'Multiplier of x', 1, 9, 1], ['c', 'Constant added', 0, 20, 1]],
+    balance: [['a', 'Multiplier of x', 1, 9, 1], ['b', 'Added to ax', 0, 20, 1], ['c', 'Right side total', 5, 80, 1]],
+    graphline: [['a', 'Slope (m)', -3, 3, 1], ['b', 'Intercept (c)', -5, 5, 1]],
+    parabola: [['a', 'Coefficient a (shape)', -3, 3, 1], ['b', 'Shift right (h)', -4, 4, 1]],
+    point: [['a', 'x coordinate', -6, 6, 1], ['b', 'y coordinate', -6, 6, 1]],
+    power: [['a', 'Base', 2, 12, 1], ['b', 'Exponent', 0, 5, 1]],
+    choose: [['a', 'Items (n)', 2, 12, 1], ['b', 'Choose (r)', 0, 12, 1]],
+    sets: [['a', 'In set A only', 0, 20, 1], ['b', 'In both A and B', 0, 20, 1], ['c', 'In set B only', 0, 20, 1]],
+    tangent: [['a', 'Point x on y = x²', -4, 4, 1]],
+    integral: [['a', 'Width (to x =)', 1, 6, 1], ['b', 'Height of line', 1, 8, 1]],
+    matrix: [['a', 'Top-left (a)', -5, 9, 1], ['b', 'Top-right (b)', -5, 9, 1], ['c', 'Bottom-left (c)', -5, 9, 1], ['d', 'Bottom-right (d)', -5, 9, 1]]
+  };
+  var EXPLORER_TITLES = {
+    fraction: 'Fraction bar explorer', numberline: 'Number-line jump explorer',
+    barsum: 'Joining-groups explorer', percent: 'Percentage bar explorer',
+    interest: 'Simple-interest explorer', ratio: 'Ratio mixer explorer',
+    probability: 'Probability explorer', angle: 'Angle sweep explorer',
+    trianglelegs: 'Right-triangle explorer', circle: 'Circle explorer',
+    polygon: 'Shape explorer', rectangle: 'Rectangle explorer',
+    volume: 'Box volume explorer', placevalue: 'Place-value blocks explorer',
+    array: 'Array explorer', sequence: 'Pattern / sequence explorer',
+    decimal: 'Decimal number-line explorer', clock: 'Clock explorer',
+    measure: 'Measurement explorer', hcf: 'HCF & LCM explorer',
+    barsmean: 'Bar chart & average explorer', substitute: 'Substitute-x explorer',
+    balance: 'Balance equation explorer', graphline: 'Graph explorer (y = mx + c)',
+    parabola: 'Parabola explorer', point: 'Coordinate point explorer',
+    power: 'Powers explorer', choose: 'Choosing explorer (nCr)',
+    sets: 'Venn diagram explorer', tangent: 'Slope explorer (derivative)',
+    integral: 'Area-under-graph explorer (integral)', matrix: 'Determinant explorer'
+  };
+
+  function explorerInit(found) {
+    var kind = explorerKindFor(found);
+    var ctrls = EXPLORER_CONTROLS[kind] || EXPLORER_CONTROLS.array;
+    /* Deterministic per-topic starting numbers from the topic id. */
+    var g = makeGen(parseInt(hashStr(found.topic.id), 36) || 7);
+    var vals = {};
+    ctrls.forEach(function (c) {
+      var span = Math.floor((c[3] - c[2]) / c[4]);
+      vals[c[0]] = c[2] + g.ri(0, span) * c[4];
+    });
+    /* Keep starting values sensible, not edge cases. */
+    if (kind === 'fraction') { vals.b = Math.max(2, vals.b); vals.a = Math.min(vals.a, vals.b); }
+    if (kind === 'probability' && vals.a + vals.b === 0) vals.a = 3;
+    if (kind === 'parabola' && vals.a === 0) vals.a = 1;
+    if (kind === 'choose') vals.b = Math.min(vals.b, vals.a);
+    if (kind === 'placevalue' && vals.a === 0) vals.a = 1 + (g.ri(0, 8));
+    explorer = { topicId: found.topic.id, kind: kind, vals: vals };
+    return explorer;
+  }
+  function explorerFor(found) {
+    if (!explorer || explorer.topicId !== found.topic.id) explorerInit(found);
+    return explorer;
+  }
+  function exClamp(kind, key, value) {
+    var ctrls = EXPLORER_CONTROLS[kind] || [];
+    for (var i = 0; i < ctrls.length; i++) {
+      if (ctrls[i][0] !== key) continue;
+      var v = Math.round(value / ctrls[i][4]) * ctrls[i][4];
+      return Math.max(ctrls[i][2], Math.min(ctrls[i][3], v));
+    }
+    return value;
+  }
+
+  /* Explorer visuals: schematic SVG per concept kind, redrawn from
+     the live slider values. Readouts are computed exactly. */
+  function explorerScene(kind, v) {
+    var s = '', i;
+    function bar(x, y, w, h, gi) {
+      return '<rect x="' + x + '" y="' + y + '" width="' + Math.max(0, w) + '" height="' + h + '" rx="8" fill="url(#mg' + gi + ')"/>';
+    }
+    switch (kind) {
+      case 'fraction': {
+        var den = Math.max(1, v.b), num = Math.min(v.a, den), bw = 272 / den;
+        for (i = 0; i < den; i++)
+          s += '<rect x="' + (24 + i * bw).toFixed(1) + '" y="48" width="' + Math.max(4, bw - 4).toFixed(1) +
+            '" height="72" rx="8" fill="' + (i < num ? 'url(#mg0)' : 'none') + '" stroke="' + C[0] + '" stroke-width="2.5"/>';
+        s += pill(160, 152, num + ' out of ' + den + ' equal parts', C[0]);
+        break;
+      }
+      case 'numberline': case 'decimal': {
+        var start = kind === 'decimal' ? 0 : v.a, jump = kind === 'decimal' ? v.a / 10 : v.b;
+        var lo = kind === 'decimal' ? 0 : -10, hi = kind === 'decimal' ? 5 : 10;
+        var X = function (n) { return 28 + (n - lo) / (hi - lo) * 264; };
+        s = '<line x1="24" y1="105" x2="296" y2="105" stroke="' + C[0] + '" stroke-width="3.5" stroke-linecap="round"/>';
+        for (i = lo; i <= hi; i += (kind === 'decimal' ? 1 : 2))
+          s += '<line x1="' + X(i) + '" y1="96" x2="' + X(i) + '" y2="114" stroke="' + C[0] + '" stroke-width="2.5"/>' + txt(X(i), 138, String(i), 12);
+        var end = start + jump;
+        s += '<path d="M' + X(start) + ' 88 Q ' + ((X(start) + X(end)) / 2) + ' 40 ' + X(end) + ' 88" fill="none" stroke="' + C[1] + '" stroke-width="3" stroke-dasharray="1 7" stroke-linecap="round"/>';
+        s += '<circle cx="' + X(start) + '" cy="105" r="10" fill="url(#mg2)"/>' + txt(X(start), 110, fmt(start), 11, '#fff', 'middle', '800');
+        s += '<circle cx="' + X(end) + '" cy="105" r="12" fill="url(#mg1)"/>' + txt(X(end), 110, fmt(end), 11, '#fff', 'middle', '800');
+        s += pill(160, 168, kind === 'decimal' ? 'point at ' + fmt(end) : fmt(start) + ' jump ' + fmt(jump) + ' → ' + fmt(end), C[1]);
+        break;
+      }
+      case 'percent': case 'probability': case 'ratio': {
+        var frac, label;
+        if (kind === 'percent') { frac = v.a / 100; label = v.a + '% of ₹' + v.b + ' = ₹' + fmt(v.a * v.b / 100); }
+        else if (kind === 'probability') {
+          var tot = Math.max(1, v.a + v.b); frac = v.a / tot;
+          label = 'P = ' + v.a + '/' + tot + ' = ' + fracStr(v.a, tot) + ' ≈ ' + Math.round(frac * 100) + '%';
+        } else {
+          var parts = v.a + v.b; frac = v.a / parts;
+          label = v.a + ' : ' + v.b + ' of ₹' + v.c + ' → ₹' + fmt(v.c * v.a / parts) + ' and ₹' + fmt(v.c * v.b / parts);
+        }
+        s = '<rect x="24" y="58" width="272" height="56" rx="14" fill="none" stroke="' + C[0] + '" stroke-width="2.5"/>' +
+          bar(24, 58, 272 * Math.max(0, Math.min(1, frac)), 56, 0) +
+          txt(160, 94, Math.round(frac * 100) + '%', 20, frac > 0.18 ? '#fff' : C[0], 'middle', '800') +
+          pill(160, 152, label, C[0]);
+        break;
+      }
+      case 'angle': case 'trianglelegs': {
+        if (kind === 'angle') {
+          var rad = v.a * Math.PI / 180, ex = 56 + 210 * Math.cos(rad), ey = 150 - 210 * Math.sin(rad);
+          var kindName = v.a === 0 ? 'zero angle' : v.a < 90 ? 'acute' : v.a === 90 ? 'right angle' : v.a < 180 ? 'obtuse' : 'straight angle';
+          s = '<line x1="56" y1="150" x2="296" y2="150" stroke="' + C[0] + '" stroke-width="4.5" stroke-linecap="round"/>' +
+            '<line x1="56" y1="150" x2="' + ex.toFixed(0) + '" y2="' + Math.max(16, ey).toFixed(0) + '" stroke="' + C[1] + '" stroke-width="4.5" stroke-linecap="round"/>' +
+            '<path d="M126 150 A70 70 0 0 0 ' + (56 + 70 * Math.cos(rad)).toFixed(0) + ' ' + (150 - 70 * Math.sin(rad)).toFixed(0) + '" fill="none" stroke="' + C[2] + '" stroke-width="3.5"/>' +
+            pill(190, 96, v.a + '° · ' + kindName, C[2]);
+        } else {
+          var hyp = Math.sqrt(v.a * v.a + v.b * v.b);
+          var bw2 = 30 + v.a * 16, bh2 = 20 + v.b * 9;
+          s = '<path d="M56 150 L' + (56 + bw2) + ' 150 L56 ' + (150 - bh2) + ' Z" fill="url(#mg2)" opacity="0.35"/>' +
+            '<path d="M56 150 L' + (56 + bw2) + ' 150 L56 ' + (150 - bh2) + ' Z" fill="none" stroke="' + C[2] + '" stroke-width="4" stroke-linejoin="round"/>' +
+            pill(56 + bw2 / 2, 172, 'base ' + v.a, C[2]) + pill(36, 150 - bh2 / 2, '' + v.b, C[0]) +
+            txt(120 + bw2 / 3, 150 - bh2 / 2, 'hyp ≈ ' + fmt(Math.round(hyp * 100) / 100), 15, C[1], 'middle', '800');
+        }
+        break;
+      }
+      case 'circle': {
+        var r = 12 + v.a * 4;
+        s = '<circle cx="130" cy="92" r="' + r + '" fill="url(#mg2)" opacity="0.3"/>' +
+          '<circle cx="130" cy="92" r="' + r + '" fill="none" stroke="' + C[2] + '" stroke-width="4"/>' +
+          '<line x1="130" y1="92" x2="' + (130 + r) + '" y2="92" stroke="' + C[1] + '" stroke-width="3.5"/>' +
+          txt(130 + r / 2, 82, 'r = ' + v.a, 14, C[1], 'middle', '800') +
+          txt(248, 70, 'C ≈ ' + fmt(Math.round(2 * Math.PI * v.a * 10) / 10), 15, C[0], 'middle', '800') +
+          txt(248, 98, 'A ≈ ' + fmt(Math.round(Math.PI * v.a * v.a * 10) / 10), 15, C[0], 'middle', '800');
+        break;
+      }
+      case 'polygon': {
+        var pts = [];
+        for (i = 0; i < v.a; i++) {
+          var an = -Math.PI / 2 + i * 2 * Math.PI / v.a;
+          pts.push((160 + 62 * Math.cos(an)).toFixed(0) + ',' + (88 + 62 * Math.sin(an)).toFixed(0));
+        }
+        s = '<polygon points="' + pts.join(' ') + '" fill="url(#mg0)" opacity="0.85" stroke="' + C[0] + '" stroke-width="3" stroke-linejoin="round"/>' +
+          pill(160, 172, v.a + ' sides · angle sum ' + ((v.a - 2) * 180) + '°', C[0]);
+        break;
+      }
+      case 'rectangle': case 'volume': {
+        var rw = 40 + v.a * 11, rh = 26 + v.b * 6;
+        s = '<rect x="' + (160 - rw / 2) + '" y="' + (92 - rh / 2) + '" width="' + rw + '" height="' + rh + '" rx="8" fill="url(#mg1)" opacity="0.85"/>' +
+          txt(160, 98, v.a + ' × ' + v.b, 17, '#fff', 'middle', '800');
+        if (kind === 'volume')
+          s += '<path d="M' + (160 + rw / 2) + ' ' + (92 - rh / 2) + ' l26 -18 v' + rh + ' l-26 18 Z" fill="url(#mg2)" opacity="0.7"/>' +
+            pill(160, 172, 'volume = ' + v.a + '×' + v.b + '×' + v.c + ' = ' + (v.a * v.b * v.c), C[2]);
+        else
+          s += pill(160, 172, 'area ' + (v.a * v.b) + ' · perimeter ' + (2 * (v.a + v.b)), C[1]);
+        break;
+      }
+      case 'placevalue': {
+        var digits = [v.a, v.b, v.c, v.d], heads = ['Thousands', 'Hundreds', 'Tens', 'Ones'];
+        var num = v.a * 1000 + v.b * 100 + v.c * 10 + v.d;
+        s = txt(160, 28, num.toLocaleString('en-IN') + ' = ' + (v.a * 1000) + ' + ' + (v.b * 100) + ' + ' + (v.c * 10) + ' + ' + v.d, 15, C[1], 'middle', '800');
+        for (i = 0; i < 4; i++)
+          s += '<rect x="' + (16 + i * 74) + '" y="44" width="66" height="80" rx="14" fill="url(#mg' + (i % 5) + ')"/>' +
+            txt(49 + i * 74, 98, String(digits[i]), 36, '#fff', 'middle', '800') +
+            txt(49 + i * 74, 148, heads[i], 11.5, 'currentColor', 'middle', '700');
+        break;
+      }
+      case 'array': case 'choose': case 'matrix': case 'power': {
+        if (kind === 'array') {
+          var cell = Math.min(34, 250 / v.b, 118 / v.a);
+          for (var ry = 0; ry < v.a; ry++) for (var rx = 0; rx < v.b; rx++)
+            s += '<rect x="' + (160 - v.b * cell / 2 + rx * cell + 2).toFixed(0) + '" y="' + (24 + ry * cell + 2).toFixed(0) +
+              '" width="' + (cell - 4).toFixed(0) + '" height="' + (cell - 4).toFixed(0) + '" rx="5" fill="url(#mg' + ((rx + ry) % 5) + ')"/>';
+          s += pill(160, 168, v.a + ' rows × ' + v.b + ' = ' + (v.a * v.b), C[0]);
+        } else if (kind === 'choose') {
+          var rr = Math.min(v.b, v.a);
+          s = txt(160, 78, v.a + 'C' + rr, 40, C[0], 'middle', '800') +
+            pill(160, 128, '= ' + choose(v.a, rr) + ' ways to choose ' + rr + ' from ' + v.a, C[1]);
+        } else if (kind === 'matrix') {
+          s = txt(160, 62, '| ' + v.a + '  ' + v.b + ' |', 26, C[2], 'middle', '800') +
+            txt(160, 102, '| ' + v.c + '  ' + v.d + ' |', 26, C[2], 'middle', '800') +
+            pill(160, 148, 'det = ' + v.a + '×' + v.d + ' − ' + v.b + '×' + v.c + ' = ' + (v.a * v.d - v.b * v.c), C[1]);
+        } else {
+          s = txt(160, 82, v.a + '^' + v.b + ' = ' + Math.pow(v.a, v.b), 30, C[0], 'middle', '800') +
+            pill(160, 132, v.b === 0 ? 'anything^0 = 1' : v.a + ' multiplied by itself ' + v.b + ' time' + (v.b === 1 ? '' : 's'), C[1]);
+        }
+        break;
+      }
+      case 'barsum': case 'barsmean': case 'hcf': {
+        var vals = kind === 'barsmean' ? [v.a, v.b, v.c] : [v.a, v.b];
+        var max = Math.max.apply(null, vals.concat([1]));
+        vals.forEach(function (val, bi) {
+          var bh3 = 12 + val / max * 96;
+          s += bar(52 + bi * 84, 140 - bh3, 56, bh3, bi % 5) + txt(80 + bi * 84, 130 - bh3, String(val), 15, C[bi % C.length], 'middle', '800');
+        });
+        s += '<line x1="24" y1="140" x2="300" y2="140" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>';
+        if (kind === 'barsum') s += pill(160, 168, v.a + ' + ' + v.b + ' = ' + (v.a + v.b) + ' · difference ' + Math.abs(v.a - v.b), C[0]);
+        else if (kind === 'barsmean') {
+          var mean = (v.a + v.b + v.c) / 3;
+          s += pill(160, 168, 'total ' + (v.a + v.b + v.c) + ' · average ' + fmt(Math.round(mean * 100) / 100), C[0]);
+        } else s += pill(160, 168, 'HCF ' + gcd(v.a, v.b) + ' · LCM ' + lcm(v.a, v.b), C[0]);
+        break;
+      }
+      case 'sequence': {
+        var terms = [];
+        for (i = 0; i < 5; i++) terms.push(v.a + i * v.b);
+        s = terms.map(function (t, ti) {
+          return '<circle cx="' + (44 + ti * 58) + '" cy="82" r="24" fill="url(#mg' + (ti % 5) + ')"/>' +
+            txt(44 + ti * 58, 88, String(t), 15, '#fff', 'middle', '800');
+        }).join('') + pill(160, 150, 'term ' + v.c + ' = ' + v.a + ' + ' + (v.c - 1) + '×' + v.b + ' = ' + (v.a + (v.c - 1) * v.b), C[1]);
+        break;
+      }
+      case 'clock': {
+        var hr = (v.a % 12) + v.b / 60, ha = hr * Math.PI / 6, ma = v.b / 60 * 2 * Math.PI;
+        s = '<circle cx="160" cy="92" r="68" fill="none" stroke="' + C[2] + '" stroke-width="5"/>';
+        for (i = 0; i < 12; i++) {
+          var ca = i * Math.PI / 6;
+          s += txt(160 + 52 * Math.sin(ca), 98 - 52 * Math.cos(ca), String(i === 0 ? 12 : i), 13, 'currentColor', 'middle', i % 3 === 0 ? '800' : '');
+        }
+        s += '<line x1="160" y1="92" x2="' + (160 + 36 * Math.sin(ha)).toFixed(0) + '" y2="' + (92 - 36 * Math.cos(ha)).toFixed(0) + '" stroke="' + C[1] + '" stroke-width="6" stroke-linecap="round"/>' +
+          '<line x1="160" y1="92" x2="' + (160 + 54 * Math.sin(ma)).toFixed(0) + '" y2="' + (92 - 54 * Math.cos(ma)).toFixed(0) + '" stroke="' + C[0] + '" stroke-width="4" stroke-linecap="round"/>' +
+          '<circle cx="160" cy="92" r="6" fill="url(#mg1)"/>' +
+          pill(160, 180, v.a + ':' + (v.b < 10 ? '0' : '') + v.b, C[2]);
+        break;
+      }
+      case 'measure': {
+        var total = v.a * 1000 + v.b;
+        s = bar(24, 62, 272 * Math.min(1, total / 10900), 48, 0) +
+          '<rect x="24" y="62" width="272" height="48" rx="12" fill="none" stroke="' + C[0] + '" stroke-width="2.5"/>' +
+          pill(160, 148, v.a + ' kg/L + ' + v.b + ' g/ml = ' + total.toLocaleString('en-IN') + ' g/ml', C[0]);
+        break;
+      }
+      case 'substitute': case 'balance': {
+        if (kind === 'substitute')
+          s = txt(160, 74, v.b + 'x + ' + v.c, 30, C[2], 'middle', '800') +
+            pill(160, 128, 'x = ' + v.a + ' → ' + v.b + '×' + v.a + ' + ' + v.c + ' = ' + (v.b * v.a + v.c), C[1]);
+        else {
+          var xv = (v.c - v.b) / v.a;
+          s = '<line x1="160" y1="30" x2="160" y2="128" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>' +
+            '<line x1="44" y1="48" x2="276" y2="48" stroke="' + C[0] + '" stroke-width="5" stroke-linecap="round"/>' +
+            '<path d="M14 92 Q44 118 74 92 Z" fill="url(#mg1)"/><path d="M246 92 Q276 118 306 92 Z" fill="url(#mg2)"/>' +
+            txt(44, 86, v.a + 'x+' + v.b, 15, C[1], 'middle', '800') + txt(276, 86, String(v.c), 15, C[2], 'middle', '800') +
+            pill(160, 158, 'x = (' + v.c + ' − ' + v.b + ') ÷ ' + v.a + ' = ' + fmt(Math.round(xv * 100) / 100), C[0]);
+        }
+        break;
+      }
+      case 'interest': {
+        var si = v.a * v.b * v.c / 100;
+        s = bar(24, 52, 272 * Math.min(1, v.a / 10000), 34, 2) + txt(24, 44, 'Principal ₹' + v.a.toLocaleString('en-IN'), 13, C[2], 'start', '700') +
+          bar(24, 108, 272 * Math.min(1, si / 10000), 34, 1) + txt(24, 100, 'Interest ₹' + fmt(si), 13, C[1], 'start', '700') +
+          pill(160, 170, 'SI = P×R×T÷100 · amount ₹' + fmt(v.a + si), C[0]);
+        break;
+      }
+      case 'graphline': case 'parabola': case 'point': case 'tangent': case 'integral': {
+        var GX = function (x) { return 160 + x * 34; }, GY = function (y) { return 96 - y * 15; };
+        s = '<line x1="28" y1="96" x2="300" y2="96" stroke="currentColor" stroke-width="2" opacity="0.6"/>' +
+          '<line x1="160" y1="14" x2="160" y2="168" stroke="currentColor" stroke-width="2" opacity="0.6"/>';
+        var pts2 = [];
+        for (var gx = -4; gx <= 4; gx += 0.25) {
+          var gy;
+          if (kind === 'graphline') gy = v.a * gx + v.b;
+          else if (kind === 'parabola') gy = (v.a || 1) * (gx - v.b) * (gx - v.b) / 2 - 2;
+          else if (kind === 'tangent') gy = gx * gx / 3;
+          else if (kind === 'integral') gy = v.b * gx / Math.max(1, v.a);
+          else gy = null;
+          if (gy != null && gy >= -5 && gy <= 5.4) pts2.push(GX(gx).toFixed(0) + ',' + GY(gy).toFixed(0));
+        }
+        if (pts2.length > 1)
+          s += '<polyline points="' + pts2.join(' ') + '" fill="none" stroke="' + C[1] + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>';
+        if (kind === 'graphline') s += pill(160, 182, 'y = ' + v.a + 'x + ' + v.b + ' · slope ' + v.a + ', crosses y at ' + v.b, C[1]);
+        else if (kind === 'parabola') s += pill(160, 182, 'y = ' + (v.a || 1) + '(x − ' + v.b + ')² · vertex at x = ' + v.b, C[1]);
+        else if (kind === 'point') {
+          var quad = v.a > 0 && v.b > 0 ? 'Quadrant I' : v.a < 0 && v.b > 0 ? 'Quadrant II' :
+            v.a < 0 && v.b < 0 ? 'Quadrant III' : v.a > 0 && v.b < 0 ? 'Quadrant IV' : 'on an axis';
+          s += '<circle cx="' + GX(v.a) + '" cy="' + GY(v.b * 0.55) + '" r="10" fill="url(#mg1)"/>' +
+            pill(160, 182, '(' + v.a + ', ' + v.b + ') · ' + quad + ' · distance from origin ≈ ' +
+              fmt(Math.round(Math.sqrt(v.a * v.a + v.b * v.b) * 100) / 100), C[1]);
+        } else if (kind === 'tangent') {
+          var slope = 2 * v.a / 3;
+          s += '<circle cx="' + GX(v.a) + '" cy="' + GY(v.a * v.a / 3) + '" r="9" fill="url(#mg0)"/>' +
+            '<line x1="' + GX(v.a - 1.6) + '" y1="' + GY(v.a * v.a / 3 - slope * 1.6) + '" x2="' + GX(v.a + 1.6) +
+            '" y2="' + GY(v.a * v.a / 3 + slope * 1.6) + '" stroke="' + C[0] + '" stroke-width="3.5" stroke-linecap="round"/>' +
+            pill(160, 182, 'slope at x = ' + v.a + ' is ≈ ' + fmt(Math.round(slope * 100) / 100) + ' (steeper = faster change)', C[0]);
+        } else {
+          s += '<path d="M' + GX(0) + ' ' + GY(0) + ' L' + GX(v.a * 0.62) + ' ' + GY(0) + ' L' + GX(v.a * 0.62) + ' ' +
+            GY(v.b) + ' Z" fill="url(#mg0)" opacity="0.45"/>' +
+            pill(160, 182, 'area under line to x = ' + v.a + ' ≈ ½×' + v.a + '×' + v.b + ' = ' + fmt(v.a * v.b / 2), C[0]);
+        }
+        break;
+      }
+      case 'sets': {
+        s = '<circle cx="122" cy="88" r="58" fill="url(#mg2)" opacity="0.4"/>' +
+          '<circle cx="198" cy="88" r="58" fill="url(#mg1)" opacity="0.4"/>' +
+          txt(92, 94, String(v.a), 20, C[2], 'middle', '800') +
+          txt(160, 94, String(v.b), 20, C[0], 'middle', '800') +
+          txt(228, 94, String(v.c), 20, C[1], 'middle', '800') +
+          txt(92, 42, 'A', 15, C[2], 'middle', '800') + txt(228, 42, 'B', 15, C[1], 'middle', '800') +
+          pill(160, 170, '|A ∪ B| = ' + (v.a + v.b + v.c) + ' · |A ∩ B| = ' + v.b, C[0]);
+        break;
+      }
+      default:
+        s = pill(160, 96, 'Move the sliders', C[0]);
+    }
+    return svgWrap(s, EXPLORER_TITLES[kind] || 'interactive explorer');
+  }
+  function explorerReadout(kind, v) {
+    switch (kind) {
+      case 'fraction': return v.a + '/' + v.b + (v.a <= v.b ? ' = ' + fracStr(v.a, v.b) : ' (more than one whole!)') +
+        ' ≈ ' + fmt(Math.round(v.a / v.b * 100) / 100) + ' — drag the numerator and denominator and watch the bar.';
+      case 'angle': return 'sin ' + v.a + '° ≈ ' + fmt(Math.round(Math.sin(v.a * Math.PI / 180) * 1000) / 1000) +
+        ' · cos ' + v.a + '° ≈ ' + fmt(Math.round(Math.cos(v.a * Math.PI / 180) * 1000) / 1000) +
+        ' · complement ' + (90 - v.a) + '° · supplement ' + (180 - v.a) + '°.';
+      case 'polygon': return 'Each interior angle of a regular ' + v.a + '-gon = ' + ((v.a - 2) * 180) + '° ÷ ' + v.a +
+        ' = ' + fmt(Math.round((v.a - 2) * 180 / v.a * 10) / 10) + '°.';
+      case 'choose': return v.a + 'C' + Math.min(v.b, v.a) + ' = ' + v.a + '! ÷ (' + Math.min(v.b, v.a) + '! × ' +
+        (v.a - Math.min(v.b, v.a)) + '!) = ' + choose(v.a, Math.min(v.b, v.a)) + '.';
+      case 'decimal': return fmt(v.a / 10) + ' = ' + fracStr(v.a, 10) + ' — ' + v.a + ' tenths.';
+      default: return 'Move a slider or tap − / + and watch the picture and numbers change together.';
+    }
+  }
+  function explorerLiveHtml(found) {
+    var ex = explorerFor(found);
+    return '<div class="maths-visual">' + explorerScene(ex.kind, ex.vals) + '</div>' +
+      '<div class="maths-explorer-readout" aria-live="polite">' + esc(explorerReadout(ex.kind, ex.vals)) + '</div>';
+  }
+  function toolLinkFor(found) {
+    var id = found.topic.id, kind = explorerKindFor(found);
+    if (kind === 'placevalue' || id === 'c1-addition' || id === 'c1-subtraction' || kind === 'decimal')
+      return { tool: 'abacus', label: 'Try it on the abacus' };
+    if (id.indexOf('multiplication') !== -1 || id === 'c2-patterns' || id === 'c4-factors-multiples')
+      return { tool: 'tables', label: 'Open the tables explorer' };
+    if (kind === 'array') return { tool: 'finger', label: 'Try finger calculations' };
+    return null;
+  }
+  function explorerHtml(found) {
+    var ex = explorerFor(found);
+    var ctrls = EXPLORER_CONTROLS[ex.kind] || [];
+    var h = '<div class="micro-label">Try it yourself — interactive explorer</div>' +
+      '<div class="maths-explorer" data-explorer-kind="' + esc(ex.kind) + '">' +
+      '<div class="maths-explorer-title">' + esc(EXPLORER_TITLES[ex.kind] || 'Explorer') + '</div>' +
+      '<div id="maths-explorer-live">' + explorerLiveHtml(found) + '</div>';
+    ctrls.forEach(function (c) {
+      h += '<div class="maths-ctrl-row"><label for="maths-exp-' + c[0] + '">' + esc(c[1]) +
+        ': <b id="maths-exp-val-' + c[0] + '">' + ex.vals[c[0]] + '</b></label>' +
+        '<div class="maths-ctrl-inputs">' +
+        '<button class="maths-stepper" onclick="mathsExplorerStep(\'' + c[0] + '\',-1)" aria-label="Decrease ' + esc(c[1]) + '">−</button>' +
+        '<input type="range" id="maths-exp-' + c[0] + '" min="' + c[2] + '" max="' + c[3] + '" step="' + c[4] +
+        '" value="' + ex.vals[c[0]] + '" oninput="mathsExplorerSet(\'' + c[0] + '\',this.value)" aria-label="' + esc(c[1]) + '">' +
+        '<button class="maths-stepper" onclick="mathsExplorerStep(\'' + c[0] + '\',1)" aria-label="Increase ' + esc(c[1]) + '">+</button>' +
+        '</div></div>';
+    });
+    var link = toolLinkFor(found);
+    h += '<div class="maths-actions"><button class="btn-primary" onclick="mathsStartGuided(\'' + found.topic.id +
+      '\')">✏️ Guided practice — step by step</button>' +
+      (link ? '<button class="btn-outline" onclick="mathsOpenTool(\'' + link.tool + '\')">' + esc(link.label) + '</button>' : '') +
+      '</div>' +
+      '<div class="maths-explorer-note">Schematic explorer for this concept kind, with this topic’s own starting numbers — ' +
+      'drag the sliders or tap − / +. Works offline; no handwriting or AI.</div></div>';
+    return h;
+  }
+  function refreshExplorer() {
+    var found = explorer ? topicById(explorer.topicId) : null;
+    if (!found) return;
+    var live = document.getElementById('maths-explorer-live');
+    if (!live) { render(); return; } /* fake-DOM/tests: full re-render */
+    live.innerHTML = explorerLiveHtml(found);
+    (EXPLORER_CONTROLS[explorer.kind] || []).forEach(function (c) {
+      var valEl = document.getElementById('maths-exp-val-' + c[0]);
+      if (valEl) valEl.textContent = String(explorer.vals[c[0]]);
+      var slider = document.getElementById('maths-exp-' + c[0]);
+      if (slider && Number(slider.value) !== explorer.vals[c[0]]) slider.value = explorer.vals[c[0]];
+    });
+  }
+
+  /* ---------- Guided step-by-step practice ----------
+     One problem per session, built from the topic's concept kind
+     with fresh numbers; the learner types each step of the working
+     and each step is checked on its own. Hint button per step; a
+     step missed twice (or revealed) is saved to the Mistake
+     Notebook with the full working as its explanation. */
+  function guidedProblem(found, seed) {
+    var kind = explorerKindFor(found);
+    var g = makeGen(seed == null ? (Date.now() ^ parseInt(hashStr(found.topic.id), 36)) : seed);
+    var S = function (prompt, answer, hint) { return { prompt: prompt, answer: answer, hint: hint }; };
+    switch (kind) {
+      case 'fraction': {
+        var den = g.pick([2, 3, 4, 5, 6, 8]), num = g.ri(1, den - 1), whole = den * g.ri(3, 12);
+        return { problem: 'Find ' + num + '/' + den + ' of ' + whole + '.', steps: [
+          S('Step 1: one part is ' + whole + ' ÷ ' + den + ' = ?', whole / den, 'Divide the whole by the denominator.'),
+          S('Step 2: ' + num + ' parts = ' + (whole / den) + ' × ' + num + ' = ?', whole / den * num, 'Multiply one part by the numerator.')] };
+      }
+      case 'percent': {
+        var pct = g.pick([10, 20, 25, 30, 40, 50, 75]), amt = g.pick([200, 400, 500, 800, 1000]);
+        return { problem: 'Find ' + pct + '% of ₹' + amt + '.', steps: [
+          S('Step 1: 1% of ₹' + amt + ' = ₹' + amt + ' ÷ 100 = ?', amt / 100, 'Percent means out of 100.'),
+          S('Step 2: ' + pct + '% = ' + (amt / 100) + ' × ' + pct + ' = ?', amt * pct / 100, 'Multiply 1% by the percent number.')] };
+      }
+      case 'interest': {
+        var P = g.pick([1000, 2000, 5000]), R = g.pick([5, 6, 8, 10]), T = g.ri(2, 4);
+        return { problem: 'Simple interest on ₹' + P + ' at ' + R + '% per year for ' + T + ' years.', steps: [
+          S('Step 1: one year’s interest = ' + P + ' × ' + R + ' ÷ 100 = ?', P * R / 100, 'SI for 1 year = P × R ÷ 100.'),
+          S('Step 2: for ' + T + ' years = ' + (P * R / 100) + ' × ' + T + ' = ?', P * R * T / 100, 'Multiply by the number of years.'),
+          S('Step 3: total amount = ' + P + ' + ' + (P * R * T / 100) + ' = ?', P + P * R * T / 100, 'Amount = principal + interest.')] };
+      }
+      case 'ratio': {
+        var a = g.ri(2, 7), b = g.ri(2, 7), unit = g.pick([10, 20, 50]), total = (a + b) * unit;
+        return { problem: 'Share ₹' + total + ' in the ratio ' + a + ' : ' + b + '. Find the first share.', steps: [
+          S('Step 1: total parts = ' + a + ' + ' + b + ' = ?', a + b, 'Add both sides of the ratio.'),
+          S('Step 2: one part = ₹' + total + ' ÷ ' + (a + b) + ' = ?', unit, 'Divide the total by the number of parts.'),
+          S('Step 3: first share = ' + a + ' × ₹' + unit + ' = ?', a * unit, 'Multiply one part by the first ratio number.')] };
+      }
+      case 'balance': case 'substitute': {
+        var m = g.ri(2, 9), x = g.ri(3, 14), cst = g.ri(2, 20), tot = m * x + cst;
+        return { problem: 'Solve ' + m + 'x + ' + cst + ' = ' + tot + '.', steps: [
+          S('Step 1: subtract ' + cst + ' from both sides: ' + m + 'x = ' + tot + ' − ' + cst + ' = ?', tot - cst, 'Undo the + ' + cst + ' first.'),
+          S('Step 2: divide by ' + m + ': x = ' + (tot - cst) + ' ÷ ' + m + ' = ?', x, 'Undo the multiplication by ' + m + '.')] };
+      }
+      case 'rectangle': {
+        var l = g.ri(5, 18), br = g.ri(3, 14);
+        return { problem: 'A rectangle is ' + l + ' cm by ' + br + ' cm. Find its perimeter, then its area.', steps: [
+          S('Step 1: length + breadth = ' + l + ' + ' + br + ' = ?', l + br, 'Perimeter is twice this sum.'),
+          S('Step 2: perimeter = 2 × ' + (l + br) + ' = ? cm', 2 * (l + br), 'Double the sum from step 1.'),
+          S('Step 3: area = ' + l + ' × ' + br + ' = ? cm²', l * br, 'Area = length × breadth.')] };
+      }
+      case 'volume': {
+        var vl = g.ri(3, 10), vb = g.ri(2, 8), vh = g.ri(2, 7);
+        return { problem: 'A box is ' + vl + ' cm × ' + vb + ' cm × ' + vh + ' cm. Find its volume.', steps: [
+          S('Step 1: base area = ' + vl + ' × ' + vb + ' = ?', vl * vb, 'Length × breadth first.'),
+          S('Step 2: volume = ' + (vl * vb) + ' × ' + vh + ' = ? cm³', vl * vb * vh, 'Multiply the base by the height.')] };
+      }
+      case 'trianglelegs': {
+        var tr = g.pick(TRIPLES);
+        return { problem: 'A right triangle has legs ' + tr[0] + ' cm and ' + tr[1] + ' cm. Find the hypotenuse (Pythagoras).', steps: [
+          S('Step 1: ' + tr[0] + '² = ?', tr[0] * tr[0], 'Square the first leg.'),
+          S('Step 2: ' + tr[1] + '² = ?', tr[1] * tr[1], 'Square the second leg.'),
+          S('Step 3: add them: ' + (tr[0] * tr[0]) + ' + ' + (tr[1] * tr[1]) + ' = ?', tr[2] * tr[2], 'Hypotenuse² = sum of the squares.'),
+          S('Step 4: hypotenuse = √' + (tr[2] * tr[2]) + ' = ? cm', tr[2], 'Which number squared gives ' + (tr[2] * tr[2]) + '?')] };
+      }
+      case 'angle': {
+        var a1 = g.ri(25, 80), a2 = g.ri(25, 140 - a1);
+        return { problem: 'Two angles of a triangle are ' + a1 + '° and ' + a2 + '°. Find the third angle.', steps: [
+          S('Step 1: ' + a1 + ' + ' + a2 + ' = ?', a1 + a2, 'Add the two known angles.'),
+          S('Step 2: third angle = 180 − ' + (a1 + a2) + ' = ?°', 180 - a1 - a2, 'Angles in a triangle sum to 180°.')] };
+      }
+      case 'circle': {
+        var r = g.ri(3, 14);
+        return { problem: 'A circle has radius ' + r + ' cm. Find its circumference (use π ≈ 3.14).', steps: [
+          S('Step 1: 2 × radius = 2 × ' + r + ' = ?', 2 * r, 'Circumference = 2πr — start with 2r.'),
+          S('Step 2: circumference ≈ ' + (2 * r) + ' × 3.14 = ? cm', Math.round(2 * r * 3.14 * 100) / 100, 'Multiply by π ≈ 3.14.')] };
+      }
+      case 'polygon': {
+        var n = g.ri(5, 10);
+        return { problem: 'Find the sum of interior angles of a ' + n + '-sided polygon.', steps: [
+          S('Step 1: n − 2 = ' + n + ' − 2 = ?', n - 2, 'The formula is (n − 2) × 180°.'),
+          S('Step 2: (' + (n - 2) + ') × 180 = ?°', (n - 2) * 180, 'Multiply by 180.')] };
+      }
+      case 'placevalue': {
+        var t = g.ri(2, 9), o = g.ri(0, 9), hnd = g.ri(1, 9);
+        return { problem: 'A number has ' + hnd + ' hundreds, ' + t + ' tens and ' + o + ' ones. Write it in expanded form, step by step.', steps: [
+          S('Step 1: ' + hnd + ' hundreds = ' + hnd + ' × 100 = ?', hnd * 100, 'Hundreds are worth 100 each.'),
+          S('Step 2: ' + t + ' tens = ' + t + ' × 10 = ?', t * 10, 'Tens are worth 10 each.'),
+          S('Step 3: the number = ' + (hnd * 100) + ' + ' + (t * 10) + ' + ' + o + ' = ?', hnd * 100 + t * 10 + o, 'Add hundreds + tens + ones.')] };
+      }
+      case 'array': {
+        var rows = g.ri(3, 9), cols = g.ri(11, 19), tens = Math.floor(cols / 10) * 10, ones = cols % 10;
+        return { problem: 'Work out ' + rows + ' × ' + cols + ' by splitting ' + cols + ' into ' + tens + ' + ' + ones + '.', steps: [
+          S('Step 1: ' + rows + ' × ' + tens + ' = ?', rows * tens, 'Multiply by the tens part.'),
+          S('Step 2: ' + rows + ' × ' + ones + ' = ?', rows * ones, 'Multiply by the ones part.'),
+          S('Step 3: add: ' + (rows * tens) + ' + ' + (rows * ones) + ' = ?', rows * cols, 'Add the two partial products.')] };
+      }
+      case 'sequence': {
+        var first = g.ri(2, 20), diff = g.ri(2, 9), nth = g.ri(5, 12);
+        return { problem: 'A pattern starts ' + first + ', ' + (first + diff) + ', ' + (first + 2 * diff) + ', … Find term ' + nth + '.', steps: [
+          S('Step 1: the step (difference) is ' + (first + diff) + ' − ' + first + ' = ?', diff, 'Subtract consecutive terms.'),
+          S('Step 2: jumps to term ' + nth + ' = ' + nth + ' − 1 = ?', nth - 1, 'Term 1 needs 0 jumps.'),
+          S('Step 3: term ' + nth + ' = ' + first + ' + ' + (nth - 1) + ' × ' + diff + ' = ?', first + (nth - 1) * diff, 'First term + jumps × step.')] };
+      }
+      case 'probability': {
+        var fav = g.ri(2, 8), other = g.ri(2, 8);
+        return { problem: 'A bag has ' + fav + ' red and ' + other + ' blue balls. What is P(red) as a percentage?', steps: [
+          S('Step 1: total balls = ' + fav + ' + ' + other + ' = ?', fav + other, 'Add favourable and other outcomes.'),
+          S('Step 2: P(red) = ' + fav + ' ÷ ' + (fav + other) + ' × 100 = ?%', Math.round(fav / (fav + other) * 10000) / 100, 'Favourable ÷ total, then × 100 for percent.')] };
+      }
+      case 'barsmean': {
+        var avg = g.ri(8, 30), d1 = g.ri(1, 6), d2 = g.ri(1, 6);
+        var vals = [avg - d1, avg + d1, avg - d2, avg + d2];
+        return { problem: 'Find the average of ' + vals.join(', ') + '.', steps: [
+          S('Step 1: total = ' + vals.join(' + ') + ' = ?', avg * 4, 'Add all four values.'),
+          S('Step 2: average = ' + (avg * 4) + ' ÷ 4 = ?', avg, 'Divide the total by how many values there are.')] };
+      }
+      case 'barsum': {
+        var ba = g.ri(6, 18), bb = g.ri(4, 15);
+        return { problem: 'You have ' + ba + ' pencils and get ' + bb + ' more. How many altogether — then how many after giving away ' + bb + '?', steps: [
+          S('Step 1: ' + ba + ' + ' + bb + ' = ?', ba + bb, 'Count on from the bigger number.'),
+          S('Step 2: ' + (ba + bb) + ' − ' + bb + ' = ?', ba, 'Taking away what you added brings you back.')] };
+      }
+      case 'numberline': {
+        var st = g.ri(-6, 6), jp = g.ri(3, 9);
+        return { problem: 'Start at ' + st + ' on the number line. Jump +' + jp + ', then jump −' + jp + '.', steps: [
+          S('Step 1: ' + st + ' + ' + jp + ' = ?', st + jp, 'Jumping right adds.'),
+          S('Step 2: ' + (st + jp) + ' − ' + jp + ' = ?', st, 'Jumping back the same distance returns to the start.')] };
+      }
+      case 'decimal': {
+        var dt = g.ri(11, 48);
+        return { problem: 'Write ' + dt + ' tenths as a decimal, then add 0.5.', steps: [
+          S('Step 1: ' + dt + ' tenths = ' + dt + ' ÷ 10 = ?', dt / 10, 'Tenths go in the first decimal place.'),
+          S('Step 2: ' + fmt(dt / 10) + ' + 0.5 = ?', (dt + 5) / 10, 'Line up the decimal points and add.')] };
+      }
+      case 'clock': {
+        var hr = g.ri(1, 9), mn = g.pick([10, 15, 20, 30, 40, 45]);
+        return { problem: 'How many minutes are there in ' + hr + ' hours and ' + mn + ' minutes?', steps: [
+          S('Step 1: ' + hr + ' hours = ' + hr + ' × 60 = ? minutes', hr * 60, 'One hour is 60 minutes.'),
+          S('Step 2: add ' + mn + ': ' + (hr * 60) + ' + ' + mn + ' = ? minutes', hr * 60 + mn, 'Add the extra minutes.')] };
+      }
+      case 'measure': {
+        var kg = g.ri(2, 9), gr = g.pick([100, 250, 500, 750]);
+        return { problem: 'Convert ' + kg + ' kg ' + gr + ' g into grams.', steps: [
+          S('Step 1: ' + kg + ' kg = ' + kg + ' × 1000 = ? g', kg * 1000, 'One kilogram is 1000 grams.'),
+          S('Step 2: add ' + gr + ' g: ' + (kg * 1000) + ' + ' + gr + ' = ? g', kg * 1000 + gr, 'Add the extra grams.')] };
+      }
+      case 'hcf': {
+        var pair = g.pick([[12, 18], [8, 12], [15, 20], [16, 24], [14, 21]]);
+        var hh = gcd(pair[0], pair[1]);
+        return { problem: 'The HCF of ' + pair[0] + ' and ' + pair[1] + ' is ' + hh + '. Find their LCM using HCF × LCM = product.', steps: [
+          S('Step 1: product = ' + pair[0] + ' × ' + pair[1] + ' = ?', pair[0] * pair[1], 'Multiply the two numbers.'),
+          S('Step 2: LCM = ' + (pair[0] * pair[1]) + ' ÷ ' + hh + ' = ?', pair[0] * pair[1] / hh, 'Divide the product by the HCF.')] };
+      }
+      case 'power': {
+        var base = g.ri(2, 9), exp = g.ri(2, 4);
+        var steps = [S('Step 1: ' + base + '² = ' + base + ' × ' + base + ' = ?', base * base, 'Square means multiply by itself once.')];
+        var acc = base * base;
+        for (var ei = 3; ei <= exp; ei++) {
+          steps.push(S('Step ' + (ei - 1) + ': × ' + base + ' again: ' + acc + ' × ' + base + ' = ?', acc * base, 'Each extra power multiplies by ' + base + ' once more.'));
+          acc *= base;
+        }
+        return { problem: 'Work out ' + base + '^' + exp + ' step by step.', steps: steps };
+      }
+      case 'graphline': case 'parabola': {
+        var mm = g.ri(2, 5), cc = g.ri(1, 9), xv2 = g.ri(2, 8);
+        return { problem: 'For y = ' + mm + 'x + ' + cc + ', find y when x = ' + xv2 + '.', steps: [
+          S('Step 1: ' + mm + 'x = ' + mm + ' × ' + xv2 + ' = ?', mm * xv2, 'Substitute x, multiply first.'),
+          S('Step 2: y = ' + (mm * xv2) + ' + ' + cc + ' = ?', mm * xv2 + cc, 'Then add the intercept.')] };
+      }
+      case 'point': {
+        var px = g.ri(1, 8), py = g.ri(1, 8);
+        return { problem: 'Find the squared distance from the origin to (' + px + ', ' + py + '), then the distance if it is whole.', steps: [
+          S('Step 1: x² + y² = ' + px + '² + ' + py + '² = ?', px * px + py * py, 'Square each coordinate and add (Pythagoras).'),
+          S('Step 2: distance ≈ √' + (px * px + py * py) + ' ≈ ? (2 decimal places)', Math.round(Math.sqrt(px * px + py * py) * 100) / 100, 'Take the square root; round to 2 decimals.')] };
+      }
+      case 'choose': {
+        var cn = g.ri(5, 9), cr = 2;
+        return { problem: 'How many ways can you choose ' + cr + ' from ' + cn + ' (' + cn + 'C' + cr + ')?', steps: [
+          S('Step 1: ' + cn + ' × ' + (cn - 1) + ' = ?', cn * (cn - 1), 'nC2 = n × (n−1) ÷ 2.'),
+          S('Step 2: divide by 2: ' + (cn * (cn - 1)) + ' ÷ 2 = ?', cn * (cn - 1) / 2, 'Order does not matter, so halve it.')] };
+      }
+      case 'sets': {
+        var sa = g.ri(4, 15), sb = g.ri(4, 15), both = g.ri(1, 4);
+        return { problem: '|A| = ' + sa + ', |B| = ' + sb + ' and |A ∩ B| = ' + both + '. Find |A ∪ B|.', steps: [
+          S('Step 1: |A| + |B| = ' + sa + ' + ' + sb + ' = ?', sa + sb, 'Add both sets (the overlap is counted twice).'),
+          S('Step 2: subtract the overlap: ' + (sa + sb) + ' − ' + both + ' = ?', sa + sb - both, 'Inclusion–exclusion: subtract |A ∩ B| once.')] };
+      }
+      case 'tangent': {
+        var tx = g.ri(2, 7);
+        return { problem: 'For y = x², the derivative is dy/dx = 2x. Find the slope at x = ' + tx + '.', steps: [
+          S('Step 1: slope formula value = 2 × ' + tx + ' = ?', 2 * tx, 'Substitute x into 2x.'),
+          S('Step 2: y at x = ' + tx + ' is ' + tx + '² = ?', tx * tx, 'The point is (' + tx + ', ' + (tx * tx) + ') with that slope.')] };
+      }
+      case 'integral': {
+        var iw = g.ri(2, 6), ih = g.ri(3, 9);
+        return { problem: 'Estimate the area under a straight line forming a triangle of base ' + iw + ' and height ' + ih + ' (the integral idea).', steps: [
+          S('Step 1: base × height = ' + iw + ' × ' + ih + ' = ?', iw * ih, 'Area of the rectangle first.'),
+          S('Step 2: triangle area = ½ × ' + (iw * ih) + ' = ?', iw * ih / 2, 'The area under the line is half the rectangle.')] };
+      }
+      case 'matrix': {
+        var ma = g.ri(1, 6), mb = g.ri(1, 5), mc = g.ri(1, 5), md = g.ri(1, 6);
+        return { problem: 'Find the determinant of | ' + ma + ' ' + mb + ' ; ' + mc + ' ' + md + ' |.', steps: [
+          S('Step 1: a × d = ' + ma + ' × ' + md + ' = ?', ma * md, 'Multiply the main diagonal.'),
+          S('Step 2: b × c = ' + mb + ' × ' + mc + ' = ?', mb * mc, 'Multiply the other diagonal.'),
+          S('Step 3: det = ' + (ma * md) + ' − ' + (mb * mc) + ' = ?', ma * md - mb * mc, 'Determinant = ad − bc.')] };
+      }
+      default: {
+        var ga = g.ri(12, 48), gb = g.ri(3, 9);
+        return { problem: 'Work out ' + ga + ' × ' + gb + ' by splitting ' + ga + '.', steps: [
+          S('Step 1: ' + (Math.floor(ga / 10) * 10) + ' × ' + gb + ' = ?', Math.floor(ga / 10) * 10 * gb, 'Tens part first.'),
+          S('Step 2: ' + (ga % 10) + ' × ' + gb + ' = ?', (ga % 10) * gb, 'Ones part next.'),
+          S('Step 3: add them = ?', ga * gb, 'Add the partial products.')] };
+      }
+    }
+  }
+  function guidedHtml() {
+    var gd = guided;
+    if (!gd) return head('Guided practice', '') + '<div class="learn-body"></div>';
+    var h = head('Guided practice', gd.title) + '<div class="learn-body">';
+    h += '<div class="learn-entry"><div class="t" style="font-size:18px">' + esc(gd.problem) + '</div>' +
+      '<div class="m">Type each step of the working — every step is checked on its own. Use the hint if you are stuck.</div></div>';
+    gd.steps.forEach(function (st, i) {
+      if (i < gd.i || gd.done)
+        h += '<div class="learn-entry maths-guided-done"><div class="m">✓ ' + esc(st.prompt) + ' <b>' + fmt(st.answer) + '</b></div></div>';
+    });
+    if (gd.done) {
+      h += '<div class="maths-formula">Finished ✓ — every step correct.</div>' +
+        (gd.collected ? '<div class="learn-entry"><div class="m">A step you missed twice was saved to your Mistake Notebook to retry later.</div></div>' : '') +
+        '<div class="maths-actions"><button class="btn-primary" onclick="mathsStartGuided(\'' + gd.topicId + '\')">Another problem</button>' +
+        '<button class="btn-outline" onclick="mathsBack()">Back to topic</button></div></div>';
+      return h;
+    }
+    var cur = gd.steps[gd.i];
+    h += '<div class="micro-label">Step ' + (gd.i + 1) + ' of ' + gd.steps.length + '</div>';
+    h += '<div class="learn-entry"><div class="t" style="font-size:17px">' + esc(cur.prompt) + '</div></div>';
+    if (gd.feedback)
+      h += '<div class="learn-entry ' + (gd.feedbackRight ? 'maths-feedback-right' : 'maths-feedback-wrong') +
+        '"><div class="m">' + esc(gd.feedback) + '</div></div>';
+    if (gd.hintShown)
+      h += '<div class="learn-entry"><div class="m">💡 Hint: ' + esc(cur.hint) + '</div></div>';
+    h += '<div class="maths-guided-inputrow">' +
+      '<input type="number" inputmode="decimal" step="any" id="maths-guided-input" class="maths-guided-input" ' +
+      'placeholder="Your answer" aria-label="Your answer for this step">' +
+      '<button class="btn-primary" onclick="mathsGuidedCheck(document.getElementById(\'maths-guided-input\').value)">Check step</button></div>';
+    h += '<div class="maths-actions">' +
+      '<button class="btn-outline" onclick="mathsGuidedHint()">💡 Hint</button>' +
+      '<button class="btn-outline" onclick="mathsGuidedReveal()">Show this step</button></div></div>';
+    return h;
+  }
+  function guidedCollect(step) {
+    if (!guided || guided.collectedStep === guided.i) return;
+    guided.collectedStep = guided.i;
+    var found = topicById(guided.topicId);
+    var correct = fmt(step.answer);
+    var entered = guided.lastEntered != null ? fmt(guided.lastEntered) : fmt(step.answer + 1);
+    var opts = [correct, entered, fmt(step.answer + 1), fmt(step.answer - 1)];
+    var seen = {}, uniq = [];
+    opts.forEach(function (o) { if (!seen[o]) { seen[o] = 1; uniq.push(o); } });
+    var k = 2;
+    while (uniq.length < 4) { var extra = fmt(step.answer + k); if (!seen[extra]) { seen[extra] = 1; uniq.push(extra); } k++; }
+    var q = {
+      q: guided.problem + ' — ' + step.prompt, options: uniq, answer: 0,
+      why: 'Hint: ' + step.hint + ' Correct step answer: ' + correct + '.',
+      _ref: { kind: 'topic', id: guided.topicId, title: found ? found.topic.title : guided.title },
+      _source: 'guided'
+    };
+    if (collectMistake(q)) guided.collected = true;
+  }
+
   /* ---------- render + public API ---------- */
   function render() {
     var e = el(); if (!e) return;
@@ -1800,6 +2567,7 @@
       case 'retry': h = retryHtml(); break;
       case 'cards': h = cardsHtml(view.n); break;
       case 'cardSession': h = cardSessionHtml(); break;
+      case 'guided': h = guidedHtml(); break;
       default: h = homeHtml();
     }
     e.innerHTML = h;
@@ -1810,6 +2578,9 @@
     render: render,
     /* Exposed for tests/coordinator checks; UI uses the handlers. */
     generatePractice: generatePractice,
+    explorerKind: function (id) { var f = topicById(id); return f ? explorerKindFor(f) : null; },
+    guidedProblem: function (id, seed) { var f = topicById(id); return f ? guidedProblem(f, seed) : null; },
+    guidedState: function () { return guided; },
     isDrillOnly: isDrillOnly,
     mistakeCount: function () { return activeMistakes().length; },
     cardStats: cardStats,
@@ -1845,17 +2616,31 @@
   W.mathsPlayTopic = function (id) {
     var f = topicById(id); if (!f) return;
     var t = f.topic, steps = [{ k: 'concept', t: t.concept }];
+    /* Two try-it-yourself checks pause the lesson: one from the
+       topic quiz after the formula, one generated (fresh numbers)
+       after the worked example. Wrong answers go to the Mistake
+       Notebook via mathsCheckAnswer. */
+    var seed = parseInt(hashStr(t.id), 36) || 7;
+    var check1 = t.quiz && t.quiz.length ? t.quiz[seed % t.quiz.length] : null;
+    var gen = generatePractice(t.id, 10, seed + 101);
+    var check2 = null;
+    for (var gi = 0; gi < gen.length; gi++) {
+      if (!check1 || gen[gi].q !== check1.q) { check2 = gen[gi]; break; }
+    }
+    if (!check2 && t.quiz && t.quiz.length > 1) check2 = t.quiz[(seed + 1) % t.quiz.length];
     if (t.formula) {
       steps.push({ k: 'formula', t: 'The formula: ' + t.formula.text });
       steps.push({ k: 'why', t: t.formula.purpose });
       steps.push({ k: 'real', t: t.formula.real });
     }
+    if (check1) steps.push({ k: 'check', t: 'Pause and try one yourself before the worked example.', q: check1 });
     if (t.example) {
       steps.push({ k: 'example', t: t.example.q });
       (t.example.steps || []).forEach(function (s) { steps.push({ k: 'work', t: s }); });
     }
+    if (check2) steps.push({ k: 'check', t: 'One more try-it-yourself check with fresh numbers.', q: check2 });
     if (t.mistake) steps.push({ k: 'mistake', t: t.mistake });
-    startPlayer(t.title, steps, t.visual, t.formula ? t.formula.text : null);
+    startPlayer(t.title, steps, t.visual, t.formula ? t.formula.text : null, t.id);
   };
   W.mathsPlayTrick = function (id) {
     var t = trickById(id); if (!t) return;
@@ -1863,13 +2648,17 @@
       't-abacus-bead-values': 'abacus', 't-abacus-addition': 'abacus', 't-abacus-subtraction': 'abacus',
       't-percentage-swap': 'pie', 't-division-by-5-25': 'fraction', 't-doubling-halving': 'bars',
       't-speed-addition-left-to-right': 'numberline' }[t.id] || 'grid';
-    startPlayer(t.title, [
+    var trickSteps = [
       { k: 'concept', t: t.title }, { k: 'how', t: t.how },
-      { k: 'example', t: 'Example: ' + t.example }, { k: 'why', t: t.why }
-    ], { type: vis, labels: vis === 'grid' ? [t.example] : [] }, t.example);
+      { k: 'example', t: 'Example: ' + t.example }
+    ];
+    if (t.quiz) trickSteps.push({ k: 'check', t: 'Try the trick yourself.', q: t.quiz });
+    trickSteps.push({ k: 'why', t: t.why });
+    startPlayer(t.title, trickSteps, { type: vis, labels: vis === 'grid' ? [t.example] : [] }, t.example);
   };
   W.mathsPlayerToggle = function () {
     if (!player) return;
+    if (playerAtCheck()) { toast('Answer the try-it-yourself check to continue'); render(); return; }
     if (player.playing) { stopTimers(); render(); return; }
     if (player.i >= player.steps.length - 1) player.i = 0;
     player.playing = true; render(); scheduleStep();
@@ -2033,4 +2822,79 @@
   W.mathsFingerAB = function (a, b) { fingerA = a; fingerB = b; render(); };
   W.mathsTable = function (n) { tableN = n; tableSel = null; render(); };
   W.mathsTableCell = function (i) { tableSel = i; render(); };
+  /* Interactive explorer / lesson-check / guided handlers */
+  W.mathsExplorerSet = function (key, value) {
+    if (!explorer) return;
+    var num = Number(value);
+    if (!isFinite(num)) return;
+    explorer.vals[key] = exClamp(explorer.kind, key, num);
+    if (explorer.kind === 'choose') explorer.vals.b = Math.min(explorer.vals.b, explorer.vals.a);
+    refreshExplorer();
+  };
+  W.mathsExplorerStep = function (key, dir) {
+    if (!explorer) return;
+    var ctrls = EXPLORER_CONTROLS[explorer.kind] || [];
+    for (var i = 0; i < ctrls.length; i++)
+      if (ctrls[i][0] === key) { W.mathsExplorerSet(key, explorer.vals[key] + dir * ctrls[i][4]); return; }
+  };
+  W.mathsCheckAnswer = function (i) {
+    if (!player || !playerAtCheck()) return;
+    var step = player.steps[player.i];
+    player.checks[player.i] = i;
+    if (i !== step.q.answer && player.topicId) {
+      var f = topicById(player.topicId);
+      var q = {}; for (var k in step.q) q[k] = step.q[k];
+      q._ref = { kind: 'topic', id: player.topicId, title: f ? f.topic.title : player.title };
+      q._source = 'lesson';
+      collectMistake(q);
+    }
+    render();
+  };
+  W.mathsStartGuided = function (id) {
+    var f = topicById(id); if (!f) return;
+    var prob = guidedProblem(f);
+    guided = {
+      topicId: id, title: f.topic.title, problem: prob.problem, steps: prob.steps,
+      i: 0, attempts: 0, hintShown: false, feedback: '', feedbackRight: false,
+      done: false, collected: false, collectedStep: -1, lastEntered: null
+    };
+    if (view.name === 'guided') render(); else go({ name: 'guided' });
+  };
+  W.mathsGuidedHint = function () { if (guided) { guided.hintShown = true; render(); } };
+  W.mathsGuidedReveal = function () {
+    if (!guided || guided.done) return;
+    guidedCollect(guided.steps[guided.i]);
+    guided.feedback = 'This step is ' + fmt(guided.steps[guided.i].answer) + ' — saved to your Mistake Notebook. Next step:';
+    guided.feedbackRight = false;
+    guided.i++; guided.attempts = 0; guided.hintShown = false;
+    if (guided.i >= guided.steps.length) guided.done = true;
+    render();
+  };
+  W.mathsGuidedCheck = function (value) {
+    if (!guided || guided.done) return;
+    var num = Number(String(value == null ? '' : value).replace(/[,₹%°]/g, '').trim());
+    var step = guided.steps[guided.i];
+    if (!isFinite(num) || String(value).trim() === '') {
+      guided.feedback = 'Type a number for this step, then tap Check step.';
+      guided.feedbackRight = false; render(); return;
+    }
+    guided.lastEntered = num;
+    if (Math.abs(num - step.answer) <= 0.011) {
+      guided.feedback = '✓ Correct — ' + fmt(step.answer) + '.';
+      guided.feedbackRight = true;
+      guided.i++; guided.attempts = 0; guided.hintShown = false;
+      if (guided.i >= guided.steps.length) guided.done = true;
+    } else {
+      guided.attempts++;
+      guided.hintShown = true;
+      if (guided.attempts >= 2) {
+        guidedCollect(step);
+        guided.feedback = '✗ Not yet — hint shown below. This step was saved to your Mistake Notebook; keep trying or tap Show this step.';
+      } else {
+        guided.feedback = '✗ Not quite — check the hint below and try this step again.';
+      }
+      guided.feedbackRight = false;
+    }
+    render();
+  };
 })();

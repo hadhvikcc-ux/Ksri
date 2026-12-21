@@ -1247,3 +1247,42 @@ body.dark .maths-stage-formula{background:rgba(201,111,74,.18)}
   .mp-pop,.mp-rise,.mp-fade,.mp-draw,.mp-grow,.mp-tilt,.mp-hand,.mp-sweep{animation:none !important}
   .mp-draw{stroke-dashoffset:0}
 }
+
+/* Maths interactive classes (2026-12-21): explorers, lesson checks,
+   guided step practice. Touch-first big targets, elder-mode larger,
+   reduced-motion safe (no explorer animation). */
+.maths-explorer{margin:8px 0 14px; padding:14px; border:1px solid var(--border); border-radius:20px; background:var(--card)}
+.maths-explorer-title{font-size:var(--fs-17); font-weight:700; margin-bottom:6px}
+.maths-explorer-readout{font-size:var(--fs-15); line-height:1.5; font-weight:600; text-align:center; padding:8px 4px 2px}
+.maths-explorer-note{font-size:var(--fs-13); color:var(--muted); line-height:1.5; margin-top:8px}
+.maths-ctrl-row{margin:14px 0}
+.maths-ctrl-row label{display:block; font-size:var(--fs-15); font-weight:700; margin-bottom:6px}
+.maths-ctrl-inputs{display:flex; align-items:center; gap:10px}
+.maths-stepper{flex:0 0 auto; width:52px; height:52px; border-radius:50%; border:2px solid var(--green);
+  background:transparent; color:var(--text); font-size:26px; font-weight:700; line-height:1}
+.maths-stepper:active{transform:scale(.93)}
+.maths-ctrl-inputs input[type=range]{flex:1; height:52px; min-width:0; accent-color:#2e7d6b; cursor:pointer}
+.maths-ctrl-inputs input[type=range]::-webkit-slider-thumb{width:34px; height:34px}
+.maths-check{margin:14px 0}
+.maths-guided-inputrow{display:flex; gap:10px; align-items:stretch; margin:14px 0}
+.maths-guided-input{flex:1; min-width:0; min-height:56px; font-size:20px; font-weight:700; text-align:center;
+  border:2px solid var(--border); border-radius:14px; background:transparent; color:var(--text); padding:10px}
+.maths-guided-input:focus{border-color:var(--green); outline:none}
+.maths-guided-done{opacity:.85}
+.maths-feedback-right{border-color:#2e7d32 !important}
+.maths-feedback-wrong{border-color:#bf5330 !important}
+/* Existing tools: bigger touch targets */
+.maths-bead{min-height:48px}
+.maths-cell{min-height:56px}
+.maths-finger{min-height:56px}
+.maths-option{min-height:56px}
+/* Elder mode: even bigger interactive targets */
+body.elder-mode .maths-stepper{width:64px; height:64px; font-size:32px}
+body.elder-mode .maths-ctrl-inputs input[type=range]{height:64px}
+body.elder-mode .maths-ctrl-inputs input[type=range]::-webkit-slider-thumb{width:44px; height:44px}
+body.elder-mode .maths-guided-input{min-height:68px; font-size:24px}
+body.elder-mode .maths-option{min-height:68px; font-size:20px}
+body.elder-mode .maths-explorer-readout,body.elder-mode .maths-ctrl-row label{font-size:20px}
+@media (prefers-reduced-motion: reduce){
+  .maths-stepper{transition:none}
+}
