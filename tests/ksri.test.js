@@ -4765,10 +4765,10 @@ test('on-device AI removed: no AI code, files, plugins or deps remain', () => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('video editor: script tag, menu row, handler export, plugin dep', () => {
-  // The editor module loads before app.js (app.js calls
+  // The editor module lazy-loads on first open (app.js calls
   // window.KsriVideoEditor at runtime).
   assert.ok(fs.existsSync(path.join(root, 'www', 'video-editor.js')), 'www/video-editor.js should exist');
-  assert.match(indexHtml, /<script src="video-editor\.js"><\/script>(?:\s*<!--[^>]*-->)*\s*<script src="learning-practice\.js"><\/script>\s*<script src="qrcode-gen\.js"><\/script>\s*<script src="jsqr\.js"><\/script>\s*<script src="qr-add\.js"><\/script>\s*<script src="storage-manager\.js"><\/script>\s*<script src="group-lists\.js"><\/script>\s*<script src="auto-backup\.js"><\/script>\s*<script src="status-upgrades\.js"><\/script>\s*<script src="expenses\.js"><\/script>\s*<script src="doc-scanner\.js"><\/script>\s*<script src="data-saver\.js"><\/script>(?:\s*<!--[^>]*-->|\s*<script src="[a-z-]+\.js"><\/script>)*\s*<script src="app\.js"><\/script>/);
+  assert.ok(!indexHtml.includes('src="video-editor.js"'), 'video-editor.js is lazy-loaded, not in index.html');
   // Chat ⋮ menu offers the entry point, with the existing video icon.
   assert.match(appJs, /Create video from photos/);
   assert.match(appJs, /closeModal\(\);openVideoEditor\(\\'/);
@@ -6891,7 +6891,7 @@ test('qr: encode -> render pixels -> decode round-trip', () => {
 
 test('chat storage: module wired, entry points, wording pins', () => {
   assert.ok(fs.existsSync(path.join(root, 'www', 'storage-manager.js')));
-  assert.ok(indexHtml.indexOf('storage-manager.js') !== -1 && indexHtml.indexOf('storage-manager.js') < indexHtml.indexOf('app.js'), 'storage-manager.js loads before app.js');
+  assert.ok(!indexHtml.includes('src="storage-manager.js"'), 'storage-manager.js is lazy-loaded, not in index.html');
   assert.match(appJs, /Chat storage[\s\S]{0,200}openStorageManager\(\)/);
   assert.match(appJs, /storageManagerIsOpen\(\)[\s\S]{0,120}storageManagerBack\(\)/);
   assert.match(css, /\.storage-screen/);
@@ -7685,7 +7685,7 @@ test('document scanner: corner maths, enhance, PDF page count', () => {
   for (const s of ['openDocScannerForChat', 'openDocScannerStandalone', 'sendScannedPdf', 'saveScannedPdf']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
   }
-  assert.match(indexHtml, /doc-scanner\.js/);
+  assert.ok(!indexHtml.includes('src="doc-scanner.js"'), 'doc-scanner.js is lazy-loaded, not in index.html');
   assert.match(doc, /no OCR/i);
 });
 
@@ -9777,9 +9777,7 @@ test('call links: firebase layer shape', async () => {
 /* ==== EXPORT + CONTACT CARD + LEARNING RECORD + BATCH 6 ==== */
 test('export chat: format, placeholders, deleted excluded, warning UI', async () => {
   const ecJs = fs.readFileSync(path.join(root, 'www', 'export-contact.js'), 'utf8');
-  assert.ok(indexHtml.indexOf('export-contact.js') !== -1 &&
-    indexHtml.indexOf('export-contact.js') < indexHtml.indexOf('app.js'),
-    'export-contact.js loads before app.js');
+  assert.ok(!indexHtml.includes('src="export-contact.js"'), 'export-contact.js is lazy-loaded, not in index.html');
   for (const s of ['openExportChat', 'Export chat', 'Share contact card',
     'ksriSenderName', 'ksriProfileUsername', 'pushLocalCardMessage']) {
     assert.ok(appJs.includes(s), 'app.js should contain ' + s);
@@ -10641,3 +10639,38 @@ test('eighth wave: scripts loaded before app.js, settings rows rendered', () => 
   assert.match(appJs, /Elder-friendly mode/);
 });
 /* ==== END EIGHTH WAVE ==== */
+
+/* ==== LAZY MODULES (caretaker 2026-12-22, docs/LAZY_MODULES.md) ==== */
+test('lazy modules: scanner/storage/export/video-editor off cold start, loader + shims', () => {
+  const lazy = [
+    ['doc-scanner.js', 'KsriDocScanner'],
+    ['storage-manager.js', 'KsriStorageManager'],
+    ['export-contact.js', 'KsriExportContact'],
+    ['video-editor.js', 'KsriVideoEditor']
+  ];
+  let deferred = 0;
+  for (const [f, g] of lazy) {
+    assert.ok(!indexHtml.includes('src="' + f + '"'), f + ' not eager in index.html');
+    assert.ok(appJs.includes("ensureLazyModule('" + f + "', '" + g + "')"), 'loader wired for ' + f);
+    deferred += fs.statSync(path.join(root, 'www', f)).size;
+  }
+  assert.ok(deferred > 200000, 'over 200 KB deferred, got ' + deferred);
+  assert.match(appJs, /function ensureLazyModule\(src, globalName\)/, 'generic loader defined');
+  assert.match(appJs, /lazyModulePromises\[src\] = null; \/\* a later tap may retry \*\//, 'failed load can retry');
+  for (const fn of ['openStorageManager', 'openExportChat', 'openShareContactCard', 'ensureLazyModule']) {
+    assert.ok(appJs.includes(fn + ': ' + fn), 'KSRI_HANDLERS exports ' + fn);
+  }
+  // Shims delegate through the module API, never through themselves.
+  assert.match(appJs, /window\.KsriStorageManager\.openStorageManager\(\)/);
+  assert.match(appJs, /window\.KsriExportContact\.openExportChat\(chatId\)/);
+  assert.match(appJs, /window\.KsriExportContact\.openShareContactCard\(chatId\)/);
+  // Message-rendering modules stay eager: lazy would blank messages.
+  for (const f of ['expenses.js', 'group-lists.js', 'channels.js']) {
+    assert.ok(indexHtml.includes('src="' + f + '"'), f + ' stays eager (renders messages)');
+  }
+  // Back button already guards an unloaded storage manager.
+  assert.match(appJs, /typeof storageManagerIsOpen === 'function'/);
+  const doc = fs.readFileSync(path.join(root, 'docs', 'LAZY_MODULES.md'), 'utf8');
+  assert.match(doc, /224 KB/, 'doc records the deferred size');
+  assert.match(doc, /offline/i, 'doc states loading stays offline');
+});

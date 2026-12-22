@@ -391,6 +391,73 @@ function toast(msg, ms) {
   toastTimer = setTimeout(function () { t.classList.add('hidden'); toastTimer = null; }, ms || 3500);
 }
 function toastError(msg) { toast(msg, 6000); }
+
+/* ---------- lazy on-demand modules (caretaker, 2026-12-22) ----------
+   doc-scanner (~97 KB), storage-manager (~63 KB), export-contact
+   (~36 KB) and video-editor (~28 KB) are only used when the user
+   opens those tools, so they no longer parse on every cold start
+   (~224 KB off startup, same pattern as the Learning data and
+   Maths lazy loads). The files ship inside the app, so loading
+   stays fully offline. One shared promise per file; a failure
+   clears the cache so a later tap can retry, and the entry
+   points below say so plainly instead of failing silently.
+   Modules that render message bodies (expenses, group lists,
+   channels) stay eager on purpose: lazy-loading them would
+   blank those messages until first open. */
+var lazyModulePromises = {};
+function ensureLazyModule(src, globalName) {
+  if (typeof window !== 'undefined' && window[globalName]) return Promise.resolve(true);
+  if (lazyModulePromises[src]) return lazyModulePromises[src];
+  if (typeof document === 'undefined' || !document.createElement) {
+    return Promise.reject(new Error(src + ' unavailable'));
+  }
+  lazyModulePromises[src] = new Promise(function (resolve, reject) {
+    var el = document.createElement('script');
+    el.src = src;
+    el.onload = function () {
+      if (window[globalName]) resolve(true);
+      else reject(new Error(src + ' incomplete'));
+    };
+    el.onerror = function () { reject(new Error(src)); };
+    (document.head || document.body).appendChild(el);
+  }).catch(function (e) {
+    lazyModulePromises[src] = null; /* a later tap may retry */
+    throw e;
+  });
+  return lazyModulePromises[src];
+}
+/* Entry shims for the lazy modules whose inline-onclick names the
+   module itself publishes. Once loaded, the module overwrites
+   these globals with its own functions; before that (or when a
+   test preloads the module) the shim delegates through the
+   module API, never through itself. */
+function openStorageManager() {
+  if (window.KsriStorageManager) return window.KsriStorageManager.openStorageManager();
+  toast('Loading chat storage…');
+  return ensureLazyModule('storage-manager.js', 'KsriStorageManager').then(function () {
+    return window.KsriStorageManager.openStorageManager();
+  }, function () {
+    toastError('Could not load chat storage from the app files. Please close and reopen Ksri, then try again.');
+  });
+}
+function openExportChat(chatId) {
+  if (window.KsriExportContact) return window.KsriExportContact.openExportChat(chatId);
+  toast('Loading export…');
+  return ensureLazyModule('export-contact.js', 'KsriExportContact').then(function () {
+    return window.KsriExportContact.openExportChat(chatId);
+  }, function () {
+    toastError('Could not load export from the app files. Please close and reopen Ksri, then try again.');
+  });
+}
+function openShareContactCard(chatId) {
+  if (window.KsriExportContact) return window.KsriExportContact.openShareContactCard(chatId);
+  toast('Loading contact card…');
+  return ensureLazyModule('export-contact.js', 'KsriExportContact').then(function () {
+    return window.KsriExportContact.openShareContactCard(chatId);
+  }, function () {
+    toastError('Could not load the contact card from the app files. Please close and reopen Ksri, then try again.');
+  });
+}
 /* One short, plain, readable sentence for anything the user sees —
    never a raw Firebase code ("auth/invalid-credential"), a raw SDK
    message ("Firebase: Error (auth/…)."), "[object Object]" or a
@@ -3519,7 +3586,15 @@ function videoEditorMediaOf(chat) {
 }
 function openVideoEditor(chatId) {
   var chat = getChat(chatId); if (!chat) { toastError('Chat not found.'); return; }
-  if (!window.KsriVideoEditor) { toastError('The video editor is not available — update to the newest build.'); return; }
+  if (!window.KsriVideoEditor) {
+    toast('Loading video editor…');
+    ensureLazyModule('video-editor.js', 'KsriVideoEditor').then(function () {
+      openVideoEditor(chatId);
+    }, function () {
+      toastError('Could not load the video editor from the app files. Please close and reopen Ksri, then try again.');
+    });
+    return;
+  }
   var media = videoEditorMediaOf(chat);
   if (!media.length) { toast('No photos or clips in this chat yet — send some first.'); return; }
   videoEditorState = { chatId: chatId, media: media, editor: null, storyboard: null, previewCtl: null, exportResult: null, exporting: false, pollId: null };
@@ -21777,13 +21852,29 @@ function openDocScannerForChat(chatId) {
   var chat = getChat(chatId); if (!chat) return;
   if (restoredChatGuard(chat)) return;
   if (!guardCanSend(chat)) return;
-  if (!window.KsriDocScanner) { toastError('Scanner unavailable in this build'); return; }
+  if (!window.KsriDocScanner) {
+    toast('Loading scanner…');
+    ensureLazyModule('doc-scanner.js', 'KsriDocScanner').then(function () {
+      openDocScannerForChat(chatId);
+    }, function () {
+      toastError('Could not load the scanner from the app files. Please close and reopen Ksri, then try again.');
+    });
+    return;
+  }
   window.KsriDocScanner.open({ chatId: chatId }).then(function (result) {
     if (result) sendScannedPdf(chat, result);
   }).catch(function (e) { toastError('Scanner: ' + plainError(e)); });
 }
 function openDocScannerStandalone() {
-  if (!window.KsriDocScanner) { toastError('Scanner unavailable in this build'); return; }
+  if (!window.KsriDocScanner) {
+    toast('Loading scanner…');
+    ensureLazyModule('doc-scanner.js', 'KsriDocScanner').then(function () {
+      openDocScannerStandalone();
+    }, function () {
+      toastError('Could not load the scanner from the app files. Please close and reopen Ksri, then try again.');
+    });
+    return;
+  }
   window.KsriDocScanner.open({}).then(function (result) {
     if (result) saveScannedPdf(result);
   }).catch(function (e) { toastError('Scanner: ' + plainError(e)); });
@@ -22656,6 +22747,10 @@ try {
     updateStatusPreview: updateStatusPreview,
     openExpenseSplits: openExpenseSplits,
     openDocScannerForChat: openDocScannerForChat,
+    openStorageManager: openStorageManager,
+    openExportChat: openExportChat,
+    openShareContactCard: openShareContactCard,
+    ensureLazyModule: ensureLazyModule,
     openDocScannerStandalone: openDocScannerStandalone,
     saveScannedPdf: saveScannedPdf,
     sendScannedPdf: sendScannedPdf,
