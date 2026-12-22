@@ -10846,3 +10846,25 @@ test('ielts dictionary: rendered search, detail, bookmark, practice, quiz (fake 
   assert.match(container.innerHTML, /✓ Correct/, 'right feedback shown');
   ctrl.destroy();
 });
+
+test('speech controls: global Pause/Resume/Stop bar for every Listen', () => {
+  const doc = fs.readFileSync(path.join(root, 'docs', 'SPEECH_CONTROLS.md'), 'utf8');
+  assert.ok(indexHtml.includes('id="speech-bar"'), 'index.html has the speech bar element');
+  assert.ok(css.includes('.speech-bar{') && css.includes('env(safe-area-inset-bottom)'), 'bar floats above the pill, safe-area aware');
+  assert.ok(css.includes('body.elder-mode .speech-bar-btn'), 'elder mode enlarges bar buttons');
+  for (const fn of ['chunkSpeechText', 'updateSpeechBar', 'toggleSpeechPause', 'speakNativeChunk', 'stopSpeechEngines']) {
+    assert.ok(appJs.includes('function ' + fn), 'app.js defines ' + fn);
+  }
+  assert.ok(appJs.includes('toggleSpeechPause: toggleSpeechPause'), 'bar handler exported');
+  assert.ok(appJs.includes('onclick="toggleSpeechPause()"'), 'bar renders Pause/Resume button');
+  assert.ok(appJs.includes('Resume restarts this sentence'), 'native pause limit stated honestly in the bar');
+  assert.ok(appJs.includes('window.speechSynthesis.pause') && appJs.includes('window.speechSynthesis.resume'), 'WebView engine uses true pause/resume');
+  // Every entry point routes through the shared controlled path.
+  for (const f of ['www/ielts-dictionary.js', 'www/learning-dictation.js', 'www/maths.js', 'www/elder-mode.js']) {
+    const src = fs.readFileSync(path.join(root, f), 'utf8');
+    assert.ok(!src.includes('TextToSpeech'), f + ' does not bypass the shared speech controller');
+  }
+  assert.ok(appJs.includes('function switchTab(tab) {\n  stopLearningSpeech();'), 'tab switch stops speech');
+  assert.ok(appJs.includes('function learningBack() {\n  stopLearningSpeech();'), 'Learning back stops speech');
+  assert.ok(doc.includes('Resume restarts the current sentence'), 'doc states the native pause limit');
+});

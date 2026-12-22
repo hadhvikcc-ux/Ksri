@@ -1630,6 +1630,7 @@ function updateLearnBadge() {
   dot.classList.toggle('hidden', !show);
 }
 function switchTab(tab) {
+  stopLearningSpeech(); /* leaving the screen stops reading aloud */
   document.querySelectorAll('.pill-btn[data-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
   updateLearnBadge();
   /* A tab switch brings the chrome back and replays the row stagger. */
@@ -8173,6 +8174,7 @@ function closeLearningHub() {
   learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: null };
 }
 function learningBack() {
+  stopLearningSpeech(); /* leaving the screen stops reading aloud */
   if (dictationActive) { closeDictation(); return; }
   if (ieltsActive) { if (!(ieltsController && ieltsController.back())) closeIeltsDictionary(); return; }
   if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
@@ -8335,6 +8337,75 @@ function updateLearningContent() {
    voices to load; only when neither can speak does the plain toast
    appear. The transcript stays visible in all cases. */
 var learningTtsSession = 0;
+/* Global speech control (2026-12-22, hadhvik: "No pause or stop
+   button for listening or reading. Same as with learning as
+   well"). Every Listen / read-aloud entry point speaks through
+   speakLearningText, so one controller here covers the IELTS
+   dictionary, Learning hub/course/C2 stories/conversations,
+   Maths lessons, dictation, elder read-aloud and the daily word.
+   The native plugin (@capacitor-community/text-to-speech 8.0.2)
+   has speak + stop only — no pause/resume — so text is chunked
+   into sentences: Pause stops the engine and remembers the
+   chunk, Resume re-speaks the current sentence and continues
+   (stated in the bar). The WebView engine gets true
+   pause()/resume(). A floating bar with Pause/Resume + Stop is
+   visible whenever speech is active or paused; leaving the
+   screen (hub close, back, tab switch) stops speech. */
+var speechCtl = { active: false, paused: false, engine: null, chunks: [], index: 0, label: '' };
+function chunkSpeechText(text) {
+  var clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  var sentences = clean.match(/[^.!?]+[.!?]+["'’”)\]]*\s*|[^.!?]+$/g) || [clean];
+  var chunks = [], cur = '';
+  sentences.forEach(function (s) {
+    s = s.trim(); if (!s) return;
+    /* Very long sentence: split on clause breaks so pause/resume
+       never replays more than a short passage. */
+    while (s.length > 240) {
+      var cut = Math.max(s.lastIndexOf(', ', 240), s.lastIndexOf('; ', 240), s.lastIndexOf(' ', 240));
+      if (cut < 80) cut = 240;
+      if (cur) { chunks.push(cur); cur = ''; }
+      chunks.push(s.slice(0, cut + 1).trim());
+      s = s.slice(cut + 1).trim();
+    }
+    if (cur && (cur.length + 1 + s.length) > 200) { chunks.push(cur); cur = s; }
+    else cur = cur ? cur + ' ' + s : s;
+  });
+  if (cur) chunks.push(cur);
+  return chunks;
+}
+function updateSpeechBar() {
+  var bar = $('speech-bar');
+  if (!bar) {
+    try {
+      bar = document.createElement('div');
+      bar.id = 'speech-bar';
+      (document.body || document.documentElement).appendChild(bar);
+    } catch (e) { return; }
+  }
+  if (!speechCtl.active) {
+    bar.className = 'speech-bar hidden';
+    bar.innerHTML = '';
+    return;
+  }
+  bar.className = 'speech-bar';
+  var note = speechCtl.paused
+    ? (speechCtl.engine === 'native' ? 'Paused — Resume restarts this sentence' : 'Paused')
+    : 'Reading aloud';
+  bar.innerHTML =
+    '<div class="speech-bar-info"><b>' + esc(speechCtl.label || 'Reading aloud') + '</b>' +
+    '<span>' + esc(note) + '</span></div>' +
+    '<button type="button" class="speech-bar-btn" onclick="toggleSpeechPause()">' +
+    (speechCtl.paused ? 'Resume' : 'Pause') + '</button>' +
+    '<button type="button" class="speech-bar-btn speech-bar-stop" onclick="stopLearningSpeech();renderLearningHub()">Stop</button>';
+}
+function finishSpeech() {
+  speechCtl.active = false; speechCtl.paused = false;
+  speechCtl.engine = null; speechCtl.chunks = []; speechCtl.index = 0;
+  learningSpeaking = false;
+  updateSpeechBar();
+  renderLearningHub();
+}
 function getLearningTtsPlugin() {
   /* Fresh lookup each time: the bridge proxy is cheap, and a cached
      proxy would go stale if the harness swaps Capacitor between
@@ -8349,8 +8420,7 @@ function getLearningTtsPlugin() {
 function learningTtsVoicesWaitMs() {
   return (typeof window !== 'undefined' && window.KSRI_TTS_VOICES_WAIT_MS) || 1000;
 }
-function stopLearningSpeech() {
-  learningTtsSession++;
+function stopSpeechEngines() {
   try {
     var tts = getLearningTtsPlugin();
     if (tts && typeof tts.stop === 'function') {
@@ -8361,7 +8431,37 @@ function stopLearningSpeech() {
   try {
     if (typeof window !== 'undefined' && window.speechSynthesis && window.speechSynthesis.cancel) window.speechSynthesis.cancel();
   } catch (e) { /* ignore */ }
+}
+function stopLearningSpeech() {
+  learningTtsSession++;
+  stopSpeechEngines();
+  speechCtl.active = false; speechCtl.paused = false;
+  speechCtl.engine = null; speechCtl.chunks = []; speechCtl.index = 0;
   learningSpeaking = false;
+  updateSpeechBar();
+}
+function toggleSpeechPause() {
+  if (!speechCtl.active) return;
+  if (!speechCtl.paused) {
+    speechCtl.paused = true;
+    learningTtsSession++; /* in-flight chunk promise must not advance */
+    if (speechCtl.engine === 'web') {
+      try { if (window.speechSynthesis && window.speechSynthesis.pause) window.speechSynthesis.pause(); } catch (e) { /* ignore */ }
+    } else {
+      stopSpeechEngines();
+    }
+    updateSpeechBar();
+    renderLearningHub();
+    return;
+  }
+  speechCtl.paused = false;
+  updateSpeechBar();
+  renderLearningHub();
+  if (speechCtl.engine === 'web') {
+    try { if (window.speechSynthesis && window.speechSynthesis.resume) window.speechSynthesis.resume(); } catch (e) { /* ignore */ }
+    return;
+  }
+  speakNativeChunk(learningTtsSession);
 }
 function speakLearningDialogue(id) {
   var cat = learningCategory('conversations'); if (!cat) return;
@@ -8369,68 +8469,100 @@ function speakLearningDialogue(id) {
   (cat.conversations || []).forEach(function (c) { if (c.id === id) convo = c; });
   if (!convo) return;
   if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
-  speakLearningText(convo.lines.map(function (l) { return l.who + ': ' + l.text; }).join(' '));
+  speakLearningText(convo.lines.map(function (l) { return l.who + ': ' + l.text; }).join(' '), convo.title || 'Conversation');
 }
 function speakLearningLessonDialogue(stageId, lessonId) {
   var lesson = learningLesson(stageId, lessonId); if (!lesson || !lesson.dialogue) return;
   if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
-  speakLearningText((lesson.dialogue.lines || []).map(function (l) { return l.who + ': ' + l.text; }).join(' '));
+  speakLearningText((lesson.dialogue.lines || []).map(function (l) { return l.who + ': ' + l.text; }).join(' '), lesson.title || 'Lesson dialogue');
 }
 function speakLearningStory(stageId, lessonId) {
   var lesson = learningLesson(stageId, lessonId); if (!lesson || !lesson.story) return;
   if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
-  speakLearningText(lesson.story.text || '');
+  speakLearningText(lesson.story.text || '', lesson.title || 'Story');
 }
 /* The shared Listen core: native TTS plugin first, WebView engine
    second, plain toast last. Both conversation and lesson dialogues
-   speak through it, so the fallback order is pinned in one place. */
-function speakLearningText(text) {
+   speak through it, so the fallback order is pinned in one place.
+   Starting new speech stops any current speech first — two voices
+   never overlap. */
+function speakLearningText(text, label) {
+  var chunks = chunkSpeechText(text);
+  if (!chunks.length) return false;
+  stopLearningSpeech();
+  var session = learningTtsSession;
+  speechCtl.active = true; speechCtl.paused = false;
+  speechCtl.chunks = chunks; speechCtl.index = 0;
+  speechCtl.label = String(label || chunks[0]).replace(/\s+/g, ' ').trim().slice(0, 48);
+  learningSpeaking = true;
   /* 1. Native TTS plugin first — the phone's own engine. */
-  var tts = getLearningTtsPlugin();
-  if (tts) {
-    var session = learningTtsSession;
-    var settled = false;
-    var onNativeDone = function () {
-      if (settled || session !== learningTtsSession) return;
-      settled = true;
-      learningSpeaking = false;
-      renderLearningHub();
-    };
-    var onNativeFail = function () {
-      if (settled || session !== learningTtsSession) return;
-      settled = true;
-      learningSpeaking = false;
-      /* Plugin could not speak (not implemented on this build, or
-         the language is missing) — fall through to the WebView. */
-      speakLearningViaWebView(text);
-    };
-    learningSpeaking = true;
+  if (getLearningTtsPlugin()) {
+    speechCtl.engine = 'native';
+    updateSpeechBar();
     renderLearningHub();
-    try {
-      var p = tts.speak({ text: text, lang: 'en-US', rate: 1 });
-      if (p && typeof p.then === 'function') p.then(onNativeDone, onNativeFail);
-      /* No promise to wait on: the Stop button stays up; tapping it
-         (or closing the hub) stops the speech. */
-    } catch (e) {
-      onNativeFail();
-    }
-    return;
+    speakNativeChunk(session);
+    return true;
   }
   /* 2. WebView engine, then the plain toast. */
-  speakLearningViaWebView(text);
+  speechCtl.engine = 'web';
+  updateSpeechBar();
+  speakLearningViaWebView(chunks.join(' '));
+  return true;
+}
+function speakNativeChunk(session) {
+  if (session !== learningTtsSession || !speechCtl.active || speechCtl.paused) return;
+  if (speechCtl.index >= speechCtl.chunks.length) { finishSpeech(); return; }
+  var tts = getLearningTtsPlugin();
+  var text = speechCtl.chunks[speechCtl.index];
+  var settled = false;
+  var onNativeDone = function () {
+    if (settled || session !== learningTtsSession || speechCtl.paused) return;
+    settled = true;
+    speechCtl.index++;
+    speakNativeChunk(session);
+  };
+  var onNativeFail = function () {
+    if (settled || session !== learningTtsSession || speechCtl.paused) return;
+    settled = true;
+    if (speechCtl.index === 0) {
+      /* Plugin could not speak (not implemented on this build, or
+         the language is missing) — fall through to the WebView. */
+      speechCtl.engine = 'web';
+      var text = speechCtl.chunks.join(' ');
+      updateSpeechBar();
+      speakLearningViaWebView(text);
+    } else {
+      toast('Audio stopped — tap Listen to hear it again.');
+      finishSpeech();
+    }
+  };
+  if (!tts) { onNativeFail(); return; }
+  try {
+    var p = tts.speak({ text: text, lang: 'en-US', rate: 1 });
+    if (p && typeof p.then === 'function') p.then(onNativeDone, onNativeFail);
+    else { /* No promise: cannot advance chunks; bar Stop still works. */ }
+  } catch (e) {
+    onNativeFail();
+  }
 }
 function speakLearningViaWebView(text) {
   /* No speech engine on this device (or in the harness) — the
      transcript below is the lesson; say so plainly, never crash. */
   if (typeof window === 'undefined' || !window.speechSynthesis || typeof window.speechSynthesis.speak !== 'function' || typeof SpeechSynthesisUtterance === 'undefined') {
+    speechCtl.active = false; speechCtl.engine = null; learningSpeaking = false;
+    updateSpeechBar();
     toast('Audio is not available on this device — read the transcript below.');
     return;
   }
   var synth = window.speechSynthesis;
+  var session = learningTtsSession;
   var start = function () {
+    if (session !== learningTtsSession || !speechCtl.active) return;
     var voices = [];
     try { voices = synth.getVoices ? synth.getVoices() : []; } catch (e) { voices = []; }
     if (!voices.length) {
+      speechCtl.active = false; speechCtl.engine = null; learningSpeaking = false;
+      updateSpeechBar();
       toast('Audio is not available on this device — read the transcript below.');
       return;
     }
@@ -8440,17 +8572,27 @@ function speakLearningViaWebView(text) {
       if (lang.indexOf('en') === 0) { voice = voices[i]; break; }
     }
     if (!voice) voice = voices[0];
+    /* Chunked utterances so the bar's progress/pause state stays
+       meaningful; pause()/resume() are the engine's own. */
+    var chunks = speechCtl.chunks.length ? speechCtl.chunks.slice(speechCtl.index) : chunkSpeechText(text);
+    if (!chunks.length) chunks = [text];
     try {
-      var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-US';
-      u.voice = voice;
-      u.onend = function () { learningSpeaking = false; renderLearningHub(); };
-      u.onerror = function () { learningSpeaking = false; };
+      chunks.forEach(function (chunk, i) {
+        var u = new SpeechSynthesisUtterance(chunk);
+        u.lang = 'en-US';
+        u.voice = voice;
+        if (i === chunks.length - 1) {
+          u.onend = function () { if (session === learningTtsSession) finishSpeech(); };
+          u.onerror = function () { if (session === learningTtsSession && !speechCtl.paused) finishSpeech(); };
+        }
+        synth.speak(u);
+      });
       learningSpeaking = true;
-      synth.speak(u);
+      updateSpeechBar();
       renderLearningHub();
     } catch (e) {
-      learningSpeaking = false;
+      speechCtl.active = false; speechCtl.engine = null; learningSpeaking = false;
+      updateSpeechBar();
       toast('Audio is not available on this device.');
     }
   };
@@ -9021,7 +9163,7 @@ function showC2Story(id) {
 function speakC2Story(id) {
   var story = c2StoryById(id); if (!story) return;
   if (learningSpeaking) { stopLearningSpeech(); renderLearningHub(); return; }
-  speakLearningText(story.text || '');
+  speakLearningText(story.text || '', story.title || 'C2 story');
 }
 /* Highlight target vocabulary in the story text: escape the text
    first, then match the escaped terms longest-first in one pass
@@ -23139,6 +23281,8 @@ try {
     speakLearningLessonDialogue: speakLearningLessonDialogue,
     speakLearningStory: speakLearningStory,
     stopLearningSpeech: stopLearningSpeech,
+    toggleSpeechPause: toggleSpeechPause,
+    speakLearningText: speakLearningText,
     updateLearningContent: updateLearningContent,
     openLearningPractice: openLearningPractice,
     startPracticeFlashcards: startPracticeFlashcards,
