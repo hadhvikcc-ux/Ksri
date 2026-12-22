@@ -10868,3 +10868,223 @@ test('speech controls: global Pause/Resume/Stop bar for every Listen', () => {
   assert.ok(appJs.includes('function learningBack() {\n  stopLearningSpeech();'), 'Learning back stops speech');
   assert.ok(doc.includes('Resume restarts the current sentence'), 'doc states the native pause limit');
 });
+
+/* ==== NEWSLETTER (2026-12-23, docs/NEWSLETTER.md) ==== */
+const NEWS_RUNDOWN_XML = '<rss><channel><item>' +
+  '<title><![CDATA[Big tech day]]></title>' +
+  '<link>https://tech.therundown.ai/p/big-tech-day</link>' +
+  '<pubDate>Tue, 22 Dec 2026 12:00:00 GMT</pubDate>' +
+  '<content:encoded><![CDATA[' +
+  '<p>Good morning.</p><h6>TIKTOK</h6>' +
+  '<h4>🎰 <a href="https://example.com/tiktok">TikTok hit with fine</a></h4>' +
+  '<p><strong>The Rundown:</strong> Regulators fined TikTok over addictive design. The penalty is the largest yet under the new rules and the company says it will appeal the decision in court soon.</p>' +
+  '<p>The details are long.</p>' +
+  '<h6>TOGETHER WITH SPONSOR</h6>' +
+  '<h4><a href="https://example.com/ad">Buy our thing</a></h4>' +
+  '<p><strong>The Rundown:</strong> An advertisement that must be skipped.</p>' +
+  '<h6>BIOTECH</h6>' +
+  '<h4>🍄 <a href="https://example.com/pill">Magic pill nears verdict</a></h4>' +
+  '<p><strong>The Rundown:</strong> A depression pill is close to an FDA decision after strong trial results.</p>' +
+  ']]></content:encoded></item></channel></rss>';
+const NEWS_SECRET_XML = '<rss><channel><item>' +
+  '<title>Agents get a memory upgrade</title>' +
+  '<link>https://aisecret.us/agents-memory/</link>' +
+  '<pubDate>Tue, 22 Dec 2026 12:00:00 GMT</pubDate>' +
+  '<description></description>' +
+  '<content:encoded><![CDATA[<p>Hi, AI Enthusiasts!</p>' +
+  '<p>A new agent framework gives assistants a shared long-term memory, so teams can hand work between agents without repeating context. Early users report fewer repeated questions and faster handoffs.</p>' +
+  '<p>Unsubscribe here if you must.</p>]]></content:encoded>' +
+  '</item></channel></rss>';
+const NEWS_TLDR_XML = '<rss><channel><item>' +
+  '<title><![CDATA[Opus 5.6 🚀, OpenAI Voyager 🔒, GPT-6.2 Cyber 🔐]]></title>' +
+  '<link>https://tldr.tech/ai/2026-12-22</link>' +
+  '<pubDate>Tue, 22 Dec 2026 12:00:00 GMT</pubDate>' +
+  '</item></channel></rss>';
+
+test('newsletter: feed parsing, one-paragraph summaries, archive, calendar, search', () => {
+  const N = require('../www/newsletter.js');
+  assert.deepEqual(N.SOURCES.map(s => s.name),
+    ['TLDR AI', 'AI Secret', 'The Rundown Tech']);
+  const byId = id => N.SOURCES.find(s => s.id === id);
+
+  const rundown = N.entriesToItems(byId('rundown-tech'),
+    N.parseFeedEntries(NEWS_RUNDOWN_XML));
+  assert.equal(rundown.length, 2, 'two stories, sponsor skipped');
+  assert.equal(rundown[0].headline, 'TikTok hit with fine');
+  assert.match(rundown[0].summary, /^Regulators fined TikTok/);
+  assert.ok(!rundown[0].summary.includes('The Rundown:'),
+    'prefix stripped');
+  assert.equal(rundown[0].link, 'https://example.com/tiktok');
+  assert.equal(rundown[0].date, '2026-12-22');
+  assert.ok(!JSON.stringify(rundown).includes('Buy our thing'),
+    'sponsor never becomes news');
+
+  const secret = N.entriesToItems(byId('ai-secret'),
+    N.parseFeedEntries(NEWS_SECRET_XML));
+  assert.equal(secret.length, 1);
+  assert.match(secret[0].summary, /shared long-term memory/);
+  assert.ok(!secret[0].summary.includes('Hi, AI Enthusiasts'),
+    'greeting skipped');
+
+  const tldr = N.entriesToItems(byId('tldr-ai'),
+    N.parseFeedEntries(NEWS_TLDR_XML));
+  assert.equal(tldr.length, 1);
+  assert.match(tldr[0].headline, /Opus 5\.6, OpenAI Voyager and more/);
+  assert.match(tldr[0].summary, /In this issue: Opus 5\.6; OpenAI Voyager; GPT-6\.2 Cyber/);
+  assert.equal(tldr[0].link, 'https://tldr.tech/ai/2026-12-22');
+
+  // Condense keeps whole sentences under the cap.
+  const long = 'One short sentence here. ' +
+    'A second sentence that is quite a bit longer than the first one. ' +
+    'A third sentence follows with more detail for the reader to enjoy. ' +
+    'And a fourth sentence that should be dropped by the cap entirely.';
+  const condensed = N.condense(long, 120);
+  assert.ok(condensed.length <= 120, 'condensed under cap');
+  assert.ok(!condensed.includes('fourth'), 'later sentences dropped');
+
+  // Archive merge replaces same date+source, keeps others, caps days.
+  let state = N.mergeItems(N.emptyState(), rundown.concat(secret, tldr));
+  assert.equal(state.days['2026-12-22'].items.length, 4);
+  state = N.mergeItems(state, rundown);
+  assert.equal(state.days['2026-12-22'].items.length, 4,
+    'refresh does not duplicate');
+  assert.equal(N.latestDate(state), '2026-12-22');
+  assert.equal(N.searchArchive(state, 'tiktok').length, 1);
+  assert.equal(N.searchArchive(state, 'MEMORY').length, 1,
+    'search is case-insensitive');
+  assert.equal(N.searchArchive(state, 'nonexistent').length, 0);
+
+  // Calendar grid: Dec 2026, today/selected/has-items flags.
+  const weeks = N.calendarGrid(2026, 11, state, '2026-12-22', '2026-12-22');
+  const cells = weeks.flat();
+  const cell22 = cells.find(c => c.key === '2026-12-22');
+  assert.ok(cell22 && cell22.inMonth && cell22.hasItems &&
+    cell22.isToday && cell22.isSelected, 'calendar marks saved today');
+  assert.ok(cells.some(c => !c.inMonth), 'grid pads neighbour months');
+
+  // rss2json fallback shape parses to the same entries.
+  const viaJson = N.rss2jsonEntries({ items: [{
+    title: 'Agents get a memory upgrade',
+    link: 'https://aisecret.us/agents-memory/',
+    pubDate: '2026-12-22 12:00:00', description: '', content: '<p>x</p>'
+  }] });
+  assert.equal(viaJson.length, 1);
+  assert.ok(N.feedRoutes(byId('tldr-ai')).length >= 3,
+    'direct route plus public proxy fallbacks');
+});
+
+test('newsletter: pill button, lazy load, guards, styles, doc', () => {
+  assert.ok(indexHtml.includes('id="pill-news"'), 'separate News pill button');
+  assert.ok(indexHtml.includes('onclick="openNewsletter()"'),
+    'News button opens newsletter');
+  const pillLine = indexHtml.split('\n').find(l => l.includes('pill-news'));
+  assert.ok(!pillLine.includes('data-elder-hide'),
+    'News stays visible in elder mode');
+  assert.ok(!indexHtml.includes('src="newsletter.js"'),
+    'newsletter.js lazy, not in index.html');
+  assert.ok(appJs.includes("ensureLazyModule('newsletter.js', 'KsriNewsletter')"),
+    'openNewsletter lazy-loads the module');
+  assert.match(appJs, /if \(newsletterActive\) return;/,
+    'speech re-render guard');
+  assert.match(appJs, /newsletterController\.back\(\)/,
+    'back button delegates');
+  assert.ok(appJs.includes('window.openNewsletter = openNewsletter'),
+    'openNewsletter exported for inline onclick');
+  const mod = fs.readFileSync(path.join(root, 'www', 'newsletter.js'), 'utf8');
+  assert.match(mod, /ksri_newsletter_v1/, 'module own storage key');
+  assert.match(mod, /not AI-written/, 'honesty copy in module');
+  assert.ok(!mod.includes('TextToSpeech'),
+    'newsletter does not bypass the shared speech controller');
+  assert.match(css, /\.news-card\{/, 'news card styles');
+  assert.match(css, /\.pill-news\{/, 'News pill styles');
+  assert.match(css, /body\.elder-mode \.news-headline/,
+    'elder-mode newsletter text');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'NEWSLETTER.md'), 'utf8');
+  assert.match(doc, /TLDR AI/, 'doc names sources');
+  assert.match(doc, /extractive/i, 'doc states extractive summaries');
+  assert.match(doc, /90 days/, 'doc states archive cap');
+});
+
+test('newsletter: rendered day, calendar, search, listen, refresh (fake DOM + feeds)', async () => {
+  const N = require('../www/newsletter.js');
+  const store = {};
+  const storage = {
+    getItem: k => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); }
+  };
+  const handlers = {};
+  const resultsBox = { innerHTML: '' };
+  const container = {
+    innerHTML: '',
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    removeEventListener: () => {},
+    querySelector: sel =>
+      (sel === '[data-role="news-results"]' ? resultsBox : null)
+  };
+  const feeds = {
+    'tldr.tech': NEWS_TLDR_XML,
+    'aisecret.us': NEWS_SECRET_XML,
+    'beehiiv.com': NEWS_RUNDOWN_XML
+  };
+  const fetchFn = url => {
+    const key = Object.keys(feeds).find(k => url.includes(k));
+    if (!key) return Promise.reject(new Error('blocked'));
+    return Promise.resolve({ ok: true, text: () => Promise.resolve(feeds[key]) });
+  };
+  const spoken = [];
+  const opened = [];
+  const ctrl = N.mount(container, {
+    storage, fetchFn, autoRefresh: false,
+    now: () => Date.parse('2026-12-22T12:00:00Z'),
+    speak: (t, label) => spoken.push([t, label]),
+    openLink: url => opened.push(url),
+    toast: () => {}
+  });
+  assert.match(container.innerHTML, /No saved newsletter/,
+    'empty archive is honest before first fetch');
+  await ctrl.refresh();
+  assert.match(container.innerHTML, /TikTok hit with fine/,
+    'rundown story rendered after refresh');
+  assert.match(container.innerHTML, /Agents get a memory upgrade/);
+  assert.match(container.innerHTML, /Opus 5\.6/);
+  assert.match(container.innerHTML, /Last updated/);
+  assert.match(container.innerHTML, /TLDR AI ✓/, 'source status shown');
+  assert.ok(store[N.STORAGE_KEY], 'archive persisted under own key');
+  assert.equal(ctrl.getState().days['2026-12-22'].items.length, 4);
+
+  const click = (action, id) => handlers.click({
+    target: {
+      closest: () => ({
+        getAttribute: name => (name === 'data-action' ? action
+          : name === 'data-id' ? id : null)
+      })
+    }
+  });
+  const first = ctrl.getState().days['2026-12-22'].items
+    .find(i => i.headline.includes('TikTok'));
+  click('news-listen', first.id);
+  assert.equal(spoken.length, 1);
+  assert.match(spoken[0][0], /TikTok hit with fine/);
+  assert.equal(spoken[0][1], 'The Rundown Tech');
+  assert.equal(ctrl.getState().read[first.id], true, 'listen marks read');
+  click('news-open', first.id);
+  assert.deepEqual(opened, ['https://example.com/tiktok']);
+
+  // Calendar view marks the saved day; tapping it returns to the day.
+  click('news-calendar');
+  assert.match(container.innerHTML, /December 2026/);
+  assert.match(container.innerHTML, /news-cal-dot/, 'saved day dotted');
+  assert.match(container.innerHTML, /news-cal-today/, 'today ringed');
+  click('news-day', '2026-12-22');
+  assert.match(container.innerHTML, /TikTok hit with fine/);
+
+  // Search narrows the archive without wiping the input.
+  handlers.input({
+    target: { getAttribute: () => 'news-search', value: 'memory' }
+  });
+  assert.match(resultsBox.innerHTML, /Agents get a memory upgrade/);
+  assert.ok(!resultsBox.innerHTML.includes('TikTok'),
+    'search filters other items out');
+  assert.equal(ctrl.back(), true, 'back from search consumed');
+  ctrl.destroy();
+});

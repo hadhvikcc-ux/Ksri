@@ -1631,6 +1631,7 @@ function updateLearnBadge() {
 }
 function switchTab(tab) {
   stopLearningSpeech(); /* leaving the screen stops reading aloud */
+  if (newsletterActive) closeNewsletter();
   document.querySelectorAll('.pill-btn[data-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
   updateLearnBadge();
   /* A tab switch brings the chrome back and replays the row stagger. */
@@ -8149,6 +8150,9 @@ function learningCategory(id) {
   return null;
 }
 function openLearningHub() {
+  newsletterActive = false;
+  if (newsletterController) { try { newsletterController.destroy(); } catch (e) { /* ignore */ } newsletterController = null; }
+  var nb = $('pill-news'); if (nb) nb.classList.remove('active');
   learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: null };
   var el = $('learning-screen'); if (!el) return;
   el.classList.remove('hidden');
@@ -8163,6 +8167,9 @@ function openLearningHub() {
   }
 }
 function closeLearningHub() {
+  newsletterActive = false;
+  if (newsletterController) { try { newsletterController.destroy(); } catch (e) { /* ignore */ } newsletterController = null; }
+  var nb = $('pill-news'); if (nb) nb.classList.remove('active');
   ieltsActive = false;
   if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } ieltsController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
@@ -8175,6 +8182,7 @@ function closeLearningHub() {
 }
 function learningBack() {
   stopLearningSpeech(); /* leaving the screen stops reading aloud */
+  if (newsletterActive) { newsletterBack(); return; }
   if (dictationActive) { closeDictation(); return; }
   if (ieltsActive) { if (!(ieltsController && ieltsController.back())) closeIeltsDictionary(); return; }
   if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
@@ -9275,6 +9283,7 @@ function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
   if (dictationActive) return; /* dictation owns the screen; speech must not wipe typing */
   if (ieltsActive) return; /* IELTS dictionary owns the screen; speech must not wipe search/quiz */
+  if (newsletterActive) return; /* Newsletter owns the screen; speech must not wipe search */
   if (mathsActive()) { window.KsriMaths.render(); return; }
   var head = function (title, sub, extra) {
     return '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
@@ -10556,6 +10565,7 @@ function handleBackButton() {
      dismiss anything behind the overlay or exit into unlocked UI. */
   if (appLockIsShowing()) return;
   if (isModalOpen()) { closeModal(); return; }
+  if (newsletterActive) { newsletterBack(); return; }
   if (dialPadOpen) { closeDialPad(); return; }
   if (typeof storageManagerIsOpen === 'function' && storageManagerIsOpen()) { storageManagerBack(); return; }
   if (dupClean) { if (dupClean.tool && dupClean.tool !== 'hub') backToCleanupHub(); else closeDupCleaner(); return; }
@@ -23516,6 +23526,58 @@ function closeIeltsDictionary() {
   renderLearningHub();
 }
 
+/* --- Newsletter (lazy module, own screen) ---
+   www/newsletter.js loads only on first open (cold start
+   unaffected). It fetches the public RSS feeds of TLDR AI,
+   AI Secret and The Rundown Tech, condenses each item to
+   one short paragraph by code (no AI), caches days on the
+   phone under ksri_newsletter_v1 for the calendar archive,
+   and links back to the originals. It shares the
+   full-screen overlay element with Learning, so opening
+   one always closes the other's controller first. */
+var newsletterActive = false;
+var newsletterController = null;
+function openNewsletter() {
+  var el = $('learning-screen'); if (!el) return;
+  ieltsActive = false;
+  if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } ieltsController = null; }
+  if (window.KsriMaths) window.KsriMaths.active = false;
+  el.classList.remove('hidden');
+  var nb = $('pill-news'); if (nb) nb.classList.add('active');
+  var lb = $('pill-learn'); if (lb) lb.classList.remove('active');
+  el.innerHTML = '<header class="learn-head"><button class="icon-btn" onclick="newsletterBack()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>Newsletter</b><span class="muted small">TLDR AI · AI Secret · The Rundown Tech</span></div></header>' +
+    '<div class="learn-body" id="newsletter-body"><p class="muted">Loading newsletter…</p></div>';
+  newsletterActive = true;
+  ensureLazyModule('newsletter.js', 'KsriNewsletter').then(function () {
+    if (!newsletterActive) return;
+    var body = $('newsletter-body'); if (!body || !window.KsriNewsletter) return;
+    if (newsletterController) { try { newsletterController.destroy(); } catch (e) { /* ignore */ } }
+    newsletterController = window.KsriNewsletter.mount(body, {
+      speak: speakLearningText,
+      toast: toast,
+      openLink: function (url) { openExternalLink(url); }
+    });
+  }, function () {
+    var body = $('newsletter-body');
+    if (body) body.innerHTML = '<p class="muted">Could not load the newsletter from the app files. Please close and reopen Ksri, then try again.</p>' +
+      '<button class="btn-primary" onclick="openNewsletter()">Retry</button>';
+  });
+}
+function closeNewsletter() {
+  newsletterActive = false;
+  try { stopLearningSpeech(); } catch (e) { /* ignore */ }
+  if (newsletterController) { try { newsletterController.destroy(); } catch (e) { /* ignore */ } newsletterController = null; }
+  var el = $('learning-screen');
+  if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
+  var nb = $('pill-news'); if (nb) nb.classList.remove('active');
+}
+function newsletterBack() {
+  try { stopLearningSpeech(); } catch (e) { /* ignore */ }
+  if (newsletterController && newsletterController.back()) return;
+  closeNewsletter();
+}
+
 /* --- App-state storage health (verified IDB mirror) --- */
 function stateStorageSettingsValue() {
   var SS = window.KsriStateStorage;
@@ -23757,6 +23819,8 @@ try {
 try {
   window.openDictation = openDictation;
   window.openIeltsDictionary = openIeltsDictionary;
+  window.openNewsletter = openNewsletter;
+  window.newsletterBack = newsletterBack;
   window.openStateStorageSettings = openStateStorageSettings;
   window.exportStateBackup = exportStateBackup;
   window.runStateStorageMigration = runStateStorageMigration;

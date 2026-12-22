@@ -1365,3 +1365,62 @@ body.elder-mode .speech-bar-btn{min-height:64px; min-width:104px; font-size:19px
 body.elder-mode .speech-bar-info b{font-size:19px}
 body.elder-mode .speech-bar-info span{font-size:15px}
 @media (prefers-reduced-motion: reduce){.speech-bar{transition:none}}
+
+/* Newsletter (2026-12-23): separate News pill button + daily
+   TLDR AI / AI Secret / The Rundown Tech screen with calendar
+   archive. Touch-first big targets, elder-mode larger. */
+.pill-news{width:auto; border-radius:999px; padding:0 12px; gap:5px; color:var(--teal); background:rgba(62,80,80,.14); font-size:13px; font-weight:700}
+.pill-news .ic{width:17px; height:17px}
+.pill-news.active{color:#fff; background:var(--teal)}
+@media (max-width:420px){.pill-learn,.pill-news{padding:0 8px; font-size:12px}}
+@media (max-width:380px){.pill-news{width:auto; padding:0 7px; font-size:12px}}
+.news-toolbar{display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 10px}
+.news-btn{min-height:48px; padding:0 18px; border-radius:999px; border:2px solid var(--border);
+  background:transparent; color:var(--text); font-size:15px; font-weight:700}
+.news-btn-primary{background:var(--green); border-color:var(--green); color:#fff}
+.news-btn:disabled{opacity:.55}
+.news-search{width:100%; min-height:52px; padding:0 16px; border-radius:14px;
+  border:1px solid var(--border); background:var(--input-bg); color:var(--text);
+  font-size:16px; font-family:inherit; margin-bottom:8px}
+.news-updated{margin:2px 0 8px}
+.news-sources{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px}
+.news-source-chip{font-size:12px; font-weight:600; padding:5px 10px; border-radius:999px;
+  border:1px solid var(--border); color:var(--muted)}
+.news-source-down{color:var(--danger); border-color:var(--danger)}
+.news-message{font-size:15px; line-height:1.45; margin:8px 0; color:var(--text)}
+.news-note{margin:4px 0 10px; line-height:1.45}
+.news-date{font-size:20px; font-weight:700; margin:10px 0 6px}
+.news-source-title{font-size:13px; font-weight:700; letter-spacing:.08em;
+  text-transform:uppercase; color:var(--green); margin:18px 0 8px}
+.news-card{border:1px solid var(--border); border-radius:16px; background:var(--card);
+  padding:14px 16px; margin-bottom:12px}
+.news-card-head{display:flex; gap:8px; align-items:flex-start}
+.news-dot{width:10px; height:10px; border-radius:50%; background:var(--green);
+  flex-shrink:0; margin-top:7px}
+.news-headline{font-size:17px; font-weight:700; line-height:1.35}
+.news-read .news-headline{color:var(--muted)}
+.news-summary{font-size:15px; line-height:1.55; margin:8px 0}
+.news-meta{font-size:12px; color:var(--muted); margin-bottom:10px}
+.news-actions{display:flex; gap:8px; flex-wrap:wrap}
+.news-empty{line-height:1.5; margin:12px 0}
+.news-foot{line-height:1.5; margin:18px 0 90px}
+.news-cal-head{display:flex; align-items:center; justify-content:space-between; margin:10px 0}
+.news-cal-head b{font-size:17px}
+.news-cal-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:4px}
+.news-cal-dow{text-align:center; font-size:12px; font-weight:700; color:var(--muted); padding:4px 0}
+.news-cal-day{position:relative; min-height:52px; border-radius:12px; font-size:16px;
+  color:var(--text); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px}
+.news-cal-out{color:var(--muted); opacity:.55}
+.news-cal-today{border:2px solid var(--green); font-weight:700}
+.news-cal-selected{background:var(--green); color:#fff; font-weight:700}
+.news-cal-dot{width:7px; height:7px; border-radius:50%; background:var(--green)}
+.news-cal-selected .news-cal-dot{background:#fff}
+body.elder-mode .news-btn{min-height:64px; font-size:18px; padding:0 22px}
+body.elder-mode .news-search{min-height:68px; font-size:20px}
+body.elder-mode .news-headline{font-size:22px}
+body.elder-mode .news-summary{font-size:19px}
+body.elder-mode .news-meta{font-size:15px}
+body.elder-mode .news-date{font-size:24px}
+body.elder-mode .news-cal-day{min-height:68px; font-size:20px}
+body.elder-mode .news-source-chip{font-size:15px; padding:8px 12px}
+@media (prefers-reduced-motion: reduce){.news-card{transition:none}}
