@@ -10674,3 +10674,175 @@ test('lazy modules: scanner/storage/export/video-editor off cold start, loader +
   assert.match(doc, /224 KB/, 'doc records the deferred size');
   assert.match(doc, /offline/i, 'doc states loading stays offline');
 });
+
+/* ==== IELTS DICTIONARY C1/C2 (2026-12-22, docs/IELTS_DICTIONARY.md) ==== */
+test('ielts dictionary: 3000 authored words, 10 topics, complete fields, no duplicates', () => {
+  const vm = require('node:vm');
+  const sandbox = { window: {} };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'ielts-dictionary-data.js'), 'utf8'), sandbox);
+  const D = require('../www/ielts-dictionary.js');
+  const norm = D.normalize(sandbox.window.KSRI_IELTS_DICTIONARY);
+  assert.equal(norm.topics.length, 10, 'ten IELTS topics');
+  assert.equal(norm.entries.length, 3000, 'exactly 3000 words');
+  const c = D.counts(norm.entries);
+  assert.ok(c.C1 >= 1200 && c.C2 >= 1200, 'C1/C2 balanced: ' + JSON.stringify(c));
+  for (const t of norm.topics) {
+    assert.ok(c.byTopic[t.id] >= 250, t.id + ' has ' + c.byTopic[t.id] + ' words');
+  }
+  const ids = new Set(norm.entries.map(e => e.id));
+  assert.equal(ids.size, 3000, 'no duplicate words');
+  let exampleHits = 0;
+  for (const e of norm.entries) {
+    assert.ok(e.w && e.pos && e.meaning && e.example && e.syn && e.coll,
+      'complete fields: ' + e.w);
+    assert.ok(e.level === 'C1' || e.level === 'C2', 'level: ' + e.w);
+    const first = e.w.toLowerCase().split(/[\s-]/)[0];
+    const stem = first.length > 5 ? first.slice(0, first.length - 2)
+      : first.slice(0, Math.max(3, first.length - 1));
+    const ex = e.example.toLowerCase();
+    const famHit = (e.family || '').toLowerCase().split(/,\s*/)
+      .some(f => f && ex.includes(f.length > 5 ? f.slice(0, f.length - 2) : f));
+    if (ex.includes(stem) || famHit) exampleHits++;
+  }
+  assert.ok(exampleHits >= 2970,
+    'examples contain the word or a family form: ' + exampleHits + '/3000');
+  // Search + filters over the real data.
+  const byMeaning = D.searchEntries(norm.entries, 'harm', {});
+  assert.ok(byMeaning.length > 5, 'meaning search finds words');
+  const c2Only = D.searchEntries(norm.entries, '', { level: 'C2' });
+  assert.equal(c2Only.length, c.C2);
+  const edu = D.searchEntries(norm.entries, '', { topic: 'education' });
+  assert.equal(edu.length, c.byTopic.education);
+  const letterA = D.searchEntries(norm.entries, '', { letter: 'A' });
+  assert.ok(letterA.length > 50 && letterA.every(e => /^a/i.test(e.w)), 'A-Z browse');
+  const daily = D.dailyEntry(norm.entries, '2026-12-22');
+  assert.ok(daily && daily.w, 'daily IELTS word');
+  assert.equal(D.dailyEntry(norm.entries, '2026-12-22').id, daily.id, 'daily word stable');
+  const quiz = D.makeQuiz(norm.entries, { count: 10, seed: 'test-seed' });
+  assert.equal(quiz.length, 10);
+  for (const q of quiz) {
+    assert.equal(q.options.length, 4, 'four options');
+    assert.ok(q.options.some(o => o.id === q.answerId), 'answer among options');
+    assert.equal(new Set(q.options.map(o => o.label.toLowerCase())).size, 4,
+      'option labels distinct');
+  }
+  assert.equal(quiz[0].mode, 'word-meaning');
+  assert.equal(quiz[1].mode, 'meaning-word');
+});
+
+test('ielts dictionary: lazy load, hub row, guards, practice + backup wiring', () => {
+  for (const f of ['ielts-dictionary-data.js', 'ielts-dictionary.js']) {
+    assert.ok(!indexHtml.includes('src="' + f + '"'), f + ' lazy, not in index.html');
+    assert.ok(appJs.includes("'" + f + "'"), 'openIeltsDictionary lazy-loads ' + f);
+  }
+  assert.match(appJs, /IELTS Dictionary — C1\/C2/, 'hub row present');
+  assert.match(appJs, /openIeltsDictionary\(\)/, 'hub row opens dictionary');
+  assert.match(appJs, /if \(ieltsActive\) return;/, 'speech re-render guard');
+  assert.match(appJs, /ieltsController\.back\(\)/, 'back button delegates');
+  assert.match(appJs, /ieltsPracticeSnapshots\(\)/, 'practice pool includes added words');
+  assert.match(appJs, /ksri_ielts_dictionary_v1/, 'own storage key read by app');
+  const mod = fs.readFileSync(path.join(root, 'www', 'ielts-dictionary.js'), 'utf8');
+  assert.match(mod, /ksri_ielts_dictionary_v1/, 'module own key');
+  assert.ok(!mod.includes('ksri_learning_progress'), 'course progress untouched');
+  assert.match(mod, /not an official IELTS list/, 'honesty copy in module');
+  const bc = require('../www/backup-complete.js');
+  const merged = bc.mergeInto(
+    { ksri_ielts_dictionary_v1: { bookmarks: { 'ielts:assess': true }, quiz: { best: 8 } } },
+    { ksri_ielts_dictionary_v1: { bookmarks: { 'ielts:mitigate': true }, quiz: { best: 5 } } });
+  assert.equal(merged.ksri_ielts_dictionary_v1.bookmarks['ielts:assess'], true);
+  assert.equal(merged.ksri_ielts_dictionary_v1.bookmarks['ielts:mitigate'], true,
+    'backup merge unions IELTS bookmarks');
+  assert.equal(merged.ksri_ielts_dictionary_v1.quiz.best, 8, 'quiz best never lowered');
+  assert.match(css, /\.ielts-row\{/, 'dictionary row styles');
+  assert.match(css, /body\.elder-mode \.ielts-row/, 'elder-mode dictionary targets');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'IELTS_DICTIONARY.md'), 'utf8');
+  assert.match(doc, /3,000/, 'doc records word count');
+  assert.match(doc, /authored/i, 'doc states authored content');
+  assert.match(doc, /approximate/i, 'doc states levels approximate');
+});
+
+test('ielts dictionary: rendered search, detail, bookmark, practice, quiz (fake DOM)', () => {
+  const D = require('../www/ielts-dictionary.js');
+  const words = [];
+  const topics = [['education', 'Education'], ['health', 'Health']];
+  const seedWords = ['assess', 'coherent', 'curriculum', 'detrimental', 'inevitable',
+    'mitigate', 'substantial', 'allocate', 'comprehensive', 'undermine',
+    'prevalent', 'ambiguous'];
+  seedWords.forEach((w, i) => {
+    words.push([w, 'adj', i % 2 ? 'C2' : 'C1', i % 2,
+      'meaning of ' + w, 'An example using ' + w + ' in an essay.',
+      'similar, alike', w + ' phrase', w + 'ness']);
+  });
+  const store = {};
+  const storage = {
+    getItem: k => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); }
+  };
+  const handlers = {};
+  const resultsBox = { innerHTML: '' };
+  const container = {
+    innerHTML: '',
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    removeEventListener: () => {},
+    querySelector: sel => (sel === '[data-role="results"]' ? resultsBox : null)
+  };
+  const spoken = [];
+  const added = [];
+  const ctrl = D.mount(container, {
+    data: { topics, words }, storage, today: '2026-12-22',
+    speak: t => spoken.push(t),
+    addToPractice: s => added.push(s),
+    toast: () => {}
+  });
+  assert.match(container.innerHTML, /IELTS word of the day/, 'daily word rendered');
+  assert.match(container.innerHTML, /data-action="ielts-quiz-start"/, 'quiz button rendered');
+  assert.match(container.innerHTML, /assess/, 'word list rendered');
+  // Instant search narrows results without wiping the input.
+  handlers.input({ target: { getAttribute: () => 'search', value: 'mitig' } });
+  assert.match(resultsBox.innerHTML, /mitigate/, 'search finds mitigate');
+  assert.ok(!resultsBox.innerHTML.includes('curriculum'), 'search filters others out');
+  const click = (action, id, value) => handlers.click({
+    target: {
+      closest: () => ({
+        getAttribute: name => (name === 'data-action' ? action
+          : name === 'data-id' ? id : value)
+      })
+    }
+  });
+  // Open detail, listen, bookmark, add to practice.
+  click('ielts-open', 'ielts:mitigate');
+  assert.match(container.innerHTML, /ielts-detail-word/, 'detail card rendered');
+  assert.match(container.innerHTML, /Use it like this/, 'collocation shown');
+  assert.match(container.innerHTML, /Word family/, 'word family shown');
+  click('ielts-listen', 'ielts:mitigate');
+  assert.equal(spoken.length, 1);
+  assert.match(spoken[0], /mitigate/);
+  click('ielts-bookmark', 'ielts:mitigate');
+  assert.equal(ctrl.getState().bookmarks['ielts:mitigate'], true);
+  assert.match(container.innerHTML, /★ Bookmarked/);
+  click('ielts-add-practice', 'ielts:mitigate');
+  assert.equal(added.length, 1);
+  assert.equal(added[0].kind, 'ielts-word');
+  assert.equal(ctrl.getState().addedItems.length, 1, 'snapshot kept for practice pool');
+  assert.match(container.innerHTML, /In your practice bookmarks/);
+  assert.ok(store[D.STORAGE_KEY], 'state persisted under own key');
+  // Back consumes detail, then quiz flow with a wrong answer.
+  assert.equal(ctrl.back(), true, 'back from detail consumed');
+  click('ielts-quiz-start');
+  assert.match(container.innerHTML, /Question 1 of 10/, 'quiz rendered');
+  const q = ctrl.getView().quiz;
+  const wrong = q.questions[0].options.find(o => o.id !== q.questions[0].answerId);
+  click('ielts-quiz-answer', wrong.id);
+  assert.match(container.innerHTML, /Not quite/, 'wrong feedback shown');
+  assert.equal(ctrl.getState().bookmarks[q.questions[0].entry.id], true,
+    'wrong answer bookmarked');
+  assert.ok(added.some(s => s.id === q.questions[0].entry.id),
+    'wrong answer added to practice');
+  click('ielts-quiz-next');
+  assert.match(container.innerHTML, /Question 2 of 10/);
+  const q2 = ctrl.getView().quiz;
+  click('ielts-quiz-answer', q2.questions[1].answerId);
+  assert.match(container.innerHTML, /✓ Correct/, 'right feedback shown');
+  ctrl.destroy();
+});

@@ -78,7 +78,8 @@
     'ksri_stickers_v1',
     'ksri_message_reminders_v1',
     'ksri_dial_recents_v1',
-    'ksri_elder_mode_v1'
+    'ksri_elder_mode_v1',
+    'ksri_ielts_dictionary_v1'
   ];
 
   var LABELS = {
@@ -90,6 +91,7 @@
     ksri_message_reminders_v1: 'Message reminders',
     ksri_dial_recents_v1: 'Dial-pad recent numbers',
     ksri_elder_mode_v1: 'Elder mode setting',
+    ksri_ielts_dictionary_v1: 'IELTS dictionary bookmarks & quiz',
     settings: 'App settings (never your App Lock PIN)'
   };
 

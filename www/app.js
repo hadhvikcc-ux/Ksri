@@ -8162,6 +8162,8 @@ function openLearningHub() {
   }
 }
 function closeLearningHub() {
+  ieltsActive = false;
+  if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } ieltsController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
   stopLearningSpeech();
   var el = $('learning-screen'); if (!el) return;
@@ -8172,6 +8174,7 @@ function closeLearningHub() {
 }
 function learningBack() {
   if (dictationActive) { closeDictation(); return; }
+  if (ieltsActive) { if (!(ieltsController && ieltsController.back())) closeIeltsDictionary(); return; }
   if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
   if (learningView.practice) { learningView.practice = null; renderLearningHub(); return; }
   if (learningView.lesson) { learningView.lesson = null; renderLearningHub(); return; }
@@ -8474,7 +8477,7 @@ function practiceEngine() { return (typeof window !== 'undefined' && window.Ksri
 function practiceItems() {
   var P = practiceEngine(); if (!P) return [];
   if (!practiceItemsCache) {
-    var built = P.buildItems({ content: learningContent(), course: learningCourse(), extras: learningUpdates() });
+    var built = P.buildItems({ content: learningContent(), course: learningCourse(), extras: learningUpdates(), items: ieltsPracticeSnapshots() });
     if (!learningDataReady()) return built; /* extras-only pool: never cache it */
     practiceItemsCache = built;
     practiceItemLookup = {};
@@ -9129,6 +9132,7 @@ function openMathsHub() {
 function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
   if (dictationActive) return; /* dictation owns the screen; speech must not wipe typing */
+  if (ieltsActive) return; /* IELTS dictionary owns the screen; speech must not wipe search/quiz */
   if (mathsActive()) { window.KsriMaths.render(); return; }
   var head = function (title, sub, extra) {
     return '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
@@ -9239,6 +9243,7 @@ function renderLearningHub() {
       }).join('') + c2StoriesHubRow(row) +
       '<div class="micro-label">Practice</div>' +
       row('volume', 'Dictation & guided writing', 'Listen-and-type checking and writing prompts with self-check', 'openDictation()') +
+      row('book', 'IELTS Dictionary — C1/C2', '3,000 advanced IELTS words · search, topics, quiz & bookmarks', 'openIeltsDictionary()') +
       '<div class="micro-label">Maths</div>' +
       row('book', 'Maths Learning — Class 1 to 12', 'Concepts, smart tricks, abacus, fingers, animated lessons & tests', 'openMathsHub()') + '</div>';
     return;
@@ -23114,6 +23119,7 @@ try {
     votePoll: votePoll,
     openLearningHub: openLearningHub,
     openMathsHub: openMathsHub,
+    openIeltsDictionary: openIeltsDictionary,
     ensureLearningData: ensureLearningData,
     learningDataReady: learningDataReady,
     retryLearningData: retryLearningData,
@@ -23297,6 +23303,72 @@ function closeDictation() {
   dictationActive = false;
   try { stopLearningSpeech(); } catch (e) { /* ignore */ }
   if (dictationController) { try { dictationController.destroy(); } catch (e) { /* ignore */ } dictationController = null; }
+  renderLearningHub();
+}
+
+/* --- IELTS Dictionary C1/C2 (lazy module + data, own screen) ---
+   www/ielts-dictionary.js + www/ielts-dictionary-data.js load
+   only on first open (cold start unaffected, offline after
+   install). Words the learner adds to practice are kept as
+   snapshots in ksri_ielts_dictionary_v1, so practiceItems()
+   can include them without loading the dictionary data. */
+var ieltsActive = false;
+var ieltsController = null;
+var ieltsPromise = null;
+function ieltsPracticeSnapshots() {
+  try {
+    var raw = localStorage.getItem('ksri_ielts_dictionary_v1');
+    if (!raw) return [];
+    var parsed = JSON.parse(raw);
+    return (parsed && Array.isArray(parsed.addedItems)) ? parsed.addedItems : [];
+  } catch (e) { return []; }
+}
+function ieltsAddToPractice(snapshot) {
+  var P = practiceEngine();
+  if (P && snapshot && snapshot.id) {
+    var st = P.loadState();
+    if (!P.isBookmarked(st, snapshot.id)) {
+      P.saveState(P.toggleBookmark(st, snapshot.id));
+    }
+  }
+  practiceItemsCache = null; practiceItemLookup = null;
+}
+function openIeltsDictionary() {
+  var el = $('learning-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  var lb = $('pill-learn'); if (lb) lb.classList.add('active');
+  el.innerHTML = '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>IELTS Dictionary — C1/C2</b><span class="muted small">Advanced IELTS words · search, topics &amp; quiz</span></div></header>' +
+    '<div class="learn-body" id="ielts-body"><p class="muted">Loading dictionary…</p></div>';
+  ieltsActive = true;
+  if (!ieltsPromise) {
+    ieltsPromise = Promise.all(['ielts-dictionary-data.js', 'ielts-dictionary.js'].map(function (src) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = src; s.onload = resolve; s.onerror = reject;
+        (document.head || document.body).appendChild(s);
+      });
+    })).catch(function (e) { ieltsPromise = null; throw e; });
+  }
+  ieltsPromise.then(function () {
+    if (!ieltsActive) return;
+    var body = $('ielts-body'); if (!body || !window.KsriIeltsDictionary) return;
+    if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } }
+    ieltsController = window.KsriIeltsDictionary.mount(body, {
+      speak: speakLearningText,
+      addToPractice: ieltsAddToPractice,
+      toast: toast
+    });
+  }, function () {
+    var body = $('ielts-body');
+    if (body) body.innerHTML = '<p class="muted">Could not load the dictionary from the app files. Please close and reopen Ksri, then try again.</p>' +
+      '<button class="btn-primary" onclick="openIeltsDictionary()">Retry</button>';
+  });
+}
+function closeIeltsDictionary() {
+  ieltsActive = false;
+  try { stopLearningSpeech(); } catch (e) { /* ignore */ }
+  if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } ieltsController = null; }
   renderLearningHub();
 }
 
@@ -23540,6 +23612,7 @@ try {
 } catch (e) { /* ignore */ }
 try {
   window.openDictation = openDictation;
+  window.openIeltsDictionary = openIeltsDictionary;
   window.openStateStorageSettings = openStateStorageSettings;
   window.exportStateBackup = exportStateBackup;
   window.runStateStorageMigration = runStateStorageMigration;
