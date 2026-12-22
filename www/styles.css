@@ -1424,3 +1424,73 @@ body.elder-mode .news-date{font-size:24px}
 body.elder-mode .news-cal-day{min-height:68px; font-size:20px}
 body.elder-mode .news-source-chip{font-size:15px; padding:8px 12px}
 @media (prefers-reduced-motion: reduce){.news-card{transition:none}}
+
+/* Product Management course (lazy module pm-course.js).
+   Touch-first big targets, elder-mode larger. */
+.pm-wrap{padding-bottom:24px}
+.pm-honesty{line-height:1.5}
+.pm-bar{display:flex; align-items:center; gap:10px; margin:4px 0 12px}
+.pm-back{width:52px; height:52px; border-radius:16px; font-size:30px; line-height:1;
+  background:var(--card); color:var(--text); border:1px solid var(--border)}
+.pm-bar-info{display:flex; flex-direction:column; min-width:0}
+.pm-bar-info b{font-size:19px}
+.pm-bar-info span{color:var(--muted); font-size:14px}
+.pm-search{width:100%; min-height:56px; font-size:17px; padding:12px 14px; margin:10px 0;
+  border-radius:16px; border:1px solid var(--border); background:var(--card); color:var(--text)}
+.pm-search:focus{border-color:var(--green); outline:none}
+.pm-card{background:var(--card); border:1px solid var(--border); border-radius:18px;
+  padding:16px; margin:10px 0; line-height:1.55}
+.pm-card p{margin:6px 0 12px}
+.pm-progress-card .learn-progress{margin:10px 0}
+.pm-complete{color:var(--green); font-weight:700}
+.pm-row{display:flex; align-items:center; gap:10px; width:100%; text-align:left;
+  min-height:64px; padding:12px 14px; margin:6px 0; border-radius:16px;
+  background:var(--card); color:var(--text); border:1px solid var(--border)}
+.pm-row-main{display:flex; flex-direction:column; flex:1; min-width:0}
+.pm-row-main b{font-size:16px}
+.pm-row-main span{color:var(--muted); font-size:14px; line-height:1.4}
+.pm-badge{color:var(--green); font-weight:700}
+.pm-chev{color:var(--muted); font-size:22px}
+.pm-wide{width:100%; min-height:56px; margin:8px 0}
+.pm-actions{display:flex; gap:10px; flex-wrap:wrap; margin:8px 0}
+.pm-actions button{flex:1; min-height:52px}
+.pm-list{margin:6px 0 12px; padding-left:22px; line-height:1.55}
+.pm-list li{margin:4px 0}
+.pm-option{display:block; width:100%; text-align:left; min-height:52px; padding:12px 14px;
+  margin:6px 0; border-radius:14px; background:var(--bg); color:var(--text);
+  border:1px solid var(--border); font-size:16px}
+.pm-option-right{border-color:var(--green); background:rgba(46,160,90,.14); font-weight:700}
+.pm-option-wrong{border-color:#c0392b; background:rgba(192,57,43,.12)}
+.pm-feedback{line-height:1.5}
+.pm-diagram-svg{width:100%; height:auto; display:block}
+.pm-stage rect{fill:var(--bg); stroke:var(--border); stroke-width:1.5}
+.pm-stage text{fill:var(--text); font-size:13px; font-weight:700}
+.pm-stage{cursor:pointer}
+.pm-stage-on rect{fill:var(--green); stroke:var(--green)}
+.pm-stage-on text{fill:#fff}
+.pm-diagram-arrow{fill:var(--muted); font-size:20px}
+.pm-stage-desc{margin:8px 0 0}
+.pm-card-head{display:flex; justify-content:space-between; width:100%; background:none;
+  border:none; color:var(--text); font-size:16px; padding:4px 0; min-height:48px; text-align:left}
+.pm-question{font-size:18px; line-height:1.5}
+.pm-outline{white-space:pre-line; line-height:1.6}
+.pm-template{white-space:pre-wrap; font-family:inherit; font-size:14px; line-height:1.55;
+  background:var(--bg); border:1px solid var(--border); border-radius:14px; padding:14px;
+  max-height:50vh; overflow:auto}
+.pm-check-row{display:flex; gap:10px; align-items:flex-start; width:100%; text-align:left;
+  min-height:52px; padding:10px 12px; margin:6px 0; border-radius:14px;
+  background:var(--bg); color:var(--text); border:1px solid var(--border); font-size:16px}
+.pm-score-row{display:flex; gap:8px; flex-wrap:wrap}
+.pm-score{min-width:52px; min-height:52px; border-radius:14px; font-size:17px; font-weight:700;
+  background:var(--bg); color:var(--text); border:1px solid var(--border)}
+.pm-score-on{background:var(--green); color:#fff; border-color:var(--green)}
+.pm-result b{font-size:26px}
+body.elder-mode .pm-row{min-height:80px}
+body.elder-mode .pm-row-main b{font-size:20px}
+body.elder-mode .pm-row-main span{font-size:17px}
+body.elder-mode .pm-option{min-height:68px; font-size:19px}
+body.elder-mode .pm-search{min-height:68px; font-size:20px}
+body.elder-mode .pm-back{width:64px; height:64px}
+body.elder-mode .pm-card{font-size:18px}
+body.elder-mode .pm-check-row{min-height:64px; font-size:19px}
+@media (prefers-reduced-motion: reduce){.pm-row,.pm-option{transition:none}}

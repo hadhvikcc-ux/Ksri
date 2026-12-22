@@ -11088,3 +11088,187 @@ test('newsletter: rendered day, calendar, search, listen, refresh (fake DOM + fe
   assert.equal(ctrl.back(), true, 'back from search consumed');
   ctrl.destroy();
 });
+
+/* ==== PRODUCT MANAGEMENT COURSE (2026-12-23, docs/PM_COURSE.md) ==== */
+test('pm course: 12 modules, 72 lessons, 154 interview, scenarios, projects, templates, videos', () => {
+  const vm = require('node:vm');
+  const sandbox = { window: {} };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'pm-course-data.js'), 'utf8'), sandbox);
+  const PM = require('../www/pm-course.js');
+  const course = PM.normalize(sandbox.window.KSRI_PM_COURSE);
+  const c = PM.counts(course);
+  assert.equal(c.modules, 12, 'twelve modules');
+  assert.equal(c.lessons, 72, '72 lessons');
+  assert.equal(c.interview, 154, '154 interview questions');
+  assert.ok(c.interview >= 150, 'at least 150 interview questions');
+  assert.equal(c.scenarios, 32, '32 scenarios');
+  assert.equal(c.projects, 10, '10 projects');
+  assert.equal(c.challenges, 12, '12 challenges');
+  assert.equal(c.templates, 8, '8 templates');
+  assert.equal(c.videos, 24, '24 verified video links');
+  assert.equal(c.frameworks, 6, '6 answer frameworks');
+  for (const cat of ['Product sense', 'Execution & metrics', 'Strategy', 'Estimation', 'Behavioural', 'AI PM']) {
+    assert.ok(c.byCat[cat] >= 18, cat + ' has ' + c.byCat[cat]);
+  }
+  const lessonIds = new Set();
+  for (const m of course.modules) {
+    assert.equal(m.lessons.length, 6, m.id + ' has 6 lessons');
+    assert.ok(PM.DIAGRAMS[m.diagram], m.id + ' diagram exists: ' + m.diagram);
+    assert.equal(course.videos.filter(v => v.module === m.id).length, 2, m.id + ' has 2 videos');
+    for (const l of m.lessons) {
+      assert.ok(!lessonIds.has(l.id), 'no duplicate lesson ' + l.id);
+      lessonIds.add(l.id);
+      assert.ok(l.title && l.concept && l.example && l.mistake, 'complete lesson ' + l.id);
+      assert.ok(l.keyPoints.length >= 3, 'key points ' + l.id);
+      assert.equal(l.check.options.length, 4, 'quick check options ' + l.id);
+      assert.ok(l.check.answer >= 0 && l.check.answer < 4, 'quick check answer ' + l.id);
+      assert.ok(l.check.q && l.check.explain, 'quick check text ' + l.id);
+    }
+    const quiz = PM.moduleQuiz(m);
+    assert.equal(quiz.length, 6, 'module quiz from quick checks ' + m.id);
+  }
+  assert.equal(new Set(course.interview.map(q => q.q)).size, 154, 'no duplicate questions');
+  for (const q of course.interview) assert.ok(q.q && q.framework && q.outline, 'complete question');
+  for (const s of course.scenarios) assert.ok(s.title && s.situation && s.steps.length >= 4 && s.model, 'complete scenario');
+  for (const p of course.projects) assert.ok(p.title && p.goal && p.steps.length >= 5 && p.deliverables.length >= 3, 'complete project');
+  for (const t of course.templates) assert.ok(t.title && t.purpose && t.body.length > 200, 'usable template ' + t.title);
+  for (const v of course.videos) assert.match(v.url, /^https:\/\/www\.youtube\.com\/watch\?/, 'youtube url ' + v.title);
+  for (const id of Object.keys(PM.DIAGRAMS)) {
+    const svg = PM.diagramSvg(id, 0);
+    assert.match(svg, /<svg/, 'diagram svg ' + id);
+    assert.match(svg, /data-action="diagram-stage"/, 'tappable stages ' + id);
+  }
+  assert.ok(PM.searchAll(course, 'roadmap').length > 3, 'course search finds roadmap items');
+  assert.ok(PM.searchAll(course, 'churn').length > 0, 'course search finds churn items');
+});
+
+test('pm course: lazy load, hub row, guards, backup wiring, honesty', () => {
+  for (const f of ['pm-course-data.js', 'pm-course.js']) {
+    assert.ok(!indexHtml.includes(f), f + ' not eager in index.html');
+  }
+  assert.match(appJs, /Product Management — Complete Course/, 'hub row present');
+  assert.match(appJs, /openPmCourse\(\)/, 'hub row opens course');
+  assert.match(appJs, /if \(pmActive\) return;/, 'speech re-render guard');
+  assert.match(appJs, /pmController\.back\(\)/, 'back button delegates');
+  const mod = fs.readFileSync(path.join(root, 'www', 'pm-course.js'), 'utf8');
+  assert.match(mod, /ksri_pm_course_v1/, 'module own key');
+  assert.match(mod, /not accredited/, 'honesty copy in module');
+  assert.match(mod, /not copied from any/, 'authored copy in module');
+  assert.ok(css.includes('.pm-row{') && css.includes('body.elder-mode .pm-row'), 'pm css + elder mode');
+  const bc = require('../www/backup-complete.js');
+  const merged = bc.mergeInto(
+    { ksri_pm_course_v1: { done: { m1l1: true }, quizBest: { m1: 5 } } },
+    { ksri_pm_course_v1: { done: { m1l2: true }, quizBest: { m1: 3 } } });
+  assert.equal(merged.ksri_pm_course_v1.done.m1l1, true, 'backup merge keeps progress');
+  assert.equal(merged.ksri_pm_course_v1.done.m1l2, true, 'backup merge unions progress');
+  assert.equal(merged.ksri_pm_course_v1.quizBest.m1, 5, 'quiz best never lowered');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'PM_COURSE.md'), 'utf8');
+  assert.match(doc, /72 lessons/, 'doc records lesson count');
+  assert.match(doc, /154/, 'doc records interview count');
+  assert.match(doc, /not an accredited/i, 'doc states not accredited');
+});
+
+test('pm course: rendered module, lesson check, quiz, interview, scenario, project (fake DOM)', () => {
+  const vm = require('node:vm');
+  const sandbox = { window: {} };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'pm-course-data.js'), 'utf8'), sandbox);
+  const PM = require('../www/pm-course.js');
+  const store = {};
+  const storage = {
+    getItem: k => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); }
+  };
+  const handlers = {};
+  const container = {
+    innerHTML: '', scrollTop: 0,
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    removeEventListener: () => {},
+    querySelector: () => null
+  };
+  const spoken = [], opened = [];
+  const ctrl = PM.mount(container, {
+    data: sandbox.window.KSRI_PM_COURSE, storage,
+    speak: t => spoken.push(t), toast: () => {},
+    openLink: u => opened.push(u)
+  });
+  assert.match(container.innerHTML, /Your progress/, 'home progress rendered');
+  assert.match(container.innerHTML, /Interview questions/, 'interview section rendered');
+  assert.match(container.innerHTML, /not accredited/, 'honesty shown');
+  const click = (action, id, idx, url) => handlers.click({
+    target: {
+      parentNode: container,
+      getAttribute: name => (name === 'data-action' ? action
+        : name === 'data-id' ? id
+        : name === 'data-idx' ? (idx == null ? null : String(idx))
+        : name === 'data-url' ? url : null)
+    }
+  });
+  click('module', 'm1');
+  assert.match(container.innerHTML, /Product lifecycle/, 'diagram rendered');
+  assert.match(container.innerHTML, /pm-diagram-svg/, 'svg diagram rendered');
+  click('diagram-stage', null, 2);
+  assert.match(container.innerHTML, /Build:/, 'tapped stage description shown');
+  click('lesson', 'm1l1');
+  assert.match(container.innerHTML, /Quick check/, 'lesson check rendered');
+  assert.match(container.innerHTML, /Common mistake/, 'mistake section rendered');
+  click('listen');
+  assert.equal(spoken.length, 1, 'listen speaks lesson');
+  click('bookmark');
+  assert.equal(ctrl._state().bookmarks.m1l1, true, 'bookmark saved');
+  const course = PM.normalize(sandbox.window.KSRI_PM_COURSE);
+  const answer = PM.findLesson(course, 'm1l1').lesson.check.answer;
+  click('check', null, answer);
+  assert.match(container.innerHTML, /✓ Correct/, 'check feedback shown');
+  click('done');
+  assert.equal(ctrl._state().done.m1l1, true, 'lesson marked complete');
+  assert.ok(store[PM.STORAGE_KEY], 'state persisted under own key');
+  assert.equal(ctrl.back(), true, 'back to module');
+  click('quiz', 'm1');
+  assert.match(container.innerHTML, /Module quiz/, 'quiz rendered');
+  for (let i = 0; i < 6; i++) {
+    click('quiz-pick', null, 0);
+    click('quiz-next');
+  }
+  assert.match(container.innerHTML, /Module quiz — result/, 'quiz result rendered');
+  assert.equal(typeof ctrl._state().quizBest.m1, 'number', 'quiz best saved');
+  assert.equal(ctrl.back(), true, 'back from quiz');
+  assert.equal(ctrl.back(), true, 'back to home');
+  click('section', 'interview');
+  assert.match(container.innerHTML, /Answer frameworks/, 'frameworks rendered');
+  click('open-interview', 'iq0');
+  assert.match(container.innerHTML, /Interview practice/, 'interview detail rendered');
+  click('reveal', 'iq0');
+  assert.match(container.innerHTML, /Mark as practised/, 'outline revealed');
+  click('practised', 'iq0');
+  assert.equal(ctrl._state().practised.iq0, true, 'practised saved');
+  assert.equal(ctrl.back(), true, 'back to interview list');
+  assert.equal(ctrl.back(), true, 'back home again');
+  click('section', 'scenarios');
+  click('open-scenario', 'sc0');
+  assert.match(container.innerHTML, /Work through it/, 'scenario steps rendered');
+  click('reveal', 'sc0');
+  assert.match(container.innerHTML, /Hide model approach/, 'model revealed');
+  assert.equal(ctrl.back(), true, 'back to scenarios');
+  assert.equal(ctrl.back(), true, 'back home');
+  click('section', 'projects');
+  click('open-project', 'pr0');
+  assert.match(container.innerHTML, /Deliverable checklist/, 'project checklist rendered');
+  click('project-check', 'pr0', 0);
+  assert.equal(ctrl._state().projectChecks.pr0[0], true, 'deliverable ticked');
+  assert.equal(ctrl.back(), true, 'back to projects');
+  assert.equal(ctrl.back(), true, 'back home');
+  click('section', 'templates');
+  click('open-template', 'tp0');
+  assert.match(container.innerHTML, /Copy template/, 'template rendered');
+  assert.equal(ctrl.back(), true, 'back to templates');
+  assert.equal(ctrl.back(), true, 'back home');
+  click('section', 'videos');
+  assert.match(container.innerHTML, /Video library/, 'video library rendered');
+  click('video', null, null, course.videos[0].url);
+  assert.deepEqual(opened, [course.videos[0].url], 'video opens external link');
+  assert.equal(ctrl.back(), true, 'back home from videos');
+  assert.equal(ctrl.back(), false, 'back at home not consumed');
+  ctrl.destroy();
+});

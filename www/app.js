@@ -8172,6 +8172,8 @@ function closeLearningHub() {
   var nb = $('pill-news'); if (nb) nb.classList.remove('active');
   ieltsActive = false;
   if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } ieltsController = null; }
+  pmActive = false;
+  if (pmController) { try { pmController.destroy(); } catch (e) { /* ignore */ } pmController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
   stopLearningSpeech();
   var el = $('learning-screen'); if (!el) return;
@@ -8185,6 +8187,7 @@ function learningBack() {
   if (newsletterActive) { newsletterBack(); return; }
   if (dictationActive) { closeDictation(); return; }
   if (ieltsActive) { if (!(ieltsController && ieltsController.back())) closeIeltsDictionary(); return; }
+  if (pmActive) { if (!(pmController && pmController.back())) closePmCourse(); return; }
   if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
   if (learningView.practice) { learningView.practice = null; renderLearningHub(); return; }
   if (learningView.lesson) { learningView.lesson = null; renderLearningHub(); return; }
@@ -9283,6 +9286,7 @@ function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
   if (dictationActive) return; /* dictation owns the screen; speech must not wipe typing */
   if (ieltsActive) return; /* IELTS dictionary owns the screen; speech must not wipe search/quiz */
+  if (pmActive) return; /* PM course owns the screen; speech must not wipe search/quiz */
   if (newsletterActive) return; /* Newsletter owns the screen; speech must not wipe search */
   if (mathsActive()) { window.KsriMaths.render(); return; }
   var head = function (title, sub, extra) {
@@ -9395,6 +9399,8 @@ function renderLearningHub() {
       '<div class="micro-label">Practice</div>' +
       row('volume', 'Dictation & guided writing', 'Listen-and-type checking and writing prompts with self-check', 'openDictation()') +
       row('book', 'IELTS Dictionary — C1/C2', '3,000 advanced IELTS words · search, topics, quiz & bookmarks', 'openIeltsDictionary()') +
+      '<div class="micro-label">Product</div>' +
+      row('book', 'Product Management — Complete Course', '12 modules · diagrams, templates, interview bank, scenarios, projects & videos', 'openPmCourse()') +
       '<div class="micro-label">Maths</div>' +
       row('book', 'Maths Learning — Class 1 to 12', 'Concepts, smart tricks, abacus, fingers, animated lessons & tests', 'openMathsHub()') + '</div>';
     return;
@@ -23523,6 +23529,55 @@ function closeIeltsDictionary() {
   ieltsActive = false;
   try { stopLearningSpeech(); } catch (e) { /* ignore */ }
   if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } ieltsController = null; }
+  renderLearningHub();
+}
+
+
+/* --- Product Management — Complete Course (lazy module + data) ---
+   www/pm-course.js + www/pm-course-data.js load only on first
+   open (cold start unaffected, offline except external video
+   links). Progress lives in ksri_pm_course_v1, in the
+   complete-backup store list. Authored course, not accredited;
+   the module UI says so plainly. */
+var pmActive = false;
+var pmController = null;
+var pmPromise = null;
+function openPmCourse() {
+  var el = $('learning-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  var lb = $('pill-learn'); if (lb) lb.classList.add('active');
+  el.innerHTML = '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>Product Management — Complete Course</b><span class="muted small">Modules, diagrams, templates, interview bank &amp; projects</span></div></header>' +
+    '<div class="learn-body" id="pm-body"><p class="muted">Loading course…</p></div>';
+  pmActive = true;
+  if (!pmPromise) {
+    pmPromise = Promise.all(['pm-course-data.js', 'pm-course.js'].map(function (src) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = src; s.onload = resolve; s.onerror = reject;
+        (document.head || document.body).appendChild(s);
+      });
+    })).catch(function (e) { pmPromise = null; throw e; });
+  }
+  pmPromise.then(function () {
+    if (!pmActive) return;
+    var body = $('pm-body'); if (!body || !window.KsriPmCourse) return;
+    if (pmController) { try { pmController.destroy(); } catch (e) { /* ignore */ } }
+    pmController = window.KsriPmCourse.mount(body, {
+      speak: speakLearningText,
+      toast: toast,
+      openLink: function (url) { openExternalLink(url); }
+    });
+  }, function () {
+    var body = $('pm-body');
+    if (body) body.innerHTML = '<p class="muted">Could not load the course from the app files. Please close and reopen Ksri, then try again.</p>' +
+      '<button class="btn-primary" onclick="openPmCourse()">Retry</button>';
+  });
+}
+function closePmCourse() {
+  pmActive = false;
+  try { stopLearningSpeech(); } catch (e) { /* ignore */ }
+  if (pmController) { try { pmController.destroy(); } catch (e) { /* ignore */ } pmController = null; }
   renderLearningHub();
 }
 
