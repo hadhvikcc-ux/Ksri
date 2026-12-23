@@ -9971,9 +9971,10 @@ test('contact card: name + username only when set, QR payload, send shape', asyn
 
 test('learning record: keys, control states, honest copy, wiring', () => {
   const lrJs = fs.readFileSync(path.join(root, 'www', 'learning-record.js'), 'utf8');
-  assert.ok(indexHtml.indexOf('learning-record.js') !== -1 &&
-    indexHtml.indexOf('learning-record.js') < indexHtml.indexOf('app.js'),
-    'learning-record.js loads before app.js');
+  assert.ok(!indexHtml.includes('src="learning-record.js"'),
+    'learning-record.js lazy-loads with the learning data');
+  assert.ok(appJs.includes("ensureLazyModule('learning-record.js'"),
+    'learning-record loader wired in ensureLearningData');
   for (const cls of ['.learn-rec-row', '.learn-rec-btn', '.learn-rec-panel']) {
     assert.ok(css.includes(cls), 'css ' + cls);
   }
@@ -10636,7 +10637,7 @@ test('eighth wave: elder mode toggle, hide-not-remove, read aloud', () => {
   assert.ok(fs.existsSync(path.join(root, 'docs', 'ELDER_MODE.md')));
 });
 test('eighth wave: scripts loaded before app.js, settings rows rendered', () => {
-  for (const f of ['outbox.js', 'readiness.js', 'backup-complete.js', 'elder-mode.js', 'daily-plan.js']) {
+  for (const f of ['outbox.js', 'backup-complete.js', 'elder-mode.js']) {
     assert.ok(indexHtml.indexOf(f) !== -1 && indexHtml.indexOf(f) < indexHtml.indexOf('app.js'), f + ' before app.js');
   }
   assert.match(appJs, /openOutbox\(\)/);
@@ -11285,4 +11286,57 @@ test('pm course: rendered module, lesson check, quiz, interview, scenario, proje
   assert.equal(ctrl.back(), true, 'back home from videos');
   assert.equal(ctrl.back(), false, 'back at home not consumed');
   ctrl.destroy();
+});
+
+/* ==== IMPROVEMENT SPRINT (2026-12-23, docs/IMPROVEMENT_BACKLOG.md) ==== */
+test('sprint: outbox full-text idempotent retry, back button, backup integrity', () => {
+  const outbox = require('../www/outbox.js');
+  outbox._setStorageForTest(null);
+  const long = 'word '.repeat(120).trim(); /* >200 chars */
+  const id = outbox.record({ chatId: 'c9', chatName: 'Family', kind: 'text', text: long, replyTo: 'm9', clientMsgId: 'cm_test_1234' });
+  const d = outbox.retryData(id);
+  assert.equal(d.text, long, 'full text kept for exact resend');
+  assert.equal(d.replyTo, 'm9', 'reply context kept');
+  assert.equal(d.clientMsgId, 'cm_test_1234');
+  assert.equal(d.previewOnly, false);
+  assert.ok(d.textPreview.length <= 200, 'preview still capped');
+  const legacy = outbox.record({ chatId: 'c9', kind: 'text', textPreview: 'x'.repeat(200) });
+  assert.equal(outbox.retryData(legacy).previewOnly, true, 'legacy preview-only flagged');
+  outbox.discard(id); outbox.discard(legacy);
+  assert.match(appJs, /extra\.clientMessageId/, 'sends carry a client message id');
+  assert.match(appJs, /already has a draft/, 'retry never clobbers a draft');
+  assert.match(appJs, /only kept the first 200 characters/, 'legacy truncation warned');
+  /* Back button steps through learning screens. */
+  assert.match(appJs, /learnScreen\.innerHTML\) \{ learningBack\(\); return; \}/);
+  /* Backup: daily-plan store, size ceiling, honest failures. */
+  const BC = require('../www/backup-complete.js');
+  assert.ok(BC.STORES.includes('ksri_daily_plan_v1'), 'daily plan streak backed up');
+  const store = {};
+  const deps = { storage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } } };
+  const summary = BC.applyMerge({
+    ksri_daily_plan_v1: { streak: 5 },
+    ksri_pm_course_v1: { blob: 'x'.repeat(BC.MAX_STORE_BYTES + 1000) }
+  }, deps);
+  const pm = summary.find((e) => e.key === 'ksri_pm_course_v1');
+  assert.equal(pm.applied, false, 'oversized store refused');
+  assert.equal(pm.tooLarge, true);
+  assert.equal(store.ksri_pm_course_v1, undefined, 'oversized store not written');
+  assert.match(store.ksri_daily_plan_v1, /streak/, 'daily plan written');
+  assert.match(appJs, /storeFailures/, 'restore names partial failures');
+});
+test('sprint: newsletter race/prune/daily + lazy trio + search debounce + backlog', () => {
+  const news = fs.readFileSync(path.join(root, 'www', 'newsletter.js'), 'utf8');
+  assert.match(news, /Merge into the CURRENT persisted state/, 'stale mount cannot overwrite');
+  assert.match(news, /Prune read marks/, 'read map pruned');
+  assert.match(news, /refreshedToday/, 'true daily refresh');
+  for (const f of ['readiness.js', 'daily-plan.js', 'learning-record.js']) {
+    assert.ok(!indexHtml.includes('src="' + f + '"'), f + ' lazy, not eager');
+    assert.ok(appJs.includes("ensureLazyModule('" + f + "'"), 'loader wired for ' + f);
+  }
+  assert.match(appJs, /function onGlobalSearchInput\(\)/, 'search debounced');
+  assert.match(indexHtml, /oninput="onGlobalSearchInput\(\)"/);
+  assert.match(appJs, /state\.showArchived \? arch\.map\(chatRow\)/, 'hidden archived list not rebuilt');
+  const backlog = fs.readFileSync(path.join(root, 'docs', 'IMPROVEMENT_BACKLOG.md'), 'utf8');
+  assert.match(backlog, /Ranked next items/);
+  assert.match(backlog, /caretaker/i);
 });

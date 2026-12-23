@@ -70,3 +70,15 @@ Settings → QR code (brief loading toast, then My QR code +
 scan/paste work as before), group invite QR, Scan invite
 QR, and Share contact card before any QR screen (card must
 still show its QR code).
+
+Added 2026-12-23 (improvement sprint): `readiness.js`
+(~20 KB, loads on Settings → Family readiness check),
+`daily-plan.js` (~28 KB, loads on Learning hub open; the hub
+shows a loading card, then re-renders with Today's plan) and
+`learning-record.js` (~20 KB, rides along with the learning
+data in `ensureLearningData()`, failure-tolerant so the hub
+still opens without record panels). ~68 KB more off cold
+start. Same sprint: global-search typing is debounced
+(140 ms, clearing is immediate) and the archived chat list
+is no longer rebuilt while hidden. See
+docs/IMPROVEMENT_BACKLOG.md for the ranked queue.

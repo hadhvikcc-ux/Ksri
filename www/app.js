@@ -786,6 +786,10 @@ var todoChatFilter = 'all';
 var activeReminderId = null;
 var currentChatId = null;
 var replyToId = null;
+/* Outbox resend in progress: {chatId, entryId, clientMsgId,
+   replyTo} — the next send in that chat reuses the original
+   client message id so Firestore cannot duplicate it. */
+var outboxResend = null;
 var pendingMethod = 'google';
 var pendingValue = '';
 var avatarColorIdx = 0;
@@ -1744,6 +1748,16 @@ function wireChromeHideAndSwipe() {
   }, { passive: true });
 }
 
+/* Search typing: debounce the full chat-list + global-search
+   render (it scans every loaded message) so fast typing does
+   not re-render per keystroke. Clearing is immediate. */
+var globalSearchTimer = null;
+function onGlobalSearchInput() {
+  var q = ($('global-search-input') ? $('global-search-input').value.trim() : '');
+  if (globalSearchTimer) clearTimeout(globalSearchTimer);
+  if (!q) { renderChats(); return; }
+  globalSearchTimer = setTimeout(function () { globalSearchTimer = null; renderChats(); }, 140);
+}
 function toggleGlobalSearch() {
   var el = $('global-search');
   el.classList.toggle('hidden');
@@ -1809,7 +1823,9 @@ function renderChats() {
   if (realMode) arch = arch.filter(function (c) { return c.real || c.isNotes || c.restored; });
   $('archived-row').innerHTML = arch.length ? (ic('archive') + ' Archived (' + arch.length + ')' + (state.showArchived ? ' ▾' : ' ▸')) : '';
   $('archived-list').classList.toggle('hidden', !state.showArchived);
-  $('archived-list').innerHTML = arch.map(chatRow).join('');
+  /* Skip building archived rows while the section is hidden —
+     renderChats runs on every message/presence update. */
+  $('archived-list').innerHTML = state.showArchived ? arch.map(chatRow).join('') : '';
 
   var totalUnread = state.chats.reduce(function (s, c) { return s + (c.archived ? 0 : c.unread); }, 0);
   var badge = $('nav-unread');
@@ -2303,11 +2319,20 @@ function sendMessage() {
   if (chat.real && firebaseReady && window.KsriFirebase) {
     var extra = {};
     if (replyToId) extra.replyTo = replyToId;
+    /* Idempotent sends: every real text send carries a client
+       message id, recorded in the Outbox with the FULL text.
+       A Retry reuses the same id, so an original write that
+       actually landed is overwritten in place, never duplicated. */
+    var resend = (outboxResend && outboxResend.chatId === chat.id) ? outboxResend : null;
+    outboxResend = null;
+    if (resend && !extra.replyTo && resend.replyTo) extra.replyTo = resend.replyTo;
+    extra.clientMessageId = (resend && resend.clientMsgId) ||
+      ('cm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
     input.value = ''; clearChatDraft(chat); replyToId = null; $('reply-preview').classList.add('hidden');
     onTypingInput();
     realTypingSent = false;
     var outboxId = null;
-    try { if (window.KsriOutbox) outboxId = window.KsriOutbox.record({ chatId: chat.id, chatName: chat.name, kind: 'text', textPreview: text }); } catch (e2) { /* ledger never blocks sending */ }
+    try { if (window.KsriOutbox) outboxId = window.KsriOutbox.record({ chatId: chat.id, chatName: chat.name, kind: 'text', text: text, replyTo: extra.replyTo || '', clientMsgId: extra.clientMessageId }); } catch (e2) { /* ledger never blocks sending */ }
     window.KsriFirebase.sendChatMessage(chat.id, text, extra).then(function () {
       try { if (window.KsriOutbox && outboxId) window.KsriOutbox.markSent(outboxId); } catch (e2) {}
     }).catch(function (e) {
@@ -8092,6 +8117,10 @@ function ensureLearningData() {
   }
   learningDataError = '';
   var files = ['learning-content.js', 'learning-course.js', 'c2-stories.js'];
+  /* Record-and-compare (~20 KB) rides along with the learning
+     data instead of parsing on cold start; its failure must
+     not block the hub (panels are guarded by learnRec()). */
+  ensureLazyModule('learning-record.js', 'KsriLearningRecord').catch(function () { return false; });
   learningDataPromise = Promise.all(files.map(function (src) {
     return new Promise(function (resolve, reject) {
       var s = document.createElement('script');
@@ -9408,7 +9437,14 @@ function renderLearningHub() {
     var next = learningNextLesson();
     var pct = total ? Math.round(doneCount / total * 100) : 0;
     var progNow = learningProgress();
-    var courseHtml = (window.KsriDailyPlan ? window.KsriDailyPlan.render() : '') +
+    if (!window.KsriDailyPlan) {
+      ensureLazyModule('daily-plan.js', 'KsriDailyPlan').then(function () {
+        var ls = $('learning-screen');
+        if (ls && !ls.classList.contains('hidden') && !learningView.cat && !learningView.practice) renderLearningHub();
+      }, function () { return false; });
+    }
+    var courseHtml = (window.KsriDailyPlan ? window.KsriDailyPlan.render()
+      : '<div class="learn-entry"><div class="t">Today\'s 10 minutes</div><div class="m muted">Loading your daily plan…</div></div>') +
       '<div class="micro-label">Practice</div>' +
       row('refresh', 'Flashcards, quiz & streak', 'Spaced repetition, daily quiz, bookmarks & search', "openLearningPractice('home')") +
       dailyWordCardHtml() +
@@ -10614,6 +10650,14 @@ function handleBackButton() {
   if (appLockIsShowing()) return;
   if (isModalOpen()) { closeModal(); return; }
   if (newsletterActive) { newsletterBack(); return; }
+  /* Learning screens (hub, PM course, IELTS, Maths, dictation)
+     own the learning-screen element: Back steps through them
+     via learningBack() exactly like the on-screen arrow,
+     instead of falling through to press-again-to-exit and
+     losing quiz/timer state (improvement sprint 2026-12-23). */
+  var learnScreen = $('learning-screen');
+  if (learnScreen && !learnScreen.classList.contains('hidden') &&
+      learnScreen.innerHTML) { learningBack(); return; }
   if (dialPadOpen) { closeDialPad(); return; }
   if (typeof storageManagerIsOpen === 'function' && storageManagerIsOpen()) { storageManagerBack(); return; }
   if (dupClean) { if (dupClean.tool && dupClean.tool !== 'hub') backToCleanupHub(); else closeDupCleaner(); return; }
@@ -16708,14 +16752,21 @@ function confirmBackupRestore() {
       '<button class="btn-outline" style="width:100%" onclick="openBackup()">Back</button>');
     return;
   }
+  var storeFailures = [];
   try {
     if (pending.stores && window.KsriBackupComplete) {
-      window.KsriBackupComplete.applyMerge(pending.stores, { applySettings: function (merged) { state.settings = merged; save(); } });
+      var storeSummary = window.KsriBackupComplete.applyMerge(pending.stores, { applySettings: function (merged) { state.settings = merged; save(); } });
+      /* Honest partial failure: a store that could not be
+         written (quota / oversized) is named in the result,
+         never silently reported as restored. */
+      (storeSummary || []).forEach(function (e) {
+        if (e && e.present && !e.applied) storeFailures.push(e.label || e.key);
+      });
       if (window.KsriElderMode) window.KsriElderMode.apply();
       if (typeof loadStickerStore === 'function') loadStickerStore(true);
       if (window.KsriReminders && window.KsriReminders.rescheduleAll) window.KsriReminders.rescheduleAll();
     }
-  } catch (e) { /* chat restore already verified; stores merge is additive */ }
+  } catch (e) { storeFailures.push('Learning progress & settings'); }
   renderChats();
   if (currentChatId) renderMessages();
   var totalAdded = 0, totalUpdated = 0, totalUnchanged = 0, newChats = 0;
@@ -16740,6 +16791,9 @@ function confirmBackupRestore() {
     (localAdded ? ' · ' + localAdded + ' note/task/event/reminder item(s) added' : '') +
     '.<br>Find them in your chat list as “(restored)” copies. They live on this phone only.</p>' +
     '<div class="backup-list">' + rows + '</div>' +
+    (storeFailures.length
+      ? '<div class="backup-note backup-warn">' + ic('info') + '<span>Some app data could not be restored on this phone (storage full or the backup copy was too large): ' + esc(storeFailures.join(', ')) + '. Your chats above restored normally.</span></div>'
+      : '') +
     '<button class="btn-primary" onclick="closeModal()">Done</button>');
 }
 /* save() swallows a full-storage failure, so prove the restore
@@ -23828,6 +23882,17 @@ function openOutbox() {
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
 }
 function openReadiness() {
+  if (!window.KsriReadiness) {
+    openModal('<h3>Family readiness check</h3><p class="muted small">Loading…</p>' +
+      '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+    ensureLazyModule('readiness.js', 'KsriReadiness').then(function () {
+      if (isModalOpen()) openReadiness();
+    }, function () {
+      openModal('<h3>Family readiness check</h3><p class="small">Could not load the readiness check from the app files. Please close and reopen Ksri, then try again.</p>' +
+        '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
+    });
+    return;
+  }
   var deps = {};
   try {
     deps.currentBuild = updateState.currentBuild; deps.latestBuild = updateState.latestBuild;
@@ -23864,9 +23929,24 @@ function eighthWaveAction(action, btn) {
       var d = window.KsriOutbox ? window.KsriOutbox.retryData(btn.getAttribute('data-outbox-id')) : null;
       if (!d) { toastError('That outbox entry is gone.'); openOutbox(); return; }
       if (d.kind !== 'text') { toastError('Attach that file again to resend it — the outbox does not store file bytes.'); return; }
+      var fullText = d.text || d.textPreview || '';
       closeModal(); openChat(d.chatId);
-      var input = $('msg-input'); if (input) { input.value = d.textPreview || ''; input.focus(); }
-      toast(action === 'outbox-edit' ? 'Edit the message, then tap Send.' : 'Check the message, then tap Send to resend.');
+      var input = $('msg-input');
+      /* Never clobber an existing draft in that chat. */
+      if (input && input.value.trim() && input.value.trim() !== fullText.trim()) {
+        toastError('That chat already has a draft. Send or clear the draft first, then retry from the Outbox.');
+        return;
+      }
+      if (window.KsriOutbox) window.KsriOutbox.markRetrying(d.id);
+      outboxResend = { chatId: d.chatId, entryId: d.id, clientMsgId: d.clientMsgId || '', replyTo: d.replyTo || '' };
+      if (input) { input.value = fullText; input.focus(); }
+      if (d.previewOnly && fullText.length >= 200) {
+        toastError('This older Outbox entry only kept the first 200 characters — check the message is complete before sending.');
+      } else if (d.textTruncated) {
+        toastError('This message was very long and the Outbox kept the first part — check it before sending.');
+      } else {
+        toast(action === 'outbox-edit' ? 'Edit the message, then tap Send.' : 'Check the message, then tap Send to resend.');
+      }
       return;
     }
     if (action === 'daily-plan-done') {

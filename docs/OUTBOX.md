@@ -273,3 +273,18 @@ the text prefilled; Discard asks first, then removes. Start a
 direct file transfer → Outbox shows it with percent while it
 runs. Kill and reopen Ksri with a queued entry → it is still
 listed.
+
+## Update 2026-12-23 (improvement sprint)
+
+Entries now record the FULL message text (cap 8,000 chars,
+`textTruncated` flags longer), the reply-to id, and the
+client message id. Every real text send carries a client
+message id (`extra.clientMessageId`), and Retry/Edit reuses
+it, so a resend overwrites the same Firestore document
+instead of duplicating a message whose original write landed
+unconfirmed. Retry/Edit never overwrites an existing draft
+in that chat (plain error, draft kept), marks the entry
+retrying, and the entry clears when the resend confirms.
+Legacy entries recorded before this kept only the 200-char
+preview (`previewOnly`); retrying one warns to check the
+message is complete instead of truncating silently.

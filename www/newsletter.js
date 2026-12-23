@@ -393,13 +393,32 @@
         var items = isObj(day) && Array.isArray(day.items)
           ? day.items.filter(function (it) {
               return isObj(it) && it.headline && it.summary && it.link;
+            }).slice(0, MAX_ITEMS_PER_DAY).map(function (it) {
+              /* Bound stored field sizes: a corrupt archive
+                 must not bloat localStorage forever. */
+              var copy = {};
+              Object.keys(it).forEach(function (k) { copy[k] = it[k]; });
+              copy.headline = str(it.headline).slice(0, 300);
+              copy.summary = str(it.summary).slice(0, 600);
+              copy.link = str(it.link).slice(0, 500);
+              return copy;
             }) : [];
         if (items.length) state.days[key] = { items: items };
       });
     }
     state.lastRefresh = Number(raw.lastRefresh) || 0;
     if (isObj(raw.sourceStatus)) state.sourceStatus = raw.sourceStatus;
-    if (isObj(raw.read)) state.read = raw.read;
+    if (isObj(raw.read)) {
+      /* Prune read marks to items still in the archive, so
+         the map cannot grow for the life of the install. */
+      var liveIds = {};
+      Object.keys(state.days).forEach(function (date) {
+        state.days[date].items.forEach(function (it) { liveIds[it.id] = true; });
+      });
+      Object.keys(raw.read).forEach(function (id) {
+        if (liveIds[id]) state.read[id] = true;
+      });
+    }
     return state;
   }
 
@@ -799,16 +818,28 @@
       render();
       var jobs = SOURCES.map(function (source) {
         return fetchSource(source, fetchFn).then(function (result) {
-          state = mergeItems(state, result.items);
-          state.sourceStatus[source.id] =
-            { ok: true, at: nowFn(), route: result.route };
-          return true;
+          return { source: source, ok: true, items: result.items, route: result.route };
         }, function () {
-          state.sourceStatus[source.id] = { ok: false, at: nowFn() };
-          return false;
+          return { source: source, ok: false, items: [] };
         });
       });
-      return Promise.all(jobs).then(function (results) {
+      return Promise.all(jobs).then(function (settled) {
+        var results = settled.map(function (r) { return r.ok; });
+        /* Merge into the CURRENT persisted state, not this
+           mount's snapshot: if the reader closed and reopened
+           during a slow fetch, the newer mount's archive and
+           read marks must not be overwritten by this stale
+           instance (improvement sprint 2026-12-23). */
+        var fresh = loadState(storage);
+        var allItems = [];
+        settled.forEach(function (r) {
+          allItems = allItems.concat(r.items || []);
+          fresh.sourceStatus[r.source.id] = r.ok
+            ? { ok: true, at: nowFn(), route: r.route }
+            : { ok: false, at: nowFn() };
+        });
+        state = mergeItems(fresh, allItems);
+        state.sourceStatus = fresh.sourceStatus;
         view.refreshing = false;
         if (results.some(Boolean)) {
           state.lastRefresh = nowFn();
@@ -895,7 +926,12 @@
       container.addEventListener('input', onInput);
     }
     render();
-    if (opts.autoRefresh !== false) refresh();
+    /* Daily refresh means daily: reopening later the same day
+       shows the saved issue without refetching every open.
+       The Refresh button always fetches. */
+    var refreshedToday = state.lastRefresh &&
+      dateKey(state.lastRefresh) === todayKey && !!state.days[todayKey];
+    if (opts.autoRefresh !== false && !refreshedToday) refresh();
 
     return {
       refresh: refresh,

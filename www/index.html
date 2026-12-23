@@ -168,7 +168,7 @@
       <button class="btn-outline" style="margin:0;padding:6px 10px" onclick="dismissUpdateBanner()">Later</button>
     </div>
     <div id="global-search" class="hidden">
-      <input id="global-search-input" type="text" placeholder="Search chats, messages, contacts…" oninput="renderChats()">
+      <input id="global-search-input" type="text" placeholder="Search chats, messages, contacts…" oninput="onGlobalSearchInput()" aria-label="Search chats, messages and contacts">
       <button class="btn-link" onclick="toggleGlobalSearch()">Cancel</button>
       <div id="global-search-results"></div>
     </div>
@@ -429,8 +429,7 @@
 <script src="connection.js"></script>
 <!-- call links (www/call-links.js) -->
 <script src="call-links.js"></script>
-<!-- learning record-and-compare (www/learning-record.js) -->
-<script src="learning-record.js"></script>
+<!-- learning record-and-compare loads with the learning data (ensureLearningData) -->
 <!-- call quality: constraints, adaptive bitrate, poor-connection badge -->
 <script src="call-quality.js"></script>
 <!-- global search across chats + loaded channel posts -->
@@ -438,10 +437,10 @@
 <!-- app-state storage: verified IndexedDB mirror, localStorage stays authoritative -->
 <script src="state-storage.js"></script>
 <script src="outbox.js"></script>
-<script src="readiness.js"></script>
+<!-- readiness.js loads lazily on Settings open -->
 <script src="backup-complete.js"></script>
 <script src="elder-mode.js"></script>
-<script src="daily-plan.js"></script>
+<!-- daily-plan.js loads lazily on Learning hub open -->
 <script src="app.js"></script>
 </body>
 </html>

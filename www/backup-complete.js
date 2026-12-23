@@ -80,7 +80,8 @@
     'ksri_dial_recents_v1',
     'ksri_elder_mode_v1',
     'ksri_ielts_dictionary_v1',
-    'ksri_pm_course_v1'
+    'ksri_pm_course_v1',
+    'ksri_daily_plan_v1'
   ];
 
   var LABELS = {
@@ -94,6 +95,7 @@
     ksri_elder_mode_v1: 'Elder mode setting',
     ksri_ielts_dictionary_v1: 'IELTS dictionary bookmarks & quiz',
     ksri_pm_course_v1: 'Product Management course progress',
+    ksri_daily_plan_v1: 'Daily learning plan & streak',
     settings: 'App settings (never your App Lock PIN)'
   };
 
@@ -101,6 +103,12 @@
      `stores`. It is not a localStorage key; applyMerge folds it
      back into ksri_v1 (or hands it to deps.applySettings). */
   var SETTINGS_KEY = 'settings';
+  /* Hard ceiling per restored store (improvement sprint
+     2026-12-23): a crafted/corrupt backup must not merge an
+     arbitrarily large object into localStorage and exhaust
+     quota for every later save. Real stores are far below
+     this; an oversized one is refused and reported. */
+  var MAX_STORE_BYTES = 768 * 1024;
   var STATE_KEY = 'ksri_v1';
 
   /* Caps the owning features enforce; a merged store must not
@@ -334,7 +342,7 @@
       if (has(indexByIdentity, identity)) {
         var i = indexByIdentity[identity];
         out[i] = isIncoming
-          ? mergeValue(out[i], item, preferIncomingStrings)
+          ? mergeValue(out[i], item, preferIncomingStrings, (depth || 0) + 1)
           : out[i];
         return;
       }
@@ -349,7 +357,8 @@
   /* mergeValue(existing, incoming, preferIncomingStrings)
      The recursive heart of mergeInto. Pure: inputs are never
      mutated and the result shares no references with them. */
-  function mergeValue(existing, incoming, preferIncomingStrings) {
+  function mergeValue(existing, incoming, preferIncomingStrings, depth) {
+    if ((depth || 0) > 12) return clone(existing); /* crafted nesting */
     if (incoming === undefined) return clone(existing);
     if (existing === undefined) return clone(incoming);
     if (existing === null) return clone(incoming);
@@ -405,7 +414,7 @@
       Object.keys(existing).forEach(function (k) { keys[k] = true; });
       Object.keys(incoming).forEach(function (k) { keys[k] = true; });
       Object.keys(keys).forEach(function (k) {
-        out[k] = mergeValue(existing[k], incoming[k], prefer);
+        out[k] = mergeValue(existing[k], incoming[k], prefer, (depth || 0) + 1);
       });
       return out;
     }
@@ -551,7 +560,16 @@
     STORES.forEach(function (key) {
       var present = has(incomingStores, key) && incomingStores[key] != null;
       var entry = summaryEntry(key, present);
-      entry.applied = present ? writeParsed(deps, key, merged[key]) : false;
+      if (present) {
+        var serialized = '';
+        try { serialized = JSON.stringify(merged[key]) || ''; } catch (e) { serialized = ''; }
+        if (!serialized || serialized.length > MAX_STORE_BYTES) {
+          entry.applied = false;
+          entry.tooLarge = true;
+        } else {
+          entry.applied = writeParsed(deps, key, merged[key]);
+        }
+      } else entry.applied = false;
       summary.push(entry);
     });
     if (has(incomingStores, SETTINGS_KEY) &&
@@ -592,6 +610,7 @@
     SETTINGS_KEY: SETTINGS_KEY,
     STATE_KEY: STATE_KEY,
     COPY: COPY,
+    MAX_STORE_BYTES: MAX_STORE_BYTES,
     collect: collect,
     attachToBackup: attachToBackup,
     storesFromBackup: storesFromBackup,

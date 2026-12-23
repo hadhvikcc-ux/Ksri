@@ -80,6 +80,7 @@
   var STORE_KEY = 'ksri_outbox_v1';
   var MAX_ENTRIES = 200;
   var MAX_PREVIEW = 200;
+  var MAX_TEXT = 8000; /* full resend text, not just the preview */
   var MAX_NAME = 80;
   var MAX_KIND = 32;
   var MAX_ERROR = 80;
@@ -201,11 +202,23 @@
       if (!chatId) return null;
       var createdAt = num(raw.createdAt) || nowMs();
       var status = raw.status === 'failed' ? 'failed' : 'queued';
+      /* Full text for an exact resend (improvement sprint
+         2026-12-23): the 200-char preview alone silently
+         truncated long failed messages on Retry. Legacy
+         entries recorded before this have preview only —
+         flagged so the UI can warn instead of truncating
+         silently. */
+      var hasFullText = typeof raw.text === 'string' && raw.text.length > 0;
+      var fullText = hasFullText ? str(raw.text).slice(0, MAX_TEXT) : '';
       return {
         id: clean(raw.id, 200) || newId(),
         chatId: chatId,
         chatName: clean(raw.chatName, MAX_NAME) || 'Chat',
         kind: kindOf(raw.kind),
+        text: fullText,
+        textTruncated: hasFullText && raw.text.length > MAX_TEXT,
+        previewOnly: !hasFullText,
+        replyTo: clean(raw.replyTo, 200),
         textPreview: clean(raw.textPreview != null
           ? raw.textPreview : raw.text, MAX_PREVIEW),
         clientMsgId: clean(raw.clientMsgId != null
@@ -360,6 +373,8 @@
         prev.chatName = e.chatName;
         prev.kind = e.kind;
         if (e.textPreview) prev.textPreview = e.textPreview;
+        if (e.text) { prev.text = e.text; prev.textTruncated = e.textTruncated; prev.previewOnly = false; }
+        if (e.replyTo) prev.replyTo = e.replyTo;
         if (prev.status === 'failed') prev.attempts += 1;
         prev.status = 'queued';
         prev.errorCode = '';
@@ -448,10 +463,10 @@
   /* retryData(id) -> a copy of the entry (id, chatId, chatName,
      kind, textPreview, clientMsgId, status, attempts,
      createdAt) or null. Pure read, no state change. For text,
-     textPreview IS the message text as recorded (truncated at
-     200 chars — see the limit in docs/OUTBOX.md: a longer
-     message must be resent from the coordinator's own copy,
-     not from this preview). Reuse clientMsgId as
+     `text` is the full message as recorded (cap MAX_TEXT;
+     textTruncated flags longer), replyTo is preserved, and
+     previewOnly marks legacy entries that only kept the
+     200-char preview. Reuse clientMsgId as
      extra.clientMessageId so the resend is idempotent. */
   function retryData(id) {
     try {
@@ -643,6 +658,7 @@
     STORE_KEY: STORE_KEY,
     MAX_ENTRIES: MAX_ENTRIES,
     MAX_PREVIEW: MAX_PREVIEW,
+    MAX_TEXT: MAX_TEXT,
     record: record,
     markSent: markSent,
     markFailed: markFailed,
