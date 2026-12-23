@@ -101,12 +101,13 @@ Invite:  ksri://join/<chatId>/<token>        (existing link, unchanged)
 
 ## Integration hooks (coordinator)
 
-1. `www/index.html`, script tags immediately before `app.js`:
-   ```html
-   <script src="qrcode-gen.js"></script>
-   <script src="jsqr.js"></script>
-   <script src="qr-add.js"></script>
-   ```
+1. Lazy-loaded since 2026-12-23 (docs/LAZY_MODULES.md): no
+   script tags in `www/index.html`; `ensureQrModules()` in
+   `www/app.js` loads `qrcode-gen.js`, `jsqr.js` and
+   `qr-add.js` in parallel on first QR open, with shims for
+   `openQrAdd`, `openMyQr`, `openGroupInviteQr` and
+   `openQrScanner`. Share contact card preloads the trio so
+   the card keeps its QR code.
 2. Optional QR icon symbol in `index.html` (the module detects
    `#i-qr` and uses it; otherwise it falls back to `i-target`):
    ```html
@@ -142,7 +143,10 @@ Invite:  ksri://join/<chatId>/<token>        (existing link, unchanged)
    add bare references to the QR handlers there — `qr-add.js`
    publishes its own handlers on `window`, and a bare reference
    would throw (and take down the whole handlers block) if the
-   script tag were ever missing. The module's fallbacks cover
+   script tag were ever missing. (Since the 2026-12-23 lazy
+   load, `app.js` defines shims for the four entry names, so
+   those four are safe to reference; the rest still are not.)
+   The module's fallbacks cover
    these four, so this hook is robustness, not a requirement.
 9. CSS: the module injects identical styles itself
    (`#ksri-qr-styles`), so this is optional; add to `styles.css`

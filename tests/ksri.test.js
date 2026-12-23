@@ -6822,12 +6822,17 @@ test('qr: modules exist, licence/provenance headers, script order', () => {
   assert.match(qrGenJs, /Licence: MIT/);
   assert.match(qrDecJs, /NOT the jsQR library/);
   assert.match(qrDecJs, /Licence: MIT/);
-  const genAt = indexHtml.indexOf('qrcode-gen.js');
-  const decAt = indexHtml.indexOf('jsqr.js');
-  const addAt = indexHtml.indexOf('qr-add.js');
-  const appAt = indexHtml.indexOf('app.js');
-  assert.ok(genAt !== -1 && decAt !== -1 && addAt !== -1, 'qr script tags present');
-  assert.ok(genAt < appAt && decAt < appAt && addAt < appAt, 'qr scripts load before app.js');
+  // QR trio lazy-loads on first QR open (caretaker 2026-12-23,
+  // docs/LAZY_MODULES.md): no eager script tags, loader + shims
+  // in app.js instead.
+  for (const f of ['qrcode-gen.js', 'jsqr.js', 'qr-add.js']) {
+    assert.ok(!indexHtml.includes('src="' + f + '"'), f + ' lazy, not in index.html');
+  }
+  assert.match(appJs, /function ensureQrModules\(\)/, 'QR lazy loader present');
+  for (const fn of ['openQrAdd', 'openMyQr', 'openGroupInviteQr', 'openQrScanner']) {
+    assert.ok(appJs.includes('function ' + fn + '('), fn + ' shim in app.js');
+    assert.ok(appJs.includes(fn + ': ' + fn), 'KSRI_HANDLERS exports ' + fn);
+  }
   for (const handler of ['openQrAdd', 'openMyQr', 'openQrScanner', 'openQrPaste',
     'openGroupInviteQr', 'qrAddConfirm', 'qrAddUnblockAndAdd', 'qrConfirmJoin',
     'qrStopCamera']) {
@@ -10646,7 +10651,10 @@ test('lazy modules: scanner/storage/export/video-editor off cold start, loader +
     ['doc-scanner.js', 'KsriDocScanner'],
     ['storage-manager.js', 'KsriStorageManager'],
     ['export-contact.js', 'KsriExportContact'],
-    ['video-editor.js', 'KsriVideoEditor']
+    ['video-editor.js', 'KsriVideoEditor'],
+    ['qrcode-gen.js', 'KsriQrGen'],
+    ['jsqr.js', 'KsriQrDecode'],
+    ['qr-add.js', 'KsriQrAdd']
   ];
   let deferred = 0;
   for (const [f, g] of lazy) {
@@ -10654,7 +10662,7 @@ test('lazy modules: scanner/storage/export/video-editor off cold start, loader +
     assert.ok(appJs.includes("ensureLazyModule('" + f + "', '" + g + "')"), 'loader wired for ' + f);
     deferred += fs.statSync(path.join(root, 'www', f)).size;
   }
-  assert.ok(deferred > 200000, 'over 200 KB deferred, got ' + deferred);
+  assert.ok(deferred > 300000, 'over 300 KB deferred, got ' + deferred);
   assert.match(appJs, /function ensureLazyModule\(src, globalName\)/, 'generic loader defined');
   assert.match(appJs, /lazyModulePromises\[src\] = null; \/\* a later tap may retry \*\//, 'failed load can retry');
   for (const fn of ['openStorageManager', 'openExportChat', 'openShareContactCard', 'ensureLazyModule']) {
@@ -10671,7 +10679,13 @@ test('lazy modules: scanner/storage/export/video-editor off cold start, loader +
   // Back button already guards an unloaded storage manager.
   assert.match(appJs, /typeof storageManagerIsOpen === 'function'/);
   const doc = fs.readFileSync(path.join(root, 'docs', 'LAZY_MODULES.md'), 'utf8');
-  assert.match(doc, /224 KB/, 'doc records the deferred size');
+  assert.match(doc, /224 KB/, 'doc records the first deferred size');
+  assert.match(doc, /94 KB/, 'doc records the QR trio size');
+  // Share contact card loads the QR trio too, so its QR code
+  // does not vanish when the card is opened before any QR screen.
+  assert.match(appJs, /var qrReady = ensureQrModules\(\)\.catch/, 'contact card preloads QR');
+  // Back path guards the unloaded QR scanner camera.
+  assert.match(appJs, /if \(window\.qrStopCamera\) qrStopCamera\(\);/);
   assert.match(doc, /offline/i, 'doc states loading stays offline');
 });
 

@@ -392,11 +392,12 @@ function toast(msg, ms) {
 }
 function toastError(msg) { toast(msg, 6000); }
 
-/* ---------- lazy on-demand modules (caretaker, 2026-12-22) ----------
+/* ---------- lazy on-demand modules (caretaker, 2026-12-22/23) ----------
    doc-scanner (~97 KB), storage-manager (~63 KB), export-contact
-   (~36 KB) and video-editor (~28 KB) are only used when the user
-   opens those tools, so they no longer parse on every cold start
-   (~224 KB off startup, same pattern as the Learning data and
+   (~36 KB), video-editor (~28 KB) and the QR trio qrcode-gen +
+   jsqr + qr-add (~94 KB) are only used when the user opens those
+   tools, so they no longer parse on every cold start
+   (~318 KB off startup, same pattern as the Learning data and
    Maths lazy loads). The files ship inside the app, so loading
    stays fully offline. One shared promise per file; a failure
    clears the cache so a later tap can retry, and the entry
@@ -450,14 +451,55 @@ function openExportChat(chatId) {
   });
 }
 function openShareContactCard(chatId) {
-  if (window.KsriExportContact) return window.KsriExportContact.openShareContactCard(chatId);
+  if (window.KsriExportContact && window.KsriQrAdd && window.KsriQrGen) {
+    return window.KsriExportContact.openShareContactCard(chatId);
+  }
   toast('Loading contact card…');
-  return ensureLazyModule('export-contact.js', 'KsriExportContact').then(function () {
+  /* The card carries a QR code, so load the QR trio alongside
+     export-contact; if only the QR files fail, the card still
+     opens without a code (export-contact already handles that)
+     instead of not opening at all. */
+  var qrReady = ensureQrModules().catch(function () { return false; });
+  return Promise.all([
+    ensureLazyModule('export-contact.js', 'KsriExportContact'), qrReady
+  ]).then(function () {
     return window.KsriExportContact.openShareContactCard(chatId);
   }, function () {
     toastError('Could not load the contact card from the app files. Please close and reopen Ksri, then try again.');
   });
 }
+/* QR add/scan trio (caretaker, 2026-12-23): encoder, decoder and
+   the add/scan screens parse only on first QR open (~94 KB off
+   cold start). qr-add reads KsriQrGen/KsriQrDecode at call time,
+   so the three can load in parallel. Entry names qr-add itself
+   publishes get shims below; once loaded, qr-add overwrites
+   those globals with its own functions. Invite deep links do
+   not need this: joinGroupWithLink lives in app.js, and the
+   ksri://add payload is only read by the scanner/paste flows
+   inside qr-add. The back-button path already guards
+   qrStopCamera with a window check. */
+function ensureQrModules() {
+  return Promise.all([
+    ensureLazyModule('qrcode-gen.js', 'KsriQrGen'),
+    ensureLazyModule('jsqr.js', 'KsriQrDecode'),
+    ensureLazyModule('qr-add.js', 'KsriQrAdd')
+  ]);
+}
+function qrShim(method, args) {
+  if (window.KsriQrAdd && window.KsriQrGen && window.KsriQrDecode) {
+    return window.KsriQrAdd[method].apply(null, args);
+  }
+  toast('Loading QR code…');
+  return ensureQrModules().then(function () {
+    return window.KsriQrAdd[method].apply(null, args);
+  }, function () {
+    toastError('Could not load the QR code tools from the app files. Please close and reopen Ksri, then try again.');
+  });
+}
+function openQrAdd() { return qrShim('openQrAdd', []); }
+function openMyQr() { return qrShim('openMyQr', []); }
+function openGroupInviteQr(chatId) { return qrShim('openGroupInviteQr', [chatId]); }
+function openQrScanner(context) { return qrShim('openQrScanner', [context]); }
 /* One short, plain, readable sentence for anything the user sees —
    never a raw Firebase code ("auth/invalid-credential"), a raw SDK
    message ("Firebase: Error (auth/…)."), "[object Object]" or a
@@ -22914,6 +22956,11 @@ try {
     openExportChat: openExportChat,
     openShareContactCard: openShareContactCard,
     ensureLazyModule: ensureLazyModule,
+    ensureQrModules: ensureQrModules,
+    openQrAdd: openQrAdd,
+    openMyQr: openMyQr,
+    openGroupInviteQr: openGroupInviteQr,
+    openQrScanner: openQrScanner,
     openDocScannerStandalone: openDocScannerStandalone,
     saveScannedPdf: saveScannedPdf,
     sendScannedPdf: sendScannedPdf,

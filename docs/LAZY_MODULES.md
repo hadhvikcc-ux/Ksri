@@ -1,4 +1,4 @@
-# Lazy on-demand modules (caretaker, 2026-12-22)
+# Lazy on-demand modules (caretaker, 2026-12-22/23)
 
 Four tools that are only used when opened no longer parse on
 every cold start:
@@ -12,7 +12,26 @@ every cold start:
 - `video-editor.js` (~28 KB) — loads on Create video
   from photos.
 
-That is ~224 KB off startup, on top of the Learning data
+Added 2026-12-23, the QR trio:
+
+- `qrcode-gen.js` + `jsqr.js` + `qr-add.js` (~94 KB) — load on
+  first QR open (Settings/New chat QR code, group invite QR,
+  Scan invite QR) via `ensureQrModules()` in `www/app.js`,
+  which loads the three in parallel; `qr-add.js` reads the
+  encoder/decoder globals at call time. Shims in `app.js`
+  cover `openQrAdd`, `openMyQr`, `openGroupInviteQr` and
+  `openQrScanner`; once loaded, `qr-add.js` overwrites those
+  globals itself. Invite deep links do not need the trio
+  (`joinGroupWithLink` lives in `app.js`), and the
+  `ksri://add` payload is only read by the scanner/paste
+  flows inside `qr-add.js`. The back-button path already
+  guarded `qrStopCamera` with a window check. Share contact
+  card preloads the trio alongside `export-contact.js` so
+  the card keeps its QR code even when opened before any QR
+  screen; if only the QR files fail, the card still opens
+  without a code instead of not opening at all.
+
+That is ~224 KB + ~94 KB off startup, on top of the Learning data
 (~637 KB), Maths (~341 KB) and dictation lazy loads. The
 files ship inside the app, so loading stays fully offline;
 first open shows a short "Loading…" toast, and a load
@@ -35,12 +54,19 @@ button already guarded `storageManagerIsOpen` with a
 Deliberately still eager: modules that render message
 bodies or chat-list previews (`expenses.js`,
 `group-lists.js`, `channels.js`) — lazy-loading them would
-blank those messages until first open. QR add/scan
-(`qrcode-gen.js` + `jsqr.js` + `qr-add.js`, ~94 KB) is the
-next candidate; it needs the same shim treatment plus a
-check of invite deep links.
+blank those messages until first open. Next candidates by
+size: `auto-backup.js` (~48 KB, but it must run its schedule
+check at startup — needs a tiny eager stub or a deferred
+timer), `learning-practice.js` (~36 KB, Learning-only, but
+daily-plan/backup may read its progress key), and
+`reminders.js` (~36 KB, must fire due reminders at startup).
 
 Phone proof needed: cold start to chats; open each of
 Scan document, Chat storage, Export chat, Share contact
 card and Create video once (brief loading toast, then the
 tool works as before); back button from Chat storage.
+For the QR trio (build 156): after a cold start, open
+Settings → QR code (brief loading toast, then My QR code +
+scan/paste work as before), group invite QR, Scan invite
+QR, and Share contact card before any QR screen (card must
+still show its QR code).
