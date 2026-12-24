@@ -329,7 +329,8 @@
       }).join('');
       var ty = ry + rh / 2 - (lines.length - 1) * 7 + 4;
       return '<g class="pm-stage' + (sel === idx ? ' pm-stage-on' : '') +
-        '" data-action="diagram-stage" data-idx="' + idx + '" tabindex="0" role="button" aria-label="' + esc(label) + '">' +
+        '" data-action="diagram-stage" data-idx="' + idx + '" tabindex="0" role="button" aria-pressed="' +
+        (sel === idx ? 'true' : 'false') + '" aria-label="' + esc(label) + '">' +
         '<rect x="' + rx + '" y="' + ry + '" width="' + rw + '" height="' + rh + '" rx="12"></rect>' +
         '<text x="' + (rx + rw / 2) + '" y="' + ty + '" text-anchor="middle">' + text + '</text></g>';
     }
@@ -835,8 +836,26 @@
       }
     }
 
+    /* Diagram stages are SVG <g role="button">, not buttons:
+       Enter/Space selects the focused stage, and focus returns
+       to that stage after the re-render. */
+    function onKeydown(ev) {
+      if (!ev || (ev.key !== 'Enter' && ev.key !== ' ' && ev.key !== 'Spacebar')) return;
+      var el = ev.target;
+      while (el && el !== container && !(el.getAttribute && el.getAttribute('data-action') === 'diagram-stage')) el = el.parentNode;
+      if (!el || el === container) return;
+      ev.preventDefault();
+      diagramSel = parseInt(el.getAttribute('data-idx'), 10);
+      render();
+      try {
+        var again = container.querySelector('[data-action="diagram-stage"][data-idx="' + diagramSel + '"]');
+        if (again && again.focus) again.focus();
+      } catch (e) { /* ignore */ }
+    }
+
     container.addEventListener('click', onClick);
     container.addEventListener('input', onInput);
+    container.addEventListener('keydown', onKeydown);
     render();
 
     var api = {
@@ -860,6 +879,7 @@
         stopTimer();
         container.removeEventListener('click', onClick);
         container.removeEventListener('input', onInput);
+        container.removeEventListener('keydown', onKeydown);
         container.innerHTML = '';
       },
       _state: function () { return state; },

@@ -8470,16 +8470,37 @@ function updateSpeechBar() {
     bar.innerHTML = '';
     return;
   }
+  /* Preserve keyboard/switch focus across the rebuild: tapping
+     Pause re-renders the bar, and without this the focused button
+     is destroyed and focus falls back to <body>. */
+  var focusedAction = null;
+  try {
+    var ae = document.activeElement;
+    if (ae && bar.contains && bar.contains(ae) && ae.getAttribute) {
+      focusedAction = ae.getAttribute('data-speech-action');
+    }
+  } catch (e) { /* focus restore is an enhancement */ }
   bar.className = 'speech-bar';
   var note = speechCtl.paused
     ? (speechCtl.engine === 'native' ? 'Paused — Resume restarts this sentence' : 'Paused')
     : 'Reading aloud';
   bar.innerHTML =
     '<div class="speech-bar-info"><b>' + esc(speechCtl.label || 'Reading aloud') + '</b>' +
-    '<span>' + esc(note) + '</span></div>' +
-    '<button type="button" class="speech-bar-btn" onclick="toggleSpeechPause()">' +
+    '<span role="status" aria-live="polite">' + esc(note) + '</span></div>' +
+    '<button type="button" class="speech-bar-btn" data-speech-action="pause" ' +
+    'aria-pressed="' + (speechCtl.paused ? 'true' : 'false') + '" ' +
+    'aria-label="' + (speechCtl.paused ? 'Resume reading aloud' : 'Pause reading aloud') + '" ' +
+    'onclick="toggleSpeechPause()">' +
     (speechCtl.paused ? 'Resume' : 'Pause') + '</button>' +
-    '<button type="button" class="speech-bar-btn speech-bar-stop" onclick="stopLearningSpeech();renderLearningHub()">Stop</button>';
+    '<button type="button" class="speech-bar-btn speech-bar-stop" data-speech-action="stop" ' +
+    'aria-label="Stop reading aloud" ' +
+    'onclick="stopLearningSpeech();renderLearningHub()">Stop</button>';
+  if (focusedAction) {
+    try {
+      var btn = bar.querySelector('[data-speech-action="' + focusedAction + '"]');
+      if (btn && btn.focus) btn.focus();
+    } catch (e) { /* ignore */ }
+  }
 }
 function finishSpeech() {
   speechCtl.active = false; speechCtl.paused = false;
@@ -8685,8 +8706,17 @@ function speakLearningViaWebView(text) {
   try { voicesNow = synth.getVoices ? synth.getVoices() : []; } catch (e) { voicesNow = []; }
   if (voicesNow.length) { start(); return; }
   var done = false;
-  var timer = setTimeout(function () { if (!done) { done = true; start(); } }, learningTtsVoicesWaitMs());
-  var onVoices = function () { if (done) return; done = true; clearTimeout(timer); start(); };
+  /* Remove the voiceschanged listener whichever path wins —
+     otherwise every Listen with no voices yet leaves one more
+     listener behind on the shared synth for the whole session. */
+  var cleanup = function () {
+    try {
+      if (typeof synth.removeEventListener === 'function') synth.removeEventListener('voiceschanged', onVoices);
+      else if (synth.onvoiceschanged === onVoices) synth.onvoiceschanged = null;
+    } catch (e) { /* ignore */ }
+  };
+  var timer = setTimeout(function () { if (!done) { done = true; cleanup(); start(); } }, learningTtsVoicesWaitMs());
+  var onVoices = function () { if (done) return; done = true; clearTimeout(timer); cleanup(); start(); };
   try {
     if (typeof synth.addEventListener === 'function') synth.addEventListener('voiceschanged', onVoices);
     else synth.onvoiceschanged = onVoices;
@@ -23991,6 +24021,21 @@ try {
       var t = e && e.target;
       var btn = t && t.closest ? t.closest('[data-action]') : null;
       if (btn) eighthWaveAction(btn.getAttribute('data-action') || '', btn);
+    });
+    /* The elder-mode row is a role="switch" div, not a button:
+       Enter/Space must toggle it for keyboard/switch users, and
+       focus returns to the rebuilt switch afterwards. */
+    document.addEventListener('keydown', function (e) {
+      if (!e || (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar')) return;
+      var t = e.target;
+      var sw = t && t.closest ? t.closest('[data-action="elder-mode-toggle"]') : null;
+      if (!sw) return;
+      e.preventDefault();
+      eighthWaveAction('elder-mode-toggle', sw);
+      try {
+        var again = document.querySelector('[data-action="elder-mode-toggle"]');
+        if (again && again.focus) again.focus();
+      } catch (err) { /* ignore */ }
     });
   }
   window.openOutbox = openOutbox;

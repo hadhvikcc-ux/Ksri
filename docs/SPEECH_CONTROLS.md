@@ -40,3 +40,12 @@ Update in-app; open an IELTS word → Listen → Pause → Resume →
 Stop; same in a Learning lesson dialogue and a C2 story; confirm
 Resume restarts the current sentence on the native engine and
 calls/chats are unchanged.
+
+## Accessibility (caretaker 2026-12-24)
+The bar preserves keyboard/switch focus across Pause/Resume
+rebuilds (the focused button is re-focused after re-render),
+the status note is an `aria-live="polite"` region, Pause
+carries `aria-pressed`, and both buttons have explicit
+`aria-label`s. The WebView `voiceschanged` listener is removed
+whichever path (event or timeout) starts speech, so repeated
+Listen taps no longer accumulate listeners.

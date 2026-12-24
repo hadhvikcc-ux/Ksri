@@ -161,3 +161,12 @@ on device, or pass a thinner speak wrapper around
   silently.
 - Elder mode is per-phone (localStorage), not synced to the
   account; it travels only via complete backup.
+
+## Contrast + keyboard (caretaker 2026-12-24)
+Elder mode overrides the accent colour for contrast: light
+`--green:#8A4A2B` (~6.8:1 on white, was ~3.9:1 for the brand
+accent) and dark `--green:#B95A38` (~4.6:1 against both white
+button text and the black page). Ratios are asserted in
+tests. The settings switch (role="switch") toggles with
+Enter/Space as well as tap, with focus restored after the
+settings re-render and a visible focus ring.

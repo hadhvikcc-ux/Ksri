@@ -178,7 +178,12 @@
   }
   /* One-tap reconnect. The toast reports the PROVED outcome:
      connected (server answered), still offline, or still
-     reconnecting/waiting — never an assumed success. */
+     reconnecting/waiting — never an assumed success. A watchdog
+     frees the button even if the attempt somehow never settles,
+     so it can never sit disabled on "Reconnecting…" forever
+     (2026-12-23 screenshot); a late settle from a superseded
+     attempt must not toast over a newer one. */
+  var reconnectSeq = 0;
   function ksriReconnect() {
     var F = fb();
     if (!F || typeof F.reconnect !== 'function') {
@@ -188,12 +193,24 @@
     }
     if (reconnectInFlight) return Promise.resolve(current);
     reconnectInFlight = true;
+    var seq = ++reconnectSeq;
     setState({ state: 'reconnecting',
       pendingWrites: current.pendingWrites,
       online: current.online });
+    var watchdog = setTimeout(function () {
+      if (seq !== reconnectSeq || !reconnectInFlight) return;
+      reconnectSeq++;
+      reconnectInFlight = false;
+      refresh();
+      toastError('Reconnect is taking too long. Changes stay ' +
+        'saved on this phone — tap Reconnect to try again.');
+    }, global.KsriConnection._reconnectWatchdogMs || 32000);
+    if (watchdog && watchdog.unref) watchdog.unref();
     return Promise.resolve()
       .then(function () { return F.reconnect(); })
       .then(function (state) {
+        if (seq !== reconnectSeq) return current;
+        clearTimeout(watchdog);
         reconnectInFlight = false;
         var s = setState(state || (F.connectionState &&
           F.connectionState()));
@@ -213,6 +230,8 @@
         return s;
       })
       .catch(function (err) {
+        if (seq !== reconnectSeq) return current;
+        clearTimeout(watchdog);
         reconnectInFlight = false;
         refresh();
         var code = err && err.code ? String(err.code) : '';
@@ -269,6 +288,7 @@
     refresh: refresh,
     render: render,
     reconnect: ksriReconnect,
+    _reconnectWatchdogMs: 32000,
     current: function () { return current; },
     _setStateForTest: setState
   };

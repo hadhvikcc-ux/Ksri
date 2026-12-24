@@ -1466,6 +1466,10 @@ body.elder-mode .news-source-chip{font-size:15px; padding:8px 12px}
 .pm-stage rect{fill:var(--bg); stroke:var(--border); stroke-width:1.5}
 .pm-stage text{fill:var(--text); font-size:13px; font-weight:700}
 .pm-stage{cursor:pointer}
+.pm-stage:focus-visible{outline:2px solid var(--green-dark); outline-offset:2px}
+body.dark .pm-stage:focus-visible{outline-color:var(--green)}
+[role="switch"]:focus-visible{outline:2px solid var(--green-dark); outline-offset:2px}
+body.dark [role="switch"]:focus-visible{outline-color:var(--green)}
 .pm-stage-on rect{fill:var(--green); stroke:var(--green)}
 .pm-stage-on text{fill:#fff}
 .pm-diagram-arrow{fill:var(--muted); font-size:20px}

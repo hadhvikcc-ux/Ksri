@@ -75,3 +75,8 @@ check + Listen pause/stop, take a module quiz, practise an
 interview question with the timer, reveal a scenario model,
 tick a project deliverable, copy a template, open a video;
 confirm chats/calls/English/Maths unchanged.
+
+## Diagram keyboard access (caretaker 2026-12-24)
+Diagram stages (SVG role="button") select with Enter/Space as
+well as tap, carry `aria-pressed` for the selected stage, show
+a visible focus ring, and keep focus after the re-render.

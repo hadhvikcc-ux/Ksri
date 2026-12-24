@@ -9330,6 +9330,142 @@ test('connection resilience: write timeout is unconfirmed, pending until ack', a
     'the late ack is server evidence');
 });
 
+test('connection banner: stale problem and snapshot-pending expire, never stick', async () => {
+  const C = require(path.join(root, 'www', 'connection.js'));
+  // Prior server evidence, then one write times out (the
+  // 2026-12-23 screenshot): banner shows while the problem is
+  // fresh, then clears itself even though the write is still
+  // queued and no new snapshot ever arrives.
+  let settle;
+  let setCalls = 0;
+  const FB = bootFirebaseVm(fakeFsBase({
+    setDoc: () => {
+      setCalls++;
+      return setCalls === 1
+        ? Promise.resolve()
+        : new Promise((resolve) => { settle = resolve; });
+    },
+    updateDoc: () => Promise.resolve()
+  }));
+  FB._connProblemFreshMs = 60;
+  await FB.sendChatMessage('dm_u1_u2', 'first',
+    { clientMessageId: 'msg-ok-1' });
+  assert.equal(FB.connectionState().state, 'connected');
+  const sending = FB.sendChatMessage('dm_u1_u2', 'stuck',
+    { clientMessageId: 'msg-stuck-1' });
+  await assert.rejects(sending, (e) => e.code === 'ksri/unconfirmed');
+  assert.equal(FB.connectionState().state, 'reconnecting',
+    'fresh problem shows reconnecting');
+  assert.equal(FB.connectionState().pendingWrites, 1);
+  assert.equal(C.shouldShowBanner(FB.connectionState()), true);
+  await new Promise((r) => setTimeout(r, 110));
+  assert.equal(FB.connectionState().state, 'connected',
+    'stale problem expires back to last proved state');
+  assert.equal(FB.connectionState().pendingWrites, 1,
+    'the queued write still counts separately');
+  assert.equal(C.shouldShowBanner(FB.connectionState()), false,
+    'banner clears without claiming the write synced');
+  assert.equal(C.label(FB.connectionState()),
+    'Connected — 1 change waiting');
+  settle();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(FB.connectionState().pendingWrites, 0);
+
+  // hasPendingWrites floor: Firestore does not deliver
+  // metadata-only changes, so the ack may never be reported to
+  // this listener. The floor must expire too.
+  let snapCb;
+  const FB2 = bootFirebaseVm(fakeFsBase({
+    onSnapshot: (ref, onSnap) => { snapCb = onSnap; return () => {}; }
+  }));
+  FB2._connProblemFreshMs = 60;
+  FB2.listenToUserProfile('u1', () => {});
+  snapCb({ exists: () => true, data: () => ({}),
+    metadata: { fromCache: true, hasPendingWrites: true } });
+  assert.equal(FB2.connectionState().pendingWrites, 1,
+    'fresh hasPendingWrites floors the count at 1');
+  await new Promise((r) => setTimeout(r, 110));
+  assert.equal(FB2.connectionState().pendingWrites, 0,
+    'stale hasPendingWrites floor expires');
+});
+
+test('connection banner: reconnect probe clears banner with write still queued; auto-probe recovers', async () => {
+  const C = require(path.join(root, 'www', 'connection.js'));
+  let settle;
+  const FB = bootFirebaseVm(fakeFsBase({
+    setDoc: () => new Promise((resolve) => { settle = resolve; }),
+    updateDoc: () => Promise.resolve(),
+    disableNetwork: () => Promise.resolve(),
+    enableNetwork: () => Promise.resolve(),
+    getDocFromServer: () => Promise.resolve({
+      exists: () => true, data: () => ({}) }),
+    waitForPendingWrites: () => new Promise(() => {})
+  }));
+  const sending = FB.sendChatMessage('dm_u1_u2', 'queued',
+    { clientMessageId: 'msg-queued-1' });
+  await assert.rejects(sending, (e) => e.code === 'ksri/unconfirmed');
+  assert.equal(FB.connectionState().state, 'reconnecting');
+  const state = await FB.reconnect();
+  assert.equal(state.state, 'connected',
+    'proved reachability clears reconnecting');
+  assert.equal(state.pendingWrites, 1,
+    'old queued write still counted, shown separately');
+  assert.equal(C.shouldShowBanner(state), false);
+  settle();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(FB.connectionState().pendingWrites, 0);
+
+  // Auto-probe: a transport problem recovers by itself when the
+  // server answers the probe — no tap, no data change needed.
+  let updateCalls = 0;
+  const FB2 = bootFirebaseVm(fakeFsBase({
+    updateDoc: () => {
+      updateCalls++;
+      return Promise.reject(errWith('unavailable'));
+    },
+    getDocFromServer: () => Promise.resolve({
+      exists: () => true, data: () => ({}) })
+  }));
+  FB2._connProbeDelayMs = 20;
+  await assert.rejects(FB2.updateGroupSettings('g1', { name: 'X' }),
+    (e) => e.code === 'unavailable');
+  assert.equal(FB2.connectionState().state, 'reconnecting');
+  await new Promise((r) => setTimeout(r, 90));
+  assert.equal(FB2.connectionState().state, 'connected',
+    'auto-probe success clears the banner');
+});
+
+test('connection banner: Reconnect button watchdog frees a hung attempt', async () => {
+  const C = require(path.join(root, 'www', 'connection.js'));
+  const prevFb = global.KsriFirebase;
+  const prevToastError = global.toastError;
+  let toasts = [];
+  global.toastError = (m) => { toasts.push(m); };
+  global.KsriFirebase = {
+    connectionState: () => ({ state: 'reconnecting', pendingWrites: 1 }),
+    reconnect: () => new Promise(() => {})
+  };
+  C._reconnectWatchdogMs = 30;
+  try {
+    C._setStateForTest({ state: 'reconnecting', pendingWrites: 1 });
+    C.reconnect();
+    assert.match(C.bannerHtml(C.current()),
+      /disabled[^>]*>Reconnecting…<\/button>/,
+      'button shows the attempt in flight');
+    await new Promise((r) => setTimeout(r, 80));
+    assert.match(C.bannerHtml(C.current()),
+      /onclick="ksriReconnect\(\)">Reconnect<\/button>/,
+      'watchdog makes the button tappable again');
+    assert.ok(toasts.some((m) => /taking too long/.test(m)),
+      'watchdog toast says what happened');
+  } finally {
+    C._reconnectWatchdogMs = 32000;
+    global.KsriFirebase = prevFb;
+    global.toastError = prevToastError;
+    C._setStateForTest(null);
+  }
+});
+
 test('connection resilience: one transport retry, no permission retry, already-landed', async () => {
   // Transport failure retries once and succeeds.
   let updateCalls = 0;
@@ -11339,4 +11475,44 @@ test('sprint: newsletter race/prune/daily + lazy trio + search debounce + backlo
   const backlog = fs.readFileSync(path.join(root, 'docs', 'IMPROVEMENT_BACKLOG.md'), 'utf8');
   assert.match(backlog, /Ranked next items/);
   assert.match(backlog, /caretaker/i);
+});
+
+/* ==== CARETAKER ACCESSIBILITY WAVE (2026-12-24, backlog 1-3) ==== */
+test('caretaker a11y: speech-bar focus/aria, keyboard switch+stages, elder contrast', () => {
+  /* Speech bar: focus preserved, status announced, pressed state,
+     voiceschanged listener removed on both paths. */
+  assert.match(appJs, /data-speech-action="pause"/, 'pause button tagged for focus restore');
+  assert.match(appJs, /role="status" aria-live="polite"/, 'speech status announced');
+  assert.match(appJs, /aria-pressed="' \+ \(speechCtl\.paused/, 'pause pressed state');
+  assert.match(appJs, /removeEventListener\('voiceschanged', onVoices\)/, 'voices listener cleaned up');
+  /* Elder switch keyboard operability. */
+  assert.match(appJs, /closest\('\[data-action="elder-mode-toggle"\]'\)/, 'elder switch key handler');
+  assert.match(appJs, /e\.key !== 'Enter'/, 'Enter/Space activation');
+  /* Elder contrast: computed WCAG ratios, not just hex presence. */
+  const elder = require('../www/elder-mode.js');
+  const lum = (hex) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const ratio = (a, b) => {
+    const hi = Math.max(lum(a), lum(b)), lo = Math.min(lum(a), lum(b));
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  assert.ok(elder.CSS.includes('--green:#8A4A2B'), 'light elder accent darkened');
+  assert.ok(ratio('#8A4A2B', '#ffffff') >= 4.5, 'light elder accent >=4.5:1 on white');
+  assert.ok(elder.CSS.includes('--green:#B95A38'), 'dark elder accent set');
+  assert.ok(ratio('#B95A38', '#ffffff') >= 4.5, 'dark elder accent >=4.5:1 under white text');
+  assert.ok(ratio('#B95A38', '#000000') >= 4.5, 'dark elder accent >=4.5:1 as text on black');
+  /* PM diagram stages: aria-pressed + Enter/Space selection. */
+  const pmSrc = fs.readFileSync(path.join(root, 'www', 'pm-course.js'), 'utf8');
+  assert.match(pmSrc, /aria-pressed="/, 'stage pressed state rendered');
+  assert.match(pmSrc, /addEventListener\('keydown', onKeydown\)/, 'stage key handler wired');
+  assert.match(pmSrc, /removeEventListener\('keydown', onKeydown\)/, 'stage key handler removed on destroy');
+  const PM = require('../www/pm-course.js');
+  const svg = PM.diagramSvg('lifecycle', 1);
+  assert.match(svg, /data-idx="1" tabindex="0" role="button" aria-pressed="true"/, 'selected stage pressed');
+  assert.match(svg, /data-idx="0" tabindex="0" role="button" aria-pressed="false"/, 'unselected stage not pressed');
+  const backlog = fs.readFileSync(path.join(root, 'docs', 'IMPROVEMENT_BACKLOG.md'), 'utf8');
+  assert.match(backlog, /caretaker 2026-12-24/, 'backlog records the shipped wave');
 });

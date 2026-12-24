@@ -165,21 +165,43 @@ Firestore has no public "connected" flag, so nothing is invented:
 - `offline` — the device reports no network
   (`navigator.onLine === false`).
 - `reconnecting` — a listener is re-attaching, a write/read timed
-  out or hit a transport failure since the last server evidence,
-  or a manual reconnect is running.
+  out or hit a transport failure **recently** (freshness window
+  45s) since the last server evidence, or a manual reconnect is
+  running.
 - `connected` — a non-cache snapshot (`metadata.fromCache ===
-  false`), a server read, or a write ack landed and nothing since
-  contradicted it. Cache snapshots alone never claim connected
+  false`), a server read, or a write ack landed. Server evidence
+  clears any earlier problem outright, even if a queued write is
+  still pending. Cache snapshots alone never claim connected
   (the first snapshot is usually cache) and never downgrade by
   themselves.
 - `unknown` — no evidence yet this session. Rendered as
   "Checking connection…", never a guessed "Connected".
 
+Nothing sticks (2026-12-23 fix, screenshot "Reconnecting… — 1
+change waiting" on a working connection): Firestore does not
+deliver metadata-only snapshot changes, so a write can ack
+without any listener reporting `hasPendingWrites=false`, and a
+healthy connection with no data changes produces no new server
+snapshot to clear an old problem. So (a) a transport problem
+only means `reconnecting` while fresh — after 45s with no new
+evidence either way the state falls back to the last proved one
+and a timer re-emits so the banner clears itself; (b) the
+`hasPendingWrites` floor likewise expires after 45s unless a
+listener keeps reporting it on new data; (c) after a transport
+problem Ksri auto-probes reachability (one server read of the
+own profile doc, backoff 10s/25s/60s, max three per episode) —
+success clears the banner with no tap and no data change
+needed. Expiry never claims a queued write synced: tracked
+writes keep counting until they settle, shown separately as
+`Connected — N changes waiting`, and the next real failure
+re-raises the banner immediately.
+
 Pending writes: tracked logical writes that have been issued and
 not yet acked, including unconfirmed ones until their underlying
 mutation actually settles. Snapshot `metadata.hasPendingWrites`
 is a boolean, not a count, so it only floors the tracked count
-at 1 (e.g. a mutation queued by a previous session). The label is
+at 1 (e.g. a mutation queued by a previous session), and only
+while fresh. The label is
 `Connected` / `Reconnecting… — N changes waiting` /
 `Offline — N changes waiting`, with copy stating changes are
 saved on this phone and will sync when the connection returns.
@@ -195,12 +217,18 @@ Reconnect (`KsriFirebase.reconnect`): `disableNetwork` +
 `enableNetwork` (the documented Firestore connection reset; the
 mutation queue is kept, not discarded), then a **server probe**
 — one `getDocFromServer` read of the own profile doc — so success
-is proved, not claimed. If writes are still pending it also
-waits (bounded) for `waitForPendingWrites`. It resolves the
-resulting state either way; the toast reports what actually
-happened: connected / connected with N still waiting / still
-offline / still reconnecting. Each step is timeout-bounded, and a
-wedged `disableNetwork` does not block the enable.
+is proved, not claimed. A proved probe clears the banner even if
+an old queued write is still pending (the count is shown
+separately). If writes are still pending it also waits briefly
+(4s cap) for `waitForPendingWrites`, but never blocks the result
+on a stuck queue. It resolves the resulting state either way;
+the toast reports what actually happened: connected / connected
+with N still waiting / still offline / still reconnecting. Each
+step is short-bounded (6–8s, whole attempt ~28s worst case), a
+wedged `disableNetwork` does not block the enable, a timed-out
+enable is retried once so the network is never left disabled,
+and a 32s UI watchdog frees the button with a truthful toast
+even if an attempt somehow never settles.
 
 ## Honest limits
 
@@ -217,7 +245,13 @@ wedged `disableNetwork` does not block the enable.
   guarantee; a connection that dies silently is only detected on
   the next write, read, listener error or offline event.
 - The reconnect probe costs one Firestore read per manual tap.
-  Nothing polls in the background.
+  The auto-probe after a transport problem costs at most three
+  reads per problem episode. Nothing polls continuously.
+- Freshness expiry can under-report a previous session's queued
+  mutation in the waiting count after 45s if no listener keeps
+  reporting it; the mutation itself is still queued in Firestore
+  and still flushes when the connection returns, and tracked
+  writes from this session always count until they settle.
 - Listener re-attach is bounded (30s early-denial window, 5
   transport re-attaches). A permanent denial still surfaces —
   as it should.
@@ -242,3 +276,8 @@ wedged `disableNetwork` does not block the enable.
    duplicates after a retry.
 6. Username claim and channel create still behave as in the
    previous fixes (unconfirmed copy, no duplicates).
+7. Stuck-banner regression (2026-12-23): if "Reconnecting… — 1
+   change waiting" ever appears on a working connection, it now
+   clears itself (auto-probe within ~10s, expiry by 45s) and the
+   Reconnect button is tappable again within 32s at the latest,
+   with a toast saying what actually happened.

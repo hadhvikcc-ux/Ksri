@@ -80,6 +80,10 @@
      Elder mode back down. */
   var CSS = [
     'body.elder-mode{font-size:22px;line-height:1.5;',
+    /* Accent darkened for elder mode: the brand #BC6C4A is only
+       ~3.9:1 against white; #8A4A2B is ~6.8:1 both as button
+       background under white text and as text on white. */
+    '  --green:#8A4A2B;--green-dark:#5E2F18;',
     '  --text:#000000;--muted:#333333;--bg:#ffffff;--card:#ffffff;',
     '  --card-hi:#ffffff;--border:#555555;--input-bg:#ffffff;',
     '  --bubble-in:#ffffff;--bubble-in-hi:#ffffff;',
@@ -87,7 +91,10 @@
     '  --chat-bg:#ffffff;--nav:#ffffff;--danger:#8f1d00;',
     '  --fs-11:15px;--fs-12:16px;--fs-13:18px;--fs-15:20px;',
     '  --fs-17:22px;--fs-20:26px;--fs-28:34px;--fs-34:40px;--fs-40:46px}',
-    'body.dark.elder-mode{--text:#ffffff;--muted:#e0e0e0;',
+    /* Dark elder accent: #B95A38 is ~4.6:1 against both white
+       (button text on it) and black (it as text on the page). */
+    'body.dark.elder-mode{--green:#B95A38;',
+    '  --text:#ffffff;--muted:#e0e0e0;',
     '  --bg:#000000;--card:#000000;--card-hi:#111111;',
     '  --border:#bbbbbb;--input-bg:#000000;--bubble-in:#111111;',
     '  --bubble-in-hi:#111111;--bubble-out:#4a2c00;',
