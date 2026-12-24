@@ -11516,3 +11516,167 @@ test('caretaker a11y: speech-bar focus/aria, keyboard switch+stages, elder contr
   const backlog = fs.readFileSync(path.join(root, 'docs', 'IMPROVEMENT_BACKLOG.md'), 'utf8');
   assert.match(backlog, /caretaker 2026-12-24/, 'backlog records the shipped wave');
 });
+
+/* ==== ABACUS COMPLETE COURSE + QUICK TRICKS (2026-12-24,
+   www/abacus-tricks.js, docs/ABACUS_TRICKS.md) ==== */
+function abacusSandbox() {
+  const vm = require('node:vm');
+  const store = {};
+  const screen = { innerHTML: '', querySelector: () => null };
+  const sandbox = {
+    console, setInterval: () => 1, clearInterval: () => {},
+    setTimeout: () => 1, clearTimeout: () => {},
+    localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+    document: { getElementById: id => (id === 'learning-screen' ? screen : null), activeElement: null },
+  };
+  sandbox.window = sandbox;
+  sandbox.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  sandbox.ic = () => '';
+  sandbox.toast = () => {};
+  sandbox.speakLearningText = () => {};
+  sandbox.stopLearningSpeech = () => {};
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths-content.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'maths.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'abacus-tricks.js'), 'utf8'), sandbox);
+  return { sandbox, screen, store };
+}
+
+test('abacus course: 8 levels/32 lessons, bead engines exact on random sums', () => {
+  const { sandbox } = abacusSandbox();
+  const T = sandbox.KsriAbacus._test;
+  assert.equal(T.LEVELS.length, 8, '8 levels');
+  const lessons = T.LEVELS.flatMap(l => l.lessons);
+  assert.equal(lessons.length, 32, '32 lessons');
+  assert.equal(new Set(lessons.map(l => l.id)).size, 32, 'unique lesson ids');
+  for (const lv of T.LEVELS) assert.equal(lv.lessons.length, 4, lv.id + ' 4 lessons');
+  for (const ls of lessons) {
+    const steps = T.lessonSteps(ls);
+    assert.ok(steps.length >= 3, ls.id + ' animated steps');
+    for (const st of steps) {
+      assert.ok(st.cap && st.digits.length === 7, ls.id + ' step caption+rods');
+      for (const d of st.digits) assert.ok(d >= 0 && d <= 9, ls.id + ' digit in range');
+    }
+    if (ls.kind === 'add') assert.equal(T.digitsValue(steps[steps.length - 1].digits), ls.a + ls.b, ls.id + ' final beads');
+    if (ls.kind === 'sub') assert.equal(T.digitsValue(steps[steps.length - 1].digits), ls.a - ls.b, ls.id + ' final beads');
+    if (ls.kind === 'mul') assert.equal(T.digitsValue(steps[steps.length - 1].digits), ls.a * ls.b, ls.id + ' final beads');
+    if (ls.kind === 'div') assert.equal(T.digitsValue(steps[steps.length - 1].digits), Math.floor(ls.a / ls.b), ls.id + ' quotient beads');
+  }
+  /* Random add/sub through complement engines: final beads exact,
+     every intermediate digit valid (carries/borrows cascade). */
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 300; i++) {
+    const a = Math.floor(rnd() * 90000) + 100, b = Math.floor(rnd() * 9000) + 10;
+    const add = T.addSteps(a, b);
+    assert.equal(T.digitsValue(add[add.length - 1].digits), a + b, 'add ' + a + '+' + b);
+    const sub = T.subSteps(a + b, b);
+    assert.equal(T.digitsValue(sub[sub.length - 1].digits), a, 'sub ' + (a + b) + '-' + b);
+    for (const st of add.concat(sub)) for (const d of st.digits) assert.ok(d >= 0 && d <= 9);
+  }
+  /* Simulator tap arithmetic: heaven=5, earth stack/unstack. */
+  const sim = T.digitsOf(0, 13);
+  T.tapDigit(sim, 12, 5); T.tapDigit(sim, 12, 3); T.tapDigit(sim, 11, 4);
+  assert.equal(T.digitsValue(sim), 48, 'tapped beads sum');
+  T.tapDigit(sim, 12, 5);
+  assert.equal(T.digitsValue(sim), 43, 'heaven bead toggles off');
+  assert.equal(T.digitsValue(T.digitsOf(1234567, 13)), 1234567, '13-rod round trip');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'ABACUS_TRICKS.md'), 'utf8');
+  assert.match(doc, /8 levels, 32 animated lessons/, 'doc counts');
+  assert.match(doc, /Vedic-style/, 'doc labels near-base methods');
+});
+
+test('quick tricks: 18 multiplication + 14 division, generators exact across seeds', () => {
+  const { sandbox } = abacusSandbox();
+  const T = sandbox.KsriAbacus._test;
+  assert.equal(T.TRICKS.filter(t => t.cat === 'Quick multiplication').length, 18, '18 multiplication tricks');
+  assert.equal(T.TRICKS.filter(t => t.cat === 'Quick division').length, 14, '14 division tricks');
+  assert.equal(new Set(T.TRICKS.map(t => t.id)).size, 32, 'unique trick ids');
+  for (const t of T.TRICKS) {
+    assert.ok(t.how && t.why, t.id + ' how+why');
+    for (let seed = 1; seed <= 60; seed++) {
+      const items = T.genTrickPractice(t.id, 1, seed * 977 + 13);
+      assert.equal(items.length, 1);
+      assert.ok(isFinite(items[0].answer), t.id + ' finite answer');
+      assert.ok(items[0].steps.length >= 2, t.id + ' worked steps');
+    }
+    /* Direct generator check: trick answer == direct arithmetic. */
+    let s = 12345;
+    const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    for (let i = 0; i < 80; i++) {
+      const g = t.gen(r);
+      assert.ok(Math.abs(g.answer - g.expected) < 1e-9, t.id + ' ' + g.q + ' trick=' + g.answer + ' direct=' + g.expected);
+    }
+  }
+  for (const lv of T.LEVELS) {
+    const items = T.genPractice(lv.id, 10, 99);
+    assert.equal(items.length, 10, lv.id + ' practice 10');
+    for (const it of items) assert.ok(it.q && isFinite(it.answer) && it.why, lv.id + ' item complete');
+  }
+});
+
+test('abacus course: lazy load, rendered lesson/simulator/practice, notebook + backup wiring', () => {
+  const mathsJs = fs.readFileSync(path.join(root, 'www', 'maths.js'), 'utf8');
+  assert.ok(!indexHtml.includes('src="abacus-tricks.js"'), 'not eager in index.html');
+  assert.match(mathsJs, /sc\.src = 'abacus-tricks\.js'/, 'lazy-loaded from maths');
+  assert.match(mathsJs, /Abacus — complete course/, 'maths home row');
+  assert.match(mathsJs, /Quick multiplication & division tricks/, 'tricks home row');
+  const backupJs = fs.readFileSync(path.join(root, 'www', 'backup-complete.js'), 'utf8');
+  assert.match(backupJs, /'ksri_abacus_v1'/, 'progress in backup stores');
+  const css = fs.readFileSync(path.join(root, 'www', 'styles.css'), 'utf8');
+  assert.match(css, /\.ab-bead\{transition:transform/, 'beads animate');
+  assert.match(css, /prefers-reduced-motion: reduce\)\{\.ab-bead/, 'reduced motion instant beads');
+  assert.match(css, /body\.elder-mode \.ab-tapbead/, 'elder bigger beads');
+
+  const { sandbox, screen, store } = abacusSandbox();
+  sandbox.KsriMaths.open();
+  assert.match(screen.innerHTML, /Abacus — complete course/, 'maths home lists course');
+  sandbox.mathsOpenAbacus('home'); /* module already loaded in sandbox */
+  assert.match(screen.innerHTML, /Level 8: Decimals/, 'course home lists levels');
+  assert.match(screen.innerHTML, /Quick division tricks/, 'course home lists division tricks');
+  sandbox.abacusOpenLevel('ab-l3');
+  assert.match(screen.innerHTML, /Small friends/, 'level renders');
+  sandbox.abacusPlayLesson('ab-3-2');
+  assert.match(screen.innerHTML, /ab-svg/, 'animated lesson soroban rendered');
+  assert.match(screen.innerHTML, /Beads show:/, 'running bead value');
+  assert.match(screen.innerHTML, /abacusPlayerToggle\(\)/, 'play/pause control');
+  const st = sandbox.KsriAbacus._test.state();
+  sandbox.abacusPlayerGo(st.player.steps.length - 1);
+  assert.match(screen.innerHTML, /Finish &amp; mark complete|Finish & mark complete/, 'finish at last step');
+  sandbox.abacusFinishLesson();
+  assert.ok(JSON.parse(store.ksri_abacus_v1).lessonsDone['ab-3-2'], 'lesson progress saved');
+  /* Simulator interaction */
+  sandbox.abacusOpenSim();
+  assert.match(screen.innerHTML, /13 rods/, 'simulator renders');
+  sandbox.abacusSimSet('1234567');
+  assert.match(screen.innerHTML, /Number: 12,34,567/, 'set number reads back Indian grouping');
+  sandbox.abacusSimTap(12, 5); /* ones 7 -> 2: heaven toggles off */
+  assert.match(screen.innerHTML, /Number: 12,34,562/, 'heaven tap toggles 5 off');
+  sandbox.abacusSimTap(12, 5);
+  assert.match(screen.innerHTML, /Number: 12,34,567/, 'heaven tap adds 5 back');
+  sandbox.abacusSimDecimals(2);
+  assert.match(screen.innerHTML, /Number: 12345\.67/, 'decimal places shift value');
+  /* Practice: wrong answer -> Mistake Notebook, right -> score */
+  sandbox.abacusStartPractice('ab-l4', false);
+  assert.match(screen.innerHTML, /Question 1 of 10/, 'practice renders');
+  const sess = sandbox.KsriAbacus._test.state().session;
+  sandbox.abacusSessionCheck(String(sess.items[0].answer + 3));
+  assert.match(screen.innerHTML, /Mistake Notebook/, 'wrong answer feedback');
+  const mathsProg = JSON.parse(store.ksri_maths_progress_v1);
+  assert.ok(mathsProg.mistakes.length >= 1, 'mistake collected');
+  assert.equal(mathsProg.mistakes[0].source, 'abacus', 'mistake source labelled');
+  sandbox.abacusSessionNext();
+  const sess2 = sandbox.KsriAbacus._test.state().session;
+  sandbox.abacusSessionCheck(String(sess2.items[sess2.i].answer));
+  assert.match(screen.innerHTML, /✓ Correct/, 'right answer feedback');
+  /* Trick page + animated example */
+  sandbox.abacusOpenTrick('qt-mul-near100');
+  assert.match(screen.innerHTML, /Vedic-style/, 'trick page labels method');
+  sandbox.abacusPlayTrick('qt-mul-near100');
+  assert.match(screen.innerHTML, /ab-trickformula/, 'animated trick stage');
+  /* Back chain returns to maths home, then out */
+  let guard = 0;
+  while (sandbox.KsriAbacus.active && guard++ < 12) sandbox.KsriMaths.back();
+  assert.ok(!sandbox.KsriAbacus.active, 'back exits abacus module');
+  assert.match(screen.innerHTML, /Maths Learning|Class 12/, 'back lands on maths home');
+});

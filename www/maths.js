@@ -423,6 +423,9 @@
     }).join('');
     h += '<div class="micro-label">Smart tricks & speed maths</div>';
     h += row('Smart tricks', d.tricks.length + ' tricks — tables, multiplication, division, fingers, abacus, speed maths', 'mathsOpenTricks()');
+    h += '<div class="micro-label">Abacus complete course</div>';
+    h += row('Abacus — complete course', '8 levels · 32 animated bead lessons · small & big friends · anzan', "mathsOpenAbacus('home')");
+    h += row('Quick multiplication & division tricks', '32 tricks — ×11, near-100, ÷25, divisibility & more, with practice', "mathsOpenAbacus('tricks')");
     h += row('Abacus simulator', 'Tap the beads — learn place value by hand', "mathsOpenTool('abacus')");
     h += row('Finger calculations', '9s table and 6–10 multiplication on your fingers', "mathsOpenTool('finger')");
     h += row('Tables explorer', 'See the pattern inside every table 2–20', "mathsOpenTool('tables')");
@@ -738,7 +741,7 @@
   }
 
   /* ---------- Mistake Notebook ---------- */
-  var SOURCE_LABEL = { mini: 'mini test', class: 'class test', trick: 'trick quiz', practice: 'generated practice', lesson: 'interactive lesson check', guided: 'guided practice' };
+  var SOURCE_LABEL = { mini: 'mini test', class: 'class test', trick: 'trick quiz', practice: 'generated practice', lesson: 'interactive lesson check', guided: 'guided practice', abacus: 'abacus & quick tricks' };
   function dateLabel(at) {
     try { return new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); }
     catch (e) { return ''; }
@@ -769,6 +772,8 @@
         refBtn = '<button class="btn-outline" onclick="mathsOpenTopic(\'' + m.ref.id + '\')">Open topic</button>';
       else if (m.ref && m.ref.kind === 'trick' && trickById(m.ref.id))
         refBtn = '<button class="btn-outline" onclick="mathsOpenTrick(\'' + m.ref.id + '\')">Open trick</button>';
+      else if (m.ref && (m.ref.kind === 'abacus-level' || m.ref.kind === 'abacus-trick'))
+        refBtn = '<button class="btn-outline" onclick="mathsOpenAbacus(\'home\')">Open abacus course</button>';
       return '<div class="learn-entry"><div class="t">' + esc(m.q) + '</div>' +
         '<div class="m">Correct answer: <b>' + esc(m.correct) + '</b></div>' +
         (m.why ? '<div class="m">' + esc(m.why) + '</div>' : '') +
@@ -2548,6 +2553,7 @@
 
   /* ---------- render + public API ---------- */
   function render() {
+    if (W.KsriAbacus && W.KsriAbacus.active) { W.KsriAbacus.render(); return; }
     var e = el(); if (!e) return;
     var h;
     switch (view.name) {
@@ -2583,9 +2589,14 @@
     guidedState: function () { return guided; },
     isDrillOnly: isDrillOnly,
     mistakeCount: function () { return activeMistakes().length; },
+    addMistake: collectMistake,
     cardStats: cardStats,
     scheduleCard: scheduleCard,
     back: function () {
+      if (W.KsriAbacus && W.KsriAbacus.active) {
+        if (W.KsriAbacus.back()) return true;
+        render(); return true; /* back to maths home, stay in maths */
+      }
       stopTimers();
       if (W.stopLearningSpeech) { try { W.stopLearningSpeech(); } catch (e) { /* ignore */ } }
       if (stack.length) { view = stack.pop(); render(); return true; }
@@ -2603,6 +2614,25 @@
   W.mathsOpenInfos = function () { go({ name: 'infos' }); };
   W.mathsOpenInfo = function (id) { go({ name: 'info', id: id }); };
   W.mathsOpenTool = function (name) { go({ name: name }); };
+  /* Abacus complete course + quick tricks (www/abacus-tricks.js)
+     lazy-loads on first open; cold start and maths home never
+     parse it until tapped. While active it owns the screen;
+     back/render delegate to it above. */
+  var abacusPromise = null;
+  W.mathsOpenAbacus = function (target) {
+    if (W.KsriAbacus) { W.KsriAbacus.open(target); return; }
+    toast('Loading abacus course…');
+    if (!abacusPromise) {
+      abacusPromise = new Promise(function (resolve, reject) {
+        var sc = document.createElement('script');
+        sc.src = 'abacus-tricks.js'; sc.onload = resolve; sc.onerror = reject;
+        (document.head || document.body).appendChild(sc);
+      }).catch(function (e) { abacusPromise = null; throw e; });
+    }
+    abacusPromise.then(function () {
+      if (W.KsriAbacus) W.KsriAbacus.open(target);
+    }, function () { toast('Could not load the abacus course — close and reopen Ksri, then try again'); });
+  };
   W.mathsToggleDone = function (id) {
     var p = progress(); p.done = p.done || {};
     if (p.done[id]) delete p.done[id]; else p.done[id] = true;

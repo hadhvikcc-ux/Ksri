@@ -38,6 +38,15 @@ plainly ("Animated visual lesson made in the app").
 - **Interactive tools**: abacus simulator (4 rods, tap beads, target
   challenges), finger calculations (9s + 6–10 multiplication), tables
   explorer 2–20 with pattern notes.
+- **Abacus complete course + quick tricks** (2026-12-24,
+  `www/abacus-tricks.js`, lazy-loaded from Maths home,
+  docs/ABACUS_TRICKS.md): 8 levels / 32 animated bead lessons
+  (foundations → small/big/combined friends → multiplication,
+  division, decimals, anzan), 13-rod simulator, level practice +
+  60s challenges, and 32 quick multiplication/division tricks
+  with animated examples and generated practice. Progress in
+  `ksri_abacus_v1` (complete-backup stores); wrong answers go to
+  the Mistake Notebook.
 - **Infographics** (8): percentages in shopping, trigonometry heights,
   geometry at home, fractions in cooking, interest in banking,
   probability, reading graphs, measurement — SVG cards with practical

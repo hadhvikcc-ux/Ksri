@@ -81,7 +81,8 @@
     'ksri_elder_mode_v1',
     'ksri_ielts_dictionary_v1',
     'ksri_pm_course_v1',
-    'ksri_daily_plan_v1'
+    'ksri_daily_plan_v1',
+    'ksri_abacus_v1'
   ];
 
   var LABELS = {
@@ -96,6 +97,7 @@
     ksri_ielts_dictionary_v1: 'IELTS dictionary bookmarks & quiz',
     ksri_pm_course_v1: 'Product Management course progress',
     ksri_daily_plan_v1: 'Daily learning plan & streak',
+    ksri_abacus_v1: 'Abacus course & quick-tricks progress',
     settings: 'App settings (never your App Lock PIN)'
   };
 

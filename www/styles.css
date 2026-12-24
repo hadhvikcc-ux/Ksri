@@ -1498,3 +1498,55 @@ body.elder-mode .pm-back{width:64px; height:64px}
 body.elder-mode .pm-card{font-size:18px}
 body.elder-mode .pm-check-row{min-height:64px; font-size:19px}
 @media (prefers-reduced-motion: reduce){.pm-row,.pm-option{transition:none}}
+
+/* Abacus complete course + quick tricks (www/abacus-tricks.js):
+   animated soroban beads, 13-rod simulator, trick stage.
+   Touch-first big targets, elder-mode larger, reduced-motion
+   places beads instantly. */
+.ab-search{width:100%; min-height:52px; border-radius:14px; border:1px solid var(--border);
+  background:var(--bg); color:var(--text); font-size:16px; padding:0 14px; margin:10px 0}
+.ab-stage{background:var(--bg); border:1px solid var(--border); border-radius:16px;
+  padding:10px; margin:12px 0; overflow-x:auto}
+.ab-svg{width:100%; min-width:320px; height:auto; display:block; color:var(--text)}
+.ab-frame{fill:none; stroke:var(--border); stroke-width:3}
+.ab-reckbar{fill:var(--text); opacity:.75}
+.ab-rodline{stroke:var(--muted); stroke-width:2; opacity:.5}
+.ab-hi{fill:var(--accent, #c96f4a); opacity:.14}
+.ab-bead{transition:transform .65s ease}
+.ab-heaven{fill:#c96f4a}
+.ab-earth{fill:#2e7d6b}
+.ab-digit{font-size:14px; font-weight:700; fill:var(--text)}
+.ab-dots{display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin:12px 0}
+.ab-dot{width:18px; height:18px; min-width:44px; min-height:44px; border-radius:50%;
+  border:2px solid var(--border); background:transparent; padding:0}
+.ab-dot.on{background:var(--accent, #c96f4a); border-color:var(--accent, #c96f4a)}
+.ab-simwrap{overflow-x:auto; margin:12px 0; padding-bottom:6px}
+.ab-sim{display:flex; gap:6px; min-width:min-content}
+.ab-rod{flex:0 0 54px; display:flex; flex-direction:column; align-items:center; gap:6px;
+  border-left:2px solid var(--border); border-right:2px solid var(--border);
+  padding:8px 2px; border-radius:10px}
+.ab-rod.ab-units{border-color:var(--accent, #c96f4a); background:rgba(201,111,74,.08)}
+.ab-rod-name{font-size:10px; color:var(--muted); text-align:center; min-height:24px}
+.ab-tapbead{width:46px; height:48px; min-height:48px; border-radius:50%;
+  border:2px solid #2e7d6b; background:transparent; color:#fff; font-weight:700; padding:0;
+  transition:transform .35s ease, background .35s ease}
+.ab-tapbead.on{background:#2e7d6b; transform:translateY(-4px)}
+.ab-tap-heaven{border-color:#c96f4a}
+.ab-tap-heaven.on{background:#c96f4a; transform:translateY(4px)}
+.ab-tapbar{width:100%; height:5px; background:var(--text); border-radius:3px; margin:2px 0}
+.ab-rod-digit{font-size:20px; font-weight:700}
+.ab-setrow{display:flex; gap:10px; margin:12px 0}
+.ab-setrow input{flex:1; min-width:0}
+.ab-trickstage{background:var(--bg); border:1px solid var(--border); border-radius:16px;
+  padding:28px 16px; margin:12px 0; text-align:center}
+.ab-trickformula{font-size:30px; font-weight:700; overflow-wrap:anywhere}
+.ab-flash{font-size:64px; font-weight:700; text-align:center; padding:36px 10px;
+  background:var(--bg); border:1px solid var(--border); border-radius:16px; margin:12px 0}
+body.elder-mode .ab-search{min-height:68px; font-size:20px}
+body.elder-mode .ab-tapbead{width:58px; height:62px; min-height:62px}
+body.elder-mode .ab-rod{flex-basis:66px}
+body.elder-mode .ab-rod-digit{font-size:26px}
+body.elder-mode .ab-trickformula{font-size:38px}
+body.elder-mode .ab-flash{font-size:80px}
+body.elder-mode .ab-dot{min-width:56px; min-height:56px}
+@media (prefers-reduced-motion: reduce){.ab-bead,.ab-tapbead{transition:none}}
