@@ -1550,3 +1550,236 @@ body.elder-mode .ab-trickformula{font-size:38px}
 body.elder-mode .ab-flash{font-size:80px}
 body.elder-mode .ab-dot{min-width:56px; min-height:56px}
 @media (prefers-reduced-motion: reduce){.ab-bead,.ab-tapbead{transition:none}}
+
+/* ============================================================
+   UI POLISH WAVE (2026-12-26, docs/UI_DESIGN.md)
+   A coherent refinement layer over the premium-minimal system:
+   design tokens (spacing / radius / elevation), AA-contrast
+   colour refinement in light and dark, and component polish for
+   chat list, bubbles, composer, pill nav, sheets, toasts and
+   the learning hubs. CSS only — no behaviour, layout structure
+   or DOM changes. This layer sits last so it refines earlier
+   rules; elder mode's injected stylesheet still wins for its
+   own sizes/colours, and prefers-reduced-motion (above) still
+   disables every animation added here.
+   ============================================================ */
+:root{
+  /* Accent deepened from #BC6C4A (3.9:1 under white text) to
+     #9E5233: 5.7:1 under white, 4.9:1 as text on the page —
+     WCAG AA both ways, same terracotta family. */
+  --green:#9E5233; --green-dark:#3B2B24; --teal:#33504E; --blue:#6E5A35;
+  --bg:#F4EEE2; --card:#FCF9F2; --card-hi:#FFFDF8;
+  --text:#29221C; --muted:#665C50; --border:#DED3BF;
+  --bubble-out:#F3D8BC; --bubble-in:#FFFDF8;
+  --bubble-out-hi:#F7E0C6; --bubble-in-hi:#FFFFFF;
+  --header:#3B2B24; --header-hi:#4A382C;
+  --input-bg:#FFFDF8; --chat-bg:#F4EEE2; --danger:#9C3A22;
+  --glass:rgba(252,249,242,.82); --glass-hi:rgba(255,253,248,.92);
+  --glass-border:rgba(59,43,36,.14); --header-glass:rgba(59,43,36,.88);
+  --nav-glass:rgba(252,249,242,.86);
+  /* Tokens */
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:28px;
+  --r-sm:10px; --r-md:14px; --r-lg:18px; --r-xl:24px; --r-pill:999px;
+  --elev-1:0 1px 2px rgba(59,43,36,.08),0 1px 6px rgba(59,43,36,.06);
+  --elev-2:0 4px 14px rgba(59,43,36,.12),0 1px 4px rgba(59,43,36,.08);
+  --elev-3:0 16px 40px rgba(59,43,36,.22),0 4px 12px rgba(59,43,36,.12);
+  --shadow:var(--elev-3);
+  --accent-soft:rgba(158,82,51,.12); --accent-soft-2:rgba(158,82,51,.2);
+  --focus-ring:0 0 0 3px rgba(158,82,51,.38);
+  --hairline:1px solid var(--border);
+}
+body.dark{
+  /* Dark accent lightened for text/icons on dark surfaces
+     (5.1:1); filled buttons use the deeper step below so white
+     text on them stays AA (4.6:1). */
+  --green:#C4744F; --green-dark:#E8C39A; --teal:#7FB3AC; --blue:#D9B98A;
+  --bg:#0E171D; --card:#16232C; --card-hi:#1C2C37;
+  --text:#EDF2F4; --muted:#9AA8B1; --border:#26363F;
+  --bubble-out:#6E3B28; --bubble-in:#1E2E38;
+  --bubble-out-hi:#7E4630; --bubble-in-hi:#263A47;
+  --header:#16232C; --header-hi:#1E2E38;
+  --input-bg:#1E2E38; --chat-bg:#0E171D; --danger:#FF9D8A;
+  --glass:rgba(22,35,44,.82); --glass-hi:rgba(28,44,55,.92);
+  --glass-border:rgba(255,255,255,.12); --header-glass:rgba(22,35,44,.88);
+  --nav-glass:rgba(22,35,44,.86);
+  --elev-1:0 1px 2px rgba(0,0,0,.35),0 1px 6px rgba(0,0,0,.25);
+  --elev-2:0 4px 14px rgba(0,0,0,.4),0 1px 4px rgba(0,0,0,.3);
+  --elev-3:0 16px 40px rgba(0,0,0,.55),0 4px 12px rgba(0,0,0,.4);
+  --accent-soft:rgba(196,116,79,.18); --accent-soft-2:rgba(196,116,79,.3);
+  --focus-ring:0 0 0 3px rgba(196,116,79,.5);
+}
+body.dark .btn-primary,body.dark .send-btn,body.dark .mic-btn,
+body.dark .pill-new,body.dark .pill-learn.active,body.dark .unread-badge,
+body.dark .pill-badge,body.dark .vn-play,body.dark .news-btn-primary,
+body.dark .news-cal-selected,body.dark .cal-day.selected,
+body.dark .plus-badge,body.dark .toggle.on{background-color:#B95A38}
+body.dark .pill-news.active{background-color:#33504E}
+
+/* Typography + base surfaces */
+body{letter-spacing:.002em; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility}
+#phone{background:radial-gradient(120% 90% at 50% 0%, #F8F2E6 0%, var(--bg) 55%)}
+body.dark #phone{background:radial-gradient(120% 90% at 50% 0%, #13222C 0%, var(--bg) 55%)}
+.ic{stroke-width:1.9}
+.section-title,.micro-label{font-weight:700; letter-spacing:.1em}
+.today-hello{letter-spacing:-.025em}
+.today-line{line-height:1.6}
+
+/* Focus visibility everywhere (keyboard / switch access) */
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible,
+.row:focus-visible,.menu-item:focus-visible,.chip:focus-visible{
+  outline:2px solid var(--green); outline-offset:2px}
+input:focus,textarea:focus,select:focus{
+  border-color:var(--green); box-shadow:var(--focus-ring)}
+#msg-input:focus{box-shadow:var(--focus-ring)}
+
+/* Buttons: one hierarchy, clearer press states */
+.btn-primary{border-radius:var(--r-pill); padding:13px 18px; font-weight:700;
+  box-shadow:var(--elev-1)}
+.btn-primary:hover{filter:brightness(1.06)}
+.btn-outline{border-radius:var(--r-pill); border-width:1.5px; padding:11px 16px;
+  background:var(--card)}
+.btn-outline:hover{background:var(--accent-soft)}
+.btn-danger-outline{border-radius:var(--r-pill); border-width:1.5px}
+.btn-google{border-radius:var(--r-pill); box-shadow:var(--elev-1)}
+input,textarea,select{border-radius:var(--r-md); padding:12px 14px}
+.chip{border-radius:var(--r-pill); padding:8px 14px; min-height:40px}
+.chip.active{background:var(--accent-soft); border-bottom-color:transparent;
+  color:var(--green); box-shadow:inset 0 0 0 1.5px var(--accent-soft-2)}
+.toggle{box-shadow:inset 0 1px 3px rgba(0,0,0,.18)}
+
+/* Header + search */
+#app-header{border-bottom:1px solid rgba(255,255,255,.1);
+  box-shadow:0 6px 18px rgba(0,0,0,.14)}
+.brand{letter-spacing:-.015em}
+#global-search{box-shadow:var(--elev-1); padding:9px 14px}
+#global-search input{border:none; box-shadow:none; padding:2px 0; background:transparent}
+
+/* Pill nav: clearer active state, steadier glass */
+#space-pill{padding:7px; box-shadow:var(--elev-2); background:var(--nav-glass)}
+.pill-btn{width:38px; height:38px; border-radius:var(--r-pill)}
+.pill-btn.active{background:var(--accent-soft);
+  box-shadow:inset 0 0 0 1.5px var(--accent-soft-2)}
+.pill-btn.active .ic{filter:none}
+.pill-learn,.pill-news{height:38px; box-shadow:inset 0 0 0 1.5px var(--accent-soft-2)}
+.pill-learn.active,.pill-news.active{box-shadow:var(--elev-1)}
+.pill-badge{box-shadow:0 0 0 2px var(--card); font-weight:700}
+
+/* Chat list rows */
+.list{gap:1px; padding:6px 8px}
+.row{border-radius:var(--r-lg); padding:13px 12px; gap:13px}
+.row:hover{background:rgba(59,43,36,.05)}
+body.dark .row:hover{background:rgba(255,255,255,.05)}
+.row:active{background:var(--accent-soft)}
+.row .name{font-weight:650}
+.row .sub{line-height:1.4; margin-top:3px}
+.row .time{font-size:12px; font-variant-numeric:tabular-nums; padding-top:2px}
+.avatar{background:var(--accent-soft); border:1.5px solid var(--accent-soft-2);
+  color:var(--green); box-shadow:var(--elev-1)}
+body.dark .avatar{color:var(--green-dark)}
+.avatar .dot{background:#2E7D5B; border-color:var(--bg); width:13px; height:13px}
+.unread-badge{box-shadow:var(--elev-1); min-width:21px; height:21px}
+.pin,.mute-ico{color:var(--muted)}
+.archived-row{border-radius:var(--r-lg); margin:2px 8px; padding:13px 12px}
+.status-ring{border-width:2px; padding:2.5px}
+.settings-row{border-radius:var(--r-lg); padding:14px 12px; margin:0 8px}
+.settings-row:active{background:var(--accent-soft)}
+.settings-profile{padding:16px 20px}
+#chat-list>p.muted.center{line-height:1.6; font-size:15px}
+
+/* Chat screen: bubbles, day chips, composer */
+#chat-screen{background-image:radial-gradient(rgba(59,43,36,.07) 1px, transparent 1px);
+  background-size:24px 24px}
+body.dark #chat-screen{background-image:radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px)}
+#chat-header{box-shadow:0 6px 18px rgba(0,0,0,.14)}
+.messages{padding:16px 12px 10px; gap:4px}
+.day-chip{background:var(--glass); border:var(--hairline); border-radius:var(--r-pill);
+  padding:5px 12px; margin:12px 0 6px; box-shadow:var(--elev-1); color:var(--muted)}
+.msg{border-radius:18px; padding:8px 12px 6px; line-height:1.42;
+  box-shadow:var(--elev-1)}
+.msg.out{border-top-right-radius:6px; border-bottom-right-radius:18px}
+.msg.in{border-top-left-radius:6px; border:var(--hairline)}
+.msg .meta{font-size:11.5px; font-variant-numeric:tabular-nums}
+.msg .ticks{color:var(--blue); font-weight:700}
+body.dark .msg .ticks{color:#E8C39A}
+.msg .reply-box{border-radius:var(--r-sm); border-left-width:3.5px;
+  background:rgba(59,43,36,.07)}
+body.dark .msg .reply-box{background:rgba(255,255,255,.08)}
+.msg .reactions{box-shadow:var(--elev-2); border:var(--hairline); bottom:-14px}
+.msg img.attached{border-radius:var(--r-md)}
+.typing{border-radius:18px; border-top-left-radius:6px; box-shadow:var(--elev-1);
+  border:var(--hairline)}
+.smart-replies button{border-radius:var(--r-pill); background:var(--card);
+  box-shadow:var(--elev-1); padding:8px 14px; min-height:40px}
+#composer{gap:6px; padding:9px 10px calc(9px + env(safe-area-inset-bottom))}
+#msg-input{border-radius:var(--r-xl); padding:12px 16px; background:var(--input-bg);
+  border:var(--hairline); box-shadow:var(--elev-1)}
+.send-btn,.mic-btn{box-shadow:var(--elev-2)}
+.reaction-bar{border-radius:var(--r-xl); box-shadow:var(--elev-3); padding:10px 14px}
+.reply-preview{border-radius:0}
+.poll-opt{border-radius:var(--r-md); background:var(--card); padding:11px 12px}
+.poll-opt.voted{box-shadow:inset 0 0 0 1.5px var(--accent-soft-2); background:var(--accent-soft)}
+.poll-bar{height:9px; border-radius:var(--r-pill)}
+.poll-bar i{border-radius:var(--r-pill)}
+
+/* Sheets, modals, menus, toasts, banners */
+.modal{background:rgba(30,20,14,.48)}
+.modal-card{border-radius:26px 26px 0 0; padding:12px 20px 22px;
+  box-shadow:var(--elev-3); background:var(--glass-hi)}
+.modal-card::before{content:""; display:block; width:42px; height:5px;
+  border-radius:var(--r-pill); background:var(--border); margin:2px auto 14px}
+.modal-card h3{font-size:18px; letter-spacing:-.01em}
+.menu-item{border-radius:var(--r-md); padding:13px 10px; border-bottom:none}
+.menu-item:active{background:var(--accent-soft)}
+.toast{border-radius:var(--r-lg); box-shadow:var(--elev-3);
+  background:rgba(43,32,25,.92); padding:13px 18px}
+.connection-banner,.reminder-banner,.update-banner{
+  border-radius:0 0 var(--r-lg) var(--r-lg); box-shadow:var(--elev-1);
+  padding:11px 14px; line-height:1.45}
+.speech-bar{border-radius:var(--r-xl); box-shadow:var(--elev-3)}
+
+/* Learning hubs + cards */
+.learn-head{backdrop-filter:blur(12px) saturate(1.2);
+  -webkit-backdrop-filter:blur(12px) saturate(1.2);
+  background:var(--glass); border-bottom:var(--hairline)}
+.learn-entry{padding:15px 14px; margin:8px 0; background:var(--card);
+  border:var(--hairline); border-radius:var(--r-lg); box-shadow:var(--elev-1)}
+.learn-entry:last-child{border-bottom:var(--hairline)}
+.learn-progress{height:8px; border-radius:var(--r-pill)}
+.learn-progress-fill{border-radius:var(--r-pill);
+  background:linear-gradient(90deg,var(--green),#C4744F)}
+.cleanup-card,.backup-note,.backup-check,.dup-banner,.dup-move-mode,
+.pm-card,.news-card,.maths-explorer,.ielts-quiz-feedback{
+  border-radius:var(--r-lg); box-shadow:var(--elev-1)}
+.pm-card,.news-card{background:var(--card)}
+.pm-row,.ielts-row{border-radius:var(--r-md)}
+.pm-row:active,.ielts-row:active{background:var(--accent-soft)}
+.pm-option,.ielts-option,.maths-option{border-radius:var(--r-md)}
+.ielts-chip,.news-btn,.pm-back{box-shadow:var(--elev-1)}
+.ielts-chip.active{background:var(--accent-soft);
+  box-shadow:inset 0 0 0 1.5px var(--accent-soft-2)}
+.news-headline{letter-spacing:-.01em}
+.news-summary{line-height:1.6}
+.maths-stage-formula{border-radius:var(--r-lg); box-shadow:var(--elev-1)}
+.maths-dot.on{background:var(--green)}
+.ladder-word{box-shadow:var(--elev-1)}
+.media-cell{border-radius:var(--r-md); box-shadow:var(--elev-1)}
+.cal-day{border-radius:var(--r-md)}
+.cal-day.today{box-shadow:inset 0 0 0 1.5px var(--accent-soft-2)}
+.boot-loading{gap:16px}
+.auth-card{padding:22px 6px}
+.method-btn{border-radius:var(--r-md); background:var(--card)}
+.method-btn.active{box-shadow:inset 0 0 0 1.5px var(--accent-soft-2)}
+
+/* Elder mode: keep its injected sizes/colours; add shape only */
+body.elder-mode .row,body.elder-mode .settings-row{border-radius:var(--r-lg)}
+body.elder-mode .msg{border-radius:20px}
+body.elder-mode .modal-card{border-radius:28px 28px 0 0}
+body.elder-mode button:focus-visible,body.elder-mode a:focus-visible{
+  outline-width:3px; outline-offset:3px}
+
+/* Narrow phones keep the composer + pill comfortable */
+@media (max-width:380px){
+  .row{padding:12px 10px}
+  .msg{max-width:84%}
+  #space-pill{gap:1px; padding:6px}
+}

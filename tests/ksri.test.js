@@ -11773,3 +11773,64 @@ test('caretaker 2026-12-25: PM timer/caret, save honesty, IELTS local daily word
   const backlog = fs.readFileSync(path.join(root, 'docs', 'IMPROVEMENT_BACKLOG.md'), 'utf8');
   assert.match(backlog, /caretaker 2026-12-25 \(expected build 160\)/, 'backlog records the wave');
 });
+
+/* ---- UI polish wave (2026-12-26, docs/UI_DESIGN.md) ---- */
+function uiLum(hex) {
+  const rgb = [0, 2, 4].map(i => parseInt(hex.slice(1 + i, 3 + i), 16) / 255)
+    .map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+function uiRatio(a, b) {
+  const l1 = uiLum(a), l2 = uiLum(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+test('UI polish: design tokens + AA contrast light and dark', () => {
+  const layer = css.slice(css.indexOf('UI POLISH WAVE'));
+  assert.ok(layer.length > 4000, 'polish layer present at end of styles.css');
+  for (const tok of ['--sp-1:4px', '--sp-6:28px', '--r-sm:10px', '--r-lg:18px',
+    '--r-pill:999px', '--elev-1:', '--elev-2:', '--elev-3:', '--focus-ring:',
+    '--accent-soft:']) {
+    assert.ok(layer.includes(tok), 'token ' + tok);
+  }
+  /* Light AA pairs (computed, not hex presence). */
+  assert.ok(uiRatio('#FFFFFF', '#9E5233') >= 4.5, 'white on light accent AA');
+  assert.ok(uiRatio('#9E5233', '#F4EEE2') >= 4.5, 'light accent text on page AA');
+  assert.ok(uiRatio('#665C50', '#F4EEE2') >= 4.5, 'light muted on page AA');
+  assert.ok(uiRatio('#29221C', '#F4EEE2') >= 7, 'light text on page AAA');
+  assert.ok(uiRatio('#29221C', '#F3D8BC') >= 7, 'light text on outgoing bubble');
+  assert.ok(uiRatio('#665C50', '#F3D8BC') >= 4.5, 'light meta on outgoing bubble AA');
+  assert.ok(uiRatio('#9C3A22', '#F4EEE2') >= 4.5, 'light danger on page AA');
+  /* Dark AA pairs: accent text step + filled-button step. */
+  assert.ok(uiRatio('#C4744F', '#0E171D') >= 4.5, 'dark accent text on page AA');
+  assert.ok(uiRatio('#FFFFFF', '#B95A38') >= 4.5, 'white on dark filled accent AA');
+  assert.ok(uiRatio('#9AA8B1', '#0E171D') >= 4.5, 'dark muted on page AA');
+  assert.ok(uiRatio('#EDF2F4', '#0E171D') >= 7, 'dark text on page AAA');
+  assert.ok(uiRatio('#EDF2F4', '#6E3B28') >= 4.5, 'dark text on outgoing bubble AA');
+  assert.ok(uiRatio('#EDF2F4', '#1E2E38') >= 7, 'dark text on incoming bubble');
+  assert.ok(layer.includes('body.dark .btn-primary'), 'dark filled-button step wired');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'UI_DESIGN.md'), 'utf8');
+  assert.match(doc, /Improve UI and design/, 'doc records the request');
+  assert.match(doc, /CSS only/, 'doc states CSS-only, no behaviour change');
+});
+
+test('UI polish: component refinement, focus, elder, reduced motion', () => {
+  const layer = css.slice(css.indexOf('UI POLISH WAVE'));
+  for (const sel of ['.row{border-radius:var(--r-lg)', '.avatar{background:var(--accent-soft)',
+    '.avatar .dot{background:#2E7D5B', '.msg{border-radius:18px',
+    '.day-chip{background:var(--glass)', '#msg-input{border-radius:var(--r-xl)',
+    '#space-pill{', '.pill-btn.active{background:var(--accent-soft)',
+    '.modal-card{border-radius:26px 26px 0 0', '.modal-card::before',
+    '.toast{border-radius:var(--r-lg)', '.learn-entry{',
+    '.learn-progress{height:8px', '.chip.active{background:var(--accent-soft)',
+    'button:focus-visible', 'body.elder-mode button:focus-visible',
+    '@media (max-width:380px)']) {
+    assert.ok(layer.includes(sel), 'polish selector ' + sel);
+  }
+  /* Reduced motion + elder injected-style contract untouched. */
+  assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\s*\*,\*::before/,
+    'global reduced-motion kill switch intact');
+  const elder = require('../www/elder-mode.js');
+  assert.ok(elder.CSS.includes('--green:#8A4A2B'), 'elder accent unchanged by polish');
+  /* No flashing/neon introduced by the layer. */
+  assert.ok(!/animation:[^;]*infinite/.test(layer), 'no infinite animation added');
+});
