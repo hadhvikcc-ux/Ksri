@@ -76,3 +76,10 @@ open its detail, Listen, bookmark it, Add to practice (check
 Practice → Bookmarks), play the quiz and miss one on purpose
 (check it lands in bookmarks), filter C2 + a topic, browse a
 letter. Confirm calls/English/Maths unchanged.
+
+## Daily word + accessibility + save honesty (caretaker 2026-12-25)
+The word of the day rolls at local midnight (previously UTC,
+05:30 IST). Filter chips carry `aria-pressed`, the search box
+has an `aria-label`, and bookmark state is announced on the
+detail button and bookmarked rows. A failed progress write
+(storage full/blocked) warns once per failure streak.

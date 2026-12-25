@@ -80,3 +80,11 @@ confirm chats/calls/English/Maths unchanged.
 Diagram stages (SVG role="button") select with Enter/Space as
 well as tap, carry `aria-pressed` for the selected stage, show
 a visible focus ring, and keep focus after the re-render.
+
+## Timer, search caret, save honesty (caretaker 2026-12-25)
+The 2-minute interview timer updates only its own button each
+second (no full re-render, no focus steal). Course search keeps
+its caret position while editing and keeps focus when cleared.
+If a progress write fails (storage full/blocked) the course
+warns once per failure streak instead of silently losing it;
+the challenge self-score only says "saved" when it was.

@@ -184,10 +184,20 @@
     return ranked.map(function (r) { return r.e; });
   }
 
+  /* localDateKey(date?) -> YYYY-MM-DD in the phone's own
+     timezone, so the daily word rolls at local midnight
+     (the UTC key rolled it at 05:30 IST). */
+  function localDateKey(date) {
+    var d = date instanceof Date ? date : new Date();
+    var mm = ('0' + (d.getMonth() + 1)).slice(-2);
+    var dd = ('0' + d.getDate()).slice(-2);
+    return d.getFullYear() + '-' + mm + '-' + dd;
+  }
+
   /* dailyEntry(entries, dateKey) -> deterministic word of the day. */
   function dailyEntry(entries, dateKey) {
     if (!entries || !entries.length) return null;
-    var s = str(dateKey) || new Date().toISOString().slice(0, 10);
+    var s = str(dateKey) || localDateKey();
     var h = 0;
     for (var i = 0; i < s.length; i++) h = ((h * 31) + s.charCodeAt(i)) >>> 0;
     return entries[h % entries.length];
@@ -352,7 +362,8 @@
   function entryRowHtml(e, state) {
     var marked = state && state.bookmarks[e.id];
     return '<button type="button" class="ielts-row" data-action="ielts-open" data-id="' +
-      esc(e.id) + '"><span class="ielts-row-main"><span class="ielts-row-word">' +
+      esc(e.id) + '"' + (marked ? ' aria-label="' + esc(e.w) + ', bookmarked"' : '') +
+      '><span class="ielts-row-main"><span class="ielts-row-word">' +
       esc(e.w) + '</span> ' + levelChip(e) +
       '<span class="ielts-row-pos">' + esc(e.pos) + '</span>' +
       '<span class="ielts-row-meaning">' + esc(e.meaning) + '</span></span>' +
@@ -378,7 +389,9 @@
       '<button type="button" class="btn-outline ielts-btn" data-action="ielts-listen" data-id="' +
       esc(e.id) + '">🔊 ' + COPY.listenLabel + '</button>' +
       '<button type="button" class="btn-outline ielts-btn" data-action="ielts-bookmark" data-id="' +
-      esc(e.id) + '">' + (marked ? '★ Bookmarked' : '☆ Bookmark') + '</button>' +
+      esc(e.id) + '" aria-pressed="' + (marked ? 'true' : 'false') +
+      '" aria-label="' + (marked ? 'Bookmarked: ' : 'Bookmark: ') + esc(e.w) +
+      '">' + (marked ? '★ Bookmarked' : '☆ Bookmark') + '</button>' +
       (added
         ? '<span class="ielts-added">✓ ' + COPY.addedNote + '</span>'
         : '<button type="button" class="btn-outline ielts-btn" data-action="ielts-add-practice" data-id="' +
@@ -403,7 +416,16 @@
     };
     var destroyed = false;
 
-    function persist() { saveState(state, o); }
+    var saveWarned = false;
+    function persist() {
+      var ok = saveState(state, o);
+      if (!ok && !saveWarned) {
+        saveWarned = true;
+        toast('Progress could not be saved on this phone (storage full or blocked) — bookmarks and quiz scores may be lost when you leave.');
+      }
+      if (ok) saveWarned = false;
+      return ok;
+    }
     function toast(msg) { if (typeof o.toast === 'function') o.toast(msg); }
     function speak(text) {
       if (typeof o.speak === 'function') { o.speak(text); return; }
@@ -432,7 +454,8 @@
       var c = counts(entries);
       var chip = function (action, value, label, active) {
         return '<button type="button" class="ielts-chip' + (active ? ' active' : '') +
-          '" data-action="' + action + '" data-value="' + esc(value) + '">' +
+          '" data-action="' + action + '" data-value="' + esc(value) +
+          '" aria-pressed="' + (active ? 'true' : 'false') + '">' +
           esc(label) + '</button>';
       };
       var html = '<div class="ielts-chips">' +
@@ -487,7 +510,7 @@
             QUIZ_COUNT + '</p>'
           : '<p class="muted small">' + COPY.quizBlurb + '</p>') +
         '<input type="search" class="ielts-search" data-role="search" ' +
-        'placeholder="' + esc(COPY.searchPlaceholder) + '" value="' +
+        'aria-label="Search IELTS words" placeholder="' + esc(COPY.searchPlaceholder) + '" value="' +
         esc(view.query) + '" autocomplete="off">' +
         chipsHtml() +
         '<div data-role="results">' + resultsHtml() + '</div></div>';
@@ -691,6 +714,7 @@
     counts: counts,
     searchEntries: searchEntries,
     dailyEntry: dailyEntry,
+    localDateKey: localDateKey,
     makeQuiz: makeQuiz,
     emptyState: emptyState,
     normalizeState: normalizeState,

@@ -23980,8 +23980,13 @@ function eighthWaveAction(action, btn) {
       return;
     }
     if (action === 'daily-plan-done') {
-      if (window.KsriDailyPlan) window.KsriDailyPlan.markStepDone(btn.getAttribute('data-kind'));
-      renderLearningHub(); return;
+      var planResult = window.KsriDailyPlan
+        ? window.KsriDailyPlan.markStepDone(btn.getAttribute('data-kind')) : null;
+      renderLearningHub();
+      if (planResult && planResult.kind && !planResult.saved && !planResult.alreadyDone) {
+        toastError('That tick could not be saved on this phone (storage full or blocked) — your streak may not keep it.');
+      }
+      return;
     }
     if (action === 'daily-plan-open') {
       var step = btn.getAttribute('data-step-action');

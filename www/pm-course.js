@@ -352,8 +352,12 @@
       return base;
     } catch (e) { return base; }
   }
+  /* saveState -> true when written. A failed write (storage
+     full/blocked) must never look like saved progress. */
   function saveState(storage, state) {
-    try { if (storage) storage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* full/blocked */ }
+    if (!storage) return false;
+    try { storage.setItem(STORAGE_KEY, JSON.stringify(state)); return true; }
+    catch (e) { return false; }
   }
 
   function mount(container, opts) {
@@ -369,7 +373,16 @@
     var reveal = {};
     var searchQ = '';
 
-    function save() { saveState(storage, state); }
+    var saveWarned = false;
+    function save() {
+      var ok = saveState(storage, state);
+      if (!ok && !saveWarned) {
+        saveWarned = true;
+        toast('Progress could not be saved on this phone (storage full or blocked) — it may be lost when you leave this course.');
+      }
+      if (ok) saveWarned = false;
+      return ok;
+    }
     function toast(msg) { if (opts.toast) opts.toast(msg); }
     function speak(text, label) { if (opts.speak) opts.speak(text, label); }
     function doneCount() {
@@ -550,15 +563,19 @@
       return html;
     }
 
+    function timerLabel() {
+      var mm = Math.floor(timerLeft / 60), ss = ('0' + (timerLeft % 60)).slice(-2);
+      return timer ? '⏱ ' + mm + ':' + ss + ' — tap to stop'
+        : '⏱ Start 2-minute practice';
+    }
     function interviewDetailHtml(q) {
       var open = reveal[q.id];
-      var mm = Math.floor(timerLeft / 60), ss = ('0' + (timerLeft % 60)).slice(-2);
       return bar('Interview practice', q.cat) +
         '<div class="pm-card"><p class="pm-question"><b>' + esc(q.q) + '</b></p>' +
         '<p class="muted small">Framework: ' + esc(q.framework) + '</p>' +
         '<div class="pm-actions"><button class="btn-outline" data-action="listen-q">🔊 Listen</button>' +
-        '<button class="btn-outline" data-action="timer">' +
-        (timer ? '⏱ ' + mm + ':' + ss + ' — tap to stop' : '⏱ Start 2-minute practice') + '</button></div>' +
+        '<button class="btn-outline" data-action="timer" data-role="timer-btn">' +
+        timerLabel() + '</button></div>' +
         '<p class="muted small">Say your answer out loud, then reveal the outline and score yourself: ' +
         'structure, user focus, metrics, trade-offs, clarity.</p>' +
         '<button class="btn-primary pm-wide" data-action="reveal" data-id="' + esc(q.id) + '">' +
@@ -699,11 +716,28 @@
       } else if (view.name === 'section') html = listHtml(view.id);
       else if (view.name === 'detail') html = detailHtml(view.kind, view.id);
       else html = homeHtml();
+      /* Keep the search caret where it was (editing mid-word
+         used to jump it to the end, and clearing the box lost
+         focus entirely). */
+      var prevSearch = null, caretStart = null, caretEnd = null;
+      try {
+        prevSearch = container.querySelector('[data-role="search"]');
+        if (prevSearch && typeof document !== 'undefined' &&
+            document.activeElement === prevSearch) {
+          caretStart = prevSearch.selectionStart;
+          caretEnd = prevSearch.selectionEnd;
+        } else prevSearch = null;
+      } catch (e) { prevSearch = null; }
       container.innerHTML = '<div class="pm-wrap">' + html + '</div>';
       var search = container.querySelector('[data-role="search"]');
-      if (search && searchQ) {
+      if (search && prevSearch) {
         search.focus();
-        try { search.setSelectionRange(search.value.length, search.value.length); } catch (e) { /* ignore */ }
+        try {
+          var len = search.value.length;
+          search.setSelectionRange(
+            caretStart == null ? len : Math.min(caretStart, len),
+            caretEnd == null ? len : Math.min(caretEnd, len));
+        } catch (e) { /* ignore */ }
       }
     }
 
@@ -799,7 +833,12 @@
         timer = setInterval(function () {
           timerLeft--;
           if (timerLeft <= 0) { stopTimer(); timerLeft = 0; toast('Time up — reveal the outline and score yourself.'); }
-          render();
+          /* Update only the clock button — a full re-render every
+             second churns the whole screen and steals focus. */
+          var btn = null;
+          try { btn = container.querySelector('[data-role="timer-btn"]'); } catch (e) { /* ignore */ }
+          if (btn) btn.textContent = timerLabel();
+          else render();
         }, 1000);
         render(); return;
       }
@@ -810,8 +849,10 @@
         save(); render(); return;
       }
       if (action === 'challenge-score') {
-        state.challengeScores[id] = idx; save(); render();
-        toast('Self-score saved: ' + idx + '/10'); return;
+        state.challengeScores[id] = idx;
+        var savedScore = save(); render();
+        if (savedScore) toast('Self-score saved: ' + idx + '/10');
+        return;
       }
       if (action === 'copy-template' || action === 'share-template') {
         var t = null;

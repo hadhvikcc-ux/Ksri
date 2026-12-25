@@ -172,3 +172,6 @@ needs neither.
   came due minutes ago (e.g. an "again" grade), which is correct.
 - The streak measures ticked days, not verified study, and the UI says so.
 - No new content, no AI, no network; works fully offline.
+- If a tick cannot be saved (storage full/blocked), the app now
+  says so plainly instead of letting the streak silently lose
+  the day (caretaker 2026-12-25).

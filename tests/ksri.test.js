@@ -11680,3 +11680,96 @@ test('abacus course: lazy load, rendered lesson/simulator/practice, notebook + b
   assert.ok(!sandbox.KsriAbacus.active, 'back exits abacus module');
   assert.match(screen.innerHTML, /Maths Learning|Class 12/, 'back lands on maths home');
 });
+
+/* ==== CARETAKER 2026-12-25: PM render churn, progress-save
+   honesty (PM/IELTS/daily-plan), IELTS polish
+   (docs/IMPROVEMENT_BACKLOG.md) ==== */
+test('caretaker 2026-12-25: PM timer/caret, save honesty, IELTS local daily word', () => {
+  const vm = require('node:vm');
+  const pmSrc = fs.readFileSync(path.join(root, 'www', 'pm-course.js'), 'utf8');
+  assert.match(pmSrc, /data-role="timer-btn"/, 'timer button is addressable');
+  assert.match(pmSrc, /btn\.textContent = timerLabel\(\)/, 'tick updates only the clock button');
+  assert.doesNotMatch(pmSrc, /timerLeft--;\n          if \(timerLeft <= 0\)[^\n]*\n          render\(\);/,
+    'tick no longer full-renders every second');
+  assert.match(pmSrc, /caretStart = prevSearch\.selectionStart/, 'search caret captured before re-render');
+
+  const PM = require('../www/pm-course.js');
+  const throwing = { getItem: () => null, setItem: () => { throw new Error('quota'); } };
+  const okStore = { _v: {}, getItem(k) { return this._v[k] || null; }, setItem(k, v) { this._v[k] = v; } };
+  assert.equal(PM.saveState(throwing, {}), false, 'PM saveState reports failure');
+  assert.equal(PM.saveState(okStore, { done: {} }), true, 'PM saveState reports success');
+  assert.equal(PM.saveState(null, {}), false, 'PM saveState no storage is failure, not silence');
+
+  /* PM mount: failed saves warn once per failure streak;
+     search caret survives a re-render. */
+  const handlers = {};
+  const searchStub = { value: 'abc', selectionStart: 1, selectionEnd: 1, sel: null,
+    focus() {}, setSelectionRange(a, b) { this.sel = [a, b]; } };
+  const timerBtn = { textContent: '' };
+  const container = { innerHTML: '', scrollTop: 0,
+    addEventListener: (t, fn) => { handlers[t] = fn; },
+    removeEventListener: () => {},
+    querySelector: sel => sel.includes('timer-btn') ? timerBtn
+      : sel.includes('search') ? searchStub : null };
+  const pmToasts = [];
+  const pmSandbox = { window: {} };
+  vm.createContext(pmSandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'pm-course-data.js'), 'utf8'), pmSandbox);
+  const pm = PM.mount(container, { data: pmSandbox.window.KSRI_PM_COURSE,
+    storage: throwing, toast: m => pmToasts.push(m) });
+  const clickEl = attrs => ({ getAttribute: k => attrs[k] || null, parentNode: container });
+  handlers.click({ target: clickEl({ 'data-action': 'practised', 'data-id': 'q1' }) });
+  handlers.click({ target: clickEl({ 'data-action': 'practised', 'data-id': 'q2' }) });
+  assert.equal(pmToasts.filter(m => /could not be saved/.test(m)).length, 1,
+    'PM warns once per save-failure streak');
+  global.document = { activeElement: searchStub };
+  try {
+    handlers.input({ target: { getAttribute: () => 'search', value: 'abc' } });
+  } finally { delete global.document; }
+  assert.deepEqual(searchStub.sel, [1, 1], 'PM search caret kept mid-word');
+  pm.destroy();
+
+  /* IELTS: local-midnight daily word, aria states, save honesty. */
+  const D = require('../www/ielts-dictionary.js');
+  assert.equal(D.localDateKey(new Date(2026, 11, 25, 0, 30)), '2026-12-25',
+    'local date key uses phone timezone, not UTC');
+  assert.equal(D.localDateKey(new Date(2026, 0, 5, 23, 59)), '2026-01-05', 'local date key pads');
+  const entry = { id: 'ielts:test', w: 'assess', level: 'C1', pos: 'verb',
+    meaning: 'judge value', example: 'Assess it.', topicLabel: 'Work' };
+  const markedState = { bookmarks: { 'ielts:test': true }, addedItems: [] };
+  assert.match(D.detailHtml(entry, markedState), /aria-pressed="true"/, 'bookmark pressed state');
+  assert.match(D.detailHtml(entry, { bookmarks: {}, addedItems: [] }), /aria-pressed="false"/,
+    'bookmark unpressed state');
+  assert.match(D.entryRowHtml(entry, markedState), /aria-label="assess, bookmarked"/,
+    'bookmarked row announced');
+
+  const ieltsSandbox = { window: {} };
+  vm.createContext(ieltsSandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'ielts-dictionary-data.js'), 'utf8'), ieltsSandbox);
+  const iHandlers = {};
+  const iContainer = { innerHTML: '',
+    addEventListener: (t, fn) => { iHandlers[t] = fn; },
+    removeEventListener: () => {}, querySelector: () => null };
+  const iToasts = [];
+  const dict = D.mount(iContainer, { data: ieltsSandbox.window.KSRI_IELTS_DICTIONARY,
+    storage: throwing, toast: m => iToasts.push(m), speak: () => {} });
+  assert.match(iContainer.innerHTML, /aria-label="Search IELTS words"/, 'IELTS search labelled');
+  assert.match(iContainer.innerHTML, /ielts-chip active"[^>]*aria-pressed="true"/,
+    'active chip pressed');
+  assert.match(iContainer.innerHTML, /aria-pressed="false"/, 'inactive chips unpressed');
+  const firstId = dict.entries[0].id;
+  const bookmarkBtn = { getAttribute: k => ({ 'data-action': 'ielts-bookmark', 'data-id': firstId })[k] || null };
+  const clickTarget = { closest: () => bookmarkBtn };
+  iHandlers.click({ target: clickTarget });
+  iHandlers.click({ target: clickTarget });
+  assert.equal(iToasts.filter(m => /could not be saved/.test(m)).length, 1,
+    'IELTS warns once per save-failure streak');
+  dict.destroy();
+
+  /* Daily-plan tick honesty is wired in app.js. */
+  assert.match(appJs, /planResult\.kind && !planResult\.saved && !planResult\.alreadyDone/,
+    'daily-plan failed tick warns');
+  assert.match(appJs, /That tick could not be saved/, 'daily-plan warning copy');
+  const backlog = fs.readFileSync(path.join(root, 'docs', 'IMPROVEMENT_BACKLOG.md'), 'utf8');
+  assert.match(backlog, /caretaker 2026-12-25 \(expected build 160\)/, 'backlog records the wave');
+});
