@@ -63,7 +63,9 @@
       online: s.online !== false,
       pendingWrites: pending,
       hasPendingWrites: pending > 0 || !!s.hasPendingWrites,
-      lastErrorCode: s.lastErrorCode || null
+      lastErrorCode: s.lastErrorCode || null,
+      lastRejected: (s.lastRejected &&
+        typeof s.lastRejected === 'object') ? s.lastRejected : null
     };
   }
   function waitingText(pending) {
@@ -118,6 +120,13 @@
       (s.lastErrorCode
         ? '<p class="muted small">Last connection problem: ' +
           esc(s.lastErrorCode) + '</p>'
+        : '') +
+      (s.lastRejected
+        ? '<p class="muted small">The server refused a change (' +
+          esc(s.lastRejected.what || 'a change') + '), so it will ' +
+          'not sync and is not waiting. If it still matters, try ' +
+          'that action again. (Details: ' +
+          esc(s.lastRejected.code || 'rejected') + ')</p>'
         : '') +
       '<button class="btn-primary connection-reconnect" ' +
       'style="width:100%" ' +

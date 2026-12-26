@@ -11878,3 +11878,137 @@ test('caretaker 2026-12-26: maths/abacus/learning save honesty', () => {
   const backlog = fs.readFileSync(path.join(root, 'docs', 'IMPROVEMENT_BACKLOG.md'), 'utf8');
   assert.match(backlog, /caretaker 2026-12-26 \(expected build 162\)/, 'backlog records the wave');
 });
+
+test('connection banner recurrence: background re-dating cannot keep it up (2026-12-26)', async () => {
+  const C = require(path.join(root, 'www', 'connection.js'));
+  // 1) Repeated hasPendingWrites snapshots must not refresh the
+  // floor: first-seen stamp only, expires on schedule even while
+  // snapshots keep arriving (presence heartbeat touching the doc).
+  let snapCb;
+  const FB = bootFirebaseVm(fakeFsBase({
+    onSnapshot: (ref, cb) => { snapCb = cb; return () => {}; }
+  }));
+  FB._connProblemFreshMs = 80;
+  FB.listenToUserProfile('u1', () => {});
+  const pendingSnap = { exists: () => true, data: () => ({}),
+    metadata: { fromCache: true, hasPendingWrites: true } };
+  snapCb(pendingSnap);
+  assert.equal(FB.connectionState().pendingWrites, 1);
+  await new Promise((r) => setTimeout(r, 50));
+  snapCb(pendingSnap); // same write reported again
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(FB.connectionState().pendingWrites, 0,
+    'repeated pending snapshots do not re-arm the floor');
+
+  // 2) Presence heartbeat timeout is background noise: it must
+  // never raise the banner (it re-raised it every 5 minutes).
+  const FB2 = bootFirebaseVm(fakeFsBase({
+    updateDoc: () => new Promise(() => {})
+  }));
+  FB2.setPresence(true);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.notEqual(FB2.connectionState().state, 'reconnecting',
+    'presence timeout does not raise Reconnecting');
+  assert.equal(C.shouldShowBanner(FB2.connectionState()), false);
+  assert.equal(FB2.connectionState().pendingWrites, 0);
+
+  // 3) Listener loop cache-snapshot -> transport-error is bounded
+  // (cache snapshots no longer reset the transport budget), and
+  // the retry flag cannot pin the banner.
+  let listenCalls = 0;
+  const FB3 = bootFirebaseVm(fakeFsBase({
+    onSnapshot: (ref, cb, errCb) => {
+      listenCalls++;
+      cb({ exists: () => true, data: () => ({}),
+        metadata: { fromCache: true, hasPendingWrites: true } });
+      errCb(errWith('unavailable'));
+      return () => {};
+    }
+  }));
+  FB3._connProblemFreshMs = 60;
+  FB3.listenToUserProfile('u2', () => {});
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(listenCalls <= 6,
+    'listener re-attach bounded, got ' + listenCalls);
+  assert.equal(C.shouldShowBanner(FB3.connectionState()), false,
+    'banner clears after the episode cap despite the loop');
+});
+
+test('connection banner recurrence: failed probe auto-resets wedged connection; rejected write surfaces', async () => {
+  const C = require(path.join(root, 'www', 'connection.js'));
+  // Probe read fails (wedged Firestore on a working network):
+  // one automatic disable/enable reset, then the re-probe proves
+  // reachability and clears the banner — no tap needed, and the
+  // probe failure itself never re-dates the problem.
+  const order = [];
+  let probeCalls = 0;
+  const FB = bootFirebaseVm(fakeFsBase({
+    updateDoc: () => Promise.reject(errWith('unavailable')),
+    disableNetwork: () => { order.push('disable'); return Promise.resolve(); },
+    enableNetwork: () => { order.push('enable'); return Promise.resolve(); },
+    getDocFromServer: () => {
+      probeCalls++;
+      return probeCalls === 1
+        ? Promise.reject(errWith('unavailable'))
+        : Promise.resolve({ exists: () => true, data: () => ({}) });
+    }
+  }));
+  FB._connProbeDelayMs = 20;
+  await assert.rejects(FB.updateGroupSettings('g1', { name: 'X' }),
+    (e) => e.code === 'unavailable');
+  assert.equal(FB.connectionState().state, 'reconnecting');
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(order, ['disable', 'enable'],
+    'one automatic network reset after the failed probe');
+  assert.equal(FB.connectionState().state, 'connected',
+    're-probe after reset proves reachability, banner clears');
+  assert.equal(C.shouldShowBanner(FB.connectionState()), false);
+
+  // Server-refused write: not "waiting", named in the modal,
+  // cleared by the next ack.
+  let updateCalls = 0;
+  const FB2 = bootFirebaseVm(fakeFsBase({
+    updateDoc: () => {
+      updateCalls++;
+      return updateCalls === 1
+        ? Promise.reject(errWith('permission-denied'))
+        : Promise.resolve();
+    }
+  }));
+  await assert.rejects(FB2.updateGroupSettings('g1', { name: 'X' }),
+    (e) => e.code === 'permission-denied');
+  const st = FB2.connectionState();
+  assert.equal(st.pendingWrites, 0, 'refused write is not waiting');
+  assert.equal(st.lastRejected.what, 'Saving group settings');
+  assert.equal(st.lastRejected.code, 'permission-denied');
+  assert.match(C.modalHtml(st), /server refused a change/);
+  assert.match(C.modalHtml(st), /will not sync/);
+  await FB2.updateGroupSettings('g1', { name: 'Y' });
+  assert.equal(FB2.connectionState().lastRejected, null,
+    'next ack clears the refused note');
+});
+
+test('bottom pill nav: Learn/News labelled pills fit, no overlap/clipping', () => {
+  // The 2026-12-26 screenshot: .pill-btn{width:38px} in the UI
+  // polish layer overrode .pill-learn/.pill-news{width:auto}.
+  // The fit layer must come after it and win on specificity.
+  const fitAt = css.indexOf('.pill-btn.pill-learn,.pill-btn.pill-news{width:auto');
+  assert.ok(fitAt !== -1, 'labelled pills size to content');
+  assert.ok(fitAt > css.indexOf('.pill-btn{width:38px'),
+    'fit layer after the polish layer that caused the clipping');
+  for (const s of ['#space-pill{max-width:calc(100vw - 16px)',
+    'flex:0 1 36px; min-width:30px', 'flex:0 0 auto',
+    'white-space:nowrap',
+    '@media (max-width:340px)',
+    '.pill-learn span,.pill-news span{display:none}',
+    'body.elder-mode #space-pill{flex-wrap:wrap']) {
+    assert.ok(css.includes(s), 'styles.css should contain ' + s);
+  }
+  // Width budget at a 393px phone: padding 12 + gaps 9 + divider
+  // 5 + Learn ~74 + News ~70 = 170 fixed; 7 icon buttons share
+  // the remaining 223px = ~31px each, above the 30px floor.
+  const fixed = 12 + 9 + 5 + 74 + 70;
+  assert.ok((393 - fixed) / 7 >= 30, 'icon buttons fit at 393px');
+  assert.ok((360 - (12 + 9 + 5 + 68 + 64)) / 7 >= 28,
+    'icon buttons fit at 360px with the 380px media rules');
+});

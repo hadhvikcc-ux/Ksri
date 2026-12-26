@@ -76,3 +76,14 @@ cannot regress through it. His phone verdict is the taste call.
 - Taste is hadhvik's call on his phone: if the deeper accent,
   card entries or rounder bubbles are not wanted, the whole wave
   is one CSS layer that can be tuned or removed in one push.
+
+## Bottom pill nav fit fix (2026-12-26)
+
+Screenshot showed Learn/News pills overlapping and clipped
+("Lear"/"New"): this layer's `.pill-btn{width:38px}` came after
+`.pill-learn/.pill-news{width:auto}` at equal specificity, forcing
+the labelled buttons into 38px overflow-hidden circles. Fit layer
+at the end of styles.css: labelled pills size to content and never
+shrink, icon buttons shrink 36→30px floor, pill capped at
+100vw-16px, labels dropped under 340px instead of clipping, elder
+mode wraps to two rows at 56px targets.

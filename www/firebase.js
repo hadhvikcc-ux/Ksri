@@ -302,7 +302,11 @@ window.KsriFirebase = (function () {
     reconnectPromise: null,
     expiryTimer: null,     /* re-emit when a problem/pending expires */
     probeTimer: null,      /* auto-probe after a transport problem */
-    probeAttempts: 0       /* auto-probes this problem episode */
+    probeAttempts: 0,      /* auto-probes this problem episode */
+    problemSince: 0,       /* first problem of this episode (cap) */
+    listenerRetrySince: 0, /* when listenerRetries went 0 -> 1 */
+    autoResetAt: 0,        /* last automatic network reset */
+    lastRejected: null     /* {what, code, at} server-refused write */
   };
   /* How long one transport problem (or one hasPendingWrites
      snapshot) may keep the banner up without fresh evidence.
@@ -318,6 +322,19 @@ window.KsriFirebase = (function () {
      banner immediately. */
   function connProblemFreshMs() {
     return F._connProblemFreshMs || 45000;
+  }
+  /* Hard cap on one banner episode (2026-12-26 recurrence: the
+     banner was back on a working connection despite the 45s
+     expiry). Background re-dating — auto-probe failures, listener
+     re-attach loops, presence heartbeat timeouts — kept moving
+     lastProblemAt forward, so "fresh" never lapsed. Now only a
+     user-action failure may start/restart an episode, background
+     failures never extend it, and no episode keeps the banner up
+     past this cap whatever re-dates it. After the cap the state
+     falls back to the last proved one and the queued-write count
+     is shown separately; a genuinely new user failure re-raises. */
+  function connProblemCapMs() {
+    return F._connProblemCapMs || connProblemFreshMs() * 2;
   }
   function connEvidenceAt() {
     return Math.max(conn.lastServerAt, conn.lastAckAt);
@@ -340,6 +357,13 @@ window.KsriFirebase = (function () {
     var now = Date.now(), freshMs = connProblemFreshMs(), due = 0;
     if (conn.lastProblemAt > connEvidenceAt()) {
       due = conn.lastProblemAt + freshMs;
+      if (conn.problemSince) {
+        due = Math.min(due, conn.problemSince + connProblemCapMs());
+      }
+    }
+    if (conn.listenerRetries > 0 && conn.listenerRetrySince) {
+      var retryDue = conn.listenerRetrySince + freshMs;
+      if (!due || retryDue < due) due = retryDue;
     }
     Object.keys(conn.snapshotPending).forEach(function (key) {
       var at = conn.snapshotPending[key] + freshMs;
@@ -349,6 +373,13 @@ window.KsriFirebase = (function () {
     conn.expiryTimer = setTimeout(function () {
       conn.expiryTimer = null;
       pruneSnapshotPending(Date.now());
+      /* Episode over: the next problem gets fresh probes instead
+         of inheriting an exhausted attempt count forever. */
+      if (conn.problemSince &&
+          Date.now() - conn.problemSince >= connProblemCapMs()) {
+        conn.problemSince = 0;
+        conn.probeAttempts = 0;
+      }
       emitConnection();
       scheduleConnExpiry();
     }, Math.max(0, due - now) + 25);
@@ -381,10 +412,19 @@ window.KsriFirebase = (function () {
        if the server ever answered this session, else unknown).
        A still-pending write keeps counting separately — it does
        not by itself mean Ksri cannot reach its server. */
+    var nowMs = Date.now();
     var problemFresh = conn.lastProblemAt > evidenceAt &&
-      Date.now() - conn.lastProblemAt < connProblemFreshMs();
+      nowMs - conn.lastProblemAt < connProblemFreshMs() &&
+      (!conn.problemSince ||
+        nowMs - conn.problemSince < connProblemCapMs());
+    /* A listener re-attach only means "reconnecting" briefly; a
+       retry flag that somehow never clears must not pin the
+       banner up forever (it had no expiry at all before). */
+    var listenerRetrying = conn.listenerRetries > 0 &&
+      (!conn.listenerRetrySince ||
+        nowMs - conn.listenerRetrySince < connProblemFreshMs());
     if (!connOnline()) state = 'offline';
-    else if (conn.reconnecting || conn.listenerRetries > 0 ||
+    else if (conn.reconnecting || listenerRetrying ||
         problemFresh) {
       state = 'reconnecting';
     } else if (evidenceAt) state = 'connected';
@@ -396,7 +436,8 @@ window.KsriFirebase = (function () {
       hasPendingWrites: pending > 0,
       lastServerAt: conn.lastServerAt || null,
       lastAckAt: conn.lastAckAt || null,
-      lastErrorCode: conn.lastErrorCode || null
+      lastErrorCode: conn.lastErrorCode || null,
+      lastRejected: conn.lastRejected || null
     };
   }
   function emitConnection() {
@@ -423,6 +464,7 @@ window.KsriFirebase = (function () {
     /* The server just answered: any earlier problem is over,
        even if a queued write is still pending. */
     conn.lastProblemAt = 0;
+    conn.problemSince = 0;
     conn.probeAttempts = 0;
     if (conn.probeTimer) {
       clearTimeout(conn.probeTimer);
@@ -434,6 +476,8 @@ window.KsriFirebase = (function () {
   function noteWriteAck() {
     conn.lastAckAt = Date.now();
     conn.lastProblemAt = 0;
+    conn.problemSince = 0;
+    conn.lastRejected = null;
     conn.probeAttempts = 0;
     if (conn.probeTimer) {
       clearTimeout(conn.probeTimer);
@@ -442,12 +486,53 @@ window.KsriFirebase = (function () {
     emitConnection();
     scheduleConnExpiry();
   }
+  /* Bounded Firestore network reset (disableNetwork +
+     enableNetwork), shared by manual Reconnect and the automatic
+     wedged-connection recovery below. The mutation queue is kept,
+     not discarded; a wedged disable must not block the enable,
+     and a timed-out enable is retried once so the network is
+     never left disabled. */
+  function resetFirestoreNetwork() {
+    var fs = F._fns.fs;
+    function step(promise, capMs) {
+      return raceTimeout(Promise.resolve(promise),
+        Math.min(F._writeTimeoutMs || 15000, capMs || 6000),
+        function () { return readTimeoutError('Reconnecting'); });
+    }
+    var chain = Promise.resolve();
+    if (typeof fs.disableNetwork === 'function') {
+      chain = chain.then(function () {
+        return step(fs.disableNetwork(F._db)).catch(function () {});
+      });
+    }
+    if (typeof fs.enableNetwork === 'function') {
+      chain = chain.then(function () {
+        return step(fs.enableNetwork(F._db)).catch(function () {
+          return step(fs.enableNetwork(F._db)).catch(function () {
+            return null;
+          });
+        });
+      });
+    }
+    return chain;
+  }
+  function probeServerOnce() {
+    var fs = F._fns.fs;
+    var ref = fs.doc(F._db, 'users', F.user.uid);
+    return raceTimeout(fs.getDocFromServer(ref),
+      Math.min(F._readTimeoutMs || 15000, 8000),
+      function () { return readTimeoutError('Checking connection'); });
+  }
   /* Auto-recovery: after a transport problem, prove reachability
      with one server read instead of waiting for a data change
      that may never come. Bounded backoff (10s/25s/60s, three
      probes per episode, one read each); success clears the
-     banner, failure re-dates the problem, and after the last
-     probe the freshness expiry clears it — never stuck. */
+     banner. A failed probe does NOT re-date the problem (that
+     re-arming is what kept the banner up on 2026-12-26): instead
+     it triggers one automatic network reset — the documented
+     cure for a wedged Firestore connection, which is what a
+     failing server read on a working network means — then
+     re-probes. Cooldown-bounded so it cannot churn. */
   function scheduleAutoProbe() {
     if (conn.probeTimer || conn.reconnecting) return;
     if (!F._fns || !F._db || !F.user || !connOnline()) return;
@@ -461,32 +546,67 @@ window.KsriFirebase = (function () {
       if (conn.reconnecting || !connOnline() ||
           !conn.lastProblemAt) return;
       conn.probeAttempts++;
-      var ref;
-      try {
-        ref = fs.doc(F._db, 'users', F.user.uid);
-      } catch (e) { return; }
-      raceTimeout(fs.getDocFromServer(ref),
-        Math.min(F._readTimeoutMs || 15000, 8000),
-        function () { return readTimeoutError('Checking connection'); })
-        .then(function () { noteServerEvidence(); },
-          function (err) {
-            conn.lastProblemAt = Date.now();
-            conn.lastErrorCode = errCode(err) || conn.lastErrorCode;
-            emitConnection();
-            scheduleConnExpiry();
+      probeServerOnce().then(function () { noteServerEvidence(); },
+        function (err) {
+          conn.lastErrorCode = errCode(err) || conn.lastErrorCode;
+          emitConnection();
+          scheduleConnExpiry();
+          var cooldown = F._connAutoResetCooldownMs || 180000;
+          if (Date.now() - conn.autoResetAt < cooldown ||
+              conn.reconnecting || !connOnline()) {
             scheduleAutoProbe();
-          });
+            return;
+          }
+          conn.autoResetAt = Date.now();
+          resetFirestoreNetwork()
+            .then(function () { return probeServerOnce(); })
+            .then(function () { noteServerEvidence(); },
+              function (err2) {
+                conn.lastErrorCode =
+                  errCode(err2) || conn.lastErrorCode;
+                emitConnection();
+                scheduleConnExpiry();
+                scheduleAutoProbe();
+              });
+        });
     }, delay);
     if (conn.probeTimer && conn.probeTimer.unref) {
       conn.probeTimer.unref();
     }
   }
-  function noteTransportProblem(err) {
-    conn.lastProblemAt = Date.now();
+  /* opts.userAction: a failure of something the user just did
+     (send, save, load) may start/restart a banner episode.
+     Background failures (listener re-attach, probe) only start
+     an episode if none is running and never extend one — the
+     episode cap in connState is the unconditional watchdog. */
+  function noteTransportProblem(err, opts) {
+    var now = Date.now();
+    var userAction = !!(opts && opts.userAction);
+    if (!conn.problemSince ||
+        (userAction &&
+          now - conn.problemSince >= connProblemCapMs())) {
+      conn.problemSince = now;
+      conn.probeAttempts = 0;
+    }
+    if (userAction || conn.lastProblemAt < conn.problemSince) {
+      conn.lastProblemAt = now;
+    }
     conn.lastErrorCode = errCode(err) || conn.lastErrorCode;
     emitConnection();
     scheduleConnExpiry();
     scheduleAutoProbe();
+  }
+  /* A write the server refused outright (permission, quota,
+     invalid): Firestore drops it from the queue, so it will
+     never sync and must not masquerade as "waiting" forever.
+     Recorded for the Connection modal; cleared on the next ack. */
+  function noteRejectedWrite(what, err) {
+    conn.lastRejected = {
+      what: String(what || 'A change'),
+      code: errCode(err) || 'rejected',
+      at: Date.now()
+    };
+    emitConnection();
   }
   /* Snapshot metadata is the only per-listener health signal
      Firestore exposes: fromCache=false proves a server round
@@ -501,16 +621,23 @@ window.KsriFirebase = (function () {
     if (meta.fromCache === false) {
       conn.lastServerAt = Date.now();
       conn.lastProblemAt = 0;
+      conn.problemSince = 0;
       conn.probeAttempts = 0;
       changed = true;
     }
     if (key) {
       if (meta.hasPendingWrites) {
-        /* Refresh the freshness stamp: a listener still
-           reporting pending writes on new data is real evidence
-           the write has not acked yet. */
-        if (!conn.snapshotPending[key]) changed = true;
-        conn.snapshotPending[key] = Date.now();
+        /* First-seen stamp only, never refreshed: repeated
+           snapshots carrying the same unacked write (presence
+           heartbeat touching the profile doc every 5 minutes)
+           re-armed the floor forever. The floor expires 45s
+           after first seen; tracked writes still count until
+           they settle, and a server snapshot reporting no
+           pending writes clears it at once. */
+        if (!conn.snapshotPending[key]) {
+          conn.snapshotPending[key] = Date.now();
+          changed = true;
+        }
       } else if (conn.snapshotPending[key]) {
         delete conn.snapshotPending[key]; changed = true;
       }
@@ -623,9 +750,10 @@ window.KsriFirebase = (function () {
     }, function (err) {
       var code = errCode(err);
       if (code.indexOf('unconfirmed') !== -1 || isTransportErr(err)) {
-        noteTransportProblem(err);
+        noteTransportProblem(err, { userAction: true });
         if (code.indexOf('unconfirmed') === -1) finish();
       } else {
+        if (track) noteRejectedWrite('A change', err);
         finish();
       }
       throw err;
@@ -693,17 +821,31 @@ window.KsriFirebase = (function () {
           finish();
           return v;
         }, function (err) {
+          /* Background best-effort writes (presence heartbeat,
+             typing, receipts) never raise the banner: their
+             timeout on a wedged queue re-raised "Reconnecting…"
+             every 5 minutes (2026-12-26). A user-action failure
+             still does, immediately. */
+          var quiet = opts.quietProblem === true;
           if (!isRetry && isTransportErr(err)) {
-            noteTransportProblem(err);
+            if (!quiet) {
+              noteTransportProblem(err, { userAction: true });
+            }
             return attempt(true);
           }
           if (errCode(err) === 'ksri/unconfirmed' ||
               isTransportErr(err)) {
-            noteTransportProblem(err);
+            if (!quiet) {
+              noteTransportProblem(err, { userAction: true });
+            }
             /* Unconfirmed: entry stays pending until the
                underlying mutation settles (handler above). */
             if (errCode(err) !== 'ksri/unconfirmed') finish();
           } else {
+            /* Server refused it outright: it leaves the queue
+               and will never sync — say so, don't count it as
+               waiting. Quiet background writes stay quiet. */
+            if (!quiet) noteRejectedWrite(what, err);
             finish();
           }
           throw err;
@@ -735,10 +877,12 @@ window.KsriFirebase = (function () {
           return v;
         }, function (err) {
           if (!isRetry && isTransportErr(err)) {
-            noteTransportProblem(err);
+            noteTransportProblem(err, { userAction: true });
             return attempt(true);
           }
-          if (isTransportErr(err)) noteTransportProblem(err);
+          if (isTransportErr(err)) {
+            noteTransportProblem(err, { userAction: true });
+          }
           throw err;
         });
     }
@@ -751,7 +895,12 @@ window.KsriFirebase = (function () {
      them, and a toast for a typing flag would be noise. The
      waiting count and banner still tell the truth. */
   function resilientBestEffort(what, makePromise, opts) {
-    return resilientWrite(what, makePromise, opts).catch(function () {
+    var merged = {};
+    Object.keys(opts || {}).forEach(function (k) {
+      merged[k] = opts[k];
+    });
+    if (merged.quietProblem === undefined) merged.quietProblem = true;
+    return resilientWrite(what, makePromise, merged).catch(function () {
       return undefined;
     });
   }
@@ -831,7 +980,7 @@ window.KsriFirebase = (function () {
       conn.reconnectPromise = null;
       /* Fresh problem: banner shows, auto-probe + expiry own
          clearing it from here. */
-      noteTransportProblem(err);
+      noteTransportProblem(err, { userAction: true });
       return emitConnection();
     });
     conn.reconnectPromise = chain;
@@ -2109,9 +2258,14 @@ window.KsriFirebase = (function () {
     function setRetrying(on) {
       if (retrying === on) return;
       retrying = on;
+      if (on && conn.listenerRetries === 0) {
+        conn.listenerRetrySince = Date.now();
+      }
       conn.listenerRetries = Math.max(0,
         conn.listenerRetries + (on ? 1 : -1));
+      if (conn.listenerRetries === 0) conn.listenerRetrySince = 0;
       emitConnection();
+      scheduleConnExpiry();
     }
     function schedule() {
       setRetrying(true);
@@ -2135,9 +2289,14 @@ window.KsriFirebase = (function () {
            onSnap; they just do not end the denial-retry window. */
         if (snap && snap.metadata && snap.metadata.fromCache === false) {
           gotSnapshot = true;
+          /* Only a SERVER snapshot resets the transport budget:
+             resetting on cache snapshots let a listener loop
+             cache-snapshot -> transport-error -> re-attach
+             forever, re-dating the connection problem each cycle
+             (2026-12-26 banner recurrence). */
+          transportRetries = 0;
+          delay = 500;
         }
-        transportRetries = 0;
-        delay = 500;
         noteSnapshotMetadata(snap, key);
         onSnap(snap);
       }, function (err) {

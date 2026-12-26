@@ -281,3 +281,36 @@ even if an attempt somehow never settles.
    clears itself (auto-probe within ~10s, expiry by 45s) and the
    Reconnect button is tappable again within 32s at the latest,
    with a toast saying what actually happened.
+
+## Recurrence fix (2026-12-26, screenshot "Something broken")
+
+The 158 expiry did not clear the banner on the phone: background
+events kept re-dating the problem so "fresh" never lapsed —
+auto-probe failures re-dated `lastProblemAt`, repeated
+`hasPendingWrites` snapshots refreshed the pending floor (the
+5-minute presence heartbeat touching the profile doc), a
+listener could loop cache-snapshot → transport-error → re-attach
+(cache snapshots reset its transport budget), the listener-retry
+flag had no expiry at all, and presence/best-effort timeouts
+raised the banner like user failures. The "1 change waiting" was
+most likely that presence/profile write flooring the count via
+snapshot metadata, not a lost user change.
+
+Fixes: (a) banner episodes are capped (90s) — only a user-action
+failure starts/restarts an episode, background failures never
+extend one, expiry is an unconditional watchdog; (b) best-effort
+background writes (presence, typing, receipts, stamps) never
+raise the banner; (c) snapshot-pending floor is first-seen only,
+never refreshed; (d) listener transport budget resets only on a
+server snapshot, and the retry flag expires; (e) a failed
+auto-probe no longer re-dates the problem — it triggers one
+cooldown-bounded automatic network reset (disable/enable, queue
+kept) and re-probes, curing a wedged Firestore connection
+without a tap; probe success clears the banner even with a
+queued write, shown separately; (f) a server-refused write
+(permission/quota) is recorded and named in the Connection modal
+("will not sync, not waiting — try that action again") instead
+of counting as waiting forever; cleared on the next ack.
+Regression tests reproduce repeated pending snapshots, quiet
+presence, the listener loop bound, probe-failure auto-reset and
+the refused-write surface.

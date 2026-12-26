@@ -1783,3 +1783,31 @@ body.elder-mode button:focus-visible,body.elder-mode a:focus-visible{
   .msg{max-width:84%}
   #space-pill{gap:1px; padding:6px}
 }
+
+/* Bottom pill nav fit (2026-12-26 screenshot: Learn/News pills
+   overlapped and clipped to "Lear"/"New"). Root cause: the UI
+   polish layer's .pill-btn{width:38px} came after
+   .pill-learn/.pill-news{width:auto} at equal specificity, so the
+   labelled buttons were forced to 38px circles with
+   overflow:hidden. Fix: labelled pills size to content and never
+   shrink; icon buttons shrink (36 -> 30px floor) so the whole
+   pill fits phone width; very narrow phones drop the labels
+   instead of clipping them; elder mode wraps to two rows at its
+   56px targets rather than overflowing. */
+#space-pill{max-width:calc(100vw - 16px); gap:1px; padding:6px}
+.pill-btn{width:36px; height:38px; flex:0 1 36px; min-width:30px}
+.pill-btn.pill-learn,.pill-btn.pill-news{width:auto; flex:0 0 auto;
+  padding:0 10px; gap:4px; font-size:13px; white-space:nowrap}
+.pill-learn .ic,.pill-news .ic{width:16px; height:16px; flex-shrink:0}
+.pill-div{margin:0 2px}
+@media (max-width:380px){
+  .pill-btn{min-width:28px}
+  .pill-btn.pill-learn,.pill-btn.pill-news{padding:0 8px; font-size:12px}
+}
+@media (max-width:340px){
+  .pill-learn span,.pill-news span{display:none}
+  .pill-btn.pill-learn,.pill-btn.pill-news{padding:0 9px}
+}
+body.elder-mode #space-pill{flex-wrap:wrap; justify-content:center;
+  max-width:calc(100vw - 12px); border-radius:30px; row-gap:4px}
+body.elder-mode .pill-btn{flex:0 0 auto}
