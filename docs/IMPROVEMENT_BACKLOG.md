@@ -58,67 +58,76 @@ Reconnecting-banner fix, expected build 158)
    gets an `aria-label`; bookmark state announced on the
    detail button and bookmarked rows.
 
+## Shipped by caretaker 2026-12-26 (expected build 162)
+
+1. Save honesty, round 2 — Maths, Abacus, Learning progress
+   and practice (flashcard/bookmark) writes warn once per
+   failure streak when storage is full/blocked, same pattern
+   as PM/IELTS in build 160; all practice saves route through
+   the one honest path.
+
 ## Ranked next items
 
 1. **Learning update batch 7** — +78 authored items
    (13 per list), version 7, via the Update button.
-2. **Save honesty, round 2** — maths/abacus progress and
-   Learning progress writes are still silent on quota
-   failure; same warn-once pattern as build 160.
-3. **learning-practice lazy-load** (~36 KB) — Learn-dot and
+2. **learning-practice lazy-load** (~36 KB) — Learn-dot and
    widget streak read the progress key directly first.
-4. **auto-backup deferred stub** (~48 KB) — tiny eager
+3. **auto-backup deferred stub** (~48 KB) — tiny eager
    schedule check, full module on first backup/settings open.
-5. **reminders deferred** (~36 KB) — due-reminder check
+4. **reminders deferred** (~36 KB) — due-reminder check
     stays at startup; picker/list UI lazy-loads.
-6. **renderChats coalescing** — async sources (profile /
+5. **renderChats coalescing** — async sources (profile /
     chat / message snapshots) schedule a coalesced render;
     signature-skip unchanged rows; hidden Chats tab updates
     only the unread badge; precompute last-message once per
     render instead of per sort comparison.
-7. **Profile listener scoping** — group participants
+6. **Profile listener scoping** — group participants
     subscribe when that chat/info opens, not all session
     (11 base + N profiles today); presence-only updates take
     a fast path instead of full renders.
-8. **Channels lazy-load + listener defer** (~81 KB + 2
+7. **Channels lazy-load + listener defer** (~81 KB + 2
     listeners until Updates first opens; gate the section
     render on Status-tab visibility).
-9. **Status listeners deferred** until Updates first opens
+8. **Status listeners deferred** until Updates first opens
     (1 + 3 per 30 contacts today); render only the visible
     tab at boot.
-10. **save() cost** — state serialisation on every change;
+9. **save() cost** — state serialisation on every change;
     coalesce bursts, measure with large histories, keep the
     view-once/pending-upload stripping guarantees.
-11. **call-links + global-search lazy-load** (~58 KB; load search on first keystroke) and channel jump-to-post. — tapping a channel
+10. **call-links + global-search lazy-load** (~58 KB; load search on first keystroke) and channel jump-to-post. — tapping a channel
     result opens the channel at that post, not just the top.
-12. **Outbox media entries** — record photo/voice/file sends
+11. **Outbox media entries** — record photo/voice/file sends
     in the ledger (status only; bytes still not stored).
-13. **Daily-plan undo** — a ticked step can be un-ticked;
+12. **Daily-plan undo** — a ticked step can be un-ticked;
     streak recomputes honestly.
-14. **Newsletter same-source dedupe** — identical headlines
+13. **Newsletter same-source dedupe** — identical headlines
     across days collapse in search results.
-15. **Expense splitter edit/rename** — rename a split, edit
+14. **Expense splitter edit/rename** — rename a split, edit
     amounts before settling, with history kept.
-16. **username + status-upgrades lazy-load** (~46 KB, small shims) and rules header tidy + emulator validation** — refresh the
+15. **username + status-upgrades lazy-load** (~46 KB, small shims) and rules header tidy + emulator validation** — refresh the
     stale firestore.rules header comment; validate rules in
     an emulator before the next publish hadhvik makes.
-17. **Phone-proof sweep** — work the pending on-phone test
+16. **Phone-proof sweep** — work the pending on-phone test
     list build by build (calls first) and fix whatever it
     surfaces before adding new surface area.
-18. **Speech-bar progress** — show "sentence X of Y" in the
+17. **Speech-bar progress** — show "sentence X of Y" in the
    bar from the existing chunk index, announced politely.
-19. **Focus-visible sweep** — remaining div/SVG controls
+18. **Focus-visible sweep** — remaining div/SVG controls
    (chips, rows, toggles) get the same visible focus ring the
    PM stages and elder switch now have.
-20. **Selected-stage contrast (normal mode)** — PM
+19. **Selected-stage contrast (normal mode)** — PM
     selected stage is white on brand accent (~3.9:1) outside
     elder mode; darken the selected fill only.
-21. **Timer accessibility** — PM interview timer announces
+20. **Timer accessibility** — PM interview timer announces
     start/stop and time-up politely without per-second
     announcements; IELTS quiz timer (if added) same rule.
-22. **Search-input sweep** — remaining module search boxes
+21. **Search-input sweep** — remaining module search boxes
     (Maths, Newsletter, global search) keep caret/focus the
     way PM search now does.
+
+22. **Dictation/writing save honesty** — check the remaining
+    learning-dictation and guided-writing writes for the same
+    silent-quota pattern and warn once per streak.
 
 ## Standing big decisions (hadhvik's call, not autonomous)
 

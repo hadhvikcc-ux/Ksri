@@ -11834,3 +11834,47 @@ test('UI polish: component refinement, focus, elder, reduced motion', () => {
   /* No flashing/neon introduced by the layer. */
   assert.ok(!/animation:[^;]*infinite/.test(layer), 'no infinite animation added');
 });
+
+/* ==== CARETAKER 2026-12-26: save honesty round 2 (Maths /
+   Abacus / Learning / practice), backlog item ==== */
+test('caretaker 2026-12-26: maths/abacus/learning save honesty', () => {
+  const vm = require('node:vm');
+  function load(file) {
+    const toasts = [];
+    let fail = true;
+    const store = { _v: {}, getItem(k) { return this._v[k] || null; },
+      setItem(k, v) { if (fail) throw new Error('quota'); this._v[k] = v; } };
+    const sandbox = { window: { toast: m => toasts.push(m) }, localStorage: store, console };
+    sandbox.window.localStorage = store;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(root, 'www', file), 'utf8'), sandbox);
+    return { sandbox, toasts, setFail: v => { fail = v; } };
+  }
+  const m = load('maths.js');
+  assert.equal(m.sandbox.window.KsriMaths.saveProgress({ done: {} }), false, 'maths save reports failure');
+  assert.equal(m.sandbox.window.KsriMaths.saveProgress({ done: {} }), false);
+  assert.equal(m.toasts.filter(x => /Maths progress could not be saved/.test(x)).length, 1,
+    'maths warns once per failure streak');
+  m.setFail(false);
+  assert.equal(m.sandbox.window.KsriMaths.saveProgress({ done: {} }), true, 'maths save recovers');
+  m.setFail(true);
+  m.sandbox.window.KsriMaths.saveProgress({ done: {} });
+  assert.equal(m.toasts.filter(x => /Maths progress could not be saved/.test(x)).length, 2,
+    'maths warns again after a successful save');
+
+  const a = load('abacus-tricks.js');
+  const save = a.sandbox.window.KsriAbacus._test.saveProgress;
+  assert.equal(save({ lessonsDone: {} }), false, 'abacus save reports failure');
+  assert.equal(save({ lessonsDone: {} }), false);
+  assert.equal(a.toasts.filter(x => /Abacus progress could not be saved/.test(x)).length, 1,
+    'abacus warns once per failure streak');
+
+  /* Learning + practice honesty wired in app.js; no direct
+     practice save bypasses the honest path. */
+  assert.match(appJs, /Learning progress could not be saved/, 'learning warning copy');
+  assert.match(appJs, /Practice progress could not be saved/, 'practice warning copy');
+  assert.equal((appJs.match(/P\.saveState\(/g) || []).length, 1,
+    'only savePracticeState calls P.saveState directly');
+  const backlog = fs.readFileSync(path.join(root, 'docs', 'IMPROVEMENT_BACKLOG.md'), 'utf8');
+  assert.match(backlog, /caretaker 2026-12-26 \(expected build 162\)/, 'backlog records the wave');
+});

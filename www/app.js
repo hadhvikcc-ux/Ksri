@@ -8166,8 +8166,16 @@ function learningProgress() {
     return (p && typeof p === 'object') ? p : {};
   } catch (e) { return {}; }
 }
+var learningSaveWarned = false;
 function learningSaveProgress(p) {
-  try { if (typeof localStorage !== 'undefined') localStorage.setItem('ksri_learning_progress', JSON.stringify(p)); } catch (e) { /* ignore */ }
+  try {
+    if (typeof localStorage === 'undefined') throw new Error('no storage');
+    localStorage.setItem('ksri_learning_progress', JSON.stringify(p));
+    learningSaveWarned = false; return true;
+  } catch (e) {
+    if (!learningSaveWarned) { learningSaveWarned = true; toast('Learning progress could not be saved on this phone (storage full or blocked) — it may be lost when you leave.'); }
+    return false;
+  }
 }
 function learningTotalLessons() {
   var n = 0;
@@ -8744,7 +8752,14 @@ function practiceItemForEntry(e) {
   return (practiceItemLookup && practiceItemLookup[e.title + '\u0000' + e.meaning]) || null;
 }
 function practiceState() { var P = practiceEngine(); return P ? P.loadState() : null; }
-function savePracticeState(st) { var P = practiceEngine(); if (P && st) P.saveState(st); }
+var practiceSaveWarned = false;
+function savePracticeState(st) {
+  var P = practiceEngine(); if (!P || !st) return false;
+  var ok = P.saveState(st);
+  if (!ok && !practiceSaveWarned) { practiceSaveWarned = true; toast('Practice progress could not be saved on this phone (storage full or blocked) — it may be lost when you leave.'); }
+  if (ok) practiceSaveWarned = false;
+  return ok;
+}
 function practiceItemById(id) { return practiceItems().find(function (x) { return x.id === id; }) || null; }
 function practiceBookmarkButton(item, st) {
   if (!item) return '';
@@ -8755,7 +8770,7 @@ function practiceBookmarkButton(item, st) {
 function togglePracticeBookmark(id) {
   var P = practiceEngine(); if (!P) return;
   var st = P.toggleBookmark(P.loadState(), id);
-  P.saveState(st); renderLearningHub();
+  savePracticeState(st); renderLearningHub();
 }
 function openLearningPractice(mode) {
   learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: mode || 'home' };
@@ -8793,7 +8808,7 @@ function gradePracticeCard(grade) {
   var P = practiceEngine(); var sess = practiceSession; if (!P || !sess) return;
   var item = sess.queue[sess.index]; if (!item) return;
   var st = P.schedule(P.loadState(), item.id, grade);
-  st = P.recordPracticeDay(st); P.saveState(st); syncWidgetData();
+  st = P.recordPracticeDay(st); savePracticeState(st); syncWidgetData();
   sess.index++; sess.flipped = false; sess.done++;
   renderLearningHub();
 }
@@ -8835,7 +8850,7 @@ function answerPracticeQuiz(choice) {
   var q = sess.quiz[sess.index]; if (!q || sess.answers[sess.index] !== undefined) return;
   sess.answers[sess.index] = choice;
   if (choice === q.correctIndex) sess.score++;
-  var st = P.recordPracticeDay(P.loadState()); P.saveState(st); syncWidgetData();
+  var st = P.recordPracticeDay(P.loadState()); savePracticeState(st); syncWidgetData();
   renderLearningHub();
 }
 function nextPracticeQuiz() { if (practiceSession) { practiceSession.index++; renderLearningHub(); } }
@@ -23619,7 +23634,7 @@ function ieltsAddToPractice(snapshot) {
   if (P && snapshot && snapshot.id) {
     var st = P.loadState();
     if (!P.isBookmarked(st, snapshot.id)) {
-      P.saveState(P.toggleBookmark(st, snapshot.id));
+      savePracticeState(P.toggleBookmark(st, snapshot.id));
     }
   }
   practiceItemsCache = null; practiceItemLookup = null;

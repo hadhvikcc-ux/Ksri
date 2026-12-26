@@ -36,7 +36,17 @@
     try { var p = JSON.parse(localStorage.getItem('ksri_maths_progress_v1') || 'null'); return (p && typeof p === 'object') ? p : { done: {}, tests: {} }; }
     catch (e) { return { done: {}, tests: {} }; }
   }
-  function saveProgress(p) { try { localStorage.setItem('ksri_maths_progress_v1', JSON.stringify(p)); } catch (e) { /* ignore */ } }
+  var saveWarned = false;
+  /* A failed write must never look like saved progress: warn once
+     per failure streak (caretaker 2026-12-26, backlog save-honesty
+     round 2, same pattern as PM/IELTS in build 160). */
+  function saveProgress(p) {
+    try { localStorage.setItem('ksri_maths_progress_v1', JSON.stringify(p)); saveWarned = false; return true; }
+    catch (e) {
+      if (!saveWarned) { saveWarned = true; toast('Maths progress could not be saved on this phone (storage full or blocked) — it may be lost when you leave.'); }
+      return false;
+    }
+  }
 
   function cls(n) { var cs = data().classes; for (var i = 0; i < cs.length; i++) if (cs[i].class === n) return cs[i]; return null; }
   function topicById(id) {
@@ -2590,6 +2600,7 @@
     isDrillOnly: isDrillOnly,
     mistakeCount: function () { return activeMistakes().length; },
     addMistake: collectMistake,
+    saveProgress: saveProgress,
     cardStats: cardStats,
     scheduleCard: scheduleCard,
     back: function () {

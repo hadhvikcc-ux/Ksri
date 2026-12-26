@@ -495,9 +495,14 @@
     } catch (e) { /* fall through */ }
     return { lessonsDone: {}, levels: {}, tricksDone: {}, trickBest: {} };
   }
+  var saveWarned = false;
   function saveProgress(p) {
     p.updatedAt = Date.now();
-    try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(KEY, JSON.stringify(p)); saveWarned = false; return true; }
+    catch (e) {
+      if (!saveWarned) { saveWarned = true; toast('Abacus progress could not be saved on this phone (storage full or blocked) — it may be lost when you leave.'); }
+      return false;
+    }
   }
   function collectWrong(item, ref, entered) {
     if (!W.KsriMaths || !W.KsriMaths.addMistake) return;
@@ -886,7 +891,7 @@
       addSteps: addSteps, subSteps: subSteps, mulSteps: mulSteps, divSteps: divSteps,
       digitsOf: digitsOf, digitsValue: digitsValue, tapDigit: tapDigit,
       genPractice: genPractice, genTrickPractice: genTrickPractice,
-      sorobanSvg: sorobanSvg, progress: progress,
+      sorobanSvg: sorobanSvg, progress: progress, saveProgress: saveProgress,
       state: function () { return { view: view, player: player, session: session, sim: sim }; }
     }
   };
