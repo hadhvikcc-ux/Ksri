@@ -1670,8 +1670,9 @@ function updateLearnBadge() {
   var dot = $('nav-learn'); if (!dot) return;
   var show = false;
   try {
-    var P = practiceEngine();
-    if (P) show = !P.streakInfo(P.loadState()).practicedToday;
+    /* Direct storage read: the practice engine is lazy now, and
+       the dot must be right at cold start without parsing it. */
+    show = !practiceStreakSummary().practicedToday;
   } catch (e) { show = false; }
   dot.classList.toggle('hidden', !show);
 }
@@ -8101,8 +8102,11 @@ function learningCourse() {
    cold start no longer parses them before the chat list. They load
    on first need (Learning hub, daily word, widget word) by script
    injection from the bundled www files — still fully offline.
-   learning-practice.js (the small engine) stays eager because the
-   Learn-button dot reads it at startup. */
+   learning-practice.js (the ~36 KB engine) rides along here too
+   (caretaker 2026-12-27): the Learn-button dot and the widget's
+   streak read ksri_learning_practice_v1 directly
+   (practiceStreakSummary), so nothing at cold start needs the
+   engine parsed. */
 var learningDataPromise = null;
 var learningDataError = '';
 function learningDataReady() {
@@ -8121,7 +8125,13 @@ function ensureLearningData() {
      data instead of parsing on cold start; its failure must
      not block the hub (panels are guarded by learnRec()). */
   ensureLazyModule('learning-record.js', 'KsriLearningRecord').catch(function () { return false; });
-  learningDataPromise = Promise.all(files.map(function (src) {
+  /* The practice engine rides along, failure-tolerant like the
+     record module: the hub (course, categories, daily-word card)
+     must still open if it fails, and the Practice screen offers
+     its own retry. Waiting for it here means bookmark buttons
+     and the daily word are correct on first hub render. */
+  var practiceReady = ensurePracticeEngine().catch(function () { return false; });
+  learningDataPromise = Promise.all([practiceReady].concat(files.map(function (src) {
     return new Promise(function (resolve, reject) {
       var s = document.createElement('script');
       s.src = src;
@@ -8129,7 +8139,7 @@ function ensureLearningData() {
       s.onerror = function () { reject(new Error(src)); };
       (document.head || document.body).appendChild(s);
     });
-  })).then(function () {
+  }))).then(function () {
     if (!learningDataReady()) throw new Error('learning data incomplete');
     /* Any practice pool built before the data arrived is stale. */
     practiceItemsCache = null; practiceItemLookup = null;
@@ -8736,6 +8746,56 @@ var practiceItemsCache = null;
 var practiceItemLookup = null; /* term+meaning -> item, for list bookmark buttons */
 var practiceSession = null; /* {mode,queue,index,flipped,quiz,answers,score} */
 function practiceEngine() { return (typeof window !== 'undefined' && window.KsriLearningPractice) || null; }
+function ensurePracticeEngine() {
+  return ensureLazyModule('learning-practice.js', 'KsriLearningPractice');
+}
+/* Cold-start streak read without the engine (caretaker
+   2026-12-27): the Learn dot and the widget need only
+   practicedToday/current, which live in the practiceDays map
+   under ksri_learning_practice_v1. This mirrors the engine's
+   streakInfo exactly for those two fields — local dates,
+   invalid keys ignored, yesterday is the one-day grace — and
+   daily-plan.js already reads the same key directly. Anything
+   richer (flashcards, quiz, bookmarks) loads the
+   engine via ensurePracticeEngine(). */
+function practiceDateKey(d) {
+  var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+function practiceStreakSummary(today) {
+  var out = { current: 0, practicedToday: false };
+  var days = {};
+  try {
+    var raw = (typeof localStorage !== 'undefined')
+      ? localStorage.getItem('ksri_learning_practice_v1') : null;
+    var parsed = raw ? JSON.parse(raw) : null;
+    /* Object map is the stored form; the engine also accepts an
+       array of date keys (e.g. a restored backup), so mirror both. */
+    var rawDays = (parsed && typeof parsed === 'object') ? parsed.practiceDays : null;
+    var keys = Array.isArray(rawDays) ? rawDays
+      : (rawDays && typeof rawDays === 'object')
+        ? Object.keys(rawDays).filter(function (k) { return rawDays[k]; }) : [];
+    keys.forEach(function (k) {
+      var m = typeof k === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(k);
+      if (!m) return;
+      var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+      if (d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 &&
+          d.getUTCDate() === +m[3]) days[k] = true;
+    });
+  } catch (e) { return out; }
+  var todayKey = practiceDateKey(today instanceof Date ? today : new Date());
+  out.practicedToday = !!days[todayKey];
+  var shift = function (key, n) {
+    var p = key.split('-');
+    var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n));
+    var pad = function (x) { return (x < 10 ? '0' : '') + x; };
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  };
+  var cursor = days[todayKey] ? todayKey
+    : (days[shift(todayKey, -1)] ? shift(todayKey, -1) : null);
+  while (cursor && days[cursor]) { out.current += 1; cursor = shift(cursor, -1); }
+  return out;
+}
 function practiceItems() {
   var P = practiceEngine(); if (!P) return [];
   if (!practiceItemsCache) {
@@ -8768,7 +8828,12 @@ function practiceBookmarkButton(item, st) {
   return '<button class="btn-outline" style="margin:6px 0 0" onclick="togglePracticeBookmark(\'' + item.id + '\')">' + (on ? '★ Bookmarked' : '☆ Bookmark') + '</button>';
 }
 function togglePracticeBookmark(id) {
-  var P = practiceEngine(); if (!P) return;
+  var P = practiceEngine();
+  if (!P) {
+    ensurePracticeEngine().then(function () { togglePracticeBookmark(id); },
+      function () { toastError('Could not load practice from the app files. Please close and reopen Ksri, then try again.'); });
+    return;
+  }
   var st = P.toggleBookmark(P.loadState(), id);
   savePracticeState(st); renderLearningHub();
 }
@@ -8776,10 +8841,18 @@ function openLearningPractice(mode) {
   learningView = { cat: null, convo: null, level: null, stage: null, lesson: null, practice: mode || 'home' };
   practiceSession = null;
   renderLearningHub();
+  if (!practiceEngine()) {
+    ensurePracticeEngine().then(function () {
+      if (learningView.practice) renderLearningHub();
+    }, function () {
+      if (learningView.practice) renderLearningHub(); /* retry card */
+    });
+  }
 }
 function practiceHomeHtml(head) {
   var P = practiceEngine();
-  if (!P) return head('Practice', 'Practice engine unavailable') + '<div class="learn-body"><p class="muted">Update Ksri to use practice.</p></div>';
+  if (!P) return head('Practice', '') + '<div class="learn-body"><p class="muted">Loading practice…</p>' +
+    '<button class="btn-primary" onclick="openLearningPractice(\'home\')">Retry</button></div>';
   var items = practiceItems(); var st = P.loadState();
   var stats = P.stats(items, st); var streak = P.streakInfo(st);
   var row = function (icon, name, sub, onclick) {
@@ -9184,7 +9257,11 @@ function dailyWordItemHtml(head) {
   if (!item) item = dailyWordForDate(new Date());
   if (!item) {
     return head('Daily word', '') + '<div class="learn-body">' +
-      '<p class="muted">No daily word is available right now.</p></div>';
+      (practiceEngine()
+        ? '<p class="muted">No daily word is available right now.</p>'
+        : '<p class="muted">Loading the daily word…</p>' +
+          '<button class="btn-primary" onclick="openLearningPractice(\'daily-word\')">Retry</button>') +
+      '</div>';
   }
   return head(dailyWordKindLabel(item.kind), item.sourceLabel || '') +
     '<div class="learn-body">' +
@@ -22418,11 +22495,13 @@ function syncWidgetData() {
   var cachedWord = null;
   try { cachedWord = JSON.parse(localStorage.getItem('ksri_widget_word') || 'null'); } catch (e) { cachedWord = null; }
   var todayKey = null;
-  try { var _P0 = practiceEngine(); todayKey = _P0 && _P0.dateKey ? _P0.dateKey(new Date()) : null; } catch (e) { todayKey = null; }
+  try { todayKey = practiceDateKey(new Date()); } catch (e) { todayKey = null; }
   if (learningDataReady()) {
     try { item = dailyWordForDate(new Date()); } catch (e) { item = null; }
     if (item && todayKey) {
       try { localStorage.setItem('ksri_widget_word', JSON.stringify({ d: todayKey, term: item.term || '', meaning: item.meaning || '' })); } catch (e) { /* ignore */ }
+    } else if (cachedWord) {
+      item = cachedWord; /* engine not loaded/failed: keep the last word, never blank */
     }
   } else if (cachedWord && todayKey && cachedWord.d === todayKey) {
     item = cachedWord; /* today's word already known: no 637 KB parse at startup */
@@ -22430,10 +22509,7 @@ function syncWidgetData() {
     if (cachedWord) item = cachedWord; /* keep yesterday's word until the load lands */
     ensureLearningData().then(function () { syncWidgetData(); }, function () { /* widget is best-effort */ });
   }
-  try {
-    var P = practiceEngine();
-    if (P && P.streakInfo) streak = P.streakInfo(practiceState()).current || 0;
-  } catch (e) { streak = 0; }
+  try { streak = practiceStreakSummary().current || 0; } catch (e) { streak = 0; }
   try {
     var r = plugin.setWidgetData({
       word: item ? (item.term || '') : '',
@@ -23425,6 +23501,8 @@ try {
     openMathsHub: openMathsHub,
     openIeltsDictionary: openIeltsDictionary,
     ensureLearningData: ensureLearningData,
+    ensurePracticeEngine: ensurePracticeEngine,
+    practiceStreakSummary: practiceStreakSummary,
     learningDataReady: learningDataReady,
     retryLearningData: retryLearningData,
     closeLearningHub: closeLearningHub,
@@ -23631,6 +23709,13 @@ function ieltsPracticeSnapshots() {
 }
 function ieltsAddToPractice(snapshot) {
   var P = practiceEngine();
+  if (!P && snapshot && snapshot.id) {
+    /* IELTS can be reached only via the hub (engine rides along),
+       but never drop the bookmark silently if it failed there. */
+    ensurePracticeEngine().then(function () { ieltsAddToPractice(snapshot); },
+      function () { toastError('Could not add to practice — the practice tools did not load. Please close and reopen Ksri, then try again.'); });
+    return;
+  }
   if (P && snapshot && snapshot.id) {
     var st = P.loadState();
     if (!P.isBookmarked(st, snapshot.id)) {

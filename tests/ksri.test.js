@@ -5341,7 +5341,7 @@ test('learning practice: scheduling, quiz, streak, bookmarks, search', () => {
   assert.equal(P.isBookmarked(st, id), true);
   assert.ok(P.search(items, items[0].term, 5).some((x) => x.id === id));
   assert.match(appJs, /Flashcards, quiz & streak/);
-  assert.match(indexHtml, /learning-practice\.js/);
+  assert.ok(!indexHtml.includes('src="learning-practice.js"'), 'practice engine lazy since 2026-12-27');
 });
 
 test('daily word: deterministic selection, rotation, no immediate repeats', () => {
@@ -8354,7 +8354,7 @@ test('c2 stories: exactly 100 stories, unique ids/titles, shape, themes, term-in
   }, 'theme counts');
   // Lazy-loaded with the other learning data (see docs/LEARNING_LAZY_LOAD.md).
   assert.ok(!indexHtml.includes('src="c2-stories.js"'), 'c2-stories.js is lazy-loaded, not in index.html');
-  assert.ok(indexHtml.includes('src="learning-practice.js"'), 'the small practice engine stays eager');
+  assert.ok(!indexHtml.includes('src="learning-practice.js"'), 'practice engine lazy-loads with the learning data');
   assert.match(css, /mark\.c2-vocab/, 'highlight style present');
   const doc = fs.readFileSync(path.join(root, 'docs', 'C2_STORIES.md'), 'utf8');
   assert.match(doc, /authored reference material/i, 'doc states authored reference material');
@@ -12011,4 +12011,60 @@ test('bottom pill nav: Learn/News labelled pills fit, no overlap/clipping', () =
   assert.ok((393 - fixed) / 7 >= 30, 'icon buttons fit at 393px');
   assert.ok((360 - (12 + 9 + 5 + 68 + 64)) / 7 >= 28,
     'icon buttons fit at 360px with the 380px media rules');
+});
+
+test('learning-practice lazy-load: engine off cold start, direct streak read matches engine', () => {
+  // Caretaker 2026-12-27 (backlog item 2, docs/LAZY_MODULES.md):
+  // ~36 KB engine parses only with the learning data; the Learn
+  // dot and widget streak read ksri_learning_practice_v1 directly.
+  assert.ok(!indexHtml.includes('src="learning-practice.js"'), 'not eager in index.html');
+  assert.ok(appJs.includes("ensureLazyModule('learning-practice.js', 'KsriLearningPractice')"),
+    'loader wired');
+  assert.match(appJs, /var practiceReady = ensurePracticeEngine\(\)\.catch/,
+    'engine rides along with learning data, failure-tolerant');
+  assert.match(appJs, /show = !practiceStreakSummary\(\)\.practicedToday/,
+    'Learn dot reads storage directly');
+  assert.match(appJs, /streak = practiceStreakSummary\(\)\.current/,
+    'widget streak reads storage directly');
+  for (const fn of ['ensurePracticeEngine', 'practiceStreakSummary']) {
+    assert.ok(appJs.includes(fn + ': ' + fn), 'KSRI_HANDLERS exports ' + fn);
+  }
+  const ctx = loadAppVm();
+  const P = ctx.KsriLearningPractice;
+  const today = new Date(2026, 11, 27); // local 2026-12-27
+  const cases = [
+    { '2026-12-25': true, '2026-12-26': true, '2026-12-27': true },
+    { '2026-12-25': true, '2026-12-26': true },           // yesterday grace
+    { '2026-12-24': true, '2026-12-25': true },           // missed day: 0
+    { '2026-12-27': true, '2026-13-40': true, 'junk': true, '2026-12-26': false },
+    {}
+  ];
+  for (const days of cases) {
+    ctx.localStorage = {
+      getItem: (k) => k === 'ksri_learning_practice_v1'
+        ? JSON.stringify({ version: 1, cards: {}, bookmarks: {}, practiceDays: days }) : null,
+      setItem: () => {}, removeItem: () => {}
+    };
+    const mine = ctx.practiceStreakSummary(today);
+    const engine = P.streakInfo({ version: 1, cards: {}, bookmarks: {}, practiceDays: days }, '2026-12-27');
+    assert.equal(mine.current, engine.current, 'current matches engine for ' + JSON.stringify(days));
+    assert.equal(mine.practicedToday, engine.practicedToday,
+      'practicedToday matches engine for ' + JSON.stringify(days));
+  }
+  // Array-form practiceDays (engine accepts it; e.g. restored backup).
+  ctx.localStorage = {
+    getItem: () => JSON.stringify({ practiceDays: ['2026-12-26', '2026-12-27', 'junk'] }),
+    setItem: () => {}, removeItem: () => {}
+  };
+  assert.deepEqual({ ...ctx.practiceStreakSummary(today) },
+    { current: 2, practicedToday: true }, 'array-form practiceDays');
+  // Corrupt / wrong-shape storage reads as no practice, never throws.
+  for (const raw of ['{broken', '"text"', '{"practiceDays":[1,2]}', null]) {
+    ctx.localStorage = { getItem: () => raw, setItem: () => {}, removeItem: () => {} };
+    assert.deepEqual({ ...ctx.practiceStreakSummary(today) },
+      { current: 0, practicedToday: false }, 'safe on ' + raw);
+  }
+  const doc = fs.readFileSync(path.join(root, 'docs', 'LAZY_MODULES.md'), 'utf8');
+  assert.ok(doc.includes('Added 2026-12-27') && doc.includes('practiceStreakSummary()'),
+    'doc records the practice lazy-load');
 });

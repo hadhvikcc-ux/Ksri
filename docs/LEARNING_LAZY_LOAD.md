@@ -29,9 +29,16 @@ Entry points covered:
   arrives (extras only) is never cached, and a successful load
   clears any stale pool.
 
-`learning-practice.js` (the small engine, ~36 KB) stays eager:
-the Learn-button dot and streak read it at startup.
+`learning-practice.js` (the engine, ~36 KB) was eager until
+2026-12-27; it now rides along with the learning data in
+`ensureLearningData()` (failure-tolerant — hub opens without
+it, Practice offers Retry). The Learn-button dot and widget
+streak read `ksri_learning_practice_v1` directly via
+`practiceStreakSummary()`, mirroring the engine's streak
+rules; see docs/LAZY_MODULES.md.
 
-Phone proof needed: cold start to chats; open Learn (brief
-loading, then full hub incl. course + C2 Stories); daily-word tap;
-widget word after midnight / first open of the day.
+Phone proof needed: cold start to chats (Learn dot + widget
+streak correct before opening Learn); open Learn (brief
+loading, then full hub incl. course + C2 Stories, Practice
+and daily-word card); daily-word tap; widget word after
+midnight / first open of the day.

@@ -57,9 +57,29 @@ bodies or chat-list previews (`expenses.js`,
 blank those messages until first open. Next candidates by
 size: `auto-backup.js` (~48 KB, but it must run its schedule
 check at startup — needs a tiny eager stub or a deferred
-timer), `learning-practice.js` (~36 KB, Learning-only, but
-daily-plan/backup may read its progress key), and
-`reminders.js` (~36 KB, must fire due reminders at startup).
+timer) and `reminders.js` (~36 KB, must fire due reminders
+at startup).
+
+Added 2026-12-27 (caretaker): `learning-practice.js`
+(~36 KB) — the flashcards/quiz/bookmarks/daily-word engine
+now rides along with the learning data in
+`ensureLearningData()` (failure-tolerant: the hub still opens
+without it, the Practice screen offers Retry, and bookmark /
+IELTS add-to-practice taps load-then-apply instead of doing
+nothing). The two cold-start readers that kept it eager —
+the Learn-button dot and the home-screen widget streak — now
+read `ksri_learning_practice_v1` directly via
+`practiceStreakSummary()` in `www/app.js`, which mirrors the
+engine's `streakInfo` for `current`/`practicedToday` (local
+dates, invalid keys ignored, yesterday grace, object- or
+array-form `practiceDays`); tests pin the equivalence. The
+widget also keeps its last cached word if the engine has not
+loaded, instead of blanking. Daily-plan and complete-backup
+already read the same key directly, so they are untouched.
+Phone proof needed: cold start (Learn dot correct before
+opening Learn; widget streak correct), then open Learn →
+Flashcards, quiz & streak, bookmark a phrase, and check the
+daily-word card shows today's word.
 
 Phone proof needed: cold start to chats; open each of
 Scan document, Chat storage, Export chat, Share contact
