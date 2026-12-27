@@ -83,7 +83,8 @@
     'ksri_pm_course_v1',
     'ksri_daily_plan_v1',
     'ksri_abacus_v1',
-    'ksri_us_vocabulary_v1'
+    'ksri_us_vocabulary_v1',
+    'ksri_ai_course_v1'
   ];
 
   var LABELS = {
@@ -100,6 +101,7 @@
     ksri_daily_plan_v1: 'Daily learning plan & streak',
     ksri_abacus_v1: 'Abacus course & quick-tricks progress',
     ksri_us_vocabulary_v1: 'US Vocabulary bookmarks & quiz',
+    ksri_ai_course_v1: 'AI Agents & GenAI course progress',
     settings: 'App settings (never your App Lock PIN)'
   };
 

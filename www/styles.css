@@ -1498,6 +1498,11 @@ body.elder-mode .pm-back{width:64px; height:64px}
 body.elder-mode .pm-card{font-size:18px}
 body.elder-mode .pm-check-row{min-height:64px; font-size:19px}
 @media (prefers-reduced-motion: reduce){.pm-row,.pm-option{transition:none}}
+/* AI Agents & GenAI course (www/ai-course.js) reuses pm-* layout;
+   code blocks scroll sideways instead of wrapping Python. */
+.ai-code{white-space:pre; overflow:auto; font-family:ui-monospace,Menlo,Consolas,monospace;
+  font-size:13px; line-height:1.5; max-height:60vh}
+body.elder-mode .ai-code{font-size:16px}
 
 /* Abacus complete course + quick tricks (www/abacus-tricks.js):
    animated soroban beads, 13-rod simulator, trick stage.

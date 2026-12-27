@@ -8265,6 +8265,8 @@ function closeLearningHub() {
   if (usVocabController) { try { usVocabController.destroy(); } catch (e) { /* ignore */ } usVocabController = null; }
   pmActive = false;
   if (pmController) { try { pmController.destroy(); } catch (e) { /* ignore */ } pmController = null; }
+  aiActive = false;
+  if (aiController) { try { aiController.destroy(); } catch (e) { /* ignore */ } aiController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
   stopLearningSpeech();
   var el = $('learning-screen'); if (!el) return;
@@ -8280,6 +8282,7 @@ function learningBack() {
   if (ieltsActive) { if (!(ieltsController && ieltsController.back())) closeIeltsDictionary(); return; }
   if (usVocabActive) { if (!(usVocabController && usVocabController.back())) closeUsVocabulary(); return; }
   if (pmActive) { if (!(pmController && pmController.back())) closePmCourse(); return; }
+  if (aiActive) { if (!(aiController && aiController.back())) closeAiCourse(); return; }
   if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
   if (learningView.practice) { learningView.practice = null; renderLearningHub(); return; }
   if (learningView.lesson) { learningView.lesson = null; renderLearningHub(); return; }
@@ -9508,6 +9511,7 @@ function renderLearningHub() {
   if (ieltsActive) return; /* IELTS dictionary owns the screen; speech must not wipe search/quiz */
   if (usVocabActive) return; /* US Vocabulary owns the screen */
   if (pmActive) return; /* PM course owns the screen; speech must not wipe search/quiz */
+  if (aiActive) return; /* AI course owns the screen; speech must not wipe search/quiz */
   if (newsletterActive) return; /* Newsletter owns the screen; speech must not wipe search */
   if (mathsActive()) { window.KsriMaths.render(); return; }
   var head = function (title, sub, extra) {
@@ -9630,6 +9634,8 @@ function renderLearningHub() {
       row('book', 'US Vocabulary', '600 American words & idioms · categories, flashcards, quiz & daily word', 'openUsVocabulary()') +
       '<div class="micro-label">Product</div>' +
       row('book', 'Product Management — Complete Course', '12 modules · diagrams, templates, interview bank, scenarios, projects & videos', 'openPmCourse()') +
+      '<div class="micro-label">AI &amp; GenAI</div>' +
+      row('book', 'AI Agents & GenAI — Complete Hands-on Course', '12 modules · code labs, RAG, LangGraph, MCP, 12 projects, videos in roadmap order', 'openAiCourse()') +
       '<div class="micro-label">Maths</div>' +
       row('book', 'Maths Learning — Class 1 to 12', 'Concepts, smart tricks, abacus, fingers, animated lessons & tests', 'openMathsHub()') + '</div>';
     return;
@@ -23530,6 +23536,7 @@ try {
     openMathsHub: openMathsHub,
     openIeltsDictionary: openIeltsDictionary,
     openUsVocabulary: openUsVocabulary,
+    openAiCourse: openAiCourse,
     ensureLearningData: ensureLearningData,
     ensurePracticeEngine: ensurePracticeEngine,
     practiceStreakSummary: practiceStreakSummary,
@@ -23899,6 +23906,54 @@ function closePmCourse() {
   renderLearningHub();
 }
 
+/* --- AI Agents & GenAI — Complete Hands-on Course (lazy) ---
+   www/ai-course.js + www/ai-course-data.js load only on
+   first open. Progress ksri_ai_course_v1 in complete-backup
+   stores. Authored, not accredited; teaches building AI on
+   his own computer/accounts — Ksri itself has no on-device
+   AI. Videos external, grouped by roadmap step. */
+var aiActive = false;
+var aiController = null;
+var aiPromise = null;
+function openAiCourse() {
+  var el = $('learning-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  var lb = $('pill-learn'); if (lb) lb.classList.add('active');
+  el.innerHTML = '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>AI Agents &amp; GenAI — Complete Hands-on Course</b><span class="muted small">Python → LLMs → RAG → Agents → LangGraph → MCP → Evals → Deploy</span></div></header>' +
+    '<div class="learn-body" id="ai-body"><p class="muted">Loading course…</p></div>';
+  aiActive = true;
+  if (!aiPromise) {
+    aiPromise = Promise.all(['ai-course-data.js', 'ai-course.js'].map(function (src) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = src; s.onload = resolve; s.onerror = reject;
+        (document.head || document.body).appendChild(s);
+      });
+    })).catch(function (e) { aiPromise = null; throw e; });
+  }
+  aiPromise.then(function () {
+    if (!aiActive) return;
+    var body = $('ai-body'); if (!body || !window.KsriAiCourse) return;
+    if (aiController) { try { aiController.destroy(); } catch (e) { /* ignore */ } }
+    aiController = window.KsriAiCourse.mount(body, {
+      speak: speakLearningText,
+      toast: toast,
+      openLink: function (url) { openExternalLink(url); }
+    });
+  }, function () {
+    var body = $('ai-body');
+    if (body) body.innerHTML = '<p class="muted">Could not load the course from the app files. Please close and reopen Ksri, then try again.</p>' +
+      '<button class="btn-primary" onclick="openAiCourse()">Retry</button>';
+  });
+}
+function closeAiCourse() {
+  aiActive = false;
+  try { stopLearningSpeech(); } catch (e) { /* ignore */ }
+  if (aiController) { try { aiController.destroy(); } catch (e) { /* ignore */ } aiController = null; }
+  renderLearningHub();
+}
+
 /* --- Newsletter (lazy module, own screen) ---
    www/newsletter.js loads only on first open (cold start
    unaffected). It fetches the public RSS feeds of TLDR AI,
@@ -23916,6 +23971,8 @@ function openNewsletter() {
   if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } ieltsController = null; }
   usVocabActive = false;
   if (usVocabController) { try { usVocabController.destroy(); } catch (e) { /* ignore */ } usVocabController = null; }
+  aiActive = false;
+  if (aiController) { try { aiController.destroy(); } catch (e) { /* ignore */ } aiController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
   el.classList.remove('hidden');
   var nb = $('pill-news'); if (nb) nb.classList.add('active');
