@@ -1,502 +1,1123 @@
-// C2 Stories — 100 short authored stories for the Learning hub.
-// Authored reference material written for Ksri; levels are approximate.
-// Each story teaches 6-10 C2-level words/phrases that appear verbatim in its text.
+// C2 Stories — 100 authored stories upgraded to genuine C2 level
+// (2026-12-27, hadhvik: previous versions read B2/C1). Each story is
+// 190-222 words with subordination, participial clauses, inversion /
+// clefting, concession and low-frequency collocations; 9-10 target
+// vocabulary items appear verbatim in the text with meaning + example,
+// plus 3 inference questions. US spelling throughout (titles kept
+// from the originals). Authored reference material written for Ksri;
+// levels are approximate.
 window.KSRI_C2_STORIES = [
  {
   "id": "c2s-001",
-  "text": "Priya had promised to circulate the agenda before the budget review, but the file arrived only ten minutes before everyone sat down. In light of the late notice, her manager asked the team to focus only on the largest costs. Ravi began to push back on the travel figures, arguing that client visits could not be cut without harming sales. The room grew tense as two departments defended their budgets. Priya suggested they take stock of what had actually been spent this quarter rather than argue about forecasts. The numbers showed that software licences, not travel, were rising fastest. Gradually, a consensus emerged: travel would stay, but unused licences would be cancelled. Priya listed clear action items, named an owner for each one, and promised to follow up on Friday. Although the meeting did run over by twenty minutes, people left feeling heard rather than defeated.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "To prove Ravi wrong about travel",
+     "To replace speculation about forecasts with evidence",
+     "To delay the budget decision until Friday",
+     "To justify canceling all software licenses"
+    ],
+    "q": "Why did Priya propose examining actual spending?",
+    "why": "She sensed forecasts were fueling conjecture, so actual figures offered firmer ground."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "Travel costs were rising fastest",
+     "Client visits had stopped generating sales",
+     "Unused software licenses were a growing expense",
+     "Both departments had underspent heavily"
+    ],
+    "q": "What did the figures unexpectedly reveal?",
+    "why": "Licenses, many dormant, were escalating faster than travel."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "The meeting finished early",
+     "Every department kept its full budget",
+     "Travel was protected and tasks had named owners",
+     "The manager withdrew all proposed cuts"
+    ],
+    "q": "What best explains why people left feeling heard?",
+    "why": "The settlement preserved travel, cut waste, and assigned clear follow-up."
+   }
+  ],
+  "text": "Priya had undertaken to circulate the agenda well in advance of the budget review, yet the file materialized barely ten minutes before everyone took their seats, leaving scarcely any time for considered preparation. In light of that belated notice, her manager urged the team to confine itself to the most consequential items of expenditure. No sooner had Ravi begun to push back on the proposed travel cuts, arguing that curtailing client visits would inevitably erode sales, than the atmosphere grew palpably strained, with two departments each defending their allocations as though conceding ground were tantamount to surrender. It was Priya who, sensing that forecasts were merely fueling conjecture, suggested they take stock of actual spending that quarter. What the figures revealed was striking: software licenses, rather than travel, had been escalating fastest, many of them dormant yet still incurring charges. Gradually, almost imperceptibly, a consensus crystallized around a pragmatic settlement. Travel would be preserved, albeit scrutinized more rigorously, whereas redundant licenses would be canceled without delay. Priya then itemized the action items, assigned an accountable owner to each, and undertook to follow up on Friday, lest good intentions dissipate. The meeting did run over by twenty minutes, but, crucially, people departed feeling heard rather than defeated.",
   "theme": "Business Meetings",
   "title": "The Budget Review That Ran Long",
   "vocab": [
    {
-    "meaning": "send the meeting plan to everyone",
-    "term": "circulate the agenda"
+    "example": "The promised funding never materialized.",
+    "meaning": "appeared or became actual",
+    "term": "materialized"
    },
    {
-    "meaning": "because of; considering",
-    "term": "in light of"
+    "example": "He offered a belated apology for the oversight.",
+    "meaning": "coming later than expected",
+    "term": "belated"
    },
    {
-    "meaning": "resist or question something",
-    "term": "push back on"
+    "example": "It was a consequential decision for the whole firm.",
+    "meaning": "important in effect or significance",
+    "term": "consequential"
    },
    {
-    "meaning": "review the current situation carefully",
+    "example": "Curtailing research may save money now but cost more later.",
+    "meaning": "reducing or restricting something",
+    "term": "curtailing"
+   },
+   {
+    "example": "Silence in that context was tantamount to consent.",
+    "meaning": "equivalent in effect to",
+    "term": "tantamount to"
+   },
+   {
+    "example": "We paused to take stock of our remaining resources.",
+    "meaning": "review a situation carefully before acting",
     "term": "take stock"
    },
    {
+    "example": "The dormant account still attracted annual fees.",
+    "meaning": "inactive, though capable of becoming active",
+    "term": "dormant"
+   },
+   {
+    "example": "A consensus formed around the more cautious proposal.",
     "meaning": "general agreement among a group",
     "term": "consensus"
    },
    {
-    "meaning": "specific tasks agreed in a meeting",
-    "term": "action items"
+    "example": "Redundant systems were quietly decommissioned.",
+    "meaning": "no longer needed or useful",
+    "term": "redundant"
    },
    {
-    "meaning": "check progress later",
-    "term": "follow up"
-   },
-   {
-    "meaning": "continue longer than planned",
-    "term": "run over"
+    "example": "Her initial enthusiasm began to dissipate.",
+    "meaning": "gradually disappear or scatter",
+    "term": "dissipate"
    }
   ]
  },
  {
   "id": "c2s-002",
-  "text": "When the supplier asked for three extra weeks, Daniel felt his stomach tighten. His own client had a fixed launch date, so he could not simply give ground. Instead of rejecting the request outright, he asked what was causing the delay. The supplier explained that a key component was stuck at customs. Daniel offered to leverage his company's shipping contacts to speed up clearance, provided the supplier absorbed the extra freight cost. In return, he wanted a written guarantee and a discount if the new date slipped again. The supplier hesitated, then conceded that the proposal was fair. They agreed to meet halfway: two weeks extra, daily progress updates, and a penalty clause neither side hoped to use. Both men shook hands, relieved that a firm conversation had not become a broken relationship.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "His client's date was flexible",
+     "He valued the relationship and wanted the cause",
+     "The supplier had already paid a penalty",
+     "Customs had guaranteed rapid clearance"
+    ],
+    "q": "Why did Daniel not reject the request immediately?",
+    "why": "Outright rejection would jeopardize a long-built relationship."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "The supplier would absorb extra freight costs",
+     "The client would postpone the launch",
+     "Daniel would pay all customs charges",
+     "The supplier would hire new staff"
+    ],
+    "q": "What condition accompanied Daniel's offer of help?",
+    "why": "Help was offered provided the supplier absorbed freight costs and guaranteed delivery."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "They preferred punishment to compromise",
+     "They valued firmness balanced with goodwill",
+     "They no longer trusted each other at all",
+     "They expected the penalty clause to be used"
+    ],
+    "q": "What does the final agreement suggest about both men?",
+    "why": "They compromised with safeguards neither hoped to invoke."
+   }
+  ],
+  "text": "When the supplier requested three additional weeks, Daniel felt an unmistakable tightening in his stomach, for his own client's launch date was immovable and any slippage would reverberate through commitments he had personally guaranteed. He could not simply give ground, yet rejecting the request outright, however tempting, would have jeopardized a relationship painstakingly built over several years. Rather than issue an ultimatum, he probed for the underlying cause, and it emerged that a critical component was languishing at customs, ensnared in paperwork neither side fully understood. Daniel offered to leverage his company's shipping contacts to expedite clearance, provided the supplier absorbed the additional freight costs and furnished a written guarantee. In return, should the revised date slip again, a discount would apply automatically. The supplier hesitated, weighing pride against pragmatism, before conceding that the proposal was eminently fair. Ultimately they met halfway: two extra weeks, daily progress updates, and a penalty clause neither party hoped to invoke. What might have degenerated into recrimination ended instead with a handshake, both men relieved that firmness had not foreclosed goodwill. Later, reflecting on how close the exchange had come to fracturing, Daniel concluded that the decisive move had not been the discount or the deadline, but his willingness to diagnose the obstacle before assigning responsibility for it.",
   "theme": "Negotiation",
   "title": "A Supplier Asks for More Time",
   "vocab": [
    {
-    "meaning": "yield or concede in a disagreement",
-    "term": "give ground"
+    "example": "The deadline proved immovable despite repeated appeals.",
+    "meaning": "impossible to change or persuade",
+    "term": "immovable"
    },
    {
-    "meaning": "completely; directly",
+    "example": "Any slippage would affect the launch.",
+    "meaning": "failure to meet a planned date or standard",
+    "term": "slippage"
+   },
+   {
+    "example": "The decision will reverberate across the industry.",
+    "meaning": "have continuing, spreading effects",
+    "term": "reverberate"
+   },
+   {
+    "example": "She rejected the proposal outright.",
+    "meaning": "complete and direct, without qualification",
     "term": "outright"
    },
    {
+    "example": "The application was languishing in a bureaucratic queue.",
+    "meaning": "remaining neglected or inactive for a long time",
+    "term": "languishing"
+   },
+   {
+    "example": "He leveraged his contacts to secure an introduction.",
     "meaning": "use something to gain an advantage",
     "term": "leverage"
    },
    {
-    "meaning": "on the condition that",
-    "term": "provided"
+    "example": "A phone call may expedite the approval.",
+    "meaning": "make a process happen more quickly",
+    "term": "expedite"
    },
    {
-    "meaning": "paid for; took on a cost",
+    "example": "The firm absorbed the increase rather than raise prices.",
+    "meaning": "took on a cost oneself",
     "term": "absorbed"
    },
    {
-    "meaning": "admitted something is true or fair",
-    "term": "conceded"
-   },
-   {
-    "meaning": "compromise equally",
-    "term": "meet halfway"
-   },
-   {
-    "meaning": "contract term requiring payment if conditions are broken",
+    "example": "The penalty clause discouraged late delivery.",
+    "meaning": "contract term imposing payment for breach",
     "term": "penalty clause"
+   },
+   {
+    "example": "The talks collapsed amid mutual recrimination.",
+    "meaning": "accusations exchanged between parties",
+    "term": "recrimination"
    }
   ]
  },
  {
   "id": "c2s-003",
-  "text": "Every morning, the engineering team held a brief stand-up meeting around a whiteboard in Pune. Arjun rarely spoke, even when his work was blocked by another team's delay. One Tuesday, the facilitator noticed his silence and gently brought him into the discussion. Arjun explained that he was waiting for test data and did not want to sound like he was blaming anyone. His lead thanked him for flagging it early and said the team could not address a problem it did not know about. Another engineer offered to share sample data that afternoon, which would unblock Arjun's work immediately. From then on, the facilitator made a point of inviting quieter members to speak first. The meetings became shorter, not longer, because issues surfaced before they turned into crises.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "He had already solved the problem",
+     "He feared seeming to blame others",
+     "He did not attend the meetings",
+     "He was waiting to resign"
+    ],
+    "q": "Why had Arjun remained silent about being blocked?",
+    "why": "He hesitated lest he appear to be apportioning blame."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "She lengthened them substantially",
+     "She invited quieter members to speak first",
+     "She banned sample data",
+     "She spoke on behalf of everyone"
+    ],
+    "q": "How did the facilitator change the meetings afterward?",
+    "why": "Quieter members were invited first before assertive voices set the agenda."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Fewer engineers attended",
+     "Problems were raised while still manageable",
+     "The whiteboard was removed",
+     "Test data was no longer needed"
+    ],
+    "q": "Why did the meetings become shorter?",
+    "why": "Difficulties surfaced early, while still tractable."
+   }
+  ],
+  "text": "Every morning in Pune, the engineering team convened around a whiteboard for a stand-up meeting whose brevity was intended to surface obstacles before they metastasized into crises. Arjun, however, rarely spoke, even on days when his work was plainly blocked by another team's delay, and his reticence might easily have been mistaken for contentment. It was the facilitator who, noticing his silence one Tuesday, deliberately drew him into the discussion without putting him on the spot. Arjun confessed that he was awaiting test data and had hesitated to raise the matter lest he appear to be apportioning blame. Far from rebuking him, his lead thanked him for flagging it early, observing that a problem unspoken is a problem the team cannot address. Another engineer promptly volunteered sample data that afternoon, enough to unblock Arjun's work at once. Thereafter the facilitator made a point of inviting quieter members to speak first, before more assertive voices set the agenda. Paradoxically, the meetings grew shorter, not longer, because difficulties surfaced while they were still tractable. Over the following weeks, colleagues who had once treated the stand-up as a ritual to endure began volunteering complications earlier, having discovered that candor, far from inviting censure, was precisely what allowed the team to redistribute effort before pressure became unmanageable.",
   "theme": "Business Meetings",
   "title": "The Quiet Voice in the Stand-Up",
   "vocab": [
    {
-    "meaning": "short daily team meeting, usually standing",
-    "term": "stand-up meeting"
+    "example": "The committee convened at short notice.",
+    "meaning": "gathered together for a meeting",
+    "term": "convened"
    },
    {
-    "meaning": "unable to make progress",
-    "term": "blocked"
+    "example": "A minor dispute metastasized into a legal battle.",
+    "meaning": "spread and worsened, like a disease",
+    "term": "metastasized"
    },
    {
-    "meaning": "person who guides a meeting",
+    "example": "Her reticence concealed a sharp analytical mind.",
+    "meaning": "reluctance to speak freely",
+    "term": "reticence"
+   },
+   {
+    "example": "A skilled facilitator keeps discussion focused.",
+    "meaning": "person who guides a meeting or process",
     "term": "facilitator"
    },
    {
-    "meaning": "drawing attention to a problem",
+    "example": "Apportioning blame rarely solves the underlying problem.",
+    "meaning": "allocating responsibility for a fault",
+    "term": "apportioning blame"
+   },
+   {
+    "example": "Thank you for flagging the inconsistency.",
+    "meaning": "drawing attention to something",
     "term": "flagging"
    },
    {
-    "meaning": "deal with a problem",
-    "term": "address a problem"
-   },
-   {
+    "example": "One approval would unblock the entire project.",
     "meaning": "remove an obstacle to progress",
     "term": "unblock"
    },
    {
-    "meaning": "made a special effort to do something",
+    "example": "She made a point of thanking every contributor.",
+    "meaning": "made a deliberate effort to do something",
     "term": "made a point of"
    },
    {
-    "meaning": "became known or visible",
-    "term": "surfaced"
+    "example": "Assertive speakers can dominate a meeting.",
+    "meaning": "confidently expressing opinions or needs",
+    "term": "assertive"
+   },
+   {
+    "example": "The problem became tractable once isolated.",
+    "meaning": "manageable or easy to deal with",
+    "term": "tractable"
    }
   ]
  },
  {
   "id": "c2s-004",
-  "text": "Meera wanted to renew her office lease, but the landlord proposed a steep rent increase. She knew moving would disrupt her small design studio, yet accepting the rise would squeeze her margins. Rather than plead, she brought evidence: rents for similar spaces nearby had barely moved. She proposed a longer lease in exchange for a modest increase, giving the landlord security while protecting her budget. He countered by asking her to cover minor repairs herself. Meera was willing to concede a point on repairs, but only if the roof leak was fixed before signing. After a pause, he agreed and even offered to repaint the entrance. They put the terms in writing that afternoon. Meera left feeling she had protected both her business and a useful working relationship.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "To threaten immediate relocation",
+     "To challenge the landlord's justification with facts",
+     "To ask for repairs to nearby studios",
+     "To prove her studio was profitable"
+    ],
+    "q": "Why did Meera bring evidence about nearby rents?",
+    "why": "Comparable rents had barely moved, undermining his rationale."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "A shorter lease",
+     "Payment for all repairs",
+     "A longer lease giving the landlord security",
+     "A share of her studio's profits"
+    ],
+    "q": "What did Meera offer in return for a modest increase?",
+    "why": "A longer lease afforded him security while protecting her viability."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "The entrance be repainted first",
+     "The roof leak be fixed before signing",
+     "Rent be frozen for five years",
+     "The landlord cover her moving costs"
+    ],
+    "q": "On what condition would Meera accept responsibility for minor repairs?",
+    "why": "She required the leaking roof to be remedied before signing."
+   }
+  ],
+  "text": "Meera wished to renew the lease on her small design studio, but the landlord was proposing so steep an increase that accepting it would have squeezed her margins to vanishing point, while relocating, with all its attendant disruption, was scarcely more palatable. Rather than plead her case on sentiment alone, she marshaled evidence: comparable spaces nearby had seen rents barely budge, a fact that rather undermined his rationale. What she proposed instead was a longer lease in exchange for a modest increase, an arrangement that afforded him security while preserving the viability of her business. He countered by asking her to shoulder minor repairs herself. Meera was prepared to concede a point on repairs, though only on the explicit condition that the leaking roof, a perennial source of anxiety whenever clouds gathered, be remedied before signing. After a contemplative pause, he acquiesced, even volunteering to repaint the entrance. They committed the terms to writing that same afternoon. Meera departed satisfied that she had safeguarded not merely her studio but also a working relationship worth retaining. In the months that followed, whenever rain drummed against the repaired roof, Meera was reminded that negotiation need not be adversarial; conducted with evidence and a measure of generosity, it could leave both parties more invested in the arrangement than before.",
   "theme": "Negotiation",
   "title": "Rent, Repairs, and a Compromise",
   "vocab": [
    {
-    "meaning": "very large or sharp, for a price increase",
+    "example": "They faced a steep increase in insurance costs.",
+    "meaning": "very large or sharp, of a price rise",
     "term": "steep"
    },
    {
-    "meaning": "interrupt or disturb normal activity",
-    "term": "disrupt"
+    "example": "Rising rents squeezed her margins further.",
+    "meaning": "reduced her profit margins severely",
+    "term": "squeezed her margins"
    },
    {
-    "meaning": "reduce her profit margins",
-    "term": "squeeze her margins"
+    "example": "Neither option seemed especially palatable.",
+    "meaning": "acceptable or agreeable",
+    "term": "palatable"
    },
    {
-    "meaning": "as a trade for something",
-    "term": "in exchange for"
+    "example": "She marshaled evidence to support her claim.",
+    "meaning": "gathered and organized for a purpose",
+    "term": "marshaled"
    },
    {
-    "meaning": "responded with an opposing offer",
+    "example": "The data undermined his argument.",
+    "meaning": "weakened the basis or credibility of something",
+    "term": "undermined"
+   },
+   {
+    "example": "The viability of the scheme remains doubtful.",
+    "meaning": "ability to survive or succeed",
+    "term": "viability"
+   },
+   {
+    "example": "He countered with a lower figure.",
+    "meaning": "responded with an opposing offer or argument",
     "term": "countered"
    },
    {
+    "example": "She was willing to concede a point on timing.",
     "meaning": "accept the other side's argument on one issue",
     "term": "concede a point"
    },
    {
-    "meaning": "conditions of an agreement",
-    "term": "terms"
+    "example": "Traffic is a perennial problem in the city.",
+    "meaning": "recurring repeatedly over a long period",
+    "term": "perennial"
    },
    {
-    "meaning": "record the agreement formally",
-    "term": "put the terms in writing"
+    "example": "He acquiesced to the revised terms.",
+    "meaning": "accepted something reluctantly without protest",
+    "term": "acquiesced"
    }
   ]
  },
  {
   "id": "c2s-005",
-  "text": "The marketing and product teams met in a glass-walled room in Bengaluru, each convinced the other was slowing the launch. Marketing wanted a polished campaign; product wanted more time to fix bugs. The director asked each side to state its top priority in one sentence, which forced clarity. It turned out both teams feared the same thing: disappointing early customers. With that common ground established, the conversation shifted from blame to sequencing. They agreed to launch to a small group first, gather feedback, and refine the campaign while engineers fixed the remaining issues. Someone wrote the decision on the board so there would be no ambiguity later. As people left, the marketing lead thanked the engineers for being candid about the risks. A meeting that began as a standoff ended with a shared plan.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "It intensified the blame",
+     "It forced clarity about priorities",
+     "It ended the meeting immediately",
+     "It concealed their real fears"
+    ],
+    "q": "What was the effect of asking each team for one sentence?",
+    "why": "The constraint compelled clarity and revealed a shared fear."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Losing their budgets",
+     "Disappointing early customers",
+     "Being moved to another office",
+     "Having to work weekends"
+    ],
+    "q": "What underlying concern did both teams share?",
+    "why": "Both feared disappointing early customers and losing goodwill."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "To decorate the room",
+     "To prevent later ambiguity about what was agreed",
+     "To list the remaining bugs",
+     "To record who had won the argument"
+    ],
+    "q": "Why was the decision written on the board?",
+    "why": "Recording it eliminated ambiguity and selective memory."
+   }
+  ],
+  "text": "In a glass-walled room in Bengaluru, the marketing and product teams confronted one another, each privately convinced that the other was imperiling the launch. Marketing coveted a polished campaign; product, by contrast, insisted that shipping with known bugs would be reckless. Rather than allow the exchange to degenerate into mutual recrimination, the director asked each side to distill its top priority into a single sentence, a constraint that compelled an unfamiliar clarity. What emerged was quietly revelatory: both teams, beneath their ostensibly incompatible demands, feared precisely the same outcome, namely disappointing early customers whose goodwill might never be recovered. With that common ground established, the conversation pivoted from blame to sequencing. They would launch initially to a small cohort, gather feedback, and refine the campaign even as engineers remedied the outstanding defects. Lest memory later prove conveniently selective, someone recorded the decision on the board, eliminating ambiguity. As people filed out, the marketing lead thanked the engineers for their candor about risk. A meeting that had begun as a standoff had, improbably, produced a shared plan. In subsequent weeks, whenever disagreement threatened to harden into territorial defensiveness, someone would invoke that afternoon, not as a sentimental memory but as practical proof that a shared fear, once named, could reorganize a conversation more effectively than any ultimatum.",
   "theme": "Business Meetings",
   "title": "Two Teams, One Deadline",
   "vocab": [
    {
-    "meaning": "refined and professional",
-    "term": "polished"
+    "example": "Delays were imperiling the entire launch.",
+    "meaning": "putting something at risk",
+    "term": "imperiling"
    },
    {
-    "meaning": "most important thing",
-    "term": "top priority"
+    "example": "She coveted the corner office.",
+    "meaning": "strongly desired something",
+    "term": "coveted"
    },
    {
+    "example": "It would be reckless to ignore the warning.",
+    "meaning": "careless of consequences",
+    "term": "reckless"
+   },
+   {
+    "example": "Distill your argument into one sentence.",
+    "meaning": "extract the essential meaning of something",
+    "term": "distill"
+   },
+   {
+    "example": "Ostensibly allies, they competed fiercely.",
+    "meaning": "apparently, though perhaps not really",
+    "term": "ostensibly"
+   },
+   {
+    "example": "They found common ground on quality.",
     "meaning": "shared interests or agreement",
     "term": "common ground"
    },
    {
-    "meaning": "deciding the order of steps",
+    "example": "Careful sequencing prevented bottlenecks.",
+    "meaning": "arranging steps in a deliberate order",
     "term": "sequencing"
    },
    {
-    "meaning": "collect opinions and reactions",
-    "term": "gather feedback"
+    "example": "The first cohort of users reported few problems.",
+    "meaning": "a group sharing a characteristic or period",
+    "term": "cohort"
    },
    {
-    "meaning": "improve by making small changes",
-    "term": "refine"
-   },
-   {
-    "meaning": "lack of clarity; possible confusion",
+    "example": "The wording left little ambiguity.",
+    "meaning": "uncertainty because more than one meaning is possible",
     "term": "ambiguity"
    },
    {
-    "meaning": "honest and direct",
-    "term": "candid"
-   },
-   {
-    "meaning": "deadlock where neither side will move",
+    "example": "The standoff lasted for several weeks.",
+    "meaning": "deadlock in which neither side will move",
     "term": "standoff"
    }
   ]
  },
  {
   "id": "c2s-006",
-  "text": "Sofia had rehearsed the conversation for a week, yet her hands still shook outside her manager's office. She had taken on a larger team and delivered two major projects, but her salary had not kept pace. Instead of making demands, she laid out her results and the market rate for her role. Her manager listened, then explained that budgets were tight this quarter. Sofia did not want to issue an ultimatum, but she also did not want to settle for vague promises. She asked for a smaller rise now and a formal review in four months, tied to clear targets. Her manager agreed to put that commitment in writing. Walking back to her desk, Sofia felt proud: she had advocated for herself firmly without damaging trust.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "As an emotional grievance",
+     "With results and market-rate evidence",
+     "By threatening to resign immediately",
+     "By comparing herself to a named colleague"
+    ],
+    "q": "How did Sofia present her case?",
+    "why": "She laid out results and the market rate with precision."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "She wanted a larger team instead",
+     "They might disappear without a written commitment",
+     "Her manager had already offered a raise",
+     "She preferred to wait a year"
+    ],
+    "q": "Why did Sofia reject vague assurances?",
+    "why": "She sought a written commitment tied to explicit targets."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "A large raise immediately",
+     "No raise but fewer responsibilities",
+     "A smaller raise now and a formal review in four months",
+     "A promotion without any salary change"
+    ],
+    "q": "What compromise was reached?",
+    "why": "That staged arrangement balanced tight budgets with recognition."
+   }
+  ],
+  "text": "Sofia had rehearsed the conversation for a week, yet her hands still trembled outside her manager's office, a reminder that even meticulous preparation cannot wholly dispel apprehension. She had assumed responsibility for a larger team and delivered two major projects, but her salary, conspicuously, had not kept pace with either her contribution or the market rate for her role. Rather than frame the matter as a grievance, she laid out her results with measured precision and invited her manager to consider the disparity. He listened attentively before explaining, with evident discomfort, that budgets were exceptionally tight that quarter. Sofia was determined neither to issue an ultimatum she did not mean nor to settle for vague assurances that might evaporate once the door closed. What she proposed instead was a smaller increase immediately, coupled with a formal review in four months tied to explicit targets. Her manager agreed, and, crucially, consented to record the commitment in writing. Walking back to her desk, Sofia felt a quiet pride: she had advocated for herself with firmness, yet without corroding the trust on which future conversations would depend. What stayed with her was not simply the modest increase, welcome though it was, but the discovery that composure and specificity could command a hearing even when the answer, for legitimate reasons, could not be an unqualified yes.",
   "theme": "Negotiation",
   "title": "The Salary Conversation",
   "vocab": [
    {
-    "meaning": "increased at the same rate",
+    "example": "Meticulous preparation reduced the risk of error.",
+    "meaning": "showing great attention to detail",
+    "term": "meticulous"
+   },
+   {
+    "example": "His explanation dispelled her doubts.",
+    "meaning": "make a feeling or belief disappear",
+    "term": "dispel"
+   },
+   {
+    "example": "She approached the interview with apprehension.",
+    "meaning": "anxiety about what may happen",
+    "term": "apprehension"
+   },
+   {
+    "example": "He was conspicuously absent from the meeting.",
+    "meaning": "in a clearly noticeable way",
+    "term": "conspicuously"
+   },
+   {
+    "example": "Wages have not kept pace with inflation.",
+    "meaning": "increased or developed at the same rate",
     "term": "kept pace"
    },
    {
-    "meaning": "presented clearly",
-    "term": "laid out"
+    "example": "The disparity in pay was difficult to justify.",
+    "meaning": "a noticeable difference or inequality",
+    "term": "disparity"
    },
    {
-    "meaning": "typical pay for a job",
-    "term": "market rate"
-   },
-   {
-    "meaning": "limited, for a budget",
-    "term": "tight"
-   },
-   {
-    "meaning": "final demand with a threat if refused",
+    "example": "Issuing an ultimatum would have ended negotiations.",
+    "meaning": "a final demand backed by a threat",
     "term": "ultimatum"
    },
    {
-    "meaning": "accept less than wanted",
+    "example": "She refused to settle for vague promises.",
+    "meaning": "accept less than one wants",
     "term": "settle for"
    },
    {
-    "meaning": "unclear or imprecise",
-    "term": "vague"
+    "example": "Support for the plan began to evaporate.",
+    "meaning": "disappear gradually or suddenly",
+    "term": "evaporate"
    },
    {
-    "meaning": "spoke up in support of her own interests",
-    "term": "advocated for herself"
+    "example": "Distrust was corroding the partnership.",
+    "meaning": "gradually destroying or weakening",
+    "term": "corroding"
    }
   ]
  },
  {
   "id": "c2s-007",
-  "text": "The weekly call was usually informal, but today the client's chief executive would join from London. Kabir reminded his team to keep updates concise and to avoid jargon the client might not know. When the call began, he set the tone by summarising progress before raising a delay. The client listened carefully, then asked sharp questions about costs. Instead of becoming defensive, Kabir acknowledged the concern and explained what the team was doing to contain spending. His honesty seemed to reassure her. She approved the next phase and asked for a one-page summary each Friday. After the call, Kabir praised the team for staying composed under pressure. They had learned that preparation and transparency matter more than sounding impressive. That small discipline would shape every client call afterwards.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "To blame the client for it",
+     "To be transparent without letting it dominate",
+     "To ask for the call to be postponed",
+     "To avoid discussing costs"
+    ],
+    "q": "Why did Kabir mention the delay early in the call?",
+    "why": "He neither concealed the delay nor allowed it to dominate."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Technical jargon",
+     "Kabir's candor about costs",
+     "A promise to finish early",
+     "The length of the presentation"
+    ],
+    "q": "What most reassured the client?",
+    "why": "His forthright acknowledgment and containment plan reassured her."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Impressive language matters most",
+     "Preparation and transparency outweigh showmanship",
+     "Delays should never be mentioned",
+     "Weekly summaries are unnecessary"
+    ],
+    "q": "What lesson did the team take from the call?",
+    "why": "Preparation and transparency mattered more than sounding impressive."
+   }
+  ],
+  "text": "The weekly call was ordinarily informal, but today the client's chief executive would be joining from London, and Kabir was acutely aware that first impressions, once formed, are notoriously difficult to revise. He reminded his team to keep updates concise, to eschew jargon the client might not share, and, above all, to answer the question actually asked. When the call began, he set the tone by summarizing progress before broaching a delay, neither concealing it nor allowing it to dominate proceedings. The client listened intently, then posed incisive questions about costs, each one probing a potential weakness. Instead of becoming defensive, Kabir acknowledged the concern forthrightly and explained precisely how spending was being contained. It was that candor, perhaps more than any figure, that reassured her. She approved the next phase, requesting only a one-page summary each Friday. Afterward, Kabir commended the team for remaining composed under scrutiny. Preparation and transparency, they had learned, matter far more than sounding impressive, a discipline that would shape every subsequent client call. Privately, Kabir reflected that the call had succeeded not because the news was good, for plainly it was not entirely, but because the client had been treated as a partner entitled to the whole picture rather than an audience to be managed.",
   "theme": "Business Meetings",
   "title": "When the Client Joins the Call",
   "vocab": [
    {
-    "meaning": "brief but complete",
+    "example": "He was acutely aware of the risk.",
+    "meaning": "intensely or sharply",
+    "term": "acutely"
+   },
+   {
+    "example": "A concise summary is more persuasive.",
+    "meaning": "brief but comprehensive",
     "term": "concise"
    },
    {
-    "meaning": "specialist language hard for outsiders",
+    "example": "Eschew jargon when addressing lay readers.",
+    "meaning": "deliberately avoid something",
+    "term": "eschew"
+   },
+   {
+    "example": "The report was laden with technical jargon.",
+    "meaning": "specialist language difficult for outsiders",
     "term": "jargon"
    },
    {
+    "example": "Her opening remarks set the tone for the meeting.",
     "meaning": "establish the mood or approach",
     "term": "set the tone"
    },
    {
-    "meaning": "giving a short version of main points",
-    "term": "summarising"
+    "example": "Broaching the delay early proved wise.",
+    "meaning": "raising a sensitive subject for discussion",
+    "term": "broaching"
    },
    {
-    "meaning": "reacting as if attacked",
+    "example": "She asked incisive questions about costs.",
+    "meaning": "sharp, clear, and effective",
+    "term": "incisive"
+   },
+   {
+    "example": "A defensive reply would have undermined confidence.",
+    "meaning": "reacting as if under attack",
     "term": "defensive"
    },
    {
-    "meaning": "recognised or admitted",
-    "term": "acknowledged"
+    "example": "His candor earned the client's trust.",
+    "meaning": "honesty and openness",
+    "term": "candor"
    },
    {
-    "meaning": "keep costs under control",
-    "term": "contain spending"
-   },
-   {
-    "meaning": "make someone feel less worried",
-    "term": "reassure"
-   },
-   {
-    "meaning": "calm and in control",
+    "example": "She remained composed under pressure.",
+    "meaning": "calm and in control of oneself",
     "term": "composed"
-   },
-   {
-    "meaning": "openness and honesty",
-    "term": "transparency"
    }
   ]
  },
  {
   "id": "c2s-008",
-  "text": "Two departments wanted the new training programme, but neither wanted to pay for all of it. The finance manager invited both heads to negotiate rather than sending emails back and forth. Human resources argued the training benefited the whole company; operations said its staff would attend most sessions. After some back-and-forth, they looked at actual attendance figures from last year. The data suggested a sixty-forty split would be equitable. Operations accepted, provided human resources handled the scheduling and materials. In return, operations would release staff during quieter shifts so attendance stayed high. Both sides gained something they valued, and neither felt exploited. The finance manager noted that a fair process often matters as much as the final number. It was a practical outcome everyone could explain to their teams.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "To impose a decision without discussion",
+     "To replace terse emails with direct negotiation",
+     "To cancel the training program",
+     "To ask human resources to pay everything"
+    ],
+    "q": "Why did the finance manager bring the heads together?",
+    "why": "Face-to-face negotiation was preferable to an email exchange."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Seniority of the department heads",
+     "Last year's attendance figures",
+     "A coin toss",
+     "The trainer's preference"
+    ],
+    "q": "What evidence settled the proportions of the split?",
+    "why": "Attendance data supported a sixty-forty split."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "To pay the entire bill",
+     "To release staff during quieter shifts",
+     "To prepare all materials",
+     "To abandon the training"
+    ],
+    "q": "What did operations offer in return?",
+    "why": "Releasing staff during quiet shifts would sustain attendance."
+   }
+  ],
+  "text": "Two departments coveted the new training program, yet neither was willing to underwrite its entire cost, each suspecting the other of free-riding on its budget. Rather than permit an exchange of increasingly terse emails, the finance manager convened both heads to negotiate face to face. Human resources contended that the training would benefit the whole company; operations countered that its staff would occupy most places and therefore derive the bulk of the value. After considerable back-and-forth, they turned, sensibly enough, to attendance figures from the previous year, which offered something firmer than assertion. The data suggested that a sixty-forty split would be equitable, reflecting actual usage rather than rhetorical advantage. Operations accepted, provided human resources assumed responsibility for scheduling and materials. In return, operations undertook to release staff during quieter shifts, thereby sustaining attendance. Each side secured something it valued, and neither departed feeling exploited. As the finance manager observed, a fair process often matters as much as the final number, not least because it is the process people remember. When the program eventually began, attendance remained conspicuously high, perhaps because neither department could plausibly claim to have been maneuvered into subsidizing the other, and the agreement therefore enjoyed a legitimacy that an imposed settlement would almost certainly have lacked.",
   "theme": "Negotiation",
   "title": "Splitting the Bill for a Shared Project",
   "vocab": [
    {
+    "example": "No department would underwrite the full cost.",
+    "meaning": "accept financial responsibility for something",
+    "term": "underwrite"
+   },
+   {
+    "example": "Free-riding breeds resentment in shared projects.",
+    "meaning": "benefiting from others' contributions without paying",
+    "term": "free-riding"
+   },
+   {
+    "example": "His terse reply suggested irritation.",
+    "meaning": "brief in a way that may seem abrupt",
+    "term": "terse"
+   },
+   {
+    "example": "She contended that the policy was unfair.",
+    "meaning": "argued or asserted something",
+    "term": "contended"
+   },
+   {
+    "example": "After much back-and-forth, they compromised.",
     "meaning": "repeated exchange of arguments or offers",
     "term": "back-and-forth"
    },
    {
-    "meaning": "numbers showing who attended",
-    "term": "attendance figures"
-   },
-   {
-    "meaning": "division of a cost or share",
-    "term": "split"
-   },
-   {
-    "meaning": "fair and reasonable",
+    "example": "An equitable split reflected actual usage.",
+    "meaning": "fair and impartial",
     "term": "equitable"
    },
    {
+    "example": "We will proceed, provided funding is confirmed.",
     "meaning": "on the condition that",
     "term": "provided"
    },
    {
-    "meaning": "in exchange",
-    "term": "in return"
+    "example": "Sustaining attendance required flexible scheduling.",
+    "meaning": "maintaining something over time",
+    "term": "sustaining"
    },
    {
+    "example": "Neither side felt exploited by the deal.",
     "meaning": "treated unfairly for another's benefit",
     "term": "exploited"
    },
    {
-    "meaning": "a just and open way of deciding",
-    "term": "fair process"
+    "example": "Rhetorical advantage is no substitute for evidence.",
+    "meaning": "concerned with persuasive speaking rather than substance",
+    "term": "rhetorical"
    }
   ]
  },
  {
   "id": "c2s-009",
-  "text": "A pricing error had cost the company money, and everyone entered the meeting expecting blame. The team leader surprised them by opening with a simple question: what can we learn from this? She made it clear the purpose was not to single anyone out. One analyst admitted he had rushed the final check because three requests arrived at once. Others nodded; the workload problem was familiar. Together they mapped the process and found two points where a second pair of eyes would have caught the mistake. They agreed on a checklist and a rule that urgent requests still needed review. By the end, the mood had shifted from fear to resolve. The error was costly, but the team left with a system that made repeating it far less likely.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "By naming the person responsible",
+     "By framing it as learning rather than blame",
+     "By canceling the checklist",
+     "By demanding longer hours"
+    ],
+    "q": "How did the leader change the meeting's expected tone?",
+    "why": "She asked what could be learned and refused to single anyone out."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Three urgent requests arriving at once",
+     "A faulty computer",
+     "An absent manager",
+     "A deliberate attempt to save money"
+    ],
+    "q": "What contributed to the analyst's rushed check?",
+    "why": "Converging urgent requests and workload led him to rush."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "No urgent requests would be accepted",
+     "A checklist and mandatory review despite urgency",
+     "Only the leader would check prices",
+     "Pricing would be outsourced"
+    ],
+    "q": "What safeguard did the team adopt?",
+    "why": "Urgency would no longer excuse the absence of review."
+   }
+  ],
+  "text": "A pricing error had cost the company a considerable sum, and everyone entered the meeting braced for blame, rehearsing defenses they hoped not to need. The team leader disarmed them by opening with a deceptively simple question: what, precisely, can we learn from this? She made it abundantly clear that the purpose was not to single anyone out, but to understand how a competent team had produced so costly an outcome. One analyst, emboldened by that assurance, admitted he had rushed the final check when three urgent requests converged at once. Others nodded ruefully; the workload problem was familiar to all. Together they mapped the process step by step and identified two junctures where a second pair of eyes would almost certainly have intercepted the mistake. They agreed on a checklist and on a rule, henceforth inviolable, that urgency would never again excuse the absence of review. By the end, fear had given way to resolve. The error remained costly, but repetition had become far less likely. In the weeks afterward, analysts began requesting that second pair of eyes unprompted, an initially awkward habit that soon became a mark of professional pride, as though inviting scrutiny were evidence not of insecurity but of respect for the work itself.",
   "theme": "Business Meetings",
   "title": "The Meeting After the Mistake",
   "vocab": [
    {
-    "meaning": "blame or treat one person separately",
+    "example": "They were braced for criticism.",
+    "meaning": "prepared for something unpleasant",
+    "term": "braced for"
+   },
+   {
+    "example": "Her honesty disarmed her critics.",
+    "meaning": "removed hostility or suspicion",
+    "term": "disarmed"
+   },
+   {
+    "example": "She refused to single anyone out for blame.",
+    "meaning": "select one person for special blame or attention",
     "term": "single anyone out"
    },
    {
-    "meaning": "did too quickly and carelessly",
-    "term": "rushed"
+    "example": "Emboldened by support, he spoke frankly.",
+    "meaning": "given courage or confidence",
+    "term": "emboldened"
    },
    {
-    "meaning": "amount of work to be done",
-    "term": "workload"
+    "example": "He smiled ruefully at the memory.",
+    "meaning": "with regret or sorrow",
+    "term": "ruefully"
    },
    {
-    "meaning": "drew out each step of a process",
+    "example": "They mapped the process to find weak points.",
+    "meaning": "charted each step of a procedure",
     "term": "mapped the process"
    },
    {
-    "meaning": "another person checking the work",
-    "term": "a second pair of eyes"
+    "example": "Checks were added at critical junctures.",
+    "meaning": "particular points in time or a process",
+    "term": "junctures"
    },
    {
-    "meaning": "list of things to verify",
-    "term": "checklist"
+    "example": "A reviewer intercepted the error in time.",
+    "meaning": "stopped something before it reached its destination",
+    "term": "intercepted"
    },
    {
+    "example": "The rule was treated as inviolable.",
+    "meaning": "never to be broken or dishonored",
+    "term": "inviolable"
+   },
+   {
+    "example": "Fear gave way to resolve.",
     "meaning": "firm determination",
     "term": "resolve"
-   },
-   {
-    "meaning": "much less probable",
-    "term": "far less likely"
    }
   ]
  },
  {
   "id": "c2s-010",
-  "text": "The clinic needed new equipment, but the first quote was far beyond its budget. Dr. Rao thanked the sales representative and explained the constraint honestly, rather than pretending money was no object. She asked whether a slightly older model would meet their clinical needs. The representative, keen to keep the contract, offered a refurbished unit with the same warranty. Dr. Rao still negotiated: she requested free staff training and a service visit in the first year. He checked with his manager and agreed to the training, though the service visit would cost extra. She accepted that trade-off because training mattered more. Both sides documented the agreement carefully before signing. The clinic got reliable equipment, and the supplier kept a long-term customer.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "To pretend cost did not matter",
+     "To find a clinically adequate, affordable option",
+     "To end the negotiation immediately",
+     "To obtain equipment without a warranty"
+    ],
+    "q": "Why was Dr. Rao candid about the budget?",
+    "why": "Honesty about the constraint prompted a refurbished alternative."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Free training, but not a free service visit",
+     "A free service visit, but not training",
+     "Both training and a new model",
+     "Neither training nor any discount"
+    ],
+    "q": "What did the supplier concede, and what did he not?",
+    "why": "Training was conceded; the service visit would cost extra."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Training mattered more to her team",
+     "She did not need reliable equipment",
+     "The clinic had unlimited funds",
+     "The supplier threatened to withdraw"
+    ],
+    "q": "Why did Dr. Rao accept that trade-off?",
+    "why": "Training was of greater consequence than a possibly unneeded visit."
+   }
+  ],
+  "text": "The clinic urgently needed new equipment, yet the first quote was so far beyond its budget that accepting it would have imperiled other services. Dr. Rao thanked the sales representative and explained the constraint candidly, rather than affecting an indifference to cost she did not feel. Might a slightly older model, she asked, meet their clinical needs without compromising safety? The representative, keen to retain the contract, proposed a refurbished unit carrying the same warranty as a new one. Even then Dr. Rao negotiated further, requesting complimentary staff training and a service visit within the first year. He consulted his manager and conceded the training, though the service visit, he explained apologetically, would incur an additional charge. She accepted that trade-off, training being of greater consequence to her team than a visit they might not require. Both parties documented the agreement meticulously before signing. The clinic acquired reliable equipment at a sustainable price, and the supplier, having been treated fairly, retained a long-term customer. Months later, when the equipment required its first routine check, the supplier responded with conspicuous promptness, suggesting that the goodwill generated by a negotiation in which neither side felt exploited can prove, in the long run, as valuable as any contractual clause.",
   "theme": "Negotiation",
   "title": "Buying Equipment Without Overpaying",
   "vocab": [
    {
-    "meaning": "estimated price for goods or services",
+    "example": "The first quote exceeded our budget.",
+    "meaning": "an estimated price for goods or services",
     "term": "quote"
    },
    {
-    "meaning": "more than it could afford",
+    "example": "The machine was beyond its budget.",
+    "meaning": "more than could be afforded",
     "term": "beyond its budget"
    },
    {
-    "meaning": "limitation or restriction",
+    "example": "Time is our principal constraint.",
+    "meaning": "a limitation or restriction",
     "term": "constraint"
    },
    {
-    "meaning": "eager to",
-    "term": "keen to"
+    "example": "He was affecting an indifference he did not feel.",
+    "meaning": "pretending to have a feeling or quality",
+    "term": "affecting"
    },
    {
+    "example": "A refurbished unit carried the same warranty.",
     "meaning": "repaired and restored for resale",
     "term": "refurbished"
    },
    {
-    "meaning": "guarantee to repair or replace",
+    "example": "The warranty covers parts and labor.",
+    "meaning": "a guarantee to repair or replace a product",
     "term": "warranty"
    },
    {
-    "meaning": "compromise between two desirable things",
+    "example": "Complimentary training was included.",
+    "meaning": "given free of charge",
+    "term": "complimentary"
+   },
+   {
+    "example": "Late payment may incur a charge.",
+    "meaning": "become subject to a cost or penalty",
+    "term": "incur"
+   },
+   {
+    "example": "Every design involves a trade-off.",
+    "meaning": "a compromise between two desirable things",
     "term": "trade-off"
    },
    {
-    "meaning": "recorded in writing",
-    "term": "documented"
+    "example": "The agreement was documented meticulously.",
+    "meaning": "with great attention to detail",
+    "term": "meticulously"
    }
   ]
  },
  {
   "id": "c2s-011",
-  "text": "Lena knew the board was sceptical about expanding into a new city, so she prepared for tough questions. Rather than bury them in slides, she opened with the core argument: demand was growing, but costs had to stay disciplined. One director challenged her sales forecast, calling it optimistic. Lena did not flinch; she showed the assumptions behind the numbers and a more cautious scenario. That candour won attention. Another director worried about hiring, so Lena outlined a phased plan that started with a small local team. By the end, the board had not approved the full expansion, but it authorised a pilot. Lena considered that a win. She had not oversold the idea, and the board trusted her judgement more because of it.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She withdrew the proposal",
+     "She exposed its assumptions and offered a cautious scenario",
+     "She blamed her team for the numbers",
+     "She added more slides"
+    ],
+    "q": "How did Lena respond to the charge that her forecast was optimistic?",
+    "why": "Transparency about assumptions and a slower-growth scenario built trust."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Full expansion immediately",
+     "A pilot with explicit success criteria",
+     "No further work at all",
+     "A larger local team at once"
+    ],
+    "q": "What did the board ultimately authorize?",
+    "why": "Full expansion was withheld, but a pilot was approved."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "She had oversold the idea successfully",
+     "Trust in her judgment had deepened",
+     "The board stopped asking questions",
+     "Hiring concerns had disappeared"
+    ],
+    "q": "Why did Lena regard the outcome as a victory?",
+    "why": "Not overselling the idea strengthened the board's trust."
+   }
+  ],
+  "text": "Lena knew the board was skeptical about expanding into a new city, and she prepared accordingly, anticipating objections rather than hoping they would not materialize. Instead of burying the directors in slides, she opened with the core argument: demand was demonstrably growing, provided costs remained disciplined. One director challenged her sales forecast, dismissing it as optimistic. Lena did not flinch. She laid bare the assumptions underpinning the numbers and, crucially, presented a more cautious scenario in which growth was markedly slower. It was that candor, rather than any rhetorical flourish, that commanded attention. Another director voiced concern about hiring, whereupon Lena outlined a phased plan beginning with a small local team and expanding only as revenue justified it. By the close, the board had withheld approval for full expansion but authorized a pilot, with explicit criteria for judging its success. Lena counted that a victory. She had not oversold the idea, and the board's trust in her judgment had, if anything, deepened. What she carried into subsequent presentations was a sharpened conviction that skepticism, properly understood, is not an obstacle to be defeated but a form of due diligence to be honored, and that directors who feel their doubts have been taken seriously become markedly more receptive to ambition.",
   "theme": "Business Meetings",
   "title": "Presenting to a Sceptical Board",
   "vocab": [
    {
-    "meaning": "doubtful; not easily convinced",
-    "term": "sceptical"
+    "example": "The board remained skeptical about expansion.",
+    "meaning": "doubtful and not easily convinced",
+    "term": "skeptical"
    },
    {
-    "meaning": "overwhelm them with presentation material",
-    "term": "bury them in slides"
+    "example": "The feared objections did not materialize.",
+    "meaning": "become real or happen",
+    "term": "materialize"
    },
    {
-    "meaning": "central main point",
+    "example": "She opened with her core argument.",
+    "meaning": "the central main point",
     "term": "core argument"
    },
    {
-    "meaning": "controlled and careful",
-    "term": "disciplined"
+    "example": "Demand was demonstrably growing.",
+    "meaning": "in a way that can be clearly shown",
+    "term": "demonstrably"
    },
    {
-    "meaning": "prediction of future results",
+    "example": "The sales forecast assumed steady growth.",
+    "meaning": "a prediction of future results",
     "term": "forecast"
    },
    {
+    "example": "She did not flinch under questioning.",
     "meaning": "show fear or hesitation",
     "term": "flinch"
    },
    {
-    "meaning": "things accepted as true for planning",
-    "term": "assumptions"
+    "example": "Assumptions underpinning the forecast were exposed.",
+    "meaning": "supporting or forming the basis of something",
+    "term": "underpinning"
    },
    {
+    "example": "Her candor commanded attention.",
     "meaning": "honesty and openness",
-    "term": "candour"
+    "term": "candor"
    },
    {
-    "meaning": "plan carried out in stages",
+    "example": "A phased plan limited the initial risk.",
+    "meaning": "a plan carried out in stages",
     "term": "phased plan"
    },
    {
-    "meaning": "small trial version",
+    "example": "The board authorized a pilot scheme.",
+    "meaning": "a small trial version of a project",
     "term": "pilot"
    }
   ]
  },
  {
   "id": "c2s-012",
-  "text": "When the agency offered Ananya a project at half her usual rate, she felt tempted to accept just to keep work flowing. But she knew undervaluing herself would make future negotiations harder. She replied politely, restating her rate and explaining what it covered: research, drafts, and two rounds of revisions. The agency said its budget was fixed. Ananya then adjusted the scope instead of the price, offering a shorter piece with one revision. That way, the agency stayed within budget and she protected her rate. After a day, they accepted and asked whether she could start Monday. She had learned an important lesson: if you cannot move on price, you can often move on scope, timing, or deliverables. She sent the invoice terms the same evening with confidence.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She had no time for the project",
+     "Accepting would anchor future negotiations too low",
+     "The agency had insulted her work",
+     "She disliked revisions"
+    ],
+    "q": "Why did Ananya refuse half her usual rate?",
+    "why": "Undervaluing herself would make future negotiations harder."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "By halving her price",
+     "By reducing the scope of work",
+     "By working without a contract",
+     "By delaying indefinitely"
+    ],
+    "q": "How did she accommodate the agency's fixed budget?",
+    "why": "A shorter piece with one revision preserved her rate."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Price must always be negotiable",
+     "If price cannot move, scope or timing often can",
+     "Freelancers should accept any work offered",
+     "Budgets are never truly fixed"
+    ],
+    "q": "What general lesson did she draw?",
+    "why": "Scope, timing, or deliverables can move when price cannot."
+   }
+  ],
+  "text": "When the agency offered Ananya a project at half her usual rate, she felt a fleeting temptation to accept merely to keep work flowing, irregular income being the perennial anxiety of freelance life. Yet she understood that undervaluing herself now would anchor future negotiations at an unsustainable level. She replied courteously, restating her rate and itemizing precisely what it encompassed: research, drafts, and two rounds of revisions. The agency responded that its budget was fixed and immovable. Ananya therefore adjusted the scope rather than the price, offering a shorter piece with a single revision, an elegant recalibration that preserved both parties' constraints. The agency could remain within budget; she could protect the rate on which her livelihood depended. After a day's deliberation, they accepted and asked whether she could begin on Monday. She had internalized a durable lesson: where price cannot move, scope, timing, or deliverables very often can. That evening she sent the invoice terms with a confidence that felt newly earned. When the finished piece arrived, the agency praised its quality and, without prompting, discussed a larger commission at her full rate, confirming her suspicion that boundaries, articulated early and without rancor, tend to elicit respect rather than the rejection she had once feared.",
   "theme": "Negotiation",
   "title": "A Freelancer Sets Her Rate",
   "vocab": [
    {
-    "meaning": "normal price charged",
-    "term": "usual rate"
+    "example": "She felt a fleeting temptation to accept.",
+    "meaning": "lasting for a very short time",
+    "term": "fleeting"
    },
    {
+    "example": "Irregular income is a perennial anxiety.",
+    "meaning": "recurring repeatedly",
+    "term": "perennial"
+   },
+   {
+    "example": "Undervaluing herself would harm future negotiations.",
     "meaning": "charging less than her work is worth",
     "term": "undervaluing herself"
    },
    {
-    "meaning": "stating again clearly",
-    "term": "restating"
+    "example": "A low first price can anchor expectations.",
+    "meaning": "fix a reference point that influences later judgments",
+    "term": "anchor"
    },
    {
-    "meaning": "changes made to improve work",
-    "term": "revisions"
+    "example": "The discount was unsustainable.",
+    "meaning": "unable to be maintained over time",
+    "term": "unsustainable"
    },
    {
+    "example": "Itemizing the work clarified its value.",
+    "meaning": "listing items individually",
+    "term": "itemizing"
+   },
+   {
+    "example": "The fee encompassed research and revisions.",
+    "meaning": "included or contained",
+    "term": "encompassed"
+   },
+   {
+    "example": "She adjusted the scope instead of the price.",
     "meaning": "changed the amount or range of work",
     "term": "adjusted the scope"
    },
    {
-    "meaning": "not exceeding available money",
-    "term": "within budget"
+    "example": "The recalibration satisfied both sides.",
+    "meaning": "adjustment to a new standard or level",
+    "term": "recalibration"
    },
    {
-    "meaning": "change your price in negotiation",
-    "term": "move on price"
-   },
-   {
+    "example": "The deliverables were defined in writing.",
     "meaning": "things to be produced and handed over",
     "term": "deliverables"
    }
@@ -504,2099 +1125,5333 @@ window.KSRI_C2_STORIES = [
  },
  {
   "id": "c2s-013",
-  "text": "Half the team sat in the Hyderabad office while the rest joined by video from home. Within minutes, side conversations in the room drowned out the remote colleagues. The chair paused and reset the ground rules: one speaker at a time, questions in the chat, and decisions repeated aloud. She also rotated who spoke first so remote voices were not always last. The change felt awkward for a moment, then the discussion improved noticeably. A designer at home spotted a flaw in the plan that everyone in the room had missed. By the end, the team agreed to keep the new format for every hybrid meeting. Inclusion, they realised, was not just politeness; it produced better decisions. From then on, nobody had to fight simply to be heard.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Remote colleagues had no computers",
+     "Room side conversations drowned out online voices",
+     "The chair spoke too quietly",
+     "Decisions were never made"
+    ],
+    "q": "What made the original hybrid format inequitable?",
+    "why": "Inaudible side talk reduced remote colleagues to spectators."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "To lengthen the meeting",
+     "So remote voices are not always last after positions harden",
+     "To avoid using the chat",
+     "To let the chair rest"
+    ],
+    "q": "Why rotate who speaks first?",
+    "why": "Rotation prevented remote participants being relegated to the end."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "The meeting ended without decisions",
+     "A remote designer spotted a flaw others missed",
+     "Everyone preferred side conversations",
+     "Attendance fell sharply"
+    ],
+    "q": "What evidence supported keeping the new format?",
+    "why": "Inclusion surfaced a contribution the old format suppressed."
+   }
+  ],
+  "text": "Half the team sat together in the Hyderabad office while the remainder joined by video from home, an arrangement whose inequities became apparent within minutes. Side conversations in the room, inaudible to those online, repeatedly drowned out remote colleagues, who were reduced to spectators in a discussion ostensibly involving them. The chair intervened, pausing proceedings to reset the ground rules: one speaker at a time, questions submitted in the chat, and every decision repeated aloud for the record. She also rotated who spoke first, so that remote voices were not perpetually relegated to the end, by which time positions had hardened. The new discipline felt awkward initially, then the discussion improved noticeably. A designer working from home spotted a flaw in the plan that everyone physically present had overlooked, precisely the kind of contribution the old format had been suppressing. By the close, the team resolved to retain the format for every hybrid meeting. Inclusion, they realized, was not mere politeness; it yielded better decisions, and nobody should have to fight simply to be heard. Months later, new joiners were briefed on the format before their first meeting, not as bureaucratic etiquette but as a deliberate safeguard, lest the accident of physical presence quietly confer an authority that expertise alone ought to determine.",
   "theme": "Business Meetings",
   "title": "The Hybrid Meeting Problem",
   "vocab": [
    {
-    "meaning": "meeting with some people in person and some online",
-    "term": "hybrid meeting"
+    "example": "The inequities of the format were obvious.",
+    "meaning": "instances of unfairness",
+    "term": "inequities"
    },
    {
-    "meaning": "separate small talks during a meeting",
+    "example": "Side conversations excluded remote colleagues.",
+    "meaning": "separate small discussions during a meeting",
     "term": "side conversations"
    },
    {
+    "example": "Laughter drowned out her reply.",
     "meaning": "made inaudible by louder sound",
     "term": "drowned out"
    },
    {
-    "meaning": "coworkers joining from elsewhere",
-    "term": "remote colleagues"
+    "example": "Ostensibly equal, participants had unequal access.",
+    "meaning": "apparently, though perhaps not really",
+    "term": "ostensibly"
    },
    {
-    "meaning": "basic agreed rules for behaviour",
+    "example": "Clear ground rules improved the discussion.",
+    "meaning": "basic agreed rules for behavior",
     "term": "ground rules"
    },
    {
+    "example": "They rotated who spoke first.",
     "meaning": "took turns in a changing order",
     "term": "rotated"
    },
    {
+    "example": "Remote voices were relegated to the end.",
+    "meaning": "assigned to a lower or less important position",
+    "term": "relegated"
+   },
+   {
+    "example": "She spotted a flaw everyone else missed.",
     "meaning": "noticed a weakness or mistake",
     "term": "spotted a flaw"
    },
    {
-    "meaning": "making sure everyone can participate",
+    "example": "The format was suppressing useful contributions.",
+    "meaning": "preventing something from being expressed",
+    "term": "suppressing"
+   },
+   {
+    "example": "Inclusion produced better decisions.",
+    "meaning": "ensuring everyone can participate",
     "term": "inclusion"
    }
   ]
  },
  {
   "id": "c2s-014",
-  "text": "Vikram wanted to grow fast and hire aggressively; his co-founder Sara wanted to protect cash and grow slowly. Their disagreement had begun to affect the whole startup, so they sat down with a mediator. Each explained not just their position, but the fear beneath it. Vikram feared competitors would overtake them; Sara feared running out of money. Once those concerns were on the table, compromise became easier. They agreed to hire for two critical roles now and revisit the plan after the next funding milestone. They also set a cash reserve neither could dip into without the other's consent. The mediator helped them write it down. They left still different in temperament, but aligned on the next step. Their staff noticed the calmer tone within the following week.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Both feared hiring anyone",
+     "Vikram feared competitors; Sara feared running out of money",
+     "Sara feared competitors; Vikram feared debt",
+     "Both feared the mediator"
+    ],
+    "q": "What fears lay beneath the founders' positions?",
+    "why": "Naming those distinct fears made compromise possible."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Hire nobody for a year",
+     "Hire for two critical roles now, then revisit after a milestone",
+     "Hire aggressively without limits",
+     "Let the mediator choose all staff"
+    ],
+    "q": "What hiring compromise did they reach?",
+    "why": "Two critical hires balanced growth against cash protection."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "A reserve neither could use without the other's consent",
+     "A ban on all spending",
+     "A loan from the mediator",
+     "Weekly staff votes"
+    ],
+    "q": "What safeguard protected their cash?",
+    "why": "The cash reserve required explicit mutual consent."
+   }
+  ],
+  "text": "Vikram wanted to grow fast and hire aggressively; Sara, his co-founder, wanted to protect cash and expand only as revenue permitted. What had begun as a difference of temperament was now corroding the whole startup, so they sat down with a mediator before disagreement hardened into distrust. Each was asked to articulate not merely a position but the fear beneath it. Vikram dreaded competitors overtaking them while they hesitated; Sara dreaded the quieter catastrophe of running out of money. Once those concerns were on the table, compromise ceased to feel like capitulation. They agreed to hire for two critical roles immediately and to revisit the broader plan after the next funding milestone. They also established a cash reserve that neither could dip into without the other's explicit consent. The mediator helped them commit the agreement to writing. They left still different in temperament, but aligned on the next step, and their staff registered the calmer tone within the following week. Neither founder imagined the tension had vanished permanently, nor did they need it to; what mattered was that disagreement now had a procedure, a vocabulary, and a written reference point, so that future disputes could be examined rather than merely endured.",
   "theme": "Negotiation",
   "title": "Two Founders, Different Visions",
   "vocab": [
    {
+    "example": "He wanted to hire aggressively.",
     "meaning": "boldly and forcefully",
     "term": "aggressively"
    },
    {
-    "meaning": "neutral person who helps resolve disputes",
+    "example": "Distrust was corroding the startup.",
+    "meaning": "gradually weakening or destroying",
+    "term": "corroding"
+   },
+   {
+    "example": "A mediator helped them articulate their fears.",
+    "meaning": "a neutral person who helps resolve disputes",
     "term": "mediator"
    },
    {
-    "meaning": "stance or view in a negotiation",
-    "term": "position"
+    "example": "She articulated the fear beneath her position.",
+    "meaning": "express clearly in words",
+    "term": "articulate"
    },
    {
-    "meaning": "pass and move ahead of",
-    "term": "overtake"
+    "example": "Competitors were overtaking them.",
+    "meaning": "passing and moving ahead of someone",
+    "term": "overtaking"
    },
    {
+    "example": "Once concerns were on the table, compromise followed.",
     "meaning": "open for discussion",
     "term": "on the table"
    },
    {
-    "meaning": "important stage or achievement",
+    "example": "Compromise need not feel like capitulation.",
+    "meaning": "surrendering or giving in",
+    "term": "capitulation"
+   },
+   {
+    "example": "They would revisit the plan after the milestone.",
+    "meaning": "an important stage or achievement",
     "term": "milestone"
    },
    {
+    "example": "A cash reserve protected the company.",
     "meaning": "money kept aside for safety",
     "term": "cash reserve"
    },
    {
-    "meaning": "use some of a saved amount",
-    "term": "dip into"
-   },
-   {
-    "meaning": "permission",
-    "term": "consent"
-   },
-   {
-    "meaning": "in agreement",
+    "example": "They were aligned on the next step.",
+    "meaning": "in agreement or proper coordination",
     "term": "aligned"
    }
   ]
  },
  {
   "id": "c2s-015",
-  "text": "Tom dreaded the monthly operations meeting, which usually drifted for two hours without decisions. This time, the new manager sent pre-reading the day before and asked everyone to come with questions, not presentations. She timeboxed each topic to ten minutes and parked unrelated issues for later. When discussion wandered, she politely steered it back to the decision at hand. To Tom's surprise, they finished in forty-five minutes with three clear decisions and owners for each. Nobody felt rushed, because the preparation had done the heavy lifting beforehand. Walking out, Tom realised a good meeting is rarely an accident. It is designed, with respect for people's time built into every choice the chair makes. Even the monthly figures seemed less daunting when discussed so clearly and calmly together.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Longer presentations",
+     "Pre-reading with questions instead of presentations",
+     "Canceling the monthly figures",
+     "Inviting more people"
+    ],
+    "q": "What change shifted work from the meeting itself to beforehand?",
+    "why": "Preparation did the heavy lifting before discussion began."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "They were dismissed permanently",
+     "They were parked for later rather than hijacking the agenda",
+     "They replaced the main topics",
+     "They were assigned to Tom"
+    ],
+    "q": "How were unrelated issues handled?",
+    "why": "Parking them preserved focus without dismissing them."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "No decisions were required",
+     "Preparation had already enabled reflection",
+     "The manager spoke very quickly",
+     "Half the team was absent"
+    ],
+    "q": "Why did nobody feel rushed despite finishing in forty-five minutes?",
+    "why": "Advance preparation made the shorter meeting feel unhurried."
+   }
+  ],
+  "text": "Tom dreaded the monthly operations meeting, which habitually drifted for two hours, generating discussion in abundance and decisions hardly at all. This time, however, the new manager circulated pre-reading the day before and asked everyone to arrive with questions rather than presentations, a small inversion with disproportionate effects. She timeboxed each topic to ten minutes and parked unrelated issues for later consideration, neither dismissing them nor permitting them to hijack the agenda. When discussion wandered, as it invariably does, she steered it back, courteously but unmistakably, to the decision at hand. To Tom's astonishment, they concluded in forty-five minutes with three clear decisions, each with a named owner. Nobody felt rushed, precisely because the preparation had done the heavy lifting beforehand, when reflection was still possible. Walking out, Tom realized that a good meeting is rarely an accident. It is designed, with respect for people's time embedded in every choice the chair makes, even the monthly figures seeming less daunting when examined so calmly. Over time, other managers began borrowing the format, sometimes reluctantly, and Tom noticed that meetings which respected preparation tended to generate a curious secondary benefit: people arrived more candid, because they trusted their time would not be squandered on avoidable confusion.",
   "theme": "Business Meetings",
   "title": "A Short Meeting That Worked",
   "vocab": [
    {
+    "example": "The meeting habitually overran.",
+    "meaning": "regularly or by habit",
+    "term": "habitually"
+   },
+   {
+    "example": "Discussion drifted for two hours.",
     "meaning": "moved without clear direction",
     "term": "drifted"
    },
    {
+    "example": "Pre-reading allowed questions instead of presentations.",
     "meaning": "material sent to read before a meeting",
     "term": "pre-reading"
    },
    {
+    "example": "A small change had disproportionate effects.",
+    "meaning": "too large or small in comparison with something",
+    "term": "disproportionate"
+   },
+   {
+    "example": "Each topic was timeboxed to ten minutes.",
     "meaning": "given a fixed time limit",
     "term": "timeboxed"
    },
    {
-    "meaning": "set aside for later discussion",
-    "term": "parked"
+    "example": "One issue must not hijack the agenda.",
+    "meaning": "take control of something for one's own purposes",
+    "term": "hijack"
    },
    {
-    "meaning": "guided the discussion back",
+    "example": "She steered it back to the decision.",
+    "meaning": "guided the discussion back to its subject",
     "term": "steered it back"
    },
    {
+    "example": "Focus on the decision at hand.",
     "meaning": "currently being dealt with",
     "term": "at hand"
    },
    {
+    "example": "Preparation had done the heavy lifting.",
     "meaning": "the hardest part of the work",
     "term": "heavy lifting"
    },
    {
-    "meaning": "in advance",
-    "term": "beforehand"
+    "example": "The figures seemed less daunting.",
+    "meaning": "seeming difficult to deal with",
+    "term": "daunting"
    }
   ]
  },
  {
   "id": "c2s-016",
-  "text": "The conference organiser, Fatima, discovered the hotel had double-booked her main hall. She was furious, but shouting would not create another room. She asked the manager what alternatives existed and listened before responding. He offered a smaller hall plus a breakout room at no extra charge. Fatima weighed the inconvenience against the cost of moving venues at short notice. She negotiated further: complimentary coffee for delegates and a discount on next year's booking. The manager agreed to the coffee and offered a modest discount. Fatima accepted, then confirmed everything by email while she was still at the desk. Her delegates never knew how close the event had come to chaos, which she considered a quiet success. She thanked him for solving the problem rather than making excuses.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She had not understood the error",
+     "Anger would not create another room; she needed alternatives",
+     "The manager had already refunded her",
+     "Delegates had canceled"
+    ],
+    "q": "Why did Fatima listen before responding angrily?",
+    "why": "She needed practical alternatives, not recrimination."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "It was larger than the original",
+     "Relocating at short notice would be costlier and chaotic",
+     "Delegates preferred smaller rooms",
+     "The hotel forced her to sign"
+    ],
+    "q": "Why did she accept the smaller hall plus breakout room?",
+    "why": "Adaptation was preferable to the cost and chaos of moving."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Free rooms for all delegates",
+     "Complimentary coffee and a modest future discount",
+     "A new main hall",
+     "Cancellation of the conference"
+    ],
+    "q": "What extra concessions did she secure?",
+    "why": "She negotiated coffee and a discount for next year."
+   }
+  ],
+  "text": "Fatima, the conference organizer, discovered to her horror that the hotel had double-booked her main hall, an error whose implications multiplied with every delegate already en route. She was furious, understandably, but shouting would not conjure another room into existence, so she asked the manager what alternatives existed and listened, really listened, before responding. He offered a smaller hall supplemented by a breakout room at no extra charge. Fatima weighed the inconvenience against the cost and chaos of relocating venues at short notice, and concluded that adaptation, though imperfect, was preferable. She negotiated further nonetheless, securing complimentary coffee for delegates and pressing for a discount on the following year's booking. The manager conceded the coffee and offered a modest discount, which she accepted before confirming every detail by email while still standing at his desk. Her delegates never learned how close the event had come to chaos, a fact she regarded as a quiet success. She thanked him for solving the problem rather than manufacturing excuses. Later, reviewing the incident with her team, Fatima emphasized that composure is not passivity; it is what permits a negotiator to extract remedies from a situation that anger, however justified, would only have rendered more intractable and considerably less profitable.",
   "theme": "Negotiation",
   "title": "The Hotel Booking Dispute",
   "vocab": [
    {
-    "meaning": "reserved for two people at the same time",
+    "example": "The hotel had double-booked the hall.",
+    "meaning": "reserved for two parties at the same time",
     "term": "double-booked"
    },
    {
+    "example": "Delegates were already en route.",
+    "meaning": "on the way",
+    "term": "en route"
+   },
+   {
+    "example": "Shouting would not conjure another room.",
+    "meaning": "make something appear as if by magic",
+    "term": "conjure"
+   },
+   {
+    "example": "She asked what alternatives existed.",
     "meaning": "other available options",
     "term": "alternatives"
    },
    {
-    "meaning": "smaller room for group sessions",
+    "example": "A breakout room supplemented the hall.",
+    "meaning": "a smaller room for group sessions",
     "term": "breakout room"
    },
    {
-    "meaning": "carefully considered pros and cons",
+    "example": "She weighed inconvenience against relocation costs.",
+    "meaning": "carefully considered advantages and disadvantages",
     "term": "weighed"
    },
    {
+    "example": "Moving venues at short notice was impractical.",
     "meaning": "with little warning time",
     "term": "at short notice"
    },
    {
-    "meaning": "free of charge",
+    "example": "Complimentary coffee was provided.",
+    "meaning": "given free of charge",
     "term": "complimentary"
    },
    {
-    "meaning": "people attending a conference",
-    "term": "delegates"
+    "example": "He offered a modest discount.",
+    "meaning": "a small price reduction",
+    "term": "modest discount"
    },
    {
-    "meaning": "small price reduction",
-    "term": "modest discount"
+    "example": "He solved the problem rather than manufacturing excuses.",
+    "meaning": "inventing reasons to avoid responsibility",
+    "term": "manufacturing excuses"
    }
   ]
  },
  {
   "id": "c2s-017",
-  "text": "In past brainstorming sessions, the loudest voice usually won, and quieter ideas died unheard. This time, the facilitator asked everyone to write ideas silently for five minutes before speaking. She collected the notes, grouped similar ones, and read them aloud without naming authors. Freed from defending their own suggestions, people built on each other's thinking. A junior designer's idea about onboarding, which she might never have voiced, became the centrepiece of the plan. The group then evaluated options against cost and impact, rather than enthusiasm alone. By the end, they had a shortlist everyone genuinely supported. The manager noted the lesson: structure does not kill creativity; the right structure protects it from hierarchy. Several people asked for the same method at the next planning session too.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "It let confident speakers dominate earlier",
+     "It equalized contributions before discussion",
+     "It prevented any ideas being shared",
+     "It removed the facilitator"
+    ],
+    "q": "How did silent writing change participation?",
+    "why": "Writing first reduced the distortion caused by confidence."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "To hide weak ideas",
+     "To separate ideas from their originators' status",
+     "To save time only",
+     "To assign blame later"
+    ],
+    "q": "Why were notes read without naming authors?",
+    "why": "Decoupling ideas from status freed people to build on them."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Structure always kills creativity",
+     "The right structure protects creativity from hierarchy",
+     "Enthusiasm is the best measure of merit",
+     "Junior staff should not contribute"
+    ],
+    "q": "What lesson did the manager draw?",
+    "why": "Structure shielded ideas from hierarchy rather than suppressing them."
+   }
+  ],
+  "text": "In previous brainstorming sessions, the loudest voice had invariably prevailed, while quieter ideas, never quite articulated, died unheard. This time the facilitator inverted the usual order: everyone would write silently for five minutes before anyone spoke, a constraint that equalized what confidence ordinarily distorted. She collected the notes, grouped similar ones, and read them aloud without attributing authorship, thereby decoupling ideas from the status of their originators. Freed from defending their own suggestions, people began to build on one another's thinking with unusual generosity. A junior designer's proposal concerning onboarding, which she might never have voiced in open competition, became the centerpiece of the plan. The group then evaluated options against cost and impact rather than enthusiasm alone, enthusiasm being an unreliable proxy for merit. By the end they had a shortlist everyone genuinely supported. The manager noted the lesson: structure does not kill creativity; the right structure protects it from hierarchy. Several people requested the same method for the next planning session. In later sessions, participants began submitting ideas in writing even when not required to, having internalized the notion that originality flourishes best when the first judgment an idea encounters is curiosity rather than the reflexive deference owed to seniority.",
   "theme": "Business Meetings",
   "title": "Brainstorming Without the Loudest Voice Winning",
   "vocab": [
    {
+    "example": "Brainstorming sessions often reward confidence over quality.",
     "meaning": "meetings to generate many ideas",
     "term": "brainstorming sessions"
    },
    {
-    "meaning": "person who guides a meeting",
+    "example": "The loudest voice invariably prevailed.",
+    "meaning": "proved more powerful or successful",
+    "term": "prevailed"
+   },
+   {
+    "example": "The facilitator inverted the usual order.",
+    "meaning": "a person who guides a meeting or process",
     "term": "facilitator"
    },
    {
-    "meaning": "put into categories",
-    "term": "grouped"
+    "example": "Silent writing equalized participation.",
+    "meaning": "made things equal",
+    "term": "equalized"
    },
    {
-    "meaning": "developed further from an idea",
-    "term": "built on"
+    "example": "She read notes without attributing authorship.",
+    "meaning": "identifying who created something",
+    "term": "attributing authorship"
    },
    {
-    "meaning": "process of welcoming new users or staff",
+    "example": "Decoupling ideas from status encouraged honesty.",
+    "meaning": "separating two things previously linked",
+    "term": "decoupling"
+   },
+   {
+    "example": "Her onboarding proposal became central.",
+    "meaning": "the process of welcoming new users or staff",
     "term": "onboarding"
    },
    {
-    "meaning": "most important or central part",
-    "term": "centrepiece"
+    "example": "The idea became the centerpiece of the plan.",
+    "meaning": "the most important or central part",
+    "term": "centerpiece"
    },
    {
-    "meaning": "judged value or quality",
-    "term": "evaluated"
+    "example": "Enthusiasm is an unreliable proxy for merit.",
+    "meaning": "a substitute measure for something",
+    "term": "proxy"
    },
    {
-    "meaning": "small list of final candidates",
-    "term": "shortlist"
-   },
-   {
-    "meaning": "ranking of authority levels",
+    "example": "Structure protected creativity from hierarchy.",
+    "meaning": "a ranking of authority levels",
     "term": "hierarchy"
    }
   ]
  },
  {
   "id": "c2s-018",
-  "text": "The client wanted the report by Friday, but Rohan's team was already stretched thin. Saying yes and failing would damage trust more than an honest conversation. Rohan explained the workload and asked what the report would be used for on Friday. It turned out only the summary was needed for a board discussion; the full analysis could follow later. That insight changed everything. Rohan proposed delivering the summary and key charts by Friday, with the complete report the following Wednesday. The client agreed, relieved to get what mattered most on time. Rohan also promised a brief update on Monday so there would be no surprises. He had not simply refused; he had negotiated around the client's real need. The client later praised his honesty to Rohan's manager as well.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Who wrote the report last year?",
+     "What would the report be used for on Friday?",
+     "Could the deadline be ignored?",
+     "Would the client pay double?"
+    ],
+    "q": "What question unlocked the compromise?",
+    "why": "Only the summary was needed for Friday's board discussion."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "The complete report",
+     "The summary and key charts",
+     "Only an apology",
+     "A new team"
+    ],
+    "q": "What did Rohan promise by Friday?",
+    "why": "The full analysis would follow the next Wednesday."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Failing after promising would corrode trust more",
+     "The client disliked reports",
+     "Rohan wanted a promotion",
+     "Friday was a holiday"
+    ],
+    "q": "Why was honesty better than saying yes?",
+    "why": "An early honest conversation protected trust."
+   }
+  ],
+  "text": "The client wanted the report by Friday, but Rohan's team was already stretched thin, and saying yes only to fail would corrode trust far more than an honest conversation conducted early. Rather than refuse outright, Rohan explained the workload and asked, with genuine curiosity, what the report would actually be used for on Friday. It transpired that only the summary was required for a board discussion; the full analysis, though important, could follow later without detriment. That insight transformed the negotiation entirely. Rohan proposed delivering the summary and key charts by Friday, with the complete report the following Wednesday, thereby meeting the real need rather than the nominal one. The client agreed, visibly relieved to secure what mattered most on time. Rohan also undertook to provide a brief update on Monday, so that no surprises would ambush either party. He had not simply refused; he had negotiated around the client's underlying requirement. The client later praised his honesty to Rohan's manager, an outcome no hasty promise could have produced. Rohan kept the exchange in mind during subsequent negotiations, a reminder that a client's stated demand is often merely a proxy for an underlying anxiety, and that asking what a deadline protects can reveal flexibility that blunt refusal never would.",
   "theme": "Negotiation",
   "title": "Negotiating a Deadline with a Client",
   "vocab": [
    {
+    "example": "The team was already stretched thin.",
     "meaning": "overworked with too much to do",
     "term": "stretched thin"
    },
    {
-    "meaning": "amount of work to be done",
+    "example": "Broken promises corrode trust.",
+    "meaning": "gradually weaken or destroy",
+    "term": "corrode"
+   },
+   {
+    "example": "He explained the workload candidly.",
+    "meaning": "the amount of work to be done",
     "term": "workload"
    },
    {
-    "meaning": "short version of main points",
-    "term": "summary"
+    "example": "It transpired that only the summary was needed.",
+    "meaning": "became known or proved to be the case",
+    "term": "transpired"
    },
    {
+    "example": "The full analysis could follow later.",
     "meaning": "complete detailed examination",
     "term": "full analysis"
    },
    {
+    "example": "Delay would cause no detriment.",
+    "meaning": "harm or disadvantage",
+    "term": "detriment"
+   },
+   {
+    "example": "That insight transformed the negotiation.",
     "meaning": "deep understanding of a situation",
     "term": "insight"
    },
    {
-    "meaning": "suggested a plan",
-    "term": "proposed"
+    "example": "He met the real rather than nominal need.",
+    "meaning": "stated or apparent rather than real",
+    "term": "nominal"
    },
    {
-    "meaning": "most important graphs",
-    "term": "key charts"
+    "example": "No surprises would ambush either party.",
+    "meaning": "surprise someone unexpectedly",
+    "term": "ambush"
    },
    {
-    "meaning": "actual underlying requirement",
-    "term": "real need"
+    "example": "He negotiated around the underlying requirement.",
+    "meaning": "the real need beneath a stated request",
+    "term": "underlying requirement"
    }
   ]
  },
  {
   "id": "c2s-019",
-  "text": "At the quarterly review in Chennai, each regional head presented results to the leadership team. When Kavitha's turn came, her sales were below target, and she knew excuses would not help. She presented the shortfall plainly, then explained two causes: a delayed product launch and a competitor's price cut. More importantly, she outlined corrective steps already under way and the early signs they were working. The chief executive asked probing questions, but her preparation held up. Instead of criticism, she received approval for an extra marketing budget. Colleagues later said her honesty had set a standard for the room. Kavitha left tired but proud. She had shown that owning bad news early earns more trust than hiding it. That trust, she knew, would matter long after the quarter ended.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "With polished optimism and excuses",
+     "Plainly, with causes and corrective steps",
+     "By blaming her colleagues",
+     "By omitting the shortfall"
+    ],
+    "q": "How did Kavitha present her below-target sales?",
+    "why": "She dissected causes and outlined steps already under way."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "He withdrew her budget",
+     "He approved extra marketing funds",
+     "He ended the review",
+     "He demanded her resignation"
+    ],
+    "q": "What was the chief executive's response after probing questions?",
+    "why": "Her preparation held up, earning approval rather than criticism."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Bad news should be concealed",
+     "Owning bad news early earns trust",
+     "Optimism matters more than analysis",
+     "Targets are irrelevant"
+    ],
+    "q": "What principle did her approach demonstrate?",
+    "why": "Honesty set a standard and preserved credibility."
+   }
+  ],
+  "text": "At the quarterly review in Chennai, each regional head presented results to the leadership team, an occasion on which polished optimism was customary and candor comparatively rare. When Kavitha's turn came, her sales were below target, and she knew instinctively that excuses would merely squander whatever credibility she retained. She presented the shortfall plainly, then dissected its two principal causes: a delayed product launch and a competitor's aggressive price cut. More importantly, she outlined corrective steps already under way and the early, admittedly tentative signs that they were working. The chief executive posed probing questions, testing both her analysis and her composure, but her preparation held up under scrutiny. Instead of the criticism she had braced for, she received approval for an additional marketing budget. Colleagues later remarked that her honesty had set a standard for the room. Kavitha left exhausted but proud. Owning bad news early, she had demonstrated, earns more trust than concealing it, and that trust would matter long after the quarter ended. In the following quarter, when her numbers recovered, colleagues attributed the turnaround partly to strategy and partly to something less tangible: a team that had watched its leader absorb scrutiny without flinching was considerably more willing to surface problems early.",
   "theme": "Business Meetings",
   "title": "The Quarterly Review in Chennai",
   "vocab": [
    {
-    "meaning": "meeting every three months to assess results",
+    "example": "The quarterly review examined regional sales.",
+    "meaning": "a meeting every three months to assess results",
     "term": "quarterly review"
    },
    {
+    "example": "Polished optimism was customary.",
+    "meaning": "usual or traditional",
+    "term": "customary"
+   },
+   {
+    "example": "Sales were below target.",
     "meaning": "less than the goal set",
     "term": "below target"
    },
    {
-    "meaning": "amount by which something falls short",
+    "example": "Excuses would squander her credibility.",
+    "meaning": "waste something valuable",
+    "term": "squander"
+   },
+   {
+    "example": "She presented the shortfall plainly.",
+    "meaning": "the amount by which something falls short",
     "term": "shortfall"
    },
    {
-    "meaning": "clearly and directly",
-    "term": "plainly"
+    "example": "She dissected the causes of the decline.",
+    "meaning": "analyzed in detail",
+    "term": "dissected"
    },
    {
+    "example": "Corrective steps were already under way.",
     "meaning": "actions taken to fix a problem",
     "term": "corrective steps"
    },
    {
-    "meaning": "in progress",
-    "term": "under way"
+    "example": "Early signs were admittedly tentative.",
+    "meaning": "uncertain or provisional",
+    "term": "tentative"
    },
    {
+    "example": "Probing questions tested her analysis.",
     "meaning": "deep, searching questions",
     "term": "probing questions"
    },
    {
-    "meaning": "remained strong under pressure",
-    "term": "held up"
-   },
-   {
-    "meaning": "taking responsibility for bad news",
+    "example": "Owning bad news early earns trust.",
+    "meaning": "taking responsibility for unfavorable information",
     "term": "owning bad news"
    }
   ]
  },
  {
   "id": "c2s-020",
-  "text": "Aisha sold handmade textiles at a weekend market and wanted a corner stall with more foot traffic. The market manager said corner stalls cost extra and were rarely free. Instead of arguing, Aisha asked what he needed most. He admitted weekday stalls stood empty and he wanted reliable vendors. Aisha offered to trade on one weekday each month at the standard rate, in exchange for first refusal on a corner stall when one opened. He considered the offer, then agreed to a trial period of two months. The arrangement cost her a quiet weekday but raised her weekend sales noticeably. Both gained: he filled empty space, and she secured a better position without a bidding war. It was, as she told her sister, a genuine win-win.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Why are corner stalls expensive?",
+     "What does the manager need most?",
+     "Who owns the market?",
+     "Can she trade for free?"
+    ],
+    "q": "What question reframed Aisha's negotiation?",
+    "why": "Asking his needs revealed complementary interests."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Double rent every weekend",
+     "Trading one weekday each month at the standard rate",
+     "Free textiles for the manager",
+     "To leave the market"
+    ],
+    "q": "What did Aisha offer in exchange for first refusal?",
+    "why": "Weekday trading filled stalls that stood empty."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Only Aisha benefited",
+     "He filled empty space and she gained a better position",
+     "The manager raised all prices",
+     "Weekend sales fell"
+    ],
+    "q": "Why was the outcome a win-win?",
+    "why": "Both parties gained without a bidding war."
+   }
+  ],
+  "text": "Aisha sold handmade textiles at a weekend market and coveted a corner stall, where foot traffic was considerably heavier and passing shoppers lingered longer. The market manager cautioned that corner stalls commanded a premium and were rarely vacated. Instead of arguing, Aisha asked what he needed most, a question that reframed the negotiation from competing claims to complementary interests. He admitted that weekday stalls stood empty and that he longed for reliable vendors who would animate the market when it felt deserted. Aisha therefore offered to trade on one weekday each month at the standard rate, in exchange for first refusal on a corner stall whenever one became available. He considered the proposal, then agreed to a trial period of two months. The arrangement cost her a quiet weekday but raised her weekend sales noticeably, the corner position proving as valuable as she had anticipated. Both gained: he filled empty space, and she secured a better position without a bidding war. It was, as she told her sister, a genuine win-win. By the end of the trial, the weekday stall had acquired a modest following of its own, and the manager, far from regretting the concession, spoke of Aisha as precisely the kind of vendor whose reliability makes a market feel alive.",
   "theme": "Negotiation",
   "title": "A Win-Win with the Landlord's Market Stall",
   "vocab": [
    {
-    "meaning": "number of people passing by",
+    "example": "She coveted a corner stall.",
+    "meaning": "strongly desired something",
+    "term": "coveted"
+   },
+   {
+    "example": "Foot traffic was heavier at the corner.",
+    "meaning": "the number of people passing by",
     "term": "foot traffic"
    },
    {
+    "example": "Corner stalls commanded a premium.",
+    "meaning": "could be sold at a higher price",
+    "term": "commanded a premium"
+   },
+   {
+    "example": "Such stalls were rarely vacated.",
+    "meaning": "left empty or given up",
+    "term": "vacated"
+   },
+   {
+    "example": "Her question reframed the negotiation.",
+    "meaning": "presented something in a new way",
+    "term": "reframed"
+   },
+   {
+    "example": "They discovered complementary interests.",
+    "meaning": "needs that fit together beneficially",
+    "term": "complementary interests"
+   },
+   {
+    "example": "He wanted reliable vendors on weekdays.",
     "meaning": "trustworthy sellers",
     "term": "reliable vendors"
    },
    {
-    "meaning": "as a trade for something",
-    "term": "in exchange for"
-   },
-   {
-    "meaning": "first chance to accept an offer before others",
+    "example": "She secured first refusal on a corner stall.",
+    "meaning": "the first chance to accept an offer before others",
     "term": "first refusal"
    },
    {
-    "meaning": "test period before a final agreement",
+    "example": "They agreed to a trial period.",
+    "meaning": "a test period before a final agreement",
     "term": "trial period"
    },
    {
-    "meaning": "agreement or plan",
-    "term": "arrangement"
-   },
-   {
-    "meaning": "obtained or guaranteed",
-    "term": "secured"
-   },
-   {
-    "meaning": "competition where people keep raising offers",
+    "example": "She avoided a bidding war.",
+    "meaning": "competition in which offers keep rising",
     "term": "bidding war"
-   },
-   {
-    "meaning": "situation where both sides benefit",
-    "term": "win-win"
    }
   ]
  },
  {
   "id": "c2s-021",
-  "text": "Meera had lived in the apartment block for six months without really knowing anyone, so when her neighbour invited her to a terrace dinner, she almost declined. At first she hovered near the drinks table, unsure how to break the ice. Then an older man named Joseph asked about the jasmine plant she was admiring, and that was enough to strike up a conversation. His easy humour seemed to put everyone at ease, and soon Meera was chatting effortlessly with people whose names she had only seen on mailboxes. What began as small talk about the weather and traffic gradually deepened; she discovered common ground with a teacher who also loved old film songs. By the time dessert arrived, Meera no longer wanted to slip away early. She chose to linger under the string lights, helping to clear plates and laughing at Joseph's stories. Walking home, she realised the building finally felt like a neighbourhood, not just an address.",
-  "theme": "Socializing",
   "title": "The Neighbour's Terrace Dinner",
+  "theme": "Socializing",
+  "text": "For six months, Meera had inhabited the apartment block without acquiring more than a nodding acquaintance with anyone, so when a neighbor invited her to a terrace dinner, she very nearly declined. Hovering by the drinks table, she felt conspicuously out of place, uncertain how to insinuate herself into conversations that already seemed well established. It was Joseph, an older man with an unforced warmth, who rescued her, asking about the jasmine she had been admiring. Hardly had she answered than the awkwardness began to dissipate; his dry humor, deployed without malice, seemed to put everyone at ease. What had begun as perfunctory small talk about traffic gradually deepened, not least when a teacher revealed a shared devotion to old film songs, giving them unexpected common ground. Although Meera had intended to slip away before dessert, she found herself lingering beneath the string lights, clearing plates and laughing at anecdotes whose endings she could half anticipate. Only on the walk home did she appreciate the transformation: the building, hitherto merely an address, had acquired the texture of a neighborhood, and she, perhaps, a tentative sense of belonging. It struck her, moreover, that belonging rarely arrives as a dramatic revelation; more often, it accumulates quietly through shared meals, remembered names, and the willingness to remain a little longer than politeness strictly requires.",
   "vocab": [
    {
-    "meaning": "make people feel relaxed when they first meet",
-    "term": "break the ice"
+    "term": "nodding acquaintance",
+    "meaning": "a slight familiarity with someone, limited to greeting them",
+    "example": "After years on the same train, they had only a nodding acquaintance."
    },
    {
-    "meaning": "start talking to someone",
-    "term": "strike up a conversation"
+    "term": "conspicuously out of place",
+    "meaning": "noticeably not fitting into a situation",
+    "example": "In a suit at the beach party, he felt conspicuously out of place."
    },
    {
-    "meaning": "make everyone feel comfortable and relaxed",
-    "term": "put everyone at ease"
+    "term": "insinuate herself into",
+    "meaning": "gradually and subtly become part of something",
+    "example": "She managed to insinuate herself into the committee's inner circle."
    },
    {
-    "meaning": "easily, without seeming to try",
-    "term": "effortlessly"
+    "term": "unforced warmth",
+    "meaning": "natural friendliness that does not seem artificial",
+    "example": "His unforced warmth made new clients relax immediately."
    },
    {
-    "meaning": "light, polite conversation about ordinary topics",
-    "term": "small talk"
+    "term": "dissipate",
+    "meaning": "gradually disappear",
+    "example": "Once the music started, her nervousness began to dissipate."
    },
    {
-    "meaning": "shared interests or opinions",
-    "term": "common ground"
+    "term": "put everyone at ease",
+    "meaning": "make all present feel relaxed and comfortable",
+    "example": "A brief joke at the outset put everyone at ease."
    },
    {
-    "meaning": "stay longer than expected because you are enjoying yourself",
-    "term": "linger"
+    "term": "perfunctory small talk",
+    "meaning": "routine polite conversation done with little genuine interest",
+    "example": "They exchanged perfunctory small talk while waiting for the elevator."
+   },
+   {
+    "term": "common ground",
+    "meaning": "shared interests, experiences, or opinions",
+    "example": "Despite their differences, music gave them common ground."
+   },
+   {
+    "term": "tentative sense of belonging",
+    "meaning": "a fragile, still uncertain feeling of being accepted",
+    "example": "Volunteering gave the newcomer a tentative sense of belonging."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Meera almost decline the invitation?",
+    "options": [
+     "She disliked the neighbor who invited her",
+     "She barely knew anyone in the building",
+     "She had another engagement that evening",
+     "She objected to eating outdoors"
+    ],
+    "answer": 1,
+    "why": "Six months there had left her with only a nodding acquaintance with residents."
+   },
+   {
+    "q": "What most changed the evening for Meera?",
+    "options": [
+     "Joseph's question opened a conversation that widened naturally",
+     "The dessert persuaded her to stay",
+     "She was asked to organize the next dinner",
+     "The teacher offered her a job"
+    ],
+    "answer": 0,
+    "why": "Joseph's remark about the jasmine dissolved her awkwardness and led to wider talk."
+   },
+   {
+    "q": "What does the ending imply about Meera's view of home?",
+    "options": [
+     "She now intends to move elsewhere",
+     "An address becomes a neighborhood through human connection",
+     "She prefers anonymity to familiarity",
+     "She regrets staying for dessert"
+    ],
+    "answer": 1,
+    "why": "Knowing people gave the building the texture of a neighborhood."
    }
   ]
  },
  {
   "id": "c2s-022",
-  "text": "Arjun joined the book club mainly to force himself to read more, but on his first evening he felt hesitant to speak. Everyone else seemed to know each other well. During the break, however, he began to gravitate towards a small group discussing the novel's ending, and their animated conversation drew him in. When someone asked whether the hero had made the right choice, Arjun decided to chime in, even though his voice shook slightly. To his surprise, nobody dismissed his view; instead, they asked thoughtful follow-up questions and shared interpretations he had never considered. The discussion was so absorbing that he completely lost track of time. When the café staff began stacking chairs, he felt reluctant to leave. Before saying goodbye, two members suggested they swap numbers so they could share recommendations between meetings. Arjun walked home already looking forward to next month, with three new titles saved on his phone.",
-  "theme": "Socializing",
   "title": "The Book Club's Newest Member",
+  "theme": "Socializing",
+  "text": "Arjun had joined the book club chiefly as a stratagem to compel himself to read, yet on his first evening he sat in reticent silence, convinced that everyone else belonged to a long-standing inner circle. During the interval, however, he found himself gravitating toward a knot of members disputing the novel's denouement, their animated exchange proving difficult to resist. When someone asked whether the hero's choice had been defensible, Arjun ventured an opinion, albeit in a voice that betrayed his nerves. Far from dismissing him, the others pressed him with follow-up questions, offering interpretations so divergent that the ending seemed to rearrange itself before his eyes. So absorbing was the discussion that he lost all track of time; only when the café staff began stacking chairs did he realize how reluctant he was to leave. Before dispersing, two members proposed swapping numbers so that recommendations might circulate between meetings. He walked home with three titles saved on his phone, already anticipating the next session, less as an obligation than as a pleasure he had somehow earned. What surprised him most, perhaps, was how little expertise the evening had demanded; curiosity, offered in good faith, had proved sufficient currency, and the club he had joined from duty was already beginning to feel like company he would actively seek.",
   "vocab": [
    {
-    "meaning": "slow to act because you feel unsure",
-    "term": "hesitant"
+    "term": "stratagem",
+    "meaning": "a clever plan intended to achieve a particular result",
+    "example": "Leaving books by his bed was a stratagem to read more."
    },
    {
-    "meaning": "be naturally drawn to someone or something",
-    "term": "gravitate towards"
+    "term": "reticent silence",
+    "meaning": "quietness caused by reluctance to speak",
+    "example": "She broke her reticent silence only when directly addressed."
    },
    {
-    "meaning": "lively, energetic talk",
-    "term": "animated conversation"
+    "term": "inner circle",
+    "meaning": "a small, exclusive group close to the center of something",
+    "example": "New staff rarely penetrated the director's inner circle."
    },
    {
-    "meaning": "join a conversation by adding a comment",
-    "term": "chime in"
+    "term": "gravitating toward",
+    "meaning": "being naturally drawn to someone or something",
+    "example": "He kept gravitating toward the musicians at the party."
    },
    {
-    "meaning": "forgot what time it was",
-    "term": "lost track of time"
+    "term": "denouement",
+    "meaning": "the final resolution of a story's plot",
+    "example": "The denouement tied together clues scattered through the novel."
    },
    {
-    "meaning": "not wanting to go",
-    "term": "reluctant to leave"
+    "term": "defensible",
+    "meaning": "capable of being justified with good reasons",
+    "example": "Her decision, though unpopular, was entirely defensible."
    },
    {
-    "meaning": "exchange phone numbers",
-    "term": "swap numbers"
+    "term": "betrayed his nerves",
+    "meaning": "revealed his anxiety despite attempts to hide it",
+    "example": "His trembling hands betrayed his nerves before the speech."
+   },
+   {
+    "term": "divergent",
+    "meaning": "differing considerably from each other",
+    "example": "The committee held divergent views on the proposal."
+   },
+   {
+    "term": "lost all track of time",
+    "meaning": "became so absorbed as to forget the time",
+    "example": "Deep in conversation, we lost all track of time."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Arjun originally join the club?",
+    "options": [
+     "To meet a particular author",
+     "To force himself to read more",
+     "To improve his public speaking",
+     "Because a friend insisted"
+    ],
+    "answer": 1,
+    "why": "Joining was a stratagem to compel himself to read."
+   },
+   {
+    "q": "How did members respond to Arjun's first contribution?",
+    "options": [
+     "They politely ignored it",
+     "They corrected him at length",
+     "They questioned him and offered other interpretations",
+     "They changed the subject"
+    ],
+    "answer": 2,
+    "why": "Far from dismissing him, they pressed him with follow-up questions."
+   },
+   {
+    "q": "What shift does the final sentence suggest?",
+    "options": [
+     "Reading has become a pleasure rather than a duty",
+     "Arjun plans to leave the club",
+     "He now dislikes the novel",
+     "He prefers reading alone"
+    ],
+    "answer": 0,
+    "why": "He anticipates the next session as a pleasure he has earned."
    }
   ]
  },
  {
   "id": "c2s-023",
-  "text": "When Kavita's friend invited her to a wedding in Jaipur, she was delighted, until she realised she would know almost nobody there. At the reception she stood awkwardly by a pillar, feeling like a fish out of water among the large family groups. A woman named Ritu noticed her and introduced herself with a warm smile. 'You look as lost as I feel,' she joked, and the honesty immediately broke the tension. They bonded over the beautiful music and admitted they both found big gatherings overwhelming. Ritu had a gift for drawing people out, asking gentle questions and genuinely listening to the answers. Soon their table was full of laughter, and Kavita found herself sharing stories she rarely told strangers. By the end of the night, the two women had exchanged contact details and promised to meet for coffee. Sometimes, Kavita thought, one kind introduction can transform an entire evening.",
-  "theme": "Socializing",
   "title": "Plus One at the Wedding",
+  "theme": "Socializing",
+  "text": "When Kavita was invited to a wedding in Jaipur, delight swiftly gave way to apprehension once she realized she would know virtually nobody there. At the reception she stationed herself beside a pillar, feeling acutely like a fish out of water amid sprawling family groups whose shared history excluded her. It was Ritu, another guest, who intervened, introducing herself with disarming candor: 'You look as lost as I feel.' Rarely has so small an admission achieved so much; the tension broke, and they bonded over the music while conceding that large gatherings could be overwhelming. Ritu possessed the uncommon gift of drawing people out, posing questions that invited candor without prying and listening as though every answer mattered. Soon their table, formerly a refuge for the stranded, was animated by laughter, and Kavita found herself recounting stories she seldom entrusted to strangers. By midnight they had exchanged contact details and pledged to meet for coffee. What Kavita carried home was the recognition that a single, timely introduction can redeem an entire evening. Later, she would reflect that Ritu's kindness had consisted less in grand gestures than in noticing, at precisely the right moment, that someone else was enduring the same discomfort, and in refusing to let that discomfort pass unacknowledged or unrelieved.",
   "vocab": [
    {
-    "meaning": "someone who feels uncomfortable in an unfamiliar situation",
-    "term": "a fish out of water"
+    "term": "apprehension",
+    "meaning": "anxiety about something that may happen",
+    "example": "She approached the interview with considerable apprehension."
    },
    {
-    "meaning": "ended an awkward or nervous feeling",
-    "term": "broke the tension"
+    "term": "a fish out of water",
+    "meaning": "someone who feels uncomfortable in an unfamiliar environment",
+    "example": "At the opera, the footballer felt like a fish out of water."
    },
    {
-    "meaning": "became friendly through a shared interest or experience",
-    "term": "bonded over"
+    "term": "sprawling",
+    "meaning": "spread out over a large area, often untidily",
+    "example": "The sprawling campus took an hour to cross."
    },
    {
-    "meaning": "so intense that it is hard to cope with",
-    "term": "overwhelming"
+    "term": "disarming candor",
+    "meaning": "frankness that removes suspicion or hostility",
+    "example": "With disarming candor, she admitted she was nervous too."
    },
    {
-    "meaning": "encouraging quiet people to talk",
-    "term": "drawing people out"
+    "term": "bonded over",
+    "meaning": "formed a connection through a shared interest or experience",
+    "example": "The two chefs bonded over their love of street food."
    },
    {
-    "meaning": "really paying attention to what someone says",
-    "term": "genuinely listening"
+    "term": "overwhelming",
+    "meaning": "so intense as to be difficult to cope with",
+    "example": "The noise of the festival was overwhelming."
    },
    {
-    "meaning": "gave each other phone numbers or email addresses",
-    "term": "exchanged contact details"
+    "term": "drawing people out",
+    "meaning": "encouraging reserved people to speak freely",
+    "example": "Good hosts excel at drawing people out."
+   },
+   {
+    "term": "without prying",
+    "meaning": "without intruding into private matters",
+    "example": "She asked about his family without prying."
+   },
+   {
+    "term": "redeem an entire evening",
+    "meaning": "make an otherwise bad evening worthwhile",
+    "example": "One brilliant performance can redeem an entire evening."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What transformed Kavita's experience at the reception?",
+    "options": [
+     "She discovered relatives among the guests",
+     "Ritu frankly admitted feeling equally lost",
+     "The music stopped",
+     "She was seated with the wedding party"
+    ],
+    "answer": 1,
+    "why": "Ritu's candid admission broke the tension and started their bond."
+   },
+   {
+    "q": "Which quality of Ritu's is emphasized most?",
+    "options": [
+     "Her knowledge of Jaipur",
+     "Her ability to encourage others to talk without intruding",
+     "Her skill as a dancer",
+     "Her connections to the family"
+    ],
+    "answer": 1,
+    "why": "She drew people out with questions that invited candor without prying."
+   },
+   {
+    "q": "What can be inferred from Kavita sharing stories she seldom told strangers?",
+    "options": [
+     "She had known Ritu for years",
+     "Trust developed unusually quickly",
+     "She was performing for the table",
+     "She wanted to leave early"
+    ],
+    "answer": 1,
+    "why": "Within one evening she entrusted Ritu with rarely told stories."
    }
   ]
  },
  {
   "id": "c2s-024",
-  "text": "Every morning, Daniel passed the same group of walkers in the park in Melbourne, exchanging polite nods but never stopping. One rainy Tuesday, they all sheltered under the same café awning, and someone suggested they go inside for coffee. Daniel accepted, though he worried the conversation would be forced. Instead, the group turned out to be delightfully down to earth. A retired nurse teased him about his bright running shoes, and he found himself opening up about his recent move to the city. The others shared practical advice and invited him to join their weekend walks. What struck Daniel was how inclusive they were; nobody dominated the conversation, and quieter members were gently brought into the discussion. By the time the rain stopped, he had been added to their chat group. His solitary morning routine had quietly become the most sociable part of his day.",
-  "theme": "Socializing",
   "title": "Coffee After the Morning Walk",
+  "theme": "Socializing",
+  "text": "Every morning in a Melbourne park, Daniel passed the same cluster of walkers, exchanging perfunctory nods but never venturing beyond them. It took a rainy Tuesday, and a shared refuge beneath a café awning, to alter the pattern; when someone proposed coffee inside, he accepted, albeit braced for conversation that might prove stilted. Nothing could have been less forced. The group proved disarmingly down to earth: a retired nurse teased him about his conspicuous running shoes, and Daniel, to his own surprise, began opening up about his recent relocation. In return came practical counsel and an invitation to their weekend walks. What struck him most was their inclusiveness; no one monopolized the conversation, and quieter members were deftly drawn in rather than left to languish at its margins. By the time the rain relented, he had been added to their chat group. His solitary routine, he reflected, had imperceptibly become the most sociable part of his day, and the city, correspondingly, a fraction less foreign. In the weeks that followed, the arrangement acquired its own quiet momentum, and Daniel came to understand that integration into a new city seldom depends on a single decisive event; it is built, incrementally, from repeated encounters in which one is expected, recognized, and gradually missed when absent.",
   "vocab": [
    {
-    "meaning": "greeting each other briefly and politely",
-    "term": "exchanging polite nods"
+    "term": "perfunctory nods",
+    "meaning": "brief, routine greetings done with little feeling",
+    "example": "Colleagues exchanged perfunctory nods in the corridor."
    },
    {
-    "meaning": "unnatural and awkward",
-    "term": "forced"
+    "term": "venturing beyond",
+    "meaning": "daring to go further than a familiar limit",
+    "example": "She rarely ventured beyond her own neighborhood."
    },
    {
-    "meaning": "practical, friendly, and not pretentious",
-    "term": "down to earth"
+    "term": "braced for",
+    "meaning": "prepared mentally for something unpleasant",
+    "example": "He was braced for criticism of his proposal."
    },
    {
-    "meaning": "talking honestly about your feelings or life",
-    "term": "opening up"
+    "term": "stilted",
+    "meaning": "unnaturally formal or awkward",
+    "example": "Their first conversation was painfully stilted."
    },
    {
-    "meaning": "welcoming to everyone",
-    "term": "inclusive"
+    "term": "down to earth",
+    "meaning": "practical, unpretentious, and easy to talk to",
+    "example": "Despite her fame, she remained remarkably down to earth."
    },
    {
-    "meaning": "talked so much that others could not speak",
-    "term": "dominated the conversation"
+    "term": "opening up",
+    "meaning": "beginning to talk honestly about oneself",
+    "example": "After months, he finally started opening up to his brother."
    },
    {
-    "meaning": "alone, without other people",
-    "term": "solitary"
+    "term": "monopolized the conversation",
+    "meaning": "dominated talk so others could scarcely speak",
+    "example": "One guest monopolized the conversation all evening."
+   },
+   {
+    "term": "deftly drawn in",
+    "meaning": "skillfully included in a discussion",
+    "example": "The chair deftly drew in those who had not spoken."
+   },
+   {
+    "term": "imperceptibly",
+    "meaning": "so gradually as to be almost unnoticeable",
+    "example": "The light faded imperceptibly over the hills."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What finally broke Daniel's pattern of mere nods?",
+    "options": [
+     "He joined a running club",
+     "Rain drove the walkers under the same awning",
+     "The nurse invited him to dinner",
+     "He moved to a new suburb"
+    ],
+    "answer": 1,
+    "why": "Shared shelter from rain led to the coffee invitation."
+   },
+   {
+    "q": "What impressed Daniel most about the group?",
+    "options": [
+     "Their athletic ability",
+     "Their knowledge of Melbourne",
+     "How inclusively they shared conversation",
+     "Their taste in coffee"
+    ],
+    "answer": 2,
+    "why": "No one monopolized talk and quieter members were drawn in."
+   },
+   {
+    "q": "The ending implies Daniel's relocation now feels",
+    "options": [
+     "more regrettable",
+     "somewhat less alienating",
+     "complete and permanent",
+     "less important than exercise"
+    ],
+    "answer": 1,
+    "why": "The city had become a fraction less foreign."
    }
   ]
  },
  {
   "id": "c2s-025",
-  "text": "Priya loved hosting, but her dinner parties had a secret: she kept notes. She remembered that Sanjay disliked coriander, that Elena was learning the violin, and that Tom's daughter had just started school. When her guests arrived, she would greet each person warmly and ask about the things that mattered to them. Her attentiveness made everyone feel truly valued, and conversation flowed naturally around the table. She also had a talent for seating people thoughtfully, placing a shy guest beside someone patient and curious. If discussion stalled, she would steer it towards a topic everyone could enjoy. That evening, two guests who had arrived as strangers discovered they had grown up in neighbouring towns and spent an hour reminiscing. As they left, Sanjay said, 'You make it look easy.' Priya smiled. Hospitality, she believed, was simply paying attention, generously and consistently, to the people in front of you.",
-  "theme": "Socializing",
   "title": "The Host Who Remembered Everything",
+  "theme": "Socializing",
+  "text": "Priya's dinner parties rested on a discreet secret: she kept notes. She remembered that Sanjay disliked coriander, that Elena was persevering with the violin, and that Tom's daughter had just started school, details most hosts would have let slip. When guests arrived, each was greeted with a question attuned to what genuinely mattered to them, an attentiveness that made people feel truly valued rather than merely fed. Conversation, consequently, flowed with unusual ease. Nor was the seating left to chance; Priya placed a shy guest beside someone patient and inquisitive, and whenever discussion threatened to stall, she would steer it, almost imperceptibly, toward ground everyone could share. That evening, two strangers discovered they had grown up in neighboring towns and spent an hour reminiscing, to the table's evident delight. 'You make it look effortless,' Sanjay remarked as he left. Priya only smiled. Hospitality, as she understood it, was nothing more mystical than sustained attention, generously and consistently bestowed on the people before you. Her guests, for their part, rarely identified the mechanism behind the evening's ease, which was exactly as Priya intended; the finest hospitality conceals its labor, leaving people with the impression not that they have been managed, but that they have, for a few hours, been unusually well understood.",
   "vocab": [
    {
-    "meaning": "careful attention to other people's needs",
-    "term": "attentiveness"
+    "term": "discreet secret",
+    "meaning": "a private practice kept tactfully hidden",
+    "example": "Her discreet secret was rehearsing speeches in the shower."
    },
    {
-    "meaning": "genuinely appreciated",
-    "term": "truly valued"
+    "term": "persevering with",
+    "meaning": "continuing despite difficulty or slow progress",
+    "example": "He is persevering with piano lessons despite slow progress."
    },
    {
-    "meaning": "continued easily without awkward pauses",
-    "term": "flowed naturally"
+    "term": "let slip",
+    "meaning": "allow something to escape attention or memory",
+    "example": "She let slip the chance to apply for the grant."
    },
    {
-    "meaning": "in a careful, considerate way",
-    "term": "thoughtfully"
+    "term": "attuned to",
+    "meaning": "sensitive and responsive to something",
+    "example": "A good teacher is attuned to students' moods."
    },
    {
-    "meaning": "guide it in a particular direction",
-    "term": "steer it towards"
+    "term": "attentiveness",
+    "meaning": "careful, considerate attention to others' needs",
+    "example": "His attentiveness to detail impressed the clients."
    },
    {
-    "meaning": "talking happily about past experiences",
-    "term": "reminiscing"
+    "term": "truly valued",
+    "meaning": "genuinely appreciated and respected",
+    "example": "Employees who feel truly valued tend to stay."
    },
    {
-    "meaning": "welcoming and caring for guests",
-    "term": "hospitality"
+    "term": "inquisitive",
+    "meaning": "eager to ask questions and learn",
+    "example": "The inquisitive child questioned everything she saw."
+   },
+   {
+    "term": "steer it",
+    "meaning": "guide a discussion in a particular direction",
+    "example": "She steered it back to the main topic."
+   },
+   {
+    "term": "reminiscing",
+    "meaning": "talking fondly about past experiences",
+    "example": "They spent the evening reminiscing about college."
+   },
+   {
+    "term": "sustained attention",
+    "meaning": "attention maintained over a long period",
+    "example": "Sustained attention is essential for proofreading."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What underpinned Priya's success as a host?",
+    "options": [
+     "Expensive ingredients",
+     "Careful notes and attention to individuals",
+     "Formal seating plans",
+     "Her culinary training"
+    ],
+    "answer": 1,
+    "why": "She remembered personal details and attended to each guest."
+   },
+   {
+    "q": "How did Priya handle a shy guest?",
+    "options": [
+     "She left them alone",
+     "She seated them beside someone patient and curious",
+     "She asked them to help cook",
+     "She introduced them to everyone at once"
+    ],
+    "answer": 1,
+    "why": "Seating was deliberate, pairing shy guests with patient company."
+   },
+   {
+    "q": "Priya's view of hospitality is best described as",
+    "options": [
+     "an innate theatrical talent",
+     "a matter of generous, consistent attention",
+     "mainly about impressive food",
+     "something only extroverts can manage"
+    ],
+    "answer": 1,
+    "why": "She calls it sustained attention bestowed on people before you."
    }
   ]
  },
  {
   "id": "c2s-026",
-  "text": "When Farah's daughter started at a new school in London, Farah dreaded the school gate, where established parents chatted in tight circles. For weeks she arrived, smiled briefly, and left. One afternoon, another mother, Grace, fell into step beside her and asked how they were settling in. The simple question opened the door to a real conversation. Farah admitted she missed her old neighbourhood, and Grace confessed she had felt exactly the same a year earlier. They discovered they lived two streets apart and both loved baking. Soon they were meeting for coffee after drop-off, and Grace introduced Farah to other parents, making a point of including her in their plans. The tight circles no longer looked so intimidating. Farah learned that most people are not unfriendly; they are simply waiting for someone to make the first move, and sometimes that someone has to be you.",
-  "theme": "Socializing",
   "title": "Small Talk at the School Gate",
+  "theme": "Socializing",
+  "text": "When Farah's daughter started at a new school in London, it was not the classroom but the school gate that Farah dreaded, where established parents conversed in tight circles that seemed impervious to newcomers. For weeks she arrived, smiled briefly, and withdrew, telling herself she preferred it that way. Then one afternoon Grace, another mother, fell into step beside her and asked, without preamble, how they were settling in. So simple a question, yet it opened the door to a conversation neither had quite anticipated. Farah admitted to missing her old neighborhood; Grace confessed, with a rueful laugh, that she had felt precisely the same a year earlier. Discovering that they lived two streets apart and shared a weakness for baking, they began meeting for coffee after drop-off, Grace making a point of folding Farah into wider plans. The circles, viewed from within, no longer looked intimidating. What Farah learned, and perhaps relearned, was that apparent unfriendliness is often mere inertia: most people are waiting, as she had been, for someone to make the first move. It was a lesson she would carry beyond the school gate, into every new room where strangers appeared self-sufficient and unreachable: behind most closed circles, she now suspected, stood people quietly hoping that somebody else would be brave enough to begin.",
   "vocab": [
    {
-    "meaning": "close groups that seem hard to join",
-    "term": "tight circles"
+    "term": "tight circles",
+    "meaning": "close-knit groups that seem hard for outsiders to join",
+    "example": "Established colleagues formed tight circles at lunch."
    },
    {
+    "term": "impervious to newcomers",
+    "meaning": "unaffected by or closed to new people",
+    "example": "The club seemed impervious to newcomers."
+   },
+   {
+    "term": "fell into step",
     "meaning": "began walking at the same pace beside someone",
-    "term": "fell into step"
+    "example": "He fell into step beside her on the path."
    },
    {
-    "meaning": "becoming comfortable in a new place",
-    "term": "settling in"
+    "term": "without preamble",
+    "meaning": "without any introductory remarks",
+    "example": "She asked for help without preamble."
    },
    {
-    "meaning": "made something possible",
-    "term": "opened the door to"
+    "term": "opened the door to",
+    "meaning": "made something possible that was not before",
+    "example": "The scholarship opened the door to a new career."
    },
    {
-    "meaning": "doing something deliberately",
-    "term": "making a point of"
+    "term": "rueful laugh",
+    "meaning": "a laugh expressing regret or embarrassment",
+    "example": "He gave a rueful laugh at his own mistake."
    },
    {
-    "meaning": "frightening or making you feel nervous",
-    "term": "intimidating"
+    "term": "making a point of",
+    "meaning": "doing something deliberately and noticeably",
+    "example": "She made a point of thanking every volunteer."
    },
    {
-    "meaning": "be the first person to start something",
-    "term": "make the first move"
+    "term": "intimidating",
+    "meaning": "making one feel nervous or lacking confidence",
+    "example": "The panel interview looked intimidating at first."
+   },
+   {
+    "term": "mere inertia",
+    "meaning": "simple lack of initiative or movement",
+    "example": "The delay was mere inertia, not opposition."
+   },
+   {
+    "term": "make the first move",
+    "meaning": "take the initiative in starting something",
+    "example": "Someone had to make the first move toward reconciliation."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Farah dread the school gate?",
+    "options": [
+     "Her daughter disliked school",
+     "Established parents seemed closed to newcomers",
+     "She was often late",
+     "Grace had ignored her"
+    ],
+    "answer": 1,
+    "why": "Parents conversed in tight circles impervious to newcomers."
+   },
+   {
+    "q": "What did Grace's confession achieve?",
+    "options": [
+     "It showed Farah her feelings were shared and normal",
+     "It ended their conversation",
+     "It revealed they were relatives",
+     "It made Farah withdraw"
+    ],
+    "answer": 0,
+    "why": "Grace had felt precisely the same a year earlier."
+   },
+   {
+    "q": "What lesson does Farah draw at the end?",
+    "options": [
+     "London parents are unfriendly",
+     "Apparent coldness is often just lack of initiative",
+     "Coffee is essential to friendship",
+     "Newcomers should wait to be invited"
+    ],
+    "answer": 1,
+    "why": "Most people are waiting for someone to make the first move."
    }
   ]
  },
  {
   "id": "c2s-027",
-  "text": "The community centre's potluck dinner had one rule: bring a dish and sit beside someone you did not know. Vikram arrived with his mother's lemon rice, feeling slightly apprehensive. He sat next to an elderly gentleman who had brought homemade bread, and they began comparing recipes. Food, Vikram discovered, is a wonderful conversation starter, because everyone has a story attached to a favourite dish. Around the long table, people swapped cooking tips, childhood memories, and recommendations for local markets. A teenager taught an older woman how to use chopsticks, while she taught him how to fold dumplings in return. Nobody was in a hurry, and the meal stretched pleasantly into the evening. When Vikram finally left, he carried an empty dish, three new recipes, and an invitation to a neighbour's cooking afternoon. He had come for dinner and left with a small community.",
-  "theme": "Socializing",
   "title": "A Potluck of Strangers",
+  "theme": "Socializing",
+  "text": "The community center's potluck imposed a single, mildly unnerving rule: bring a dish, and sit beside someone you did not know. Vikram arrived bearing his mother's lemon rice, apprehensive despite himself, and took a seat next to an elderly gentleman whose contribution was homemade bread. Comparing recipes, they discovered what the evening seemed designed to prove: food is an unrivaled conversation starter, since almost every favorite dish carries a story in its wake. Around the long table, strangers swapped cooking tips, childhood memories, and intelligence about local markets, while a teenager initiated an older woman into the use of chopsticks and was repaid with a lesson in folding dumplings. Nobody, it seemed, was in any hurry; the meal stretched pleasantly into the evening, course following unplanned course. When Vikram finally departed, he carried an empty dish, three new recipes, and an invitation to a neighbor's cooking afternoon. He had come, ostensibly, for dinner; what he left with was something closer to a community, assembled, improbably, around a table. The rule that had initially seemed contrived now struck him as quietly ingenious, for it relieved everyone of the burden of choosing company and replaced habitual caution with a structure in which curiosity was not merely permitted but, in effect, expected of every guest.",
   "vocab": [
    {
-    "meaning": "a meal where each guest brings a dish to share",
-    "term": "potluck dinner"
+    "term": "mildly unnerving",
+    "meaning": "slightly anxiety-provoking",
+    "example": "The silence after her question was mildly unnerving."
    },
    {
-    "meaning": "nervous about what might happen",
-    "term": "apprehensive"
+    "term": "apprehensive",
+    "meaning": "anxious about what may happen",
+    "example": "He felt apprehensive before his first performance."
    },
    {
-    "meaning": "something that helps people begin talking",
-    "term": "conversation starter"
+    "term": "unrivaled conversation starter",
+    "meaning": "a topic for beginning talk that nothing surpasses",
+    "example": "A shared meal is an unrivaled conversation starter."
    },
    {
-    "meaning": "exchanged with each other",
-    "term": "swapped"
+    "term": "in its wake",
+    "meaning": "following behind or as a consequence of something",
+    "example": "The storm left flooding in its wake."
    },
    {
-    "meaning": "rushing because of limited time",
-    "term": "in a hurry"
+    "term": "swapped",
+    "meaning": "exchanged things with each other",
+    "example": "They swapped seats so both could see."
    },
    {
-    "meaning": "lasted longer in an enjoyable way",
-    "term": "stretched pleasantly"
+    "term": "initiated",
+    "meaning": "introduced someone to a new activity or knowledge",
+    "example": "She initiated her nephew into chess."
    },
    {
-    "meaning": "a group of people who feel connected to each other",
-    "term": "community"
+    "term": "stretched pleasantly",
+    "meaning": "lasted longer than expected in an enjoyable way",
+    "example": "The afternoon stretched pleasantly into evening."
+   },
+   {
+    "term": "ostensibly",
+    "meaning": "apparently, though perhaps not really",
+    "example": "He came ostensibly to help, but mostly watched."
+   },
+   {
+    "term": "improbably",
+    "meaning": "in a way that seems unlikely",
+    "example": "Improbably, the rivals became close friends."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What was the potluck's rule designed to achieve?",
+    "options": [
+     "Better cooking",
+     "Mixing strangers rather than familiar groups",
+     "Reducing costs",
+     "Judging the best dish"
+    ],
+    "answer": 1,
+    "why": "Guests had to sit beside someone they did not know."
+   },
+   {
+    "q": "Why does food work so well socially, according to the story?",
+    "options": [
+     "Everyone likes eating",
+     "Dishes carry stories people can share",
+     "It avoids conversation",
+     "Recipes are easy to memorize"
+    ],
+    "answer": 1,
+    "why": "Almost every favorite dish carries a story in its wake."
+   },
+   {
+    "q": "What did Vikram gain beyond dinner?",
+    "options": [
+     "A cooking job",
+     "A sense of community and new invitations",
+     "A prize for his rice",
+     "A larger apartment"
+    ],
+    "answer": 1,
+    "why": "He left with recipes, an invitation, and something like a community."
    }
   ]
  },
  {
   "id": "c2s-028",
-  "text": "After moving to Toronto for work, Imran slowly lost touch with many friends back home. Messages became shorter, then stopped altogether. One person, however, refused to drift away: his school friend Bilal, who called every Sunday without fail. Their conversations were rarely dramatic. They talked about work, family, football, and the small frustrations of daily life. Yet Bilal's consistency meant the friendship never had to be rebuilt from scratch. He remembered birthdays, asked about Imran's parents, and always followed up on things Imran had mentioned weeks earlier. When Imran finally visited home after two years, it felt as though no time had passed. Sitting in their old café, he thanked Bilal for keeping in touch. Bilal shrugged and said friendships do not maintain themselves. Imran realised he had been given a lesson in loyalty: showing up, regularly and without fuss, is what keeps people close across any distance.",
-  "theme": "Socializing",
   "title": "The Friend Who Always Called",
+  "theme": "Socializing",
+  "text": "After relocating to Toronto for work, Imran watched, with a certain helplessness, as friendships back home attenuated: messages grew briefer, then ceased altogether. One person, however, refused to drift away. Bilal, a school friend, called every Sunday without fail, and their conversations, rarely dramatic, ranged over work, family, football, and the minor frustrations of daily life. It was precisely this consistency that spared the friendship the indignity of being rebuilt from scratch. Bilal remembered birthdays, inquired after Imran's parents, and followed up on matters mentioned weeks earlier, as though nothing Imran said were disposable. When Imran finally returned home after two years, it felt, disconcertingly, as though no time had elapsed at all. Sitting in their old café, he thanked Bilal for keeping in touch, to which Bilal merely shrugged: friendships, he observed, do not maintain themselves. Only then did Imran grasp the lesson in loyalty he had been given: showing up, regularly and without fuss, is what holds people close across any distance. Distance, Imran concluded, is seldom what dissolves a friendship; neglect does that work far more efficiently, whereas a modest ritual, faithfully observed, can preserve an intimacy that grander but sporadic gestures would almost certainly fail to sustain over the same long years.",
   "vocab": [
    {
-    "meaning": "stopped communicating with someone",
-    "term": "lost touch"
+    "term": "attenuated",
+    "meaning": "became weaker or thinner over time",
+    "example": "Their correspondence attenuated after she moved abroad."
    },
    {
-    "meaning": "gradually become less close",
-    "term": "drift away"
+    "term": "drift away",
+    "meaning": "gradually become less close to someone",
+    "example": "College friends often drift away over the years."
    },
    {
-    "meaning": "always, reliably",
-    "term": "without fail"
+    "term": "without fail",
+    "meaning": "always, reliably, on every occasion",
+    "example": "She writes to her grandmother weekly without fail."
    },
    {
-    "meaning": "doing something regularly in the same way",
-    "term": "consistency"
+    "term": "consistency",
+    "meaning": "regular, dependable behavior over time",
+    "example": "Consistency matters more than intensity in practice."
    },
    {
-    "meaning": "asked again about something mentioned before",
-    "term": "followed up on"
+    "term": "from scratch",
+    "meaning": "from the very beginning, with nothing prepared",
+    "example": "They rebuilt the business from scratch."
    },
    {
-    "meaning": "staying in contact",
-    "term": "keeping in touch"
+    "term": "followed up on",
+    "meaning": "returned to a matter mentioned earlier to check on it",
+    "example": "He followed up on her job application."
    },
    {
+    "term": "disposable",
+    "meaning": "easily thrown away or disregarded",
+    "example": "She treated no one's feelings as disposable."
+   },
+   {
+    "term": "disconcertingly",
+    "meaning": "in a way that unsettles or confuses",
+    "example": "The house was disconcertingly quiet."
+   },
+   {
+    "term": "keeping in touch",
+    "meaning": "maintaining contact with someone",
+    "example": "Keeping in touch takes deliberate effort."
+   },
+   {
+    "term": "showing up",
     "meaning": "being present and available for someone",
-    "term": "showing up"
+    "example": "Showing up matters most when times are hard."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did most of Imran's friendships fade?",
+    "options": [
+     "Arguments over football",
+     "Distance and dwindling messages",
+     "Bilal discouraged contact",
+     "Imran changed his number"
+    ],
+    "answer": 1,
+    "why": "After relocating, messages grew briefer and then ceased."
+   },
+   {
+    "q": "What made Bilal's calls so effective?",
+    "options": [
+     "Their dramatic content",
+     "Their regular consistency and attention to details",
+     "Their length",
+     "His advice about work"
+    ],
+    "answer": 1,
+    "why": "Consistency spared the friendship being rebuilt from scratch."
+   },
+   {
+    "q": "Bilal's remark that friendships do not maintain themselves implies",
+    "options": [
+     "friendship requires deliberate, repeated effort",
+     "old friends should be replaced",
+     "distance improves friendship",
+     "only one person should make effort"
+    ],
+    "answer": 0,
+    "why": "Showing up regularly is what holds people close."
    }
   ]
  },
  {
   "id": "c2s-029",
-  "text": "Ananya had planned to watch the street festival from the edge, holding her camera like a shield. She was not shy exactly, but joining in felt like a big step. Then a group of dancers pulled her gently into their circle, and refusing seemed harder than dancing. At first she concentrated fiercely on the steps, terrified of making a fool of herself. But the woman beside her grinned and said, 'Nobody here is watching you; we are all too busy enjoying ourselves.' Something in Ananya loosened. She stopped worrying about looking foolish and let herself be swept up in the music. Strangers cheered each other on, and by the final song she was laughing breathlessly with people whose names she did not know. Later, over lemonade, she learned several of those names. Her camera stayed in her bag all evening, and she did not miss it once.",
-  "theme": "Socializing",
   "title": "Dancing at the Street Festival",
+  "theme": "Socializing",
+  "text": "Ananya had intended to observe the street festival from its periphery, clutching her camera rather as one might a shield. She was not, strictly speaking, shy; joining in simply felt like a threshold she was reluctant to cross. Then a troupe of dancers drew her gently into their circle, and refusal, she realized, would require more resolve than dancing. At first she concentrated fiercely on the steps, terrified of making a fool of herself before an audience she imagined to be scrutinizing her. The woman beside her, grinning, disabused her of that notion: 'Nobody here is watching you; we are all too busy enjoying ourselves.' Something in Ananya loosened. Ceasing to monitor how she might appear, she let herself be swept up in the music, while strangers cheered each other on with uninhibited goodwill. By the final song she was laughing breathlessly among people whose names she did not know, several of which she learned later over lemonade. Her camera remained in her bag all evening, and, tellingly, she did not miss it once. She had arrived believing that participation required confidence, when in fact confidence had followed participation, arriving only after she surrendered the safer role of observer and allowed herself, however briefly, to be indistinguishable from the crowd she had intended merely to photograph.",
   "vocab": [
    {
+    "term": "periphery",
+    "meaning": "the outer edge of something",
+    "example": "He stood at the periphery of the crowd."
+   },
+   {
+    "term": "joining in",
     "meaning": "taking part in an activity with others",
-    "term": "joining in"
+    "example": "Joining in became easier once she knew the songs."
    },
    {
-    "meaning": "doing something that makes her look silly",
-    "term": "making a fool of herself"
+    "term": "threshold",
+    "meaning": "a point that must be crossed to enter a new state",
+    "example": "Speaking publicly felt like a threshold she feared."
    },
    {
-    "meaning": "became more relaxed",
-    "term": "loosened"
+    "term": "making a fool of herself",
+    "meaning": "behaving in a way that makes her look silly",
+    "example": "She worried about making a fool of herself on stage."
    },
    {
-    "meaning": "appearing silly to others",
-    "term": "looking foolish"
+    "term": "scrutinizing",
+    "meaning": "examining closely and critically",
+    "example": "The judges were scrutinizing every movement."
    },
    {
+    "term": "disabused her of that notion",
+    "meaning": "persuaded her that her belief was mistaken",
+    "example": "Experience soon disabused him of that notion."
+   },
+   {
+    "term": "swept up in",
     "meaning": "carried along by strong emotion or excitement",
-    "term": "swept up in"
+    "example": "He was swept up in the crowd's enthusiasm."
    },
    {
-    "meaning": "encouraged each other loudly",
-    "term": "cheered each other on"
+    "term": "uninhibited goodwill",
+    "meaning": "free, unrestrained friendliness",
+    "example": "The festival was marked by uninhibited goodwill."
    },
    {
-    "meaning": "with difficulty breathing, from excitement or effort",
-    "term": "breathlessly"
+    "term": "breathlessly",
+    "meaning": "with rapid breathing from effort or excitement",
+    "example": "She arrived breathlessly at the top of the stairs."
+   },
+   {
+    "term": "tellingly",
+    "meaning": "in a way that reveals something significant",
+    "example": "Tellingly, nobody defended the decision."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What did Ananya's camera represent at the start?",
+    "options": [
+     "Her profession",
+     "A shield keeping her an observer",
+     "A gift for the dancers",
+     "Proof she disliked music"
+    ],
+    "answer": 1,
+    "why": "She clutched it like a shield at the festival's periphery."
+   },
+   {
+    "q": "What released Ananya from self-consciousness?",
+    "options": [
+     "Learning the steps perfectly",
+     "Realizing nobody was scrutinizing her",
+     "Putting her camera away first",
+     "Drinking lemonade"
+    ],
+    "answer": 1,
+    "why": "Her neighbor said everyone was too busy enjoying themselves."
+   },
+   {
+    "q": "Why is the unused camera significant?",
+    "options": [
+     "She had forgotten batteries",
+     "Participation replaced observation, and she did not miss it",
+     "She planned to sell it",
+     "The dancers forbade photography"
+    ],
+    "answer": 1,
+    "why": "She joined in fully instead of watching through a lens."
    }
   ]
  },
  {
   "id": "c2s-030",
-  "text": "When Sofia started her new job in Lisbon, lunch was the hardest part of the day. Her colleagues were polite, but they ate in established groups, and she often ended up alone with her phone. One day, a colleague named Miguel noticed and invited her to join his table. He introduced her properly, explaining what she would be working on, which gave everyone something to ask her about. Sofia appreciated how he drew her into the conversation without putting her on the spot. Over the following weeks, she began to feel part of the team rather than an outsider looking in. She learned who told the best stories, who needed coffee before speaking, and who always shared dessert. When another new employee arrived a month later, Sofia recognised the lonely look at lunchtime. Without hesitating, she pulled out a chair and said, 'Come and sit with us.'",
-  "theme": "Socializing",
   "title": "Tea with the New Colleague",
+  "theme": "Socializing",
+  "text": "When Sofia began her new job in Lisbon, it was lunch, rather than the work itself, that proved hardest to negotiate. Her colleagues were perfectly polite, yet they ate in established groups, and she repeatedly found herself alone with her phone, performing an indifference she did not feel. One day Miguel, noticing this, invited her to his table and introduced her properly, explaining what she would be working on and thereby furnishing everyone with something to ask her about. What Sofia appreciated most was the tact with which he drew her into the conversation without putting her on the spot; she was included, never exhibited. Over the ensuing weeks she ceased to feel like an outsider looking in. She learned who told the best stories, who required coffee before speech became possible, and who invariably shared dessert. So when another newcomer arrived a month later, Sofia recognized the lonely lunchtime look at once. Without hesitating, she pulled out a chair: 'Come and sit with us.' It was, she realized, a small inheritance to pass on, yet not an insignificant one; inclusion, once experienced, creates its own obligation, and the chair she pulled out that day was less an act of generosity than a repayment, made without hesitating, to a kindness still fresh.",
   "vocab": [
    {
+    "term": "negotiate",
+    "meaning": "deal successfully with something difficult",
+    "example": "She learned to negotiate the office politics."
+   },
+   {
+    "term": "established groups",
     "meaning": "groups that already exist and know each other well",
-    "term": "established groups"
+    "example": "Established groups can intimidate new employees."
    },
    {
-    "meaning": "told people who she was in a helpful way",
-    "term": "introduced her properly"
+    "term": "performing an indifference",
+    "meaning": "pretending not to care",
+    "example": "He was performing an indifference he did not feel."
    },
    {
-    "meaning": "included her in the discussion",
-    "term": "drew her into the conversation"
+    "term": "furnishing everyone with",
+    "meaning": "providing everyone with something useful",
+    "example": "The introduction furnished everyone with a topic."
    },
    {
-    "meaning": "making her feel pressured to answer in front of others",
-    "term": "putting her on the spot"
+    "term": "tact",
+    "meaning": "sensitivity in dealing with people without causing offense",
+    "example": "She raised the problem with great tact."
    },
    {
-    "meaning": "someone who feels excluded from a group",
-    "term": "outsider looking in"
+    "term": "putting her on the spot",
+    "meaning": "forcing her to answer or perform under pressure",
+    "example": "Asking in front of everyone was putting her on the spot."
    },
    {
-    "meaning": "immediately, without pausing",
-    "term": "without hesitating"
+    "term": "ensuing weeks",
+    "meaning": "the weeks that followed",
+    "example": "In the ensuing weeks, sales recovered."
    },
    {
-    "meaning": "noticed and understood something familiar",
-    "term": "recognised"
+    "term": "outsider looking in",
+    "meaning": "someone excluded from a group they observe",
+    "example": "He felt like an outsider looking in at the reunion."
+   },
+   {
+    "term": "invariably",
+    "meaning": "always, without exception",
+    "example": "She invariably arrives ten minutes early."
+   },
+   {
+    "term": "without hesitating",
+    "meaning": "immediately, without pausing from uncertainty",
+    "example": "Without hesitating, he offered his seat."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why was lunch difficult for Sofia?",
+    "options": [
+     "She disliked the food",
+     "Colleagues ate in established groups, leaving her alone",
+     "Her shift ended early",
+     "Miguel excluded her"
+    ],
+    "answer": 1,
+    "why": "She repeatedly ate alone while groups formed around her."
+   },
+   {
+    "q": "What made Miguel's help effective?",
+    "options": [
+     "He spoke for her throughout",
+     "He included her tactfully without pressuring her",
+     "He criticized the other colleagues",
+     "He bought her lunch daily"
+    ],
+    "answer": 1,
+    "why": "She was included, never exhibited or put on the spot."
+   },
+   {
+    "q": "Sofia's final action shows that she",
+    "options": [
+     "had become the team's manager",
+     "passed on the inclusion she had received",
+     "preferred newcomers to old colleagues",
+     "wanted a larger table"
+    ],
+    "answer": 1,
+    "why": "She recognized the lonely look and invited the newcomer in."
    }
   ]
  },
  {
   "id": "c2s-031",
-  "text": "Rohan almost skipped the coffee break at the design conference in Bengaluru, planning to answer emails instead. But he reminded himself that conferences are as much about people as presentations, so he joined the queue. The woman ahead of him was struggling with the coffee machine, and helping her gave them an easy opening. She turned out to be a product manager facing the same user-research problems as Rohan's team. Instead of pitching himself, he asked curious questions and listened carefully. Their brief chat turned into a genuine exchange of ideas, and they agreed to stay in touch. Two months later, she invited him to speak at her company's internal meetup. Rohan realised that the most valuable moments at conferences often happen in corridors, not lecture halls, provided you are approachable, interested in others, and willing to follow up afterwards with a thoughtful message.",
-  "theme": "Networking",
   "title": "The Corridor Conversation",
+  "theme": "Networking",
+  "text": "Rohan very nearly skipped the coffee break at a design conference in Bengaluru, intending to retreat into his inbox instead. He reminded himself, however, that conferences are as much about people as presentations, and joined the queue. The woman ahead of him was wrestling with the coffee machine; helping her afforded an easy opening, and she proved to be a product manager grappling with precisely the user-research problems that beset Rohan's team. Rather than pitching himself, he asked curious questions and listened with genuine attention, so that a brief exchange ripened into a substantive conversation about methods, failures, and what each had learned. They agreed to stay in touch, and, unusually, both meant it. Two months later she invited him to address her company's internal meetup. What Rohan took from the episode was a revised sense of where value resides: the most consequential moments at conferences often occur in corridors rather than lecture halls, provided one is approachable, interested in others, and willing to follow up afterward with a thoughtful message. He would henceforth treat such intervals not as interruptions to a conference but as its connective tissue, those unscripted margins where professional identities soften sufficiently for people to discover, almost incidentally, the problems and preoccupations they genuinely hold in common with strangers.",
   "vocab": [
    {
-    "meaning": "decided not to attend or do something",
-    "term": "skipped"
+    "term": "skipped",
+    "meaning": "deliberately did not attend or do something",
+    "example": "He skipped the optional workshop to rest."
    },
    {
-    "meaning": "a natural way to start a conversation",
-    "term": "easy opening"
+    "term": "retreat into his inbox",
+    "meaning": "withdraw into answering email to avoid people",
+    "example": "Nervous delegates retreat into their inbox."
    },
    {
-    "meaning": "trying to sell his own skills or services",
-    "term": "pitching himself"
+    "term": "easy opening",
+    "meaning": "a natural opportunity to begin a conversation",
+    "example": "A shared delay provided an easy opening."
    },
    {
-    "meaning": "an honest sharing of ideas by both sides",
-    "term": "genuine exchange"
+    "term": "grappling with",
+    "meaning": "struggling to deal with a difficult problem",
+    "example": "The team is grappling with rising costs."
    },
    {
-    "meaning": "keep in contact",
-    "term": "stay in touch"
+    "term": "beset",
+    "meaning": "troubled or threatened persistently",
+    "example": "The project was beset by delays."
    },
    {
+    "term": "pitching himself",
+    "meaning": "promoting his own skills or services to others",
+    "example": "He spent the evening pitching himself to investors."
+   },
+   {
+    "term": "substantive conversation",
+    "meaning": "a meaningful discussion with real content",
+    "example": "They had a substantive conversation about policy."
+   },
+   {
+    "term": "stay in touch",
+    "meaning": "maintain contact after meeting",
+    "example": "Former colleagues promised to stay in touch."
+   },
+   {
+    "term": "consequential",
+    "meaning": "important in its effects",
+    "example": "It was a consequential decision for the firm."
+   },
+   {
+    "term": "approachable",
     "meaning": "friendly and easy to talk to",
-    "term": "approachable"
+    "example": "An approachable manager hears problems early."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Rohan join the coffee queue despite his inbox?",
+    "options": [
+     "He needed caffeine urgently",
+     "He believed conferences are about people as well as presentations",
+     "His manager ordered him to network",
+     "The presentations had ended"
+    ],
+    "answer": 1,
+    "why": "He reminded himself conferences are as much about people."
    },
    {
-    "meaning": "contact someone again after first meeting them",
-    "term": "follow up"
+    "q": "What distinguished Rohan's approach to the product manager?",
+    "options": [
+     "He pitched his services immediately",
+     "He asked curious questions and listened",
+     "He offered her a job",
+     "He criticized her methods"
+    ],
+    "answer": 1,
+    "why": "Rather than pitching himself, he listened with genuine attention."
+   },
+   {
+    "q": "What conclusion does Rohan draw?",
+    "options": [
+     "Lecture halls are useless",
+     "Valuable connections often arise informally if one follows up",
+     "Coffee breaks should be longer",
+     "Product managers make the best contacts"
+    ],
+    "answer": 1,
+    "why": "Consequential moments occur in corridors, given approachability and follow-up."
    }
   ]
  },
  {
   "id": "c2s-032",
-  "text": "At a startup meetup in Hyderabad, Nisha noticed two people standing alone: a young founder who needed a designer, and a talented designer looking for meaningful work. She knew both of them slightly, so she brought them together and introduced them with context, explaining why she thought they should meet. Rather than leaving them to make awkward small talk, she stayed for a few minutes until the conversation found its rhythm. A week later, the founder emailed Nisha to say they had started collaborating. She was pleased, but not surprised. Over the years, she had learned that networking is not really about collecting contacts for yourself. The people who build the strongest networks are connectors, generous with introductions and attentive to what others need. Helpfulness, she believed, comes back around, often from directions you never expected, and it builds a reputation no business card ever could.",
-  "theme": "Networking",
   "title": "An Introduction Worth Making",
+  "theme": "Networking",
+  "text": "At a startup meetup in Hyderabad, Nisha observed two people standing alone, each, as it happened, holding exactly what the other required: a young founder in need of a designer, and a talented designer seeking work that felt meaningful. Knowing both slightly, she brought them together and introduced them with context, articulating why she believed they ought to meet rather than abandoning them to awkward small talk. She lingered a few minutes, until the conversation found its rhythm, then withdrew. Only a week later did the founder write to say they had begun collaborating. Nisha was pleased but scarcely surprised. Experience had taught her that networking is not, at bottom, about collecting contacts for oneself; the strongest networks are built by connectors, people generous with introductions and attentive to what others need. Helpfulness, she had found, comes back around, frequently from directions one could never have predicted, and it accrues a reputation that no business card, however elegantly designed, could ever confer. It was a philosophy she applied without calculation, which may have been precisely why it worked; introductions offered in expectation of repayment tend to announce themselves as transactions, whereas hers carried the unmistakable ease of someone who simply enjoyed seeing the right people find each other.",
   "vocab": [
    {
-    "meaning": "introduced two people to each other",
-    "term": "brought them together"
+    "term": "brought them together",
+    "meaning": "introduced two people so they could meet",
+    "example": "A mutual friend brought them together at dinner."
    },
    {
-    "meaning": "with helpful background information",
-    "term": "with context"
+    "term": "with context",
+    "meaning": "with helpful background explaining relevance",
+    "example": "Introduce people with context, not just names."
    },
    {
-    "meaning": "began to flow comfortably",
-    "term": "found its rhythm"
+    "term": "articulating",
+    "meaning": "expressing an idea clearly in words",
+    "example": "She had difficulty articulating her concerns."
    },
    {
-    "meaning": "working together",
-    "term": "collaborating"
+    "term": "found its rhythm",
+    "meaning": "began to flow comfortably and naturally",
+    "example": "After a slow start, the meeting found its rhythm."
    },
    {
+    "term": "collaborating",
+    "meaning": "working together on a shared project",
+    "example": "The two labs are collaborating on the study."
+   },
+   {
+    "term": "collecting contacts",
     "meaning": "gathering people's details without real relationships",
-    "term": "collecting contacts"
+    "example": "Collecting contacts is not the same as networking."
    },
    {
-    "meaning": "people who introduce others to each other",
-    "term": "connectors"
+    "term": "connectors",
+    "meaning": "people who habitually introduce others to each other",
+    "example": "Connectors strengthen whole communities."
    },
    {
-    "meaning": "returns to benefit you later",
-    "term": "comes back around"
+    "term": "comes back around",
+    "meaning": "returns to benefit the giver later",
+    "example": "Kindness often comes back around."
+   },
+   {
+    "term": "accrues",
+    "meaning": "gradually accumulates over time",
+    "example": "Interest accrues on the account monthly."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Nisha introduce the founder and designer?",
+    "options": [
+     "They asked her to",
+     "Each needed what the other offered",
+     "They were old friends",
+     "She wanted a job with both"
+    ],
+    "answer": 1,
+    "why": "One needed a designer; the other sought meaningful work."
+   },
+   {
+    "q": "Why did Nisha stay for a few minutes after introducing them?",
+    "options": [
+     "To negotiate their contract",
+     "Until the conversation flowed comfortably",
+     "To collect their cards",
+     "Because she distrusted them"
+    ],
+    "answer": 1,
+    "why": "She lingered until the conversation found its rhythm."
+   },
+   {
+    "q": "Nisha's philosophy of networking centers on",
+    "options": [
+     "accumulating as many contacts as possible",
+     "generously connecting others",
+     "elegant business cards",
+     "attending every meetup"
+    ],
+    "answer": 1,
+    "why": "Connectors generous with introductions build the strongest networks."
    }
   ]
  },
  {
   "id": "c2s-033",
-  "text": "James arrived at the finance summit in Singapore and realised his name badge had someone else's name on it. He considered hiding it, but instead he laughed about the mix-up with the first person he met. The small embarrassment turned out to be a blessing in disguise, because it gave everyone an instant talking point. People asked about the mysterious 'Robert' whose badge he wore, and James used the joke to introduce himself properly. He made a point of asking others what had brought them to the summit, rather than launching into a rehearsed speech about his own work. By lunch, he had met people from four countries and arranged two follow-up calls. Later, the organisers replaced his badge, but he almost missed the wrong one. It had taught him that authenticity beats polish: people remember the person who was real, relaxed, and genuinely interested in them.",
-  "theme": "Networking",
   "title": "The Name Badge Mistake",
+  "theme": "Networking",
+  "text": "James arrived at a finance summit in Singapore to discover that his name badge bore somebody else's name. He considered concealing it, then chose instead to laugh about the mix-up with the first person he met, a decision that proved unexpectedly shrewd. The minor embarrassment became a blessing in disguise, furnishing everyone with an instant talking point: who, exactly, was the mysterious Robert whose identity James had apparently assumed? He used the joke to introduce himself properly, and made a point of asking others what had brought them to the summit rather than launching into a rehearsed speech about his own work. By lunch he had met delegates from four countries and arranged two follow-up calls. When the organizers eventually replaced the badge, he almost missed the wrong one. It had taught him something he suspected was true well beyond conferences: authenticity beats polish, and people remember the person who was real, relaxed, and genuinely interested in them. The episode also revised his understanding of professional presence, which he had previously equated with composure and control; what colleagues actually trusted, it turned out, was not flawlessness but the capacity to meet a small humiliation with humor and remain fully attentive to others.",
   "vocab": [
    {
-    "meaning": "a confusion or mistake",
-    "term": "mix-up"
+    "term": "mix-up",
+    "meaning": "a confusion or mistake involving swapped items",
+    "example": "A mix-up at reception sent us to the wrong room."
    },
    {
-    "meaning": "something that seems bad but turns out well",
-    "term": "a blessing in disguise"
+    "term": "shrewd",
+    "meaning": "showing sharp practical judgment",
+    "example": "It was a shrewd move to arrive early."
    },
    {
-    "meaning": "a topic that starts conversation",
-    "term": "talking point"
+    "term": "a blessing in disguise",
+    "meaning": "something apparently bad that turns out beneficial",
+    "example": "Losing that job was a blessing in disguise."
    },
    {
-    "meaning": "starting to say something at length",
-    "term": "launching into"
+    "term": "talking point",
+    "meaning": "a topic that readily starts conversation",
+    "example": "Her unusual hat became a talking point."
    },
    {
-    "meaning": "a prepared talk practised in advance",
-    "term": "rehearsed speech"
+    "term": "assumed",
+    "meaning": "taken on, as an identity or role",
+    "example": "He assumed responsibility for the team."
    },
    {
-    "meaning": "being real and honest, not pretending",
-    "term": "authenticity"
+    "term": "launching into",
+    "meaning": "beginning to say something at length",
+    "example": "She launched into a detailed explanation."
    },
    {
-    "meaning": "truly wanting to know more",
-    "term": "genuinely interested"
+    "term": "rehearsed speech",
+    "meaning": "a talk practiced in advance, often sounding artificial",
+    "example": "His rehearsed speech failed to engage the audience."
+   },
+   {
+    "term": "authenticity beats polish",
+    "meaning": "being genuine matters more than flawless presentation",
+    "example": "In interviews, authenticity beats polish."
+   },
+   {
+    "term": "genuinely interested",
+    "meaning": "truly wanting to know more about someone",
+    "example": "She was genuinely interested in his research."
+   }
+  ],
+  "questions": [
+   {
+    "q": "How did James handle the wrong badge?",
+    "options": [
+     "He hid it all day",
+     "He joked about it openly",
+     "He left the summit",
+     "He pretended to be Robert"
+    ],
+    "answer": 1,
+    "why": "He chose to laugh about the mix-up with the first person he met."
+   },
+   {
+    "q": "Why did the mistake help him network?",
+    "options": [
+     "It gave everyone an instant talking point",
+     "It granted him access to restricted sessions",
+     "People mistook him for a speaker",
+     "Organizers promoted him"
+    ],
+    "answer": 0,
+    "why": "The mysterious Robert furnished an easy conversation opener."
+   },
+   {
+    "q": "What broader lesson does James draw?",
+    "options": [
+     "Badges should be checked twice",
+     "Genuineness matters more than polished self-presentation",
+     "Finance delegates enjoy jokes",
+     "Follow-up calls are unnecessary"
+    ],
+    "answer": 1,
+    "why": "Authenticity beats polish, he concludes."
    }
   ]
  },
  {
   "id": "c2s-034",
-  "text": "After a marketing workshop in Mumbai, Deepika had a notebook full of names and a familiar worry: how to follow up without seeming pushy. She decided to write short, personal messages within two days, while the conversations were still fresh. To one speaker, she mentioned a specific idea from his talk and how she planned to apply it. To a fellow participant, she sent an article they had discussed. She asked for nothing, but she made it easy to reply by ending with a simple question. Most people responded warmly, and one exchange led to a freelance project months later. Deepika learned that good follow-up is not about selling yourself; it is about showing that you listened and that the conversation mattered. A brief, thoughtful note, sent promptly, can turn a pleasant chat into a professional relationship that lasts for years.",
-  "theme": "Networking",
   "title": "Following Up Without Being Pushy",
+  "theme": "Networking",
+  "text": "After a marketing workshop in Mumbai, Deepika possessed a notebook full of names and a familiar anxiety: how to follow up without seeming pushy. Her solution was to write brief, personal messages within two days, while the conversations remained still fresh in everyone's mind. To one speaker she cited a specific idea from his talk and explained how she intended to apply it; to a fellow participant she forwarded an article they had discussed. Never did she ask for anything, yet she made replying easy by closing with a simple question. Most recipients responded warmly, and one exchange, months later, matured into a freelance project. What Deepika learned was that effective follow-up has little to do with selling yourself. It demonstrates, rather, that you listened and that the conversation mattered enough to be remembered in detail. A brief, thoughtful note, dispatched promptly, can convert a pleasant encounter into a professional relationship durable enough to last for years, precisely because it demands nothing while offering recognition. She kept the practice thereafter, treating each new acquaintance neither as an opportunity to be exploited nor as a card to be filed away, but as a conversation whose continuation depended on timing, specificity, and the courtesy of expecting nothing in return.",
   "vocab": [
    {
-    "meaning": "too forceful in trying to get what you want",
-    "term": "pushy"
+    "term": "pushy",
+    "meaning": "too forceful in pursuing what one wants",
+    "example": "A pushy salesperson drove customers away."
    },
    {
-    "meaning": "recent and easy to remember",
-    "term": "still fresh"
+    "term": "still fresh",
+    "meaning": "recent and clearly remembered",
+    "example": "The memory was still fresh after a decade."
    },
    {
-    "meaning": "use it in a practical situation",
-    "term": "apply it"
+    "term": "apply it",
+    "meaning": "put an idea to practical use",
+    "example": "She planned to apply it in her next campaign."
    },
    {
+    "term": "fellow participant",
     "meaning": "another person taking part in the same event",
-    "term": "fellow participant"
+    "example": "A fellow participant shared her notes."
    },
    {
-    "meaning": "promoting your own skills to others",
-    "term": "selling yourself"
+    "term": "matured into",
+    "meaning": "developed gradually into something more substantial",
+    "example": "Their acquaintance matured into friendship."
    },
    {
-    "meaning": "quickly, without delay",
-    "term": "promptly"
+    "term": "selling yourself",
+    "meaning": "promoting your own abilities to others",
+    "example": "Interviews inevitably involve selling yourself."
    },
    {
-    "meaning": "a work connection with another person",
-    "term": "professional relationship"
+    "term": "dispatched promptly",
+    "meaning": "sent quickly without delay",
+    "example": "The letter was dispatched promptly the next morning."
+   },
+   {
+    "term": "durable",
+    "meaning": "lasting a long time without weakening",
+    "example": "They built a durable partnership."
+   },
+   {
+    "term": "offering recognition",
+    "meaning": "acknowledging someone's value or contribution",
+    "example": "A thank-you note is offering recognition."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What was Deepika's main worry after the workshop?",
+    "options": [
+     "She had lost her notebook",
+     "Following up might seem pushy",
+     "She had forgotten everyone's names",
+     "The speakers disliked her"
+    ],
+    "answer": 1,
+    "why": "She wondered how to follow up without seeming pushy."
+   },
+   {
+    "q": "What made her messages effective?",
+    "options": [
+     "They requested favors clearly",
+     "They were personal, specific, and asked for nothing",
+     "They were long and detailed",
+     "They included her resume"
+    ],
+    "answer": 1,
+    "why": "She cited specific ideas and made replying easy."
+   },
+   {
+    "q": "According to Deepika, good follow-up primarily shows",
+    "options": [
+     "ambition",
+     "that you listened and remembered",
+     "that you need work",
+     "professional status"
+    ],
+    "answer": 1,
+    "why": "It demonstrates the conversation mattered enough to remember."
    }
   ]
  },
  {
   "id": "c2s-035",
-  "text": "During the panel discussion, everyone seemed to compete for the microphone except one man in the second row, who simply took notes. Afterwards, while others crowded around the speakers, Aisha approached him and asked what he had found most useful. His name was Kenji, and he turned out to be a researcher whose work Aisha had admired for years. Because she had asked a thoughtful question rather than delivering a pitch, he responded with real enthusiasm. They talked for twenty minutes about a problem both of them cared about, and he suggested they exchange papers. Aisha left the event with one deep connection instead of twenty shallow ones. She reflected that networking events reward those who look beyond the loudest voices. Often the most interesting person in the room is the one listening carefully, waiting for a conversation worth having, rather than performing for the crowd.",
-  "theme": "Networking",
   "title": "The Quiet Person at the Panel",
+  "theme": "Networking",
+  "text": "During the panel discussion, so fiercely did nearly everyone compete for the microphone that one conspicuous exception stood out: a man in the second row who simply took notes. Afterward, while others crowded around the speakers, Aisha approached him and asked what he had found most useful. His name was Kenji, and he proved to be a researcher whose work she had admired for years. Because she had posed a thoughtful question rather than delivering a pitch, he responded with unguarded enthusiasm. For twenty minutes they discussed a problem both cared about, and he proposed that they exchange papers. Aisha left with one deep connection instead of twenty shallow ones, a trade she considered emphatically worthwhile. Networking events, she reflected, reward those who look beyond the loudest voices. Often the most interesting person in the room is the one listening carefully, waiting for a conversation worth having, rather than performing for the crowd, and it is to such people that a sincere question is seldom wasted. She would remember the encounter whenever a room rewarded volume over substance, and it taught her to scan gatherings not only for the people commanding attention, but for those whose attention itself suggested a mind worth engaging, if one approached with patience.",
   "vocab": [
    {
-    "meaning": "try hard to be the one who speaks",
-    "term": "compete for the microphone"
+    "term": "compete for the microphone",
+    "meaning": "vie with others for a chance to speak",
+    "example": "Audience members competed for the microphone."
    },
    {
+    "term": "conspicuous exception",
+    "meaning": "a noticeable case that does not follow the pattern",
+    "example": "He was the conspicuous exception to the rule."
+   },
+   {
+    "term": "crowded around",
     "meaning": "gathered closely around someone",
-    "term": "crowded around"
+    "example": "Fans crowded around the singer."
    },
    {
-    "meaning": "a careful, well-considered question",
-    "term": "thoughtful question"
+    "term": "thoughtful question",
+    "meaning": "a carefully considered, insightful question",
+    "example": "Her thoughtful question changed the discussion."
    },
    {
-    "meaning": "giving a prepared speech to promote yourself",
-    "term": "delivering a pitch"
+    "term": "delivering a pitch",
+    "meaning": "giving a prepared talk to promote oneself",
+    "example": "He was delivering a pitch to investors."
    },
    {
+    "term": "unguarded enthusiasm",
+    "meaning": "open, unrestrained eagerness",
+    "example": "She greeted the news with unguarded enthusiasm."
+   },
+   {
+    "term": "deep connection",
     "meaning": "a strong, meaningful relationship",
-    "term": "deep connection"
+    "example": "Shared hardship created a deep connection."
    },
    {
-    "meaning": "not deep or serious",
-    "term": "shallow"
+    "term": "shallow ones",
+    "meaning": "superficial relationships lacking depth",
+    "example": "He preferred few friends to many shallow ones."
    },
    {
-    "meaning": "acting to impress an audience",
-    "term": "performing for the crowd"
+    "term": "performing for the crowd",
+    "meaning": "acting to impress onlookers rather than engage sincerely",
+    "example": "He was performing for the crowd, not debating."
+   },
+   {
+    "term": "seldom wasted",
+    "meaning": "rarely without value or effect",
+    "example": "A sincere compliment is seldom wasted."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Aisha approach Kenji?",
+    "options": [
+     "He was a panel speaker",
+     "He had listened and taken notes while others competed to speak",
+     "She recognized him immediately",
+     "He invited her over"
+    ],
+    "answer": 1,
+    "why": "He was the conspicuous exception, simply taking notes."
+   },
+   {
+    "q": "Why did Kenji respond so warmly?",
+    "options": [
+     "Aisha delivered an impressive pitch",
+     "She asked a thoughtful question instead of pitching",
+     "She offered funding",
+     "They had met before"
+    ],
+    "answer": 1,
+    "why": "Her question, not a pitch, prompted unguarded enthusiasm."
+   },
+   {
+    "q": "What does Aisha conclude about networking?",
+    "options": [
+     "Collect as many contacts as possible",
+     "Look beyond loud voices for substantive conversation",
+     "Panels are a waste of time",
+     "Researchers are the best contacts"
+    ],
+    "answer": 1,
+    "why": "The quiet listener may be the most interesting person present."
    }
   ]
  },
  {
   "id": "c2s-036",
-  "text": "When the alumni association held a breakfast in Chennai, recent graduate Tara nearly stayed home, convinced everyone would be senior and intimidating. Instead, she found a mixed, friendly crowd swapping stories about their first jobs. An older graduate named Samuel asked what she hoped to do next, and when she described her interest in public health, he immediately thought of a former classmate working in that field. He offered to make an introduction, and true to his word, the email arrived that evening. Tara also discovered she could give something back: a final-year student asked her about internships, and she happily shared what she had learned. Driving home, she understood that a network is not a ladder you climb alone. It is a community you contribute to, where help flows in both directions and relationships grow stronger each time you show up for others.",
-  "theme": "Networking",
   "title": "Breakfast with the Alumni",
+  "theme": "Networking",
+  "text": "When the alumni association held a breakfast in Chennai, Tara, a recent graduate, very nearly stayed home, persuaded that everyone present would be senior, established, and intimidating. Instead she found a mixed, convivial crowd swapping stories about first jobs and false starts. An older graduate named Samuel asked what she hoped to do next; when she described her interest in public health, he immediately recalled a former classmate working in that field and offered to make an introduction. The email, true to his word, arrived that same evening. Nor was Tara merely a recipient of largesse. A final-year student asked her about internships, and she happily passed on what she had learned, discovering that even recent experience has value to someone a step behind. Driving home, she understood that a network is not a ladder one climbs alone, extracting favors at each rung. It is a community one contributes to, where help flows in both directions and relationships strengthen each time you show up for others. What had seemed, from outside, a hierarchy of seniority proved on closer acquaintance to be something more reciprocal, a chain of people at different stages, each capable of shortening somebody else's road, provided they remembered how uncertain their own beginnings had felt.",
   "vocab": [
    {
-    "meaning": "an organisation for former students",
-    "term": "alumni association"
+    "term": "alumni association",
+    "meaning": "an organization for former students of an institution",
+    "example": "The alumni association funds scholarships."
    },
    {
-    "meaning": "higher in rank or experience",
-    "term": "senior"
+    "term": "convivial",
+    "meaning": "friendly, lively, and enjoyable socially",
+    "example": "The convivial dinner lasted past midnight."
    },
    {
+    "term": "false starts",
+    "meaning": "attempts that fail or are abandoned early",
+    "example": "After several false starts, the business succeeded."
+   },
+   {
+    "term": "make an introduction",
     "meaning": "introduce two people to each other",
-    "term": "make an introduction"
+    "example": "She offered to make an introduction to the editor."
    },
    {
-    "meaning": "doing what he promised",
-    "term": "true to his word"
+    "term": "true to his word",
+    "meaning": "doing exactly what he promised",
+    "example": "True to his word, he arrived at dawn."
    },
    {
-    "meaning": "help others in return for help received",
-    "term": "give something back"
+    "term": "recipient of largesse",
+    "meaning": "someone receiving generous help or gifts",
+    "example": "She disliked being merely a recipient of largesse."
    },
    {
-    "meaning": "add something useful to a group",
-    "term": "contribute to"
+    "term": "extracting favors",
+    "meaning": "obtaining help from others, often self-interestedly",
+    "example": "He networked only for extracting favors."
    },
    {
+    "term": "contributes to",
+    "meaning": "adds something useful to a group or cause",
+    "example": "Everyone contributes to the shared fund."
+   },
+   {
+    "term": "show up for others",
     "meaning": "be present and supportive when others need you",
-    "term": "show up for others"
+    "example": "Good friends show up for others in crises."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Tara nearly skip the breakfast?",
+    "options": [
+     "She disliked Chennai",
+     "She expected senior, intimidating attendees",
+     "Samuel had not invited her",
+     "She had graduated too long ago"
+    ],
+    "answer": 1,
+    "why": "She imagined everyone would be senior and intimidating."
+   },
+   {
+    "q": "What did Tara discover she could do at the event?",
+    "options": [
+     "Offer a job",
+     "Give useful advice to a younger student",
+     "Join the association board",
+     "Replace Samuel"
+    ],
+    "answer": 1,
+    "why": "She shared internship experience with a final-year student."
+   },
+   {
+    "q": "Tara's final understanding of a network is that it is",
+    "options": [
+     "a ladder for extracting favors",
+     "a community sustained by mutual contribution",
+     "useful only to senior graduates",
+     "mainly about breakfasts"
+    ],
+    "answer": 1,
+    "why": "Help flows in both directions when people show up."
    }
   ]
  },
  {
   "id": "c2s-037",
-  "text": "The lift in the Berlin office building was famously slow, which is how Marta met the head of a neighbouring company. They were stuck between floors for two minutes, and polite silence felt more awkward than talking. Marta introduced herself and asked what his team was working on. He described a sustainability project, and Marta mentioned, briefly, that her firm helped companies measure their environmental impact. She did not oversell; she simply connected his problem to her expertise and let the conversation breathe. When the doors finally opened, he asked for her card. A meeting followed the next week, and eventually a small pilot project. Marta later told her team that opportunities rarely arrive with a formal invitation. Sometimes they appear in lifts, queues, and coffee lines, and they favour people who can explain what they do clearly, listen well, and recognise a relevant moment when it arrives.",
-  "theme": "Networking",
   "title": "Two Minutes in the Lift",
+  "theme": "Networking",
+  "text": "The lift in Marta's Berlin office building was notoriously slow, which is how she came to meet the head of a neighboring company, the two of them suspended between floors for a full two minutes. Silence, polite silence in particular, she judged, would be more awkward than speech, so she introduced herself and asked what his team was working on. He described a sustainability project; Marta mentioned, briefly and without embellishment, that her firm helped companies measure their environmental impact. She did not oversell. She simply connected his problem to her expertise and let the conversation breathe, resisting the urge to fill every pause with credentials. When the doors finally opened, it was he who asked for her card. A meeting followed the next week, and in due course a small pilot project. Marta later told her team that opportunities seldom arrive bearing a formal invitation. They materialize in lifts, queues, and coffee lines, and they favor people who can explain what they do clearly, listen well, and recognize a relevant moment when it presents itself. It was not, she insisted, a matter of turning every encounter into a transaction; rather, readiness mattered, the ability to be intelligible about one's work while remaining genuinely curious, so that even a brief, accidental meeting might reveal an alignment neither party had anticipated.",
   "vocab": [
    {
-    "meaning": "quietness that is meant to be respectful",
-    "term": "polite silence"
+    "term": "notoriously slow",
+    "meaning": "famous for being slow in a bad way",
+    "example": "The notoriously slow elevator frustrated tenants."
    },
    {
-    "meaning": "work that protects the environment for the future",
-    "term": "sustainability project"
+    "term": "suspended between floors",
+    "meaning": "stopped in midair between levels of a building",
+    "example": "The lift was suspended between floors for an hour."
    },
    {
-    "meaning": "exaggerate how good something is",
-    "term": "oversell"
+    "term": "polite silence",
+    "meaning": "quietness maintained out of courtesy",
+    "example": "They rode in polite silence."
    },
    {
-    "meaning": "special knowledge or skill",
-    "term": "expertise"
+    "term": "sustainability project",
+    "meaning": "work aimed at protecting the environment long-term",
+    "example": "The sustainability project cut emissions sharply."
    },
    {
-    "meaning": "a small test project before a larger one",
-    "term": "pilot project"
+    "term": "without embellishment",
+    "meaning": "without exaggeration or decorative detail",
+    "example": "She told the story without embellishment."
    },
    {
-    "meaning": "an official request to attend or take part",
-    "term": "formal invitation"
+    "term": "oversell",
+    "meaning": "exaggerate the merits of something to persuade",
+    "example": "Do not oversell a product you cannot deliver."
    },
    {
-    "meaning": "a time when something is useful or appropriate",
-    "term": "relevant moment"
+    "term": "expertise",
+    "meaning": "specialist knowledge or skill",
+    "example": "Her expertise in tax law is widely recognized."
+   },
+   {
+    "term": "pilot project",
+    "meaning": "a small trial before a larger undertaking",
+    "example": "The pilot project will run for three months."
+   },
+   {
+    "term": "formal invitation",
+    "meaning": "an official request to attend or participate",
+    "example": "Opportunities rarely come with a formal invitation."
+   },
+   {
+    "term": "relevant moment",
+    "meaning": "a time when action or speech is apt",
+    "example": "She seized the relevant moment to raise the issue."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Marta start talking in the lift?",
+    "options": [
+     "She recognized the man",
+     "Polite silence seemed more awkward than speech",
+     "She wanted to sell immediately",
+     "The lift had broken down for hours"
+    ],
+    "answer": 1,
+    "why": "Suspended between floors, silence felt more awkward."
+   },
+   {
+    "q": "What characterized Marta's self-presentation?",
+    "options": [
+     "Detailed credentials",
+     "Brief, unexaggerated relevance to his problem",
+     "A formal pitch deck",
+     "Criticism of competitors"
+    ],
+    "answer": 1,
+    "why": "She did not oversell and let the conversation breathe."
+   },
+   {
+    "q": "What lesson did Marta share with her team?",
+    "options": [
+     "Avoid slow lifts",
+     "Opportunities arise informally and favor clear, attentive people",
+     "Always carry many cards",
+     "Sustainability is the best field"
+    ],
+    "answer": 1,
+    "why": "They materialize in lifts and queues for those who listen."
    }
   ]
  },
  {
   "id": "c2s-038",
-  "text": "Attending a huge technology conference alone in Amsterdam, Yusuf felt overwhelmed by thousands of strangers. On the first morning, he met a fellow attendee named Ingrid in the registration queue, and they made a pact: they would be conference buddies. They compared schedules, recommended sessions to each other, and introduced one another to people they met. Having a buddy made approaching groups far less daunting, because neither of them had to walk into a circle of strangers alone. Ingrid's background in healthcare and Yusuf's in education meant their combined network doubled. By the final day, they had each met dozens of useful contacts and, more importantly, a genuine friend. They still exchange messages before every conference season. Yusuf now advises nervous first-timers to find one ally early. Networking, he says, is much easier when you treat it as teamwork rather than a solo performance.",
-  "theme": "Networking",
   "title": "The Conference Buddy System",
+  "theme": "Networking",
+  "text": "Attending a vast technology conference alone in Amsterdam, Yusuf felt overwhelmed by thousands of strangers, each apparently already connected to everyone else. On the first morning, however, he fell into conversation with a fellow attendee named Ingrid in the registration queue, and they made a pact: they would be conference buddies. They compared schedules, recommended sessions to each other, and introduced one another to people they met, so that neither need approach a circle of strangers unaccompanied. Having an ally made the whole enterprise markedly less daunting; introductions that might have faltered alone acquired momentum in pairs. Moreover, Ingrid's background in healthcare and Yusuf's in education meant their combined network effectively doubled, each opening doors the other could not. Not until the final day had they accumulated dozens of useful contacts and, more importantly, a genuine friend, and they still exchange messages before every conference season. Yusuf now advises nervous first-timers to find one ally early: networking, properly understood, is teamwork, not a solo performance. The arrangement endured because it rested on reciprocity rather than dependence; each remained free to pursue separate interests, yet each knew that somewhere in the vast, indifferent hall was a person who would notice their absence and gladly make room beside them.",
   "vocab": [
    {
-    "meaning": "feeling unable to cope because there is too much",
-    "term": "overwhelmed"
+    "term": "overwhelmed",
+    "meaning": "feeling unable to cope with too much at once",
+    "example": "She felt overwhelmed by the size of the fair."
    },
    {
-    "meaning": "made a friendly agreement",
-    "term": "made a pact"
+    "term": "fellow attendee",
+    "meaning": "another person present at the same event",
+    "example": "A fellow attendee recommended the keynote."
    },
    {
-    "meaning": "making you feel nervous or less confident",
-    "term": "daunting"
+    "term": "made a pact",
+    "meaning": "made a friendly agreement to cooperate",
+    "example": "They made a pact to study together."
    },
    {
-    "meaning": "all the contacts two people have together",
-    "term": "combined network"
+    "term": "unaccompanied",
+    "meaning": "alone, without a companion",
+    "example": "Children should not travel unaccompanied."
    },
    {
-    "meaning": "people doing something for the first time",
-    "term": "first-timers"
-   },
-   {
+    "term": "ally",
     "meaning": "a person who supports and helps you",
-    "term": "ally"
+    "example": "She found an ally in the new manager."
    },
    {
-    "meaning": "doing something alone in front of others",
-    "term": "solo performance"
+    "term": "daunting",
+    "meaning": "intimidating, making one feel less confident",
+    "example": "The task looked daunting at first."
+   },
+   {
+    "term": "acquired momentum",
+    "meaning": "gained increasing force or ease as it proceeded",
+    "example": "The campaign acquired momentum after the debate."
+   },
+   {
+    "term": "combined network",
+    "meaning": "all the contacts two people have together",
+    "example": "Their combined network spanned three industries."
+   },
+   {
+    "term": "first-timers",
+    "meaning": "people doing something for the first time",
+    "example": "First-timers received a welcome pack."
+   },
+   {
+    "term": "solo performance",
+    "meaning": "an act done alone before an audience",
+    "example": "Networking need not be a solo performance."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What problem did the buddy pact solve?",
+    "options": [
+     "Expensive registration",
+     "Facing groups of strangers alone",
+     "Conflicting schedules",
+     "Finding accommodation"
+    ],
+    "answer": 1,
+    "why": "Neither had to approach a circle unaccompanied."
+   },
+   {
+    "q": "Why did their different backgrounds help?",
+    "options": [
+     "They avoided competition",
+     "Their combined network effectively doubled",
+     "They could skip sessions",
+     "Ingrid knew Amsterdam well"
+    ],
+    "answer": 1,
+    "why": "Healthcare and education contacts opened different doors."
+   },
+   {
+    "q": "Yusuf's advice to first-timers is to",
+    "options": [
+     "attend alone to force independence",
+     "find an ally early and treat networking as teamwork",
+     "collect maximum cards",
+     "avoid large conferences"
+    ],
+    "answer": 1,
+    "why": "Networking is teamwork, not a solo performance."
    }
   ]
  },
  {
   "id": "c2s-039",
-  "text": "When Lakshmi decided to change careers, a friend gave her unusual advice: 'Do not ask people for jobs. Ask them for advice.' So she contacted a woman whose career she admired and requested a short conversation about how she had made the transition. The woman agreed, flattered to be asked and glad the request was specific and brief. Over coffee, she shared honest lessons, including mistakes Lakshmi could avoid, and mentioned two people Lakshmi should talk to next. Each conversation led to another, and within two months Lakshmi understood her new field far better. Eventually, one of those contacts told her about a role before it was advertised. Lakshmi realised that asking for advice respects people's time and experience, while quietly demonstrating your curiosity and seriousness. People enjoy helping someone who has done their homework and asks questions worth answering.",
-  "theme": "Networking",
   "title": "Asking for Advice, Not a Job",
+  "theme": "Networking",
+  "text": "When Lakshmi resolved to change careers, a friend offered counterintuitive counsel: 'Do not ask people for jobs. Ask them for advice.' Accordingly, she contacted a woman whose career she admired and requested a short conversation about how she had managed the transition. The woman agreed readily, flattered to be asked and relieved that the request was specific and brief rather than open-ended. Over coffee she shared honest lessons, including mistakes Lakshmi might now avoid, and named two people worth talking to next. No sooner had one conversation ended than another was generated, until within two months Lakshmi understood her prospective field far better than any job advertisement could have taught her. Eventually one of those contacts alerted her to a role before it was advertised. What she grasped was that asking for advice respects people's time and experience while quietly demonstrating curiosity and seriousness. People, by and large, enjoy helping someone who has done their homework and poses questions worth answering. In retrospect, the strategy succeeded because it reversed the usual dynamic of supplication; instead of presenting herself as a problem for others to solve, she invited them to share expertise they were proud of, and allowed trust to accumulate before opportunity ever entered the conversation.",
   "vocab": [
    {
-    "meaning": "move to a different type of work",
-    "term": "change careers"
+    "term": "change careers",
+    "meaning": "move into a different type of work",
+    "example": "At forty, he decided to change careers."
    },
    {
-    "meaning": "a change from one state or job to another",
-    "term": "transition"
+    "term": "counterintuitive counsel",
+    "meaning": "advice that seems contrary to common sense",
+    "example": "Her counterintuitive counsel proved wise."
    },
    {
+    "term": "transition",
+    "meaning": "a change from one state or role to another",
+    "example": "The transition to management was demanding."
+   },
+   {
+    "term": "flattered",
     "meaning": "pleased by praise or admiration",
-    "term": "flattered"
+    "example": "She was flattered to be consulted."
    },
    {
-    "meaning": "clear, detailed, and short",
-    "term": "specific and brief"
+    "term": "specific and brief",
+    "meaning": "precise in scope and short in duration",
+    "example": "Keep requests specific and brief."
    },
    {
+    "term": "prospective field",
+    "meaning": "a field one may enter in the future",
+    "example": "She researched her prospective field thoroughly."
+   },
+   {
+    "term": "advertised",
     "meaning": "publicly announced so people can apply",
-    "term": "advertised"
+    "example": "The post was advertised nationally."
    },
    {
-    "meaning": "showing clearly",
-    "term": "demonstrating"
+    "term": "demonstrating curiosity",
+    "meaning": "showing a genuine desire to learn",
+    "example": "Asking questions is demonstrating curiosity."
    },
    {
-    "meaning": "prepared well by researching in advance",
-    "term": "done their homework"
+    "term": "by and large",
+    "meaning": "generally, on the whole",
+    "example": "By and large, the plan succeeded."
+   },
+   {
+    "term": "done their homework",
+    "meaning": "prepared thoroughly by researching in advance",
+    "example": "Applicants who have done their homework stand out."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did asking for advice work better than asking for a job?",
+    "options": [
+     "It flattered people and respected their time",
+     "It guaranteed employment",
+     "It avoided conversation",
+     "Employers dislike applications"
+    ],
+    "answer": 0,
+    "why": "The request was specific, brief, and honored her experience."
+   },
+   {
+    "q": "How did Lakshmi's understanding grow?",
+    "options": [
+     "Through a training course",
+     "Each conversation led to another contact",
+     "By reading advertisements",
+     "Her friend taught her"
+    ],
+    "answer": 1,
+    "why": "Each conversation generated another over two months."
+   },
+   {
+    "q": "What does asking good questions demonstrate?",
+    "options": [
+     "Desperation",
+     "Curiosity and seriousness",
+     "Indecision",
+     "Superior knowledge"
+    ],
+    "answer": 1,
+    "why": "It quietly demonstrates curiosity and seriousness."
    }
   ]
  },
  {
   "id": "c2s-040",
-  "text": "Omar joined the neighbourhood clean-up in Toronto mainly to get some fresh air, not to network. But working side by side with strangers, picking up litter along the river, turned out to be a surprisingly natural way to meet people. Shared work removed the pressure of face-to-face small talk; conversation happened easily while hands were busy. He met a teacher, a retired engineer, and a young woman starting a community garden, and by lunchtime they were planning to help her clear the plot. Weeks later, the engineer recommended Omar for a project at his old firm, having seen his reliability first-hand. Omar reflected that the strongest professional connections often grow from doing something useful together, rather than exchanging cards at formal events. When people see your character in action, trust develops naturally, and opportunities follow from trust far more reliably than from any polished pitch.",
-  "theme": "Networking",
   "title": "The Community Clean-Up Crew",
+  "theme": "Networking",
+  "text": "Omar joined the neighborhood clean-up in Toronto chiefly for fresh air, not to network, yet working side by side with strangers along the river proved a surprisingly natural way to meet people. Shared labor dissolved the pressure of face-to-face small talk; conversation arose easily while hands were busy and eyes need not constantly meet. He fell in with a teacher, a retired engineer, and a young woman establishing a community garden, and by lunchtime they were planning to help her clear the plot. Weeks later, the engineer recommended Omar for a project at his old firm, having witnessed his reliability first-hand rather than inferred it from a resume. What Omar reflected afterward was that the strongest professional connections often grow from doing something useful together, not from exchanging cards at formal events. When people observe your character in action, trust develops organically, and opportunities follow from trust far more reliably than from any polished pitch, however fluently delivered. It occurred to him, too, that shared labor reveals what conversation often conceals: patience under minor frustration, generosity with unglamorous tasks, and the quiet steadiness that employers and friends alike learn to value long after first impressions have faded into irrelevance.",
   "vocab": [
    {
+    "term": "side by side",
     "meaning": "next to each other, working together",
-    "term": "side by side"
+    "example": "They worked side by side all morning."
    },
    {
-    "meaning": "in person, directly with another person",
-    "term": "face-to-face"
+    "term": "shared labor",
+    "meaning": "physical work done together",
+    "example": "Shared labor builds camaraderie quickly."
    },
    {
+    "term": "face-to-face small talk",
+    "meaning": "in-person polite conversation about light topics",
+    "example": "Face-to-face small talk can feel forced."
+   },
+   {
+    "term": "hands were busy",
     "meaning": "people were occupied with physical work",
-    "term": "hands were busy"
+    "example": "Talk flowed while hands were busy."
    },
    {
-    "meaning": "being trusted to do what you promise",
-    "term": "reliability"
+    "term": "fell in with",
+    "meaning": "began associating with a group",
+    "example": "He fell in with a group of volunteers."
    },
    {
-    "meaning": "directly, from your own experience",
-    "term": "first-hand"
+    "term": "reliability",
+    "meaning": "the quality of being trusted to do what one promises",
+    "example": "Her reliability earned her promotion."
    },
    {
-    "meaning": "personality shown through behaviour",
-    "term": "character in action"
+    "term": "first-hand",
+    "meaning": "directly, from one's own experience",
+    "example": "He witnessed the problem first-hand."
    },
    {
-    "meaning": "a smooth, well-practised speech promoting yourself",
-    "term": "polished pitch"
+    "term": "character in action",
+    "meaning": "personality revealed through behavior",
+    "example": "Volunteering shows character in action."
+   },
+   {
+    "term": "organically",
+    "meaning": "naturally, without forced arrangement",
+    "example": "Trust developed organically over time."
+   },
+   {
+    "term": "polished pitch",
+    "meaning": "a smooth, well-practiced speech promoting oneself",
+    "example": "A polished pitch cannot replace proven work."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did conversation flow easily during the clean-up?",
+    "options": [
+     "Formal introductions were made",
+     "Shared work removed the pressure of face-to-face talk",
+     "Omar delivered a pitch",
+     "Everyone already knew each other"
+    ],
+    "answer": 1,
+    "why": "Hands were busy, so talk arose without pressure."
+   },
+   {
+    "q": "Why did the engineer recommend Omar?",
+    "options": [
+     "His polished pitch impressed him",
+     "He had seen Omar's reliability first-hand",
+     "They were relatives",
+     "Omar asked for a job"
+    ],
+    "answer": 1,
+    "why": "He witnessed reliability rather than inferring it from a resume."
+   },
+   {
+    "q": "Omar's conclusion is that professional trust best grows from",
+    "options": [
+     "exchanging cards at formal events",
+     "doing useful work together",
+     "fluent self-promotion",
+     "fresh air"
+    ],
+    "answer": 1,
+    "why": "Character in action builds trust organically."
    }
   ]
  },
  {
   "id": "c2s-041",
-  "text": "Halfway through her keynote, Priya's microphone died with a soft click. The hall of four hundred people went quiet, and she felt every eye on her. She smiled, stepped out from behind the lectern, and raised her voice just enough to command the room. 'Technology has chosen this moment to test us,' she said, and laughter loosened the tension. Without missing a beat, she finished her story about a failed experiment that had taught her more than success. The point seemed to resonate with the audience, because heads nodded across the front rows. When the sound returned, she invited questions and managed to field a question about funding with calm honesty. She continued to hold the floor for ten more minutes, answering briefly and kindly. In closing, she thanked the technicians by name. The hall answered with a warm round of applause, louder than before.",
-  "theme": "Stage & Conference",
   "title": "The Mic Went Silent",
+  "theme": "Stage & Conference",
+  "text": "Halfway through her keynote, Priya's microphone faltered, emitted a soft click, and fell silent before four hundred expectant faces. For a suspended moment, the hall seemed to hold its breath; not a cough disturbed the stillness, nor did anyone reach for a phone. Rather than retreat behind the lectern, Priya stepped into the open, unperturbed in appearance if hardly in pulse, and pitched her voice to command the room. \"Technology,\" she remarked dryly, \"has evidently chosen this moment to test us.\" The laughter that followed dispelled the tension at a stroke. She resumed, without missing a beat, her account of an experiment whose conspicuous failure had proved more instructive than any unqualified success. It was that admission of fallibility, perhaps, that resonated most deeply, for heads nodded throughout the front rows. Only when amplification returned did she invite questions, and she fielded an awkward inquiry about funding with a candor that bordered on disarming. For ten further minutes she held the floor, answering succinctly yet never curtly, conceding uncertainty where certainty would have been dishonest. In closing, she thanked the technicians by name, an acknowledgment seldom afforded those working unseen. The response was sustained applause, warmer and louder than before, as though the audience were rewarding not polish but aplomb under pressure.",
   "vocab": [
    {
-    "meaning": "hold everyone's attention with confidence",
-    "term": "command the room"
+    "term": "faltered",
+    "meaning": "lost strength or momentum briefly",
+    "example": "His voice faltered when he reached the most painful part of the testimony."
    },
    {
+    "term": "unperturbed",
+    "meaning": "calm and untroubled despite difficulty",
+    "example": "She remained unperturbed while the committee challenged every assumption."
+   },
+   {
+    "term": "command the room",
+    "meaning": "hold an audience's attention with authority",
+    "example": "Few speakers can command the room without raising their voice."
+   },
+   {
+    "term": "dispelled",
+    "meaning": "made a feeling or belief disappear",
+    "example": "Her frank explanation dispelled the suspicion surrounding the delay."
+   },
+   {
+    "term": "without missing a beat",
     "meaning": "continuing smoothly without hesitation",
-    "term": "without missing a beat"
+    "example": "When the slide vanished, he continued without missing a beat."
    },
    {
-    "meaning": "feel meaningful or true to someone",
-    "term": "resonate with"
+    "term": "resonated",
+    "meaning": "evoked a strong shared feeling or response",
+    "example": "The plea for patience resonated with exhausted medical staff."
    },
    {
-    "meaning": "answer a question, especially a difficult one",
-    "term": "field a question"
+    "term": "fielded",
+    "meaning": "dealt with questions as they arose",
+    "example": "The minister fielded hostile questions for nearly an hour."
    },
    {
-    "meaning": "keep speaking while others listen",
-    "term": "hold the floor"
+    "term": "held the floor",
+    "meaning": "kept speaking while others listened",
+    "example": "He held the floor long after his allotted time had expired."
    },
    {
-    "meaning": "as a final point before ending",
-    "term": "in closing"
+    "term": "aplomb",
+    "meaning": "calm self-assurance in a demanding situation",
+    "example": "She handled the hostile interview with remarkable aplomb."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Priya's story about failure affect the audience so strongly?",
+    "options": [
+     "It proved her experiment had secretly succeeded",
+     "Her honesty about fallibility made her credible",
+     "It explained how the microphone had broken",
+     "It promised them additional funding"
+    ],
+    "answer": 1,
+    "why": "The text links the response to her admission of fallibility."
    },
    {
-    "meaning": "a period of clapping from an audience",
-    "term": "round of applause"
+    "q": "What best describes Priya's handling of the funding question?",
+    "options": [
+     "She evaded it with humor",
+     "She answered briefly but rudely",
+     "She was frank and admitted uncertainty",
+     "She blamed the technicians"
+    ],
+    "answer": 2,
+    "why": "She answers with candor and concedes uncertainty."
+   },
+   {
+    "q": "What can be inferred from the final applause?",
+    "options": [
+     "The audience valued composure over flawless delivery",
+     "They were relieved the talk had ended",
+     "They wanted the technicians to speak",
+     "They had not noticed the failure"
+    ],
+    "answer": 0,
+    "why": "The applause rewards aplomb under pressure rather than polish."
    }
   ]
  },
  {
   "id": "c2s-042",
-  "text": "The panel had never met before breakfast. A doctor, a farmer, a software designer, and a schoolteacher sat in a row, each guarding a different opinion about water. The moderator, Jonas, set the tone at once: 'Disagree with ideas, not with people.' That simple rule helped the discussion gain momentum instead of turning into an argument. When the farmer described dry wells, the designer listened without interrupting, then offered a low-cost sensor. The doctor raised a concern about safety, and Jonas asked her to elaborate on the risk. By the end, they had found common ground on testing the idea in one village first. No one claimed a total victory, which made the result feel honest. As they left the stage, the teacher said, 'We came as strangers and we are leaving as a team.'",
-  "theme": "Stage & Conference",
   "title": "A Panel of Strangers",
+  "theme": "Stage & Conference",
+  "text": "The panelists had never met before breakfast: a doctor, a farmer, a software designer, and a schoolteacher, each entrenched in a markedly different view of water. Jonas, the moderator, established the ground rules with disarming simplicity. \"Disagree with ideas,\" he said, \"not with people.\" It was that distinction, arguably, that allowed the exchange to gain momentum rather than degenerate into a contest of egos. When the farmer described wells that now yielded little beyond dust, the designer listened without interjecting, then proposed an inexpensive sensor that might warn villages before supplies failed. The doctor, however, raised a concern about safety, questioning whether flawed readings could engender false confidence. Jonas invited her to elaborate on the risk, and what emerged was not obstruction but a necessary caveat. Rarely had disagreement sounded so constructive. By the close, they had found common ground in a modest pilot scheme: one village, transparent data, and no premature claims. Nobody purported to have won outright, which lent the outcome a credibility that triumphalism would have undermined. As they left the stage, the teacher observed, \"We arrived as strangers and are departing, improbably, as a team.\" The applause, when it came, was less for consensus than for civility sustained under considerable intellectual pressure.",
   "vocab": [
    {
-    "meaning": "create the mood or style for what follows",
-    "term": "set the tone"
+    "term": "entrenched",
+    "meaning": "firmly established and difficult to change",
+    "example": "Entrenched habits rarely yield to a single persuasive argument."
    },
    {
-    "meaning": "become stronger or more active over time",
-    "term": "gain momentum"
+    "term": "ground rules",
+    "meaning": "basic principles governing conduct",
+    "example": "The mediator set ground rules before negotiations began."
    },
    {
-    "meaning": "explain something in more detail",
-    "term": "elaborate on"
+    "term": "gain momentum",
+    "meaning": "gather strength or pace over time",
+    "example": "The reform campaign began to gain momentum after the report."
    },
    {
-    "meaning": "discover shared opinions or interests",
-    "term": "found common ground"
+    "term": "degenerate",
+    "meaning": "deteriorate into a worse state",
+    "example": "The debate threatened to degenerate into personal abuse."
    },
    {
-    "meaning": "mention a worry or problem",
-    "term": "raised a concern"
+    "term": "interjecting",
+    "meaning": "inserting a remark into conversation",
+    "example": "She listened patiently without interjecting her own opinion."
    },
    {
-    "meaning": "the person who leads a discussion",
-    "term": "moderator"
+    "term": "raised a concern",
+    "meaning": "mentioned a worry for consideration",
+    "example": "Residents raised a concern about traffic near the school."
    },
    {
-    "meaning": "a group who discuss a topic in public",
-    "term": "panel"
+    "term": "engender",
+    "meaning": "cause or give rise to a feeling or situation",
+    "example": "Opaque procedures tend to engender public distrust."
+   },
+   {
+    "term": "elaborate on",
+    "meaning": "explain in greater detail",
+    "example": "Could you elaborate on the risks you mentioned earlier?"
+   },
+   {
+    "term": "found common ground",
+    "meaning": "discovered shared views or interests",
+    "example": "Despite their rivalry, they found common ground on safety."
+   },
+   {
+    "term": "triumphalism",
+    "meaning": "excessive celebration of victory or success",
+    "example": "His speech avoided triumphalism and acknowledged the cost."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What prevented the discussion from becoming an argument?",
+    "options": [
+     "Jonas banned disagreement entirely",
+     "The rule separating ideas from people",
+     "The farmer withdrew his claims",
+     "The audience voted on each point"
+    ],
+    "answer": 1,
+    "why": "Jonas's distinction kept disagreement constructive."
+   },
+   {
+    "q": "How should the doctor's intervention be understood?",
+    "options": [
+     "As an attempt to block innovation",
+     "As a necessary warning about false confidence",
+     "As criticism of the farmer",
+     "As support for immediate expansion"
+    ],
+    "answer": 1,
+    "why": "Her caveat concerns safety and flawed readings."
+   },
+   {
+    "q": "Why did the outcome seem credible?",
+    "options": [
+     "Everyone claimed total victory",
+     "The pilot was deliberately modest and transparent",
+     "The sensor had already succeeded everywhere",
+     "No risks were acknowledged"
+    ],
+    "answer": 1,
+    "why": "A limited pilot and no premature claims lent credibility."
    }
   ]
  },
  {
   "id": "c2s-043",
-  "text": "On the morning of the conference, Leena wanted to cancel her keynote. Her slides were ready, but her hands shook whenever she imagined the lights. Her mentor called and said, 'Nerves mean you care. Do not aim to be perfect; aim to be clear.' Leena arrived early, walked the empty stage, and tested the clicker twice. When the audience settled, she opened with a short, honest admission: 'I nearly did not come today.' People laughed gently, and the honesty helped her settle into her rhythm. She spoke slowly, paused between ideas, and made eye contact with one friendly face at a time. Her message about patience in research seemed to strike a chord. Afterwards, a young student thanked her and said, 'You made courage look ordinary.' Leena smiled. That was the best review she could have hoped for.",
-  "theme": "Stage & Conference",
   "title": "The Keynote She Almost Cancelled",
+  "theme": "Stage & Conference",
+  "text": "On the morning of the conference, Leena seriously contemplated withdrawing from her keynote, although her slides were polished and her argument, by any objective measure, sound. What unsettled her was not the material but the prospect of the lights, the silence, and several hundred faces awaiting a performance she felt ill-equipped to deliver. Her mentor, when she confessed as much, was characteristically unsentimental. \"Nerves merely signify that you care,\" he said. \"Do not aspire to perfection; aspire to clarity.\" Arriving early, Leena walked the empty stage, tested the clicker twice, and rehearsed only her opening line. When the audience had settled, she began with a candid admission: \"I very nearly did not come today.\" A ripple of sympathetic laughter followed, and only then did she settle into her rhythm. She spoke deliberately, allowing pauses to do their quiet work, and made eye contact with one receptive face at a time rather than confronting the crowd as an undifferentiated mass. Her reflections on patience in research seemed to strike a chord, perhaps because they acknowledged how seldom progress arrives on schedule. Afterwards, a young student thanked her for making courage look ordinary, which Leena privately considered the most gratifying review she could have received.",
   "vocab": [
    {
-    "meaning": "the main speech at a conference",
-    "term": "keynote"
+    "term": "contemplated",
+    "meaning": "considered a course of action seriously",
+    "example": "He contemplated resigning but decided to stay another year."
    },
    {
-    "meaning": "become comfortable and steady while doing something",
-    "term": "settle into her rhythm"
+    "term": "ill-equipped",
+    "meaning": "not adequately prepared or suited",
+    "example": "The clinic was ill-equipped to handle a major emergency."
    },
    {
-    "meaning": "look directly into someone's eyes",
-    "term": "made eye contact"
+    "term": "unsentimental",
+    "meaning": "not influenced by tender emotion; practical",
+    "example": "Her unsentimental advice was exactly what he needed."
    },
    {
-    "meaning": "cause a strong feeling of sympathy or agreement",
-    "term": "strike a chord"
+    "term": "aspire to",
+    "meaning": "direct one's hopes toward achieving something",
+    "example": "Young researchers aspire to publish in leading journals."
    },
    {
-    "meaning": "saying something true that is hard to say",
-    "term": "admission"
+    "term": "candid",
+    "meaning": "frank and honest",
+    "example": "His candid assessment surprised the board."
    },
    {
-    "meaning": "an experienced person who guides another",
-    "term": "mentor"
+    "term": "settle into her rhythm",
+    "meaning": "become comfortable and steady while performing",
+    "example": "After a nervous start, she began to settle into her rhythm."
    },
    {
-    "meaning": "a small device for changing slides",
-    "term": "clicker"
+    "term": "undifferentiated",
+    "meaning": "not divided into distinct parts or types",
+    "example": "The report treated consumers as an undifferentiated mass."
+   },
+   {
+    "term": "strike a chord",
+    "meaning": "evoke a strong feeling of sympathy or recognition",
+    "example": "Her remarks on loneliness seemed to strike a chord."
+   },
+   {
+    "term": "gratifying",
+    "meaning": "giving pleasure or satisfaction",
+    "example": "It was gratifying to see the students gain confidence."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What was Leena actually afraid of?",
+    "options": [
+     "Her slides were unfinished",
+     "Performing before a large audience",
+     "Her mentor disapproved of the topic",
+     "The research itself was unsound"
+    ],
+    "answer": 1,
+    "why": "Her material was sound; the lights and faces unsettled her."
+   },
+   {
+    "q": "Why did her opening admission help?",
+    "options": [
+     "It lowered expectations to nothing",
+     "It created sympathy and eased her into speaking",
+     "It persuaded people to leave quietly",
+     "It replaced the need for slides"
+    ],
+    "answer": 1,
+    "why": "Sympathetic laughter followed and she found her rhythm."
+   },
+   {
+    "q": "What does the student's remark imply?",
+    "options": [
+     "Leena seemed fearless and superhuman",
+     "Courage appeared attainable rather than heroic",
+     "The talk was too ordinary to remember",
+     "Students disliked the research topic"
+    ],
+    "answer": 1,
+    "why": "Making courage look ordinary suggests it felt achievable."
    }
   ]
  },
  {
   "id": "c2s-044",
-  "text": "Marco loved detail, and detail loved to make him run late. At a design conference, the timekeeper held up a yellow card: two minutes left. His final section still had nine slides. He took a breath and decided to cut to the chase. 'Forget the process,' he said. 'Here is what changed for our users.' He showed one photograph of an elderly man using the new app with ease, and the room understood at once. A single clear example did more than twenty charts. He skipped the rest without apology and finished exactly on time. In the corridor, the organiser thanked him for respecting the schedule. Marco laughed and said, 'Brevity is also a design skill.' Later, three people quoted his last line, proof that a shorter ending can leave a lasting impression.",
-  "theme": "Stage & Conference",
   "title": "Two Minutes Over",
+  "theme": "Stage & Conference",
+  "text": "Marco had an incurable weakness for detail, and detail, in return, had a habit of making him run late. At a design conference, the timekeeper raised a yellow card: two minutes remained, whereas his concluding section still comprised nine densely annotated slides. For an instant he contemplated accelerating, as speakers so often do, into incomprehensibility. Instead, he paused and chose to cut to the chase. \"Forget the process,\" he said. \"Here is what actually changed for our users.\" What followed was a single photograph of an elderly man navigating the redesigned app unaided, his expression one of quiet astonishment. The room grasped the point instantly. Rarely can one apposite example accomplish what twenty charts merely obscure, and Marco, to his credit, resisted embellishing it. He abandoned the remaining slides without apology and finished precisely on time. In the corridor, the organizer thanked him for respecting the schedule, prompting his rueful reply that brevity, too, is a design skill. Later, three attendees quoted that line back to him, suggesting that a disciplined ending may leave a lasting impression long after exhaustive explanation has faded from memory. What he had relinquished in comprehensiveness, he had more than recovered in clarity, a trade-off speakers resist at their peril.",
   "vocab": [
    {
-    "meaning": "take longer than planned",
-    "term": "run late"
+    "term": "incurable",
+    "meaning": "impossible to cure or change",
+    "example": "He is an incurable optimist despite repeated setbacks."
    },
    {
-    "meaning": "go directly to the main point",
-    "term": "cut to the chase"
+    "term": "run late",
+    "meaning": "take longer than scheduled",
+    "example": "The meeting began to run late after the budget dispute."
    },
    {
-    "meaning": "using few words",
-    "term": "brevity"
+    "term": "comprised",
+    "meaning": "consisted of; was made up of",
+    "example": "The committee comprised nine independent experts."
    },
    {
-    "meaning": "be remembered for a long time",
-    "term": "leave a lasting impression"
+    "term": "incomprehensibility",
+    "meaning": "the quality of being impossible to understand",
+    "example": "Jargon pushed the lecture toward incomprehensibility."
    },
    {
-    "meaning": "a person who watches the time allowed",
-    "term": "timekeeper"
+    "term": "cut to the chase",
+    "meaning": "reach the essential point directly",
+    "example": "Please cut to the chase and state your proposal."
    },
    {
-    "meaning": "at the planned time, not late",
-    "term": "on time"
+    "term": "apposite",
+    "meaning": "strikingly apt or relevant",
+    "example": "She quoted an apposite line from the report."
    },
    {
-    "meaning": "a person who arranges an event",
-    "term": "organiser"
+    "term": "embellishing",
+    "meaning": "adding decorative or exaggerated details",
+    "example": "He could not resist embellishing the story."
+   },
+   {
+    "term": "rueful",
+    "meaning": "expressing regret, often with humor",
+    "example": "She gave a rueful smile at her own mistake."
+   },
+   {
+    "term": "brevity",
+    "meaning": "conciseness of expression",
+    "example": "The memo was praised for its brevity and clarity."
+   },
+   {
+    "term": "leave a lasting impression",
+    "meaning": "be remembered long afterward",
+    "example": "A candid answer can leave a lasting impression."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Marco abandon most of his final slides?",
+    "options": [
+     "The projector had failed",
+     "One example communicated the point better within the time",
+     "The organizer ordered him to stop",
+     "The audience demanded photographs"
+    ],
+    "answer": 1,
+    "why": "With two minutes left, the photograph made the point instantly."
+   },
+   {
+    "q": "What does Marco's final remark suggest about design?",
+    "options": [
+     "Detail is always harmful",
+     "Concision itself requires deliberate skill",
+     "Schedules matter more than users",
+     "Charts should never be used"
+    ],
+    "answer": 1,
+    "why": "He calls brevity a design skill."
+   },
+   {
+    "q": "How did the audience respond afterward?",
+    "options": [
+     "They criticized his omission",
+     "They quoted his closing line",
+     "They requested all nine slides",
+     "They left before he finished"
+    ],
+    "answer": 1,
+    "why": "Three attendees quoted the line back to him."
    }
   ]
  },
  {
   "id": "c2s-045",
-  "text": "The question came from the very back row, too quiet for the microphone. 'Could you repeat that?' the speaker asked, leaning forward. The young man stood, cleared his throat, and asked whether the new policy would help small towns or only big cities. It was the question everyone had been avoiding. The speaker did not dodge it. She admitted the policy was imperfect, explained where it would help first, and promised to publish the data every month. Her candour changed the mood in the hall. People who had folded their arms began to take notes. Another hand rose, then another, and the session turned into a genuine dialogue. When time ran out, she stayed by the stage to hear the rest. Sometimes one brave question can open up a whole room.",
-  "theme": "Stage & Conference",
   "title": "The Question From the Back Row",
+  "theme": "Stage & Conference",
+  "text": "The question came from the back row, so faintly that the microphone failed to capture it. \"Would you repeat that?\" the speaker asked, leaning forward rather than dismissing what she had not heard. The young man rose, cleared his throat, and asked whether the new policy would benefit small towns or merely consolidate advantages already enjoyed by major cities. It was, unmistakably, the question everyone else had been studiously avoiding. The speaker did not dodge it. She conceded that the policy was imperfect, explained where its benefits would materialize first, and undertook to publish the underlying data monthly, whether or not the figures flattered her department. It was her candor, more than any particular assurance, that altered the atmosphere. Arms that had been folded defensively unfolded; notebooks opened. Another hand rose, then another, until the session had become a genuine dialogue rather than a ritual exchange of platitudes. When the allotted time expired, she remained beside the stage to hear those still waiting. Sometimes, it seems, a single forthright question can open up a whole room, provided the person answering it refuses to hide. The exchange had not resolved the policy, admittedly, but it had restored something scarcely less valuable: a measure of reciprocal trust.",
   "vocab": [
    {
-    "meaning": "make a small cough to prepare to speak",
-    "term": "cleared his throat"
+    "term": "faintly",
+    "meaning": "in a weak or barely perceptible way",
+    "example": "A bell sounded faintly across the valley."
    },
    {
-    "meaning": "avoid answering or dealing with something",
-    "term": "dodge it"
+    "term": "cleared his throat",
+    "meaning": "coughed slightly to prepare to speak",
+    "example": "He cleared his throat before delivering the verdict."
    },
    {
-    "meaning": "honesty, especially about difficult things",
-    "term": "candour"
+    "term": "consolidate",
+    "meaning": "strengthen or make more secure",
+    "example": "The merger would consolidate the firm's market position."
    },
    {
-    "meaning": "a real two-way conversation",
-    "term": "genuine dialogue"
+    "term": "studiously",
+    "meaning": "deliberately and carefully",
+    "example": "She studiously avoided mentioning the scandal."
    },
    {
-    "meaning": "make something more open or available",
-    "term": "open up"
+    "term": "dodge it",
+    "meaning": "avoid answering or confronting something",
+    "example": "Asked about costs, he tried to dodge it."
    },
    {
-    "meaning": "write down important points",
-    "term": "take notes"
+    "term": "materialize",
+    "meaning": "become real or actual",
+    "example": "The promised savings may never materialize."
    },
    {
-    "meaning": "an official plan or set of rules",
-    "term": "policy"
+    "term": "candor",
+    "meaning": "frankness and openness",
+    "example": "Her candor about the failure earned respect."
+   },
+   {
+    "term": "platitudes",
+    "meaning": "dull, overused remarks lacking originality",
+    "example": "The speech offered platitudes instead of a plan."
+   },
+   {
+    "term": "forthright",
+    "meaning": "direct and outspoken",
+    "example": "His forthright criticism unsettled the committee."
+   },
+   {
+    "term": "open up",
+    "meaning": "make more accessible or receptive",
+    "example": "One honest question can open up a difficult conversation."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why was the young man's question significant?",
+    "options": [
+     "It was inaudible to everyone",
+     "It raised an issue others had avoided",
+     "It concerned microphone placement",
+     "It praised the policy unconditionally"
+    ],
+    "answer": 1,
+    "why": "It was the question everyone had been avoiding."
+   },
+   {
+    "q": "What changed the mood in the hall?",
+    "options": [
+     "A promise of immediate perfection",
+     "The speaker's frankness and commitment to data",
+     "The young man sitting down",
+     "An extension of the session"
+    ],
+    "answer": 1,
+    "why": "Her candor, more than assurances, altered the atmosphere."
+   },
+   {
+    "q": "What can be inferred about the speaker?",
+    "options": [
+     "She welcomed scrutiny rather than evading it",
+     "She preferred ritual platitudes",
+     "She blamed small towns",
+     "She ended discussion promptly"
+    ],
+    "answer": 0,
+    "why": "She conceded flaws, promised data, and stayed to listen."
    }
   ]
  },
  {
   "id": "c2s-046",
-  "text": "The theatre lights flickered once, then the whole hall went dark. A gasp moved through the audience, and someone near the exit stood up in alarm. From the stage, the host spoke calmly into the darkness: 'Please stay seated. We are safe, and help is on its way.' Her steady voice kept panic at bay. She told a short story about a childhood power cut, and nervous laughter turned into relaxed listening. Within minutes, emergency lights glowed along the aisles. Technicians restored the power, and the speaker returned to polite applause. He thanked the host and said, 'You have just seen leadership without a spotlight.' The audience laughed, but they also understood. In a crisis, a calm voice can be worth more than a perfect script. The conference continued, a little humbler and much more human.",
-  "theme": "Stage & Conference",
   "title": "Lights, Then Darkness",
+  "theme": "Stage & Conference",
+  "text": "The theater lights flickered once, hesitated, and then surrendered altogether, plunging the hall into darkness. A collective gasp rippled through the audience, and somewhere near the exit a chair scraped back in alarm. From the stage, however, the host spoke with unhurried assurance: \"Please remain seated. We are safe, and assistance is already on its way.\" It was the steadiness of her voice, rather than any information it conveyed, that kept panic at bay. She recounted, almost conversationally, a childhood power cut during which her family had eaten dinner by candlelight and discovered how much conversation a television ordinarily displaced. Nervous laughter gradually subsided into attentive listening. Within minutes, emergency lights glowed along the aisles, casting just enough illumination to make the darkness seem theatrical rather than threatening. When technicians restored the power and the speaker returned to polite applause, he gestured toward the host. \"You have just witnessed leadership without a spotlight,\" he said. The audience laughed, although few missed the underlying point. In a crisis, composure can prove more valuable than a flawless script, and the conference resumed somewhat humbler, and arguably more human, than before. Rarely, several attendees later confessed, had those unscripted minutes remained with them longer than the formal proceedings that followed.",
   "vocab": [
    {
-    "meaning": "prevent fear from spreading",
-    "term": "kept panic at bay"
+    "term": "surrendered",
+    "meaning": "gave up or ceased to function",
+    "example": "The old engine finally surrendered on the highway."
    },
    {
-    "meaning": "a calm, controlled voice",
-    "term": "steady voice"
+    "term": "collective gasp",
+    "meaning": "a simultaneous sharp intake of breath by a group",
+    "example": "A collective gasp greeted the unexpected verdict."
    },
    {
-    "meaning": "a strong light focused on a performer",
-    "term": "spotlight"
+    "term": "unhurried assurance",
+    "meaning": "calm confidence without haste",
+    "example": "She addressed the crowd with unhurried assurance."
    },
    {
-    "meaning": "a loss of electricity",
-    "term": "power cut"
+    "term": "kept panic at bay",
+    "meaning": "prevented fear from spreading or taking hold",
+    "example": "Clear instructions kept panic at bay during the evacuation."
    },
    {
+    "term": "power cut",
+    "meaning": "an interruption in electricity supply",
+    "example": "A power cut halted production for three hours."
+   },
+   {
+    "term": "displaced",
+    "meaning": "replaced or took the place of something",
+    "example": "Streaming has displaced many older viewing habits."
+   },
+   {
+    "term": "subsided",
+    "meaning": "became less intense or severe",
+    "example": "The storm subsided shortly before dawn."
+   },
+   {
+    "term": "aisles",
     "meaning": "passages between rows of seats",
-    "term": "aisles"
+    "example": "Ushers stood in the aisles to guide latecomers."
    },
    {
-    "meaning": "during a serious emergency",
-    "term": "in a crisis"
+    "term": "spotlight",
+    "meaning": "a strong light focused on a performer; public attention",
+    "example": "She disliked being thrust into the spotlight."
    },
    {
-    "meaning": "a sudden breath of surprise or shock",
-    "term": "gasp"
+    "term": "composure",
+    "meaning": "calm self-control",
+    "example": "He retained his composure under relentless questioning."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What primarily calmed the audience?",
+    "options": [
+     "Detailed technical information",
+     "The host's steady voice and manner",
+     "Emergency lights appearing immediately",
+     "The speaker's return"
+    ],
+    "answer": 1,
+    "why": "Her steadiness, more than information, kept panic at bay."
+   },
+   {
+    "q": "Why did the host tell a childhood story?",
+    "options": [
+     "To fill time while easing tension",
+     "To criticize television viewers",
+     "To explain the electrical fault",
+     "To introduce the next speaker"
+    ],
+    "answer": 0,
+    "why": "The anecdote turned nervous laughter into listening."
+   },
+   {
+    "q": "What lesson does the speaker draw?",
+    "options": [
+     "Scripts are unnecessary at conferences",
+     "Leadership can be exercised without prominence",
+     "Darkness improves every event",
+     "Technicians should host conferences"
+    ],
+    "answer": 1,
+    "why": "He calls it leadership without a spotlight."
    }
   ]
  },
  {
   "id": "c2s-047",
-  "text": "At an international summit, Amara sat in a glass booth with headphones on, translating every word a second after it was spoken. The speaker was fast, funny, and fond of idioms, which made her job a delicate balancing act. When he said a plan was 'a drop in the ocean,' she found an image her listeners would understand instantly. She had to think on her feet, choose the meaning over the exact words, and keep her voice warm. During the break, a delegate thanked her and said, 'I forgot I was listening to a translation.' Amara smiled, stretched her shoulders, and drank some water. Few people applaud the voice in their ear, yet without it, the whole conference would fall silent. She returned to the booth, ready to bridge the gap again.",
-  "theme": "Stage & Conference",
   "title": "The Translator's Ear",
+  "theme": "Stage & Conference",
+  "text": "At an international summit, Amara sat enclosed in a glass booth, headphones clamped over her ears, rendering each utterance into another language scarcely a second after it had been spoken. The speaker was rapid, witty, and incorrigibly fond of idioms, which made her task a delicate balancing act between fidelity and intelligibility. When he dismissed a proposal as \"a drop in the ocean,\" a literal translation would have baffled half her listeners; instead, she substituted an image of a single bucket poured into a reservoir, preserving the sense if not the surface. She had to think on her feet, privileging meaning over verbal exactitude while sustaining a warmth her own concentration scarcely permitted. During the interval, a delegate sought her out. \"I quite forgot,\" he said, \"that I was listening to a translation.\" Amara smiled, rolled her aching shoulders, and drank deeply. Seldom does anyone applaud the voice in their ear, yet without that invisible mediation the conference would lapse into mutual incomprehension. She returned to the booth, prepared once more to bridge the gap between intention and understanding. What remained invisible to the delegates was her absolute concentration, and the fatigue it exacted would only declare itself hours later.",
   "vocab": [
    {
-    "meaning": "managing several difficult things at once",
-    "term": "balancing act"
+    "term": "rendering",
+    "meaning": "translating or expressing in another form",
+    "example": "She spent years rendering the novel into English."
    },
    {
-    "meaning": "react quickly and cleverly",
-    "term": "think on her feet"
+    "term": "utterance",
+    "meaning": "a spoken word or statement",
+    "example": "Every utterance was recorded for the inquiry."
    },
    {
-    "meaning": "connect two sides or groups",
-    "term": "bridge the gap"
+    "term": "incorrigibly",
+    "meaning": "in a way impossible to correct or reform",
+    "example": "He is incorrigibly optimistic about deadlines."
    },
    {
-    "meaning": "a person sent to represent others at a meeting",
-    "term": "delegate"
+    "term": "balancing act",
+    "meaning": "managing competing demands simultaneously",
+    "example": "Parenthood and research proved a difficult balancing act."
    },
    {
-    "meaning": "phrases whose meaning is not literal",
-    "term": "idioms"
+    "term": "intelligibility",
+    "meaning": "the quality of being understandable",
+    "example": "Clear articulation improves intelligibility in noisy halls."
    },
    {
-    "meaning": "an important meeting of leaders",
-    "term": "summit"
+    "term": "baffled",
+    "meaning": "completely puzzled or confused",
+    "example": "The cryptic instructions baffled even experienced engineers."
    },
    {
-    "meaning": "a small enclosed space for a purpose",
-    "term": "booth"
+    "term": "think on her feet",
+    "meaning": "react quickly and resourcefully",
+    "example": "A good interpreter must think on her feet."
+   },
+   {
+    "term": "exactitude",
+    "meaning": "precision and exactness",
+    "example": "Legal drafting demands unusual exactitude."
+   },
+   {
+    "term": "mediation",
+    "meaning": "intervention to bring sides into communication or agreement",
+    "example": "Mediation helped the parties resume talks."
+   },
+   {
+    "term": "bridge the gap",
+    "meaning": "connect two separated sides or ideas",
+    "example": "Mentoring can bridge the gap between training and practice."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why was literal translation sometimes unsuitable?",
+    "options": [
+     "Amara did not know the idioms",
+     "Literal images might confuse listeners",
+     "The speaker forbade it",
+     "Delegates preferred summaries"
+    ],
+    "answer": 1,
+    "why": "A literal rendering would have baffled half her listeners."
+   },
+   {
+    "q": "What compliment did the delegate pay Amara?",
+    "options": [
+     "Her voice was louder than the speaker's",
+     "He forgot he was hearing a translation",
+     "She spoke more slowly than expected",
+     "Her booth was comfortable"
+    ],
+    "answer": 1,
+    "why": "He said he forgot it was a translation."
+   },
+   {
+    "q": "What does the ending imply about interpreters?",
+    "options": [
+     "Their work is conspicuous and celebrated",
+     "Their invisibility conceals how essential they are",
+     "They merely repeat words mechanically",
+     "Conferences could proceed equally well without them"
+    ],
+    "answer": 1,
+    "why": "Without her mediation, mutual incomprehension would follow."
    }
   ]
  },
  {
   "id": "c2s-048",
-  "text": "Everyone expected the famous professor to dominate the panel, and at first he did. He spoke longest, loudest, and with the most stories. Beside him sat a young researcher, Sara, who had not yet said a word. The moderator noticed and turned to her: 'Sara, you collected this data. What surprised you?' Sara paused, then described one small village where the results had failed. She explained why, without blaming anyone, and suggested a humbler method. The hall grew very quiet, the good kind of quiet. When she finished, the applause was slow at first, then strong and sustained. The professor nodded and said, 'That is the point I missed.' Sara blushed, but she held her head high. Sometimes the most valuable voice is the one that waits, listens, and then speaks with precision.",
-  "theme": "Stage & Conference",
   "title": "Applause for the Quiet One",
+  "theme": "Stage & Conference",
+  "text": "Everyone expected the celebrated professor to dominate the panel, and initially he obliged, speaking longest, loudest, and with the greatest profusion of anecdote. Beside him sat Sara, a young researcher who had yet to utter a word, although the data under discussion were largely hers. The moderator, to his credit, noticed the imbalance. \"Sara,\" he said, \"you collected this evidence. What surprised you?\" She paused, seemingly weighing candor against deference, then described a village where the intervention had conspicuously failed. Without apportioning blame, she explained why the method itself might have been misconceived and proposed a humbler alternative grounded in local practice. The hall grew quiet, but it was the attentive quiet that precedes recognition rather than the embarrassed silence that follows error. Only when she had finished did applause begin, hesitantly at first, then gathering into something strong and sustained. The professor nodded slowly. \"That,\" he conceded, \"is precisely the point I missed.\" Sara blushed, yet she held her head high. The most valuable voice in a room is not invariably the most audible; sometimes it is the one that waits, listens, and speaks at last with precision. It was a reminder, if one were needed, that authority and insight do not invariably reside in the same person.",
   "vocab": [
    {
-    "meaning": "control a discussion by speaking most",
-    "term": "dominate the panel"
+    "term": "dominate the panel",
+    "meaning": "control a discussion by speaking most forcefully",
+    "example": "One senior figure tended to dominate the panel."
    },
    {
-    "meaning": "continuing for a long time",
-    "term": "sustained"
+    "term": "profusion",
+    "meaning": "a large, abundant quantity",
+    "example": "The garden displayed a profusion of wildflowers."
    },
    {
-    "meaning": "feel proud and confident",
-    "term": "held her head high"
+    "term": "deference",
+    "meaning": "respectful submission to another's judgment",
+    "example": "Out of deference to her experience, he withheld criticism."
    },
    {
-    "meaning": "exactness and accuracy",
-    "term": "precision"
+    "term": "conspicuously",
+    "meaning": "in a clearly noticeable way",
+    "example": "The promised reforms were conspicuously absent."
    },
    {
-    "meaning": "more modest, less proud",
-    "term": "humbler"
+    "term": "apportioning blame",
+    "meaning": "assigning responsibility for fault",
+    "example": "The report avoided apportioning blame to individuals."
    },
    {
-    "meaning": "a person who studies a subject carefully",
-    "term": "researcher"
+    "term": "misconceived",
+    "meaning": "badly planned or based on a mistaken idea",
+    "example": "The policy was misconceived from the outset."
    },
    {
-    "meaning": "facts and information collected for study",
-    "term": "data"
+    "term": "sustained",
+    "meaning": "maintained at length without weakening",
+    "example": "Sustained applause greeted the announcement."
+   },
+   {
+    "term": "conceded",
+    "meaning": "admitted something reluctantly",
+    "example": "He conceded that the estimate had been optimistic."
+   },
+   {
+    "term": "held her head high",
+    "meaning": "remained proud and confident",
+    "example": "Despite defeat, she held her head high."
+   },
+   {
+    "term": "precision",
+    "meaning": "exactness and careful accuracy",
+    "example": "The argument was delivered with unusual precision."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why was Sara's contribution especially authoritative?",
+    "options": [
+     "She was the most famous panelist",
+     "She had collected the data herself",
+     "She spoke longest",
+     "The professor had written her remarks"
+    ],
+    "answer": 1,
+    "why": "The moderator notes the evidence was largely hers."
+   },
+   {
+    "q": "How did Sara discuss the failed intervention?",
+    "options": [
+     "She blamed local residents",
+     "She questioned the method without assigning blame",
+     "She denied the failure",
+     "She demanded more funding immediately"
+    ],
+    "answer": 1,
+    "why": "She suggested the method was misconceived, without apportioning blame."
+   },
+   {
+    "q": "What does the professor's concession signify?",
+    "options": [
+     "He resented being interrupted",
+     "He recognized Sara had identified what he overlooked",
+     "He wanted to end the panel",
+     "He disputed her data"
+    ],
+    "answer": 1,
+    "why": "He admits she made the point he missed."
    }
   ]
  },
  {
   "id": "c2s-049",
-  "text": "The retired nurse had never spoken to more than thirty people. Now three hundred faces waited in a bright conference hall. She began by reading from her notes, word for word, and the audience listened politely. Then she put the paper down. 'Let me tell you about Mrs. Alvarez,' she said, and described a patient who taught her to listen before measuring anything. Her voice found its natural pace. She did not perform; she simply remembered, honestly and in detail. By the final sentence, several people were wiping their eyes. The applause began in the middle rows and spread until the whole hall was standing. She looked startled, then grateful. A standing ovation is not always for brilliance. Sometimes it is for truth, told plainly by someone who has lived it.",
-  "theme": "Stage & Conference",
   "title": "A Standing Ovation, Earned Slowly",
+  "theme": "Stage & Conference",
+  "text": "The retired nurse had never addressed more than thirty people, yet three hundred faces now awaited her in a brightly lit conference hall. She began by reading her notes word for word, and the audience, sensing her apprehension, listened with exemplary politeness. Then, midway through a sentence, she set the pages aside. \"Let me tell you about Mrs. Alvarez,\" she said, and proceeded to describe a patient who had taught her that listening should precede measurement, diagnosis, and even reassurance. Freed from the script, her voice found its natural pace. She did not perform emotion so much as recall experience, honestly and in telling detail: a hand held during a sleepless night, a joke whispered through pain, a family reconciled at a bedside. By the final sentence, several listeners were discreetly wiping their eyes. Only in the middle rows did applause begin, spreading outward until the entire hall was standing. She looked startled, then profoundly grateful. It is not invariably a tribute to brilliance that a standing ovation represents; sometimes it honors truth told plainly by someone who has lived long enough to earn the telling. No one hurried toward the exits; for a moment, the hall seemed reluctant to relinquish the intimacy her candor had created.",
   "vocab": [
    {
-    "meaning": "applause while the audience stands up",
-    "term": "standing ovation"
+    "term": "word for word",
+    "meaning": "exactly as written or spoken",
+    "example": "She repeated the instruction word for word."
    },
    {
-    "meaning": "exactly as written, without change",
-    "term": "word for word"
+    "term": "apprehension",
+    "meaning": "anxiety about what may happen",
+    "example": "He approached the interview with considerable apprehension."
    },
    {
+    "term": "exemplary",
+    "meaning": "serving as a commendable model",
+    "example": "Her exemplary patience calmed the ward."
+   },
+   {
+    "term": "precede",
+    "meaning": "come before something in time or order",
+    "example": "Listening should precede judgment."
+   },
+   {
+    "term": "natural pace",
     "meaning": "a comfortable, unforced speed",
-    "term": "natural pace"
+    "example": "Once relaxed, he spoke at a natural pace."
    },
    {
-    "meaning": "great skill or intelligence",
-    "term": "brilliance"
+    "term": "reconciled",
+    "meaning": "brought back into harmony after disagreement",
+    "example": "The brothers were reconciled after years apart."
    },
    {
-    "meaning": "surprised or slightly shocked",
-    "term": "startled"
+    "term": "discreetly",
+    "meaning": "carefully, so as not to attract attention",
+    "example": "She discreetly wiped away a tear."
    },
    {
-    "meaning": "the people watching or listening",
-    "term": "audience"
+    "term": "startled",
+    "meaning": "suddenly surprised or alarmed",
+    "example": "He looked startled by the unexpected question."
    },
    {
-    "meaning": "thankful",
-    "term": "grateful"
+    "term": "standing ovation",
+    "meaning": "applause given while standing",
+    "example": "The performance earned a prolonged standing ovation."
+   },
+   {
+    "term": "tribute",
+    "meaning": "an act or statement expressing admiration",
+    "example": "The ceremony was a tribute to her lifelong service."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What changed when the nurse abandoned her notes?",
+    "options": [
+     "She became less accurate",
+     "Her delivery became natural and personal",
+     "The audience stopped listening",
+     "She shortened the talk drastically"
+    ],
+    "answer": 1,
+    "why": "Freed from the script, her voice found its natural pace."
+   },
+   {
+    "q": "What had Mrs. Alvarez taught her?",
+    "options": [
+     "Measurement should come before listening",
+     "Listening should precede clinical procedures",
+     "Reassurance is unnecessary",
+     "Families should be excluded"
+    ],
+    "answer": 1,
+    "why": "Listening should precede measurement and diagnosis."
+   },
+   {
+    "q": "Why did the audience stand?",
+    "options": [
+     "To leave more quickly",
+     "In response to truthful, lived experience",
+     "Because the hall was closing",
+     "To see the stage better"
+    ],
+    "answer": 1,
+    "why": "The ovation honored truth told by someone who had lived it."
    }
   ]
  },
  {
   "id": "c2s-050",
-  "text": "One chair on the stage stayed empty. The invited speaker, a climate scientist, had been delayed by storms, and her flight would not land in time. The organiser faced a restless audience and a printed programme with a gap in it. Instead of cancelling, she invited three local students to share their projects for ten minutes each. They were nervous, unpolished, and completely sincere. One showed a rain gauge built from recycled bottles. Another described planting trees along a flooded road. The audience asked generous questions and applauded every effort. Later, the scientist joined by video and praised the students before giving a shorter talk. The empty chair had become an opportunity. Conferences are planned on paper, but their best moments often arrive uninvited, when someone is brave enough to improvise.",
-  "theme": "Stage & Conference",
   "title": "The Empty Chair",
+  "theme": "Stage & Conference",
+  "text": "One chair on the stage remained conspicuously empty. The invited speaker, a climate scientist, had been delayed by storms, and no plausible rearrangement of flights would deliver her in time. The organizer confronted a restless audience and a printed program with an unfillable gap at its center. Rather than cancel the session, she invited three local students to present their projects for ten minutes each. They were nervous, unpolished, and wholly sincere, qualities that proved unexpectedly disarming. One displayed a rain gauge improvised from recycled bottles; another described planting trees along a road that flooded with dispiriting regularity; the third, perhaps most memorably, admitted what her experiment had failed to prove. The audience responded with generous questions and applause untainted by condescension. Later, the scientist joined by video, praised the students before delivering an abbreviated talk, and remarked that the empty chair had taught its own lesson. Conferences may be planned meticulously on paper, but rarely do their most enduring moments arrive as scheduled; they arrive uninvited, when somebody has the nerve to improvise. What might have registered as an embarrassment had instead become a demonstration of resourcefulness, and of the latent talent conferences too often overlook in their own host communities.",
   "vocab": [
    {
+    "term": "conspicuously",
+    "meaning": "in a way that attracts attention",
+    "example": "One seat remained conspicuously empty."
+   },
+   {
+    "term": "plausible",
+    "meaning": "seemingly reasonable or probable",
+    "example": "No plausible explanation accounted for the discrepancy."
+   },
+   {
+    "term": "restless audience",
     "meaning": "listeners who are impatient or uneasy",
-    "term": "restless audience"
+    "example": "A restless audience began checking the time."
    },
    {
+    "term": "unpolished",
     "meaning": "not refined or perfectly prepared",
-    "term": "unpolished"
+    "example": "His unpolished delivery nevertheless conveyed sincerity."
    },
    {
+    "term": "disarming",
+    "meaning": "reducing hostility or suspicion through charm or honesty",
+    "example": "Her disarming honesty won over skeptics."
+   },
+   {
+    "term": "rain gauge",
+    "meaning": "an instrument for measuring rainfall",
+    "example": "Students built a rain gauge from plastic bottles."
+   },
+   {
+    "term": "dispiriting",
+    "meaning": "causing loss of enthusiasm or hope",
+    "example": "Repeated flooding had a dispiriting effect on residents."
+   },
+   {
+    "term": "condescension",
+    "meaning": "an attitude of patronizing superiority",
+    "example": "She answered without a trace of condescension."
+   },
+   {
+    "term": "abbreviated",
+    "meaning": "shortened",
+    "example": "He gave an abbreviated version of the lecture."
+   },
+   {
+    "term": "improvise",
     "meaning": "create or perform without preparation",
-    "term": "improvise"
+    "example": "When the slides failed, she had to improvise."
+   }
+  ],
+  "questions": [
+   {
+    "q": "How did the organizer respond to the speaker's absence?",
+    "options": [
+     "She canceled the session",
+     "She gave local students the platform",
+     "She read the scientist's paper herself",
+     "She extended the lunch break"
+    ],
+    "answer": 1,
+    "why": "Three students presented for ten minutes each."
    },
    {
-    "meaning": "a printed plan of events",
-    "term": "programme"
+    "q": "Why did the students engage the audience?",
+    "options": [
+     "Their presentations were flawless",
+     "Their sincerity outweighed their lack of polish",
+     "They criticized the scientist",
+     "Their projects were expensive"
+    ],
+    "answer": 1,
+    "why": "Nervous, unpolished sincerity proved disarming."
    },
    {
-    "meaning": "a device that measures rainfall",
-    "term": "rain gauge"
-   },
-   {
-    "meaning": "kind, encouraging questions",
-    "term": "generous questions"
-   },
-   {
-    "meaning": "made late",
-    "term": "delayed"
+    "q": "What is the story's broader implication?",
+    "options": [
+     "Planning is pointless",
+     "Unplanned moments can surpass the program",
+     "Students should replace scientists",
+     "Video talks are always superior"
+    ],
+    "answer": 1,
+    "why": "Enduring moments may arrive uninvited through improvisation."
    }
   ]
  },
  {
   "id": "c2s-051",
-  "text": "Before his first big talk, Daniel practised in front of a mirror and hated every second. His gestures looked stiff, and his voice sounded like a stranger's. His sister gave him better advice: 'Do not speak to a crowd. Speak to one person who needs this.' On the day, he found a man in the third row who nodded early, and he returned to that face whenever nerves rose. Gradually, he began to speak from the heart instead of reciting lines. His hands relaxed. His stories landed. Afterwards, several listeners said the talk felt personal, as if he had spoken to each of them alone. Daniel laughed and shared his sister's secret. A crowd is only many single people, and connection begins when a speaker remembers that simple truth.",
-  "theme": "Public Speaking",
   "title": "Speak to One Person",
+  "theme": "Public Speaking",
+  "text": "Before his first major talk, Daniel rehearsed before a mirror and loathed every second of it. His gestures appeared stiff, his smile faintly fraudulent, and his voice seemed to belong to a stranger performing an impersonation of confidence. His sister, unimpressed by this regimen of self-scrutiny, offered a simpler prescription: \"Do not address a crowd. Speak to one person who needs to hear this.\" On the day, Daniel located a man in the third row who nodded almost immediately, and whenever anxiety surged he returned his attention to that receptive face. Only gradually, almost imperceptibly, did he cease reciting lines and begin to speak from the heart. His hands, no longer choreographed, relaxed; his anecdotes landed with a timing rehearsal had never achieved. Afterwards, several listeners remarked that the talk had felt curiously personal, as though he had been addressing each of them individually. Daniel laughed and disclosed his sister's secret. A crowd, after all, is merely an aggregation of single people, and it is only when a speaker remembers that elementary but easily forgotten truth that connection commences. He no longer dreaded the sea of faces, having learned that attention is secured not by addressing everyone at once but by honoring each listener in turn.",
   "vocab": [
    {
+    "term": "loathed",
+    "meaning": "detested intensely",
+    "example": "She loathed speaking into a camera."
+   },
+   {
+    "term": "stiff",
+    "meaning": "tense and unnatural in manner",
+    "example": "His stiff delivery made the apology sound insincere."
+   },
+   {
+    "term": "fraudulent",
+    "meaning": "deceptive or dishonestly obtained",
+    "example": "The fraudulent claim was eventually exposed."
+   },
+   {
+    "term": "self-scrutiny",
+    "meaning": "close examination of one's own behavior or feelings",
+    "example": "Excessive self-scrutiny can paralyze a performer."
+   },
+   {
+    "term": "prescription",
+    "meaning": "a recommended course of action",
+    "example": "Her prescription for anxiety was disarmingly simple."
+   },
+   {
+    "term": "imperceptibly",
+    "meaning": "in a way too slight to be noticed",
+    "example": "The mood imperceptibly shifted toward optimism."
+   },
+   {
+    "term": "reciting lines",
+    "meaning": "repeating memorized words",
+    "example": "He sounded as if he were merely reciting lines."
+   },
+   {
+    "term": "speak from the heart",
     "meaning": "speak sincerely and honestly",
-    "term": "speak from the heart"
+    "example": "Audiences respond when speakers speak from the heart."
    },
    {
-    "meaning": "saying memorised words",
-    "term": "reciting lines"
+    "term": "aggregation",
+    "meaning": "a collection of separate elements",
+    "example": "A market is an aggregation of individual decisions."
    },
    {
-    "meaning": "tense and unnatural",
-    "term": "stiff"
+    "term": "commences",
+    "meaning": "begins",
+    "example": "The ceremony commences at noon."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did mirror rehearsal fail Daniel?",
+    "options": [
+     "It made him excessively self-conscious",
+     "His sister forbade it",
+     "The mirror was too small",
+     "He forgot his material"
+    ],
+    "answer": 0,
+    "why": "His gestures and voice seemed stiff and fraudulent."
    },
    {
-    "meaning": "movements of the hands or body",
-    "term": "gestures"
+    "q": "What was his sister's advice?",
+    "options": [
+     "Memorize every gesture",
+     "Address one person rather than a crowd",
+     "Avoid eye contact entirely",
+     "Speak faster to finish sooner"
+    ],
+    "answer": 1,
+    "why": "She told him to speak to one person who needed it."
    },
    {
-    "meaning": "feelings of anxiety",
-    "term": "nerves"
-   },
-   {
-    "meaning": "a feeling of closeness or understanding",
-    "term": "connection"
-   },
-   {
-    "meaning": "a large group of people",
-    "term": "crowd"
+    "q": "How did listeners experience the talk?",
+    "options": [
+     "As impersonal and rehearsed",
+     "As though each was addressed individually",
+     "As too quiet to follow",
+     "As mainly comic"
+    ],
+    "answer": 1,
+    "why": "Several said it felt curiously personal."
    }
   ]
  },
  {
   "id": "c2s-052",
-  "text": "Elena used to fill every silence with 'um' and 'so' and 'you know.' She feared that a pause would make her look unprepared. Her speech coach challenged her: 'Say your strongest line, then stop. Let it breathe.' At a community meeting, Elena described a library that had saved her childhood, then paused for three full seconds. Nobody coughed. Nobody checked a phone. The silence gave her words weight, and the room leaned in. She learned that a well-timed pause can underline a point better than shouting. Later, a listener told her, 'I remembered that sentence all evening.' Elena smiled, because she had almost rushed past it. In public speaking, silence is not empty. Used with intention, it is punctuation for the ear, and sometimes the loudest part of the message.",
-  "theme": "Public Speaking",
   "title": "The Pause That Spoke",
+  "theme": "Public Speaking",
+  "text": "Elena habitually filled every silence with \"um,\" \"so,\" and \"you know,\" as though a pause might expose her as unprepared. Her speech coach issued a challenge that struck her as almost perverse: \"Deliver your strongest line, then stop. Let it breathe.\" At a community meeting, Elena described the library that had, in a very real sense, rescued her childhood, and then paused for three full seconds. Not a cough disturbed the room, nor did anyone consult a phone. It was the silence, paradoxically, that conferred weight on her words, and the room leaned in as one. She understood then that a well-timed pause can underline a point more effectively than any increase in volume. Later, a listener confessed that the sentence had stayed with her all evening, the very sentence Elena would once have rushed past in her anxiety to seem fluent. Silence in public speaking is not an absence to be feared. Deployed with intention, it functions as punctuation for the ear and may, on occasion, prove the most eloquent part of the message. Her coach, seated at the back, merely nodded, as if to confirm that restraint, properly exercised, is itself a form of eloquence few speakers ever master.",
   "vocab": [
    {
-    "meaning": "a silence at exactly the right moment",
-    "term": "well-timed pause"
+    "term": "habitually",
+    "meaning": "regularly or by habit",
+    "example": "He habitually interrupted before others had finished."
    },
    {
-    "meaning": "emphasise an idea",
-    "term": "underline a point"
-   },
-   {
-    "meaning": "moved closer to listen carefully",
-    "term": "leaned in"
-   },
-   {
-    "meaning": "deliberately, on purpose",
-    "term": "with intention"
-   },
-   {
-    "meaning": "a person who trains speakers",
-    "term": "speech coach"
-   },
-   {
+    "term": "unprepared",
     "meaning": "not ready",
-    "term": "unprepared"
+    "example": "She feared appearing unprepared before the committee."
    },
    {
-    "meaning": "complete quiet",
-    "term": "silence"
+    "term": "perverse",
+    "meaning": "contrary to what seems reasonable or expected",
+    "example": "It seemed perverse to welcome criticism."
+   },
+   {
+    "term": "paradoxically",
+    "meaning": "in a seemingly contradictory way",
+    "example": "Paradoxically, slowing down helped her finish sooner."
+   },
+   {
+    "term": "conferred",
+    "meaning": "granted or bestowed",
+    "example": "The pause conferred gravity on her words."
+   },
+   {
+    "term": "leaned in",
+    "meaning": "moved closer to listen attentively",
+    "example": "The audience leaned in during the confession."
+   },
+   {
+    "term": "well-timed pause",
+    "meaning": "a silence placed at exactly the right moment",
+    "example": "A well-timed pause can heighten suspense."
+   },
+   {
+    "term": "underline a point",
+    "meaning": "emphasize an idea",
+    "example": "She paused to underline a point about fairness."
+   },
+   {
+    "term": "with intention",
+    "meaning": "deliberately and purposefully",
+    "example": "Use silence with intention rather than fearing it."
+   },
+   {
+    "term": "eloquent",
+    "meaning": "fluent and persuasive in expression",
+    "example": "His eloquent tribute moved the audience."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Elena fear pausing?",
+    "options": [
+     "She thought silence suggested unpreparedness",
+     "Her coach had forbidden pauses",
+     "Audiences always interrupted her",
+     "She had too little material"
+    ],
+    "answer": 0,
+    "why": "She feared a pause would expose her as unprepared."
+   },
+   {
+    "q": "What happened during her three-second pause?",
+    "options": [
+     "People checked their phones",
+     "The audience leaned in attentively",
+     "Someone coughed loudly",
+     "She forgot the next line"
+    ],
+    "answer": 1,
+    "why": "Nobody coughed or used a phone; the room leaned in."
+   },
+   {
+    "q": "What conclusion does Elena reach?",
+    "options": [
+     "Fluency requires constant speech",
+     "Silence can be expressive when used deliberately",
+     "Volume is the best emphasis",
+     "Strong lines should be rushed"
+    ],
+    "answer": 1,
+    "why": "Silence functions as punctuation for the ear."
    }
   ]
  },
  {
   "id": "c2s-053",
-  "text": "Tom was best man, which meant one duty frightened him: the toast. He wrote twelve drafts, each longer and less funny than the last. Finally, his grandmother said, 'Tell one true story and wish them well. That is enough.' At the reception, Tom raised his glass and described the day his friend had driven four hours to fix a flat tyre, then stayed for tea. The guests laughed, then went quiet at the kindness inside the joke. He ended simply: 'May you always show up for each other like that.' Glasses rose around the room. The bride wiped her eyes and mouthed 'thank you.' Tom sat down, relieved and surprised. A short toast, spoken warmly, can carry more love than a long performance.",
-  "theme": "Public Speaking",
   "title": "A Toast at the Wedding",
+  "theme": "Public Speaking",
+  "text": "Tom was best man, an honor encumbered by one duty that filled him with dread: the toast. He produced twelve drafts, each more protracted and less amusing than its predecessor, until his grandmother intervened with characteristic economy. \"Tell one true story,\" she said, \"and wish them well. That will suffice.\" At the reception, Tom raised his glass and recounted the day his friend had driven four hours to repair a flat tire, then remained, unhurried, for tea and conversation. The guests laughed, although the laughter soon softened as the kindness beneath the anecdote became apparent. He concluded without ornament: \"May you always show up for each other like that.\" Glasses rose throughout the room. The bride, wiping her eyes, mouthed a silent thank-you, and Tom resumed his seat, relieved and faintly astonished. Rarely does a speech require elaboration to be memorable. It is a brief toast, delivered warmly and without affectation, that can carry more genuine affection than an elaborate performance contrived chiefly to impress. Later, his grandmother pronounced the verdict with characteristic brevity: he had said enough, and, what is considerably rarer at weddings, he had known precisely when to stop. That, she implied, was love in its most practical form.",
   "vocab": [
    {
-    "meaning": "a short speech wishing someone well, with a raised glass",
-    "term": "toast"
+    "term": "encumbered",
+    "meaning": "burdened or hampered",
+    "example": "The role was encumbered by unrealistic expectations."
    },
    {
-    "meaning": "the groom's main male helper at a wedding",
-    "term": "best man"
+    "term": "protracted",
+    "meaning": "lasting longer than necessary",
+    "example": "The protracted negotiations exhausted both sides."
    },
    {
-    "meaning": "be present and supportive for one another",
-    "term": "show up for each other"
+    "term": "predecessor",
+    "meaning": "something that came before another",
+    "example": "Each draft was weaker than its predecessor."
    },
    {
-    "meaning": "the party after a wedding ceremony",
-    "term": "reception"
+    "term": "economy",
+    "meaning": "sparing, efficient use of words or resources",
+    "example": "She wrote with admirable economy."
    },
    {
-    "meaning": "glad that a worry is over",
-    "term": "relieved"
+    "term": "suffice",
+    "meaning": "be enough",
+    "example": "One honest example will suffice."
    },
    {
-    "meaning": "early versions of a piece of writing",
-    "term": "drafts"
+    "term": "flat tire",
+    "meaning": "a tire that has lost its air",
+    "example": "A flat tire delayed them by an hour."
    },
    {
-    "meaning": "a tyre with no air in it",
-    "term": "flat tyre"
+    "term": "show up for each other",
+    "meaning": "be reliably present and supportive",
+    "example": "True friends show up for each other in a crisis."
+   },
+   {
+    "term": "ornament",
+    "meaning": "decorative embellishment",
+    "example": "He stated the facts without ornament."
+   },
+   {
+    "term": "affectation",
+    "meaning": "artificial behavior intended to impress",
+    "example": "Her speech was free of affectation."
+   },
+   {
+    "term": "contrived",
+    "meaning": "deliberately created in an artificial way",
+    "example": "The ending felt contrived rather than earned."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What problem did Tom's drafts have?",
+    "options": [
+     "They were too short",
+     "They grew longer and less funny",
+     "They omitted the couple",
+     "His grandmother wrote them"
+    ],
+    "answer": 1,
+    "why": "Each draft was more protracted and less amusing."
+   },
+   {
+    "q": "Why did the tire story move the guests?",
+    "options": [
+     "It displayed Tom's mechanical skill",
+     "Kindness lay beneath the humor",
+     "The journey was unusually scenic",
+     "Tea was served afterward"
+    ],
+    "answer": 1,
+    "why": "Laughter softened as the kindness became apparent."
+   },
+   {
+    "q": "What does the story suggest about speeches?",
+    "options": [
+     "Elaboration guarantees memorability",
+     "Warm brevity can outweigh performance",
+     "Jokes should dominate toasts",
+     "Grandmothers should give every toast"
+    ],
+    "answer": 1,
+    "why": "A brief, warm toast can carry more affection."
    }
   ]
  },
  {
   "id": "c2s-054",
-  "text": "The projector froze on a blank white screen, and forty managers waited. Ruth had built her whole presentation around charts, and now the charts were gone. She closed her laptop, walked to the whiteboard, and drew one simple line going up, then down. 'This is our year,' she said. 'Now let me explain the dip.' Without slides, she had to rely on clear language and honest numbers. People asked more questions than usual, and the discussion became sharper. By the end, the team had agreed on two actions instead of merely admiring a graph. Ruth later thanked the broken projector in private. Technology can support a speaker, but it should never replace one. If your message cannot survive a blank screen, it may not be a message yet.",
-  "theme": "Public Speaking",
   "title": "When the Slides Fail",
+  "theme": "Public Speaking",
+  "text": "The projector froze on a blank white screen while forty managers waited in expectant silence. Ruth had constructed her entire presentation around charts, and now, with almost comic abruptness, the charts had vanished. Rather than apologize profusely or summon technical assistance, she closed her laptop, approached the whiteboard, and drew a single line that rose, faltered, and dipped. \"This is our year,\" she said. \"Now let me explain the dip.\" Deprived of slides, she was compelled to rely on lucid language and figures she could defend without visual embellishment. Only then, paradoxically, did the discussion sharpen. People interrogated assumptions they might otherwise have allowed a polished graph to settle, and by the end the team had agreed on two concrete actions instead of merely admiring a trend. Ruth later thanked the defective projector in private, only half in jest. What technology may legitimately do is support a speaker; what it ought never to do is supplant one. If a message cannot survive a blank screen, it has perhaps not yet become a message at all. The episode permanently altered her preparation; henceforth, she drafted the argument before designing a single slide, lest decoration again masquerade as substance. The blank screen had, in effect, audited her thinking.",
   "vocab": [
    {
-    "meaning": "depend on something",
-    "term": "rely on"
+    "term": "abruptness",
+    "meaning": "suddenness, often jarring",
+    "example": "The abruptness of his departure surprised everyone."
    },
    {
+    "term": "profusely",
+    "meaning": "abundantly or excessively",
+    "example": "She apologized profusely for the delay."
+   },
+   {
+    "term": "whiteboard",
     "meaning": "a smooth board for writing with markers",
-    "term": "whiteboard"
+    "example": "He sketched the proposal on the whiteboard."
    },
    {
-    "meaning": "a small fall or decrease",
-    "term": "dip"
+    "term": "dip",
+    "meaning": "a temporary decline",
+    "example": "Sales recovered after a brief dip."
    },
    {
-    "meaning": "a talk that explains information",
-    "term": "presentation"
+    "term": "lucid",
+    "meaning": "clear and easy to understand",
+    "example": "Her lucid explanation resolved the confusion."
    },
    {
-    "meaning": "a machine that shows images on a screen",
-    "term": "projector"
+    "term": "embellishment",
+    "meaning": "a decorative or exaggerated addition",
+    "example": "The facts needed no embellishment."
    },
    {
-    "meaning": "clearer and more focused",
-    "term": "sharper"
+    "term": "interrogated",
+    "meaning": "questioned closely and critically",
+    "example": "Reviewers interrogated every underlying assumption."
    },
    {
-    "meaning": "a diagram showing numbers",
-    "term": "graph"
+    "term": "defective",
+    "meaning": "faulty or not working properly",
+    "example": "The defective projector was replaced."
+   },
+   {
+    "term": "supplant",
+    "meaning": "replace or supersede",
+    "example": "Slides should not supplant the speaker."
+   },
+   {
+    "term": "legitimately",
+    "meaning": "reasonably and justifiably",
+    "example": "Technology can legitimately support a presentation."
+   }
+  ],
+  "questions": [
+   {
+    "q": "How did Ruth respond to the frozen projector?",
+    "options": [
+     "She canceled the meeting",
+     "She drew a simple line and explained it",
+     "She waited for technicians",
+     "She distributed printed charts"
+    ],
+    "answer": 1,
+    "why": "She used the whiteboard to show the year's rise and dip."
+   },
+   {
+    "q": "Why did discussion improve without slides?",
+    "options": [
+     "Managers could leave earlier",
+     "Assumptions were questioned rather than visually settled",
+     "Figures became unnecessary",
+     "The graph was more colorful"
+    ],
+    "answer": 1,
+    "why": "People interrogated assumptions a graph might have settled."
+   },
+   {
+    "q": "What principle does Ruth draw?",
+    "options": [
+     "Technology should replace speakers",
+     "A message should withstand losing its visuals",
+     "Charts are always misleading",
+     "Managers dislike presentations"
+    ],
+    "answer": 1,
+    "why": "A message unable to survive a blank screen is not yet a message."
    }
   ]
  },
  {
   "id": "c2s-055",
-  "text": "In class debates, Yusuf always wrote the arguments and let others deliver them. Speaking felt like standing in bright light with nowhere to hide. One afternoon, his teacher asked him to read just the opening sentence. His voice trembled, but he finished it. The next week, he read two sentences. By the end of term, he presented the whole case for cleaner rivers, slowly and clearly. His classmates listened with unusual respect, because they knew what it cost him. Yusuf discovered that confidence is not a personality trait; it is a skill built in small, brave repetitions. He still felt nervous, but nerves no longer made his decisions. On the last day, he volunteered first. The teacher smiled and wrote one word in her notebook: growth.",
-  "theme": "Public Speaking",
   "title": "The Shy Student's Turn",
+  "theme": "Public Speaking",
+  "text": "In class debates, Yusuf invariably composed the arguments and permitted others to deliver them. Speaking himself felt akin to standing in pitiless light with nowhere to conceal his uncertainty. One afternoon, his teacher asked him to read merely the opening sentence. His voice trembled, the paper shook almost imperceptibly, but he reached the end. The following week he read two sentences; the week after, a paragraph he had revised until it sounded unmistakably his own. By the end of term, he presented the entire case for cleaner rivers, slowly and with a clarity that owed nothing to bravado. His classmates listened with unusual respect, aware, perhaps, of what the performance had cost him. What Yusuf discovered was that confidence is not a personality trait bestowed at birth but a capacity cultivated through small, brave repetitions. He remained nervous, admittedly, yet nerves no longer dictated his decisions. On the final day, only when volunteers were requested did he raise his hand, and he raised it first. His teacher smiled and entered a single word in her notebook: growth. He still preferred writing, to be sure, but preference was no longer indistinguishable from avoidance, and that distinction, once grasped, altered everything.",
   "vocab": [
    {
+    "term": "invariably",
+    "meaning": "always, without exception",
+    "example": "She invariably arrived before the meeting began."
+   },
+   {
+    "term": "akin to",
+    "meaning": "similar to",
+    "example": "Public speaking felt akin to exposure."
+   },
+   {
+    "term": "pitiless",
+    "meaning": "showing no mercy or compassion",
+    "example": "The pitiless glare made him squint."
+   },
+   {
+    "term": "conceal",
+    "meaning": "hide",
+    "example": "He tried to conceal his disappointment."
+   },
+   {
+    "term": "opening sentence",
     "meaning": "the first sentence of a speech or text",
-    "term": "opening sentence"
+    "example": "A strong opening sentence can command attention."
    },
    {
-    "meaning": "a characteristic of someone's character",
-    "term": "personality trait"
+    "term": "trembled",
+    "meaning": "shook slightly from nervousness or emotion",
+    "example": "Her hands trembled as she unfolded the letter."
    },
    {
-    "meaning": "offered to do something without being asked",
-    "term": "volunteered"
+    "term": "bravado",
+    "meaning": "a bold manner intended to impress or conceal fear",
+    "example": "His bravado masked considerable anxiety."
    },
    {
-    "meaning": "shook slightly from nervousness",
-    "term": "trembled"
+    "term": "personality trait",
+    "meaning": "a characteristic pattern of behavior or feeling",
+    "example": "Patience is a personality trait she values."
    },
    {
-    "meaning": "formal discussions with opposing arguments",
-    "term": "debates"
+    "term": "cultivated",
+    "meaning": "developed through deliberate effort",
+    "example": "Confidence can be cultivated through practice."
    },
    {
-    "meaning": "belief in your own ability",
-    "term": "confidence"
+    "term": "repetitions",
+    "meaning": "repeated acts or performances",
+    "example": "Small repetitions gradually built her skill."
+   }
+  ],
+  "questions": [
+   {
+    "q": "How did Yusuf's participation develop?",
+    "options": [
+     "He immediately delivered a full speech",
+     "He progressed from one sentence to the whole case",
+     "He stopped writing arguments",
+     "His teacher excused him permanently"
+    ],
+    "answer": 1,
+    "why": "He moved from one sentence to presenting the entire case."
    },
    {
-    "meaning": "doing something again and again",
-    "term": "repetitions"
+    "q": "Why did classmates listen respectfully?",
+    "options": [
+     "They feared the teacher",
+     "They understood the effort it cost him",
+     "His topic was uncontroversial",
+     "He spoke very loudly"
+    ],
+    "answer": 1,
+    "why": "They knew what the performance had cost him."
+   },
+   {
+    "q": "What did Yusuf learn about confidence?",
+    "options": [
+     "It is innate and fixed",
+     "It can be built through repeated brave acts",
+     "Nervousness must disappear first",
+     "Bravado is essential"
+    ],
+    "answer": 1,
+    "why": "Confidence is cultivated through small repetitions."
    }
   ]
  },
  {
   "id": "c2s-056",
-  "text": "'Why should we trust you?' the journalist asked, and the room went still. The young mayor could have attacked the question or hidden behind statistics. Instead, she took a slow breath and answered the heart of it. 'You should not trust me because of this speech,' she said. 'Judge the budget we publish next month, and judge whether we keep our promises.' The honesty disarmed the room. She then gave two concrete examples and admitted one mistake her team had made. Nobody expected perfection after that; they expected accountability, which she had offered. The next day, the newspaper quoted her first sentence. Public speaking is not only about sounding strong. Sometimes strength means inviting scrutiny and standing calmly while people look closely.",
-  "theme": "Public Speaking",
   "title": "Answering the Hard Question",
+  "theme": "Public Speaking",
+  "text": "\"Why should we trust you?\" the journalist asked, and the room fell conspicuously still. The young mayor might have impugned the question's motives or hidden behind statistics, those convenient fortifications behind which public figures so often retreat. Instead, she paused, breathed, and addressed the anxiety beneath the challenge. \"You should not trust me because of this speech,\" she said. \"Judge the budget we publish next month, and judge whether we honor the commitments contained in it.\" It was the refusal to demand faith that disarmed the room. She proceeded to offer two concrete examples of promises kept and, more strikingly, admitted one consequential mistake her administration had made. Nobody expected perfection thereafter; what they expected was accountability, precisely what she had volunteered. The following day, the newspaper quoted her opening sentence rather than any policy detail. Public speaking, she understood, is not merely the art of sounding resolute. On occasion, strength consists in inviting scrutiny and remaining composed while others examine the record closely. Whether trust would ultimately follow remained, properly, for the electorate to determine; she had at least supplied criteria by which her administration could be judged. It was, in short, accountability made audible.",
   "vocab": [
    {
+    "term": "conspicuously",
+    "meaning": "noticeably",
+    "example": "The minister was conspicuously silent on costs."
+   },
+   {
+    "term": "impugned",
+    "meaning": "called into question or attacked",
+    "example": "He impugned the witness's motives."
+   },
+   {
+    "term": "hidden behind statistics",
     "meaning": "used numbers to avoid a direct answer",
-    "term": "hidden behind statistics"
+    "example": "Pressed on poverty, he had hidden behind statistics."
    },
    {
-    "meaning": "made listeners less hostile or suspicious",
-    "term": "disarmed the room"
+    "term": "fortifications",
+    "meaning": "defensive structures or protections",
+    "example": "Rhetoric can become a system of fortifications."
    },
    {
-    "meaning": "being responsible and answerable for actions",
-    "term": "accountability"
+    "term": "disarmed the room",
+    "meaning": "reduced hostility or suspicion among listeners",
+    "example": "Her frank admission disarmed the room."
    },
    {
+    "term": "concrete examples",
+    "meaning": "specific, tangible instances",
+    "example": "Abstract claims need concrete examples."
+   },
+   {
+    "term": "consequential",
+    "meaning": "important in effect or outcome",
+    "example": "It was a consequential error in forecasting."
+   },
+   {
+    "term": "accountability",
+    "meaning": "responsibility and answerability for actions",
+    "example": "Voters demanded greater accountability from officials."
+   },
+   {
+    "term": "resolute",
+    "meaning": "determined and unwavering",
+    "example": "She remained resolute despite opposition."
+   },
+   {
+    "term": "inviting scrutiny",
     "meaning": "welcoming close examination",
-    "term": "inviting scrutiny"
+    "example": "By publishing the data, she was inviting scrutiny."
+   }
+  ],
+  "questions": [
+   {
+    "q": "How did the mayor answer the trust question?",
+    "options": [
+     "She demanded faith in her speech",
+     "She directed people to judge her record",
+     "She attacked the journalist",
+     "She cited only statistics"
+    ],
+    "answer": 1,
+    "why": "She told them to judge the budget and commitments."
    },
    {
-    "meaning": "specific, real examples",
-    "term": "concrete examples"
+    "q": "Why did her answer disarm the room?",
+    "options": [
+     "She promised perfection",
+     "She refused to demand trust and admitted error",
+     "She ended the press conference",
+     "She blamed her administration"
+    ],
+    "answer": 1,
+    "why": "Refusing to demand faith and admitting a mistake disarmed listeners."
    },
    {
-    "meaning": "a person who reports news",
-    "term": "journalist"
-   },
-   {
-    "meaning": "the elected leader of a town or city",
-    "term": "mayor"
+    "q": "What view of strength does the story advance?",
+    "options": [
+     "Sounding resolute is sufficient",
+     "Strength can mean welcoming examination",
+     "Scrutiny should be avoided",
+     "Statistics settle questions of trust"
+    ],
+    "answer": 1,
+    "why": "Strength consists in inviting scrutiny calmly."
    }
   ]
  },
  {
   "id": "c2s-057",
-  "text": "The old market square was noisy with carts, music, and bargaining. Into that noise stepped a street performer named Alba, with no microphone and no stage. She began with a question everyone could answer: 'Who here has lost something they loved?' Hands rose slowly. Then she told a story about a lost key, a locked garden, and a neighbour who kept a spare. Her voice rose and fell like a song, and she used her whole body to paint the scenes. Children sat on the stones. Shopkeepers leaned from doorways. When the garden finally opened in her story, the square cheered as one. Alba bowed and passed a hat for coins. She had proved that presence, not volume, gathers a crowd.",
-  "theme": "Public Speaking",
   "title": "A Voice in the Market Square",
+  "theme": "Public Speaking",
+  "text": "The old market square reverberated with carts, music, and the animated bargaining of people intent on a bargain. Into that cacophony stepped Alba, a street performer equipped with neither microphone nor stage. She began not with an announcement but with a question almost everyone could answer: \"Who here has lost something they loved?\" Hands rose hesitantly, then with gathering candor. What followed was a story of a lost key, a locked garden, and a neighbor who, providentially, kept a spare. Alba's voice rose and fell with near-musical cadence, while her whole body seemed to conjure the scenes she described: the searching, the despair, the improbable unlocking. Children settled onto the stones; shopkeepers leaned from their doorways, commerce momentarily forgotten. When the garden finally opened in her narrative, the square cheered as though the triumph were collectively theirs. Alba bowed and passed a hat for coins, having demonstrated what accomplished speakers intuitively know. It is presence, not volume, that gathers a crowd and persuades it to remain. Even the merchants who had initially resented the interruption conceded, somewhat grudgingly, that the square had seldom felt so completely and harmoniously alive. For once, nobody was bargaining.",
   "vocab": [
    {
-    "meaning": "a strong quality that attracts attention",
-    "term": "presence"
+    "term": "reverberated",
+    "meaning": "resounded or echoed repeatedly",
+    "example": "Drums reverberated across the square."
    },
    {
-    "meaning": "negotiating prices",
-    "term": "bargaining"
+    "term": "bargaining",
+    "meaning": "negotiating prices or terms",
+    "example": "Bargaining continued long after sunset."
    },
    {
-    "meaning": "an extra one kept for emergencies",
-    "term": "spare"
+    "term": "cacophony",
+    "meaning": "a harsh, discordant mixture of sounds",
+    "example": "Traffic created a constant cacophony."
    },
    {
-    "meaning": "entrances to buildings",
-    "term": "doorways"
+    "term": "candor",
+    "meaning": "frankness and openness",
+    "example": "The audience answered with unexpected candor."
    },
    {
-    "meaning": "shouted in joy or support",
-    "term": "cheered"
+    "term": "providentially",
+    "meaning": "fortunately, as if by divine care",
+    "example": "Providentially, a neighbor had a spare key."
    },
    {
-    "meaning": "a person who entertains an audience",
-    "term": "performer"
+    "term": "spare",
+    "meaning": "an extra item kept for emergencies",
+    "example": "She kept a spare in the kitchen drawer."
    },
    {
-    "meaning": "the loudness of a sound",
-    "term": "volume"
+    "term": "cadence",
+    "meaning": "rhythmic rise and fall of sound",
+    "example": "His voice had a soothing cadence."
+   },
+   {
+    "term": "conjure",
+    "meaning": "evoke vividly in the imagination",
+    "example": "Words can conjure a vanished landscape."
+   },
+   {
+    "term": "doorways",
+    "meaning": "entrances to buildings or rooms",
+    "example": "Neighbors watched from their doorways."
+   },
+   {
+    "term": "presence",
+    "meaning": "a compelling quality that commands attention",
+    "example": "Her presence filled the room before she spoke."
+   }
+  ],
+  "questions": [
+   {
+    "q": "How did Alba initially engage the crowd?",
+    "options": [
+     "With a loud announcement",
+     "With a universally relatable question",
+     "By distributing coins",
+     "By singing over the noise"
+    ],
+    "answer": 1,
+    "why": "She asked who had lost something they loved."
+   },
+   {
+    "q": "What made her storytelling vivid?",
+    "options": [
+     "A microphone and stage",
+     "Vocal cadence and physical expression",
+     "Printed illustrations",
+     "Audience members acting roles"
+    ],
+    "answer": 1,
+    "why": "Her voice and whole body conjured the scenes."
+   },
+   {
+    "q": "What does Alba demonstrate?",
+    "options": [
+     "Volume gathers crowds",
+     "Presence matters more than loudness",
+     "Markets are unsuitable for stories",
+     "Questions weaken narratives"
+    ],
+    "answer": 1,
+    "why": "Presence, not volume, gathers and holds a crowd."
    }
   ]
  },
  {
   "id": "c2s-058",
-  "text": "After thirty years at the same school, Mr. Okafor had to give a farewell speech. He feared tears, so he planned jokes. But when he saw his first class, now grown with children of their own, the jokes fell away. He thanked the cleaners, the cooks, and the quiet students who had taught him patience. He named no favourites, because, he said, 'a teacher's heart is not a ranking.' His voice broke once, and he let it break without apologising. The hall rose in applause that felt like gratitude made audible. Afterwards, a former student said, 'You remembered all of us.' He shook his head. 'No,' he said. 'You remembered me, and that is the greater gift.' Some speeches succeed because the speaker stops performing and simply tells the truth.",
-  "theme": "Public Speaking",
   "title": "The Farewell Speech",
+  "theme": "Public Speaking",
+  "text": "After thirty years at the same school, Mr. Okafor was obliged to deliver a farewell speech, an occasion he approached with trepidation. Fearing tears, he had prepared jokes, those reliable shields against sentiment. Yet when he beheld his first class, now adults accompanied by children of their own, the jokes quietly fell away. He thanked the cleaners, the cooks, and the unobtrusive students who had taught him patience when impatience would have been easier. He named no favorites, explaining that \"a teacher's heart is not a ranking,\" a sentence that drew murmurs of recognition. Only once did his voice break, and rather than apologizing for the lapse he allowed it to stand as evidence of what the years had meant. The hall rose in applause that felt like gratitude made audible. Afterwards, a former student told him, \"You remembered all of us.\" He shook his head gently. \"No. You remembered me, and that is the greater gift.\" It is precisely because the speaker abandons performance, telling, without adornment, the truth, that some speeches succeed. He departed without ceremony, carrying flowers he insisted were excessive, while former pupils lingered in corridors reluctant to bring the afternoon to a close.",
   "vocab": [
    {
-    "meaning": "a speech given when leaving a place or job",
-    "term": "farewell speech"
+    "term": "farewell speech",
+    "meaning": "a speech given when leaving a place or role",
+    "example": "Her farewell speech thanked colleagues across three decades."
    },
    {
+    "term": "trepidation",
+    "meaning": "fear or anxiety about what may happen",
+    "example": "He opened the letter with trepidation."
+   },
+   {
+    "term": "shields",
+    "meaning": "things that protect against harm or emotion",
+    "example": "Humor can serve as one of our shields against grief."
+   },
+   {
+    "term": "unobtrusive",
+    "meaning": "not conspicuous or attracting attention",
+    "example": "Unobtrusive students are easily overlooked."
+   },
+   {
+    "term": "favorites",
     "meaning": "people preferred above others",
-    "term": "favourites"
+    "example": "A fair teacher names no favorites."
    },
    {
+    "term": "ranking",
+    "meaning": "an ordering by importance or merit",
+    "example": "Affection should not become a ranking."
+   },
+   {
+    "term": "lapse",
+    "meaning": "a temporary failure or break",
+    "example": "He did not apologize for the brief lapse."
+   },
+   {
+    "term": "gratitude",
     "meaning": "thankfulness",
-    "term": "gratitude"
+    "example": "She expressed gratitude to the entire staff."
    },
    {
+    "term": "audible",
     "meaning": "able to be heard",
-    "term": "audible"
+    "example": "His relief was almost audible."
    },
    {
-    "meaning": "ordering people by importance",
-    "term": "ranking"
+    "term": "adornment",
+    "meaning": "decoration or embellishment",
+    "example": "The truth needed no adornment."
+   }
+  ],
+  "questions": [
+   {
+    "q": "Why did Mr. Okafor abandon his prepared jokes?",
+    "options": [
+     "He forgot them",
+     "Seeing his first class made them feel inadequate",
+     "The audience demanded silence",
+     "The principal intervened"
+    ],
+    "answer": 1,
+    "why": "His first class, now grown, caused the jokes to fall away."
    },
    {
-    "meaning": "saying sorry",
-    "term": "apologising"
+    "q": "What did he mean by saying a teacher's heart is not a ranking?",
+    "options": [
+     "Grades should be abolished",
+     "He refused to privilege favorites",
+     "Students should rank teachers",
+     "Memory inevitably fails"
+    ],
+    "answer": 1,
+    "why": "He named no favorites among students."
    },
    {
-    "meaning": "calm waiting without anger",
-    "term": "patience"
+    "q": "Why was the speech successful?",
+    "options": [
+     "It was elaborately performed",
+     "He spoke truthfully without adornment",
+     "It avoided emotion entirely",
+     "It lasted thirty years"
+    ],
+    "answer": 1,
+    "why": "He abandoned performance and told the truth plainly."
    }
   ]
  },
  {
   "id": "c2s-059",
-  "text": "Ninety seconds. That was all the investors gave each founder. Nadia had rehearsed her pitch until every word felt carved in stone, which was exactly the problem. When the timer started, she sounded like a recording. Halfway through, she stopped, smiled, and said, 'Let me start again, like a human.' The investors laughed, and suddenly they were listening. She described one customer, one problem, and one simple solution, in that order. She ended with a clear request and sat down with ten seconds to spare. She did not win the money that day, but two investors asked for a longer meeting. Nadia learned that a pitch is not a performance to survive. It is a conversation compressed into a minute, and clarity beats speed every time.",
-  "theme": "Public Speaking",
   "title": "Pitching in Ninety Seconds",
+  "theme": "Public Speaking",
+  "text": "Ninety seconds: that was the allowance investors granted each founder, neither more nor, mercifully, less. Nadia had rehearsed her pitch until every phrase felt carved in stone, which was precisely the difficulty. When the timer commenced, she sounded less like a person than a recording of one, fluent but curiously lifeless. Halfway through, she stopped, smiled, and said, \"Let me begin again, like a human being.\" The investors laughed, and in that unscripted moment they finally began to listen. She described one customer, one problem, and one intelligible solution, in that order, resisting the temptation to enumerate every feature her team had built. She ended with an unambiguous request and sat down with ten seconds to spare. Not that day did she secure the money, although two investors requested a longer meeting, an outcome hardly to be dismissed. What Nadia learned was that a pitch is not an ordeal to be survived through velocity. It is a conversation compressed into a minute, and clarity beats speed every time. The distinction mattered: she had not merely survived the constraint but had converted it, almost inadvertently, into evidence of judgment under pressure. Speed, she now knew, impresses nobody for long.",
   "vocab": [
    {
+    "term": "allowance",
+    "meaning": "an amount permitted or allotted",
+    "example": "Each speaker received a strict time allowance."
+   },
+   {
+    "term": "rehearsed",
+    "meaning": "practiced before performing",
+    "example": "She had rehearsed until the words felt mechanical."
+   },
+   {
+    "term": "pitch",
     "meaning": "a short persuasive presentation of an idea",
-    "term": "pitch"
+    "example": "His pitch won a second meeting."
    },
    {
+    "term": "carved in stone",
     "meaning": "fixed and unchangeable",
-    "term": "carved in stone"
+    "example": "The schedule is not carved in stone."
    },
    {
-    "meaning": "left over, extra",
-    "term": "to spare"
+    "term": "unscripted",
+    "meaning": "not planned or written in advance",
+    "example": "An unscripted remark relaxed the room."
    },
    {
-    "meaning": "being clear is better than being fast",
-    "term": "clarity beats speed"
+    "term": "enumerate",
+    "meaning": "list one by one",
+    "example": "Do not enumerate every feature at once."
    },
    {
-    "meaning": "people who put money into a business",
-    "term": "investors"
+    "term": "unambiguous",
+    "meaning": "clear and not open to doubt",
+    "example": "She made an unambiguous request for funding."
    },
    {
-    "meaning": "practised before performing",
-    "term": "rehearsed"
+    "term": "to spare",
+    "meaning": "left over beyond what is needed",
+    "example": "He finished with minutes to spare."
    },
    {
-    "meaning": "made shorter by squeezing content",
-    "term": "compressed"
+    "term": "ordeal",
+    "meaning": "a prolonged painful or difficult experience",
+    "example": "The interview felt like an ordeal."
+   },
+   {
+    "term": "clarity beats speed",
+    "meaning": "being clear is more valuable than being fast",
+    "example": "In a pitch, clarity beats speed."
+   }
+  ],
+  "questions": [
+   {
+    "q": "What was wrong with Nadia's initial delivery?",
+    "options": [
+     "It was too spontaneous",
+     "Over-rehearsal made it lifeless",
+     "She exceeded ninety seconds",
+     "Investors could not hear her"
+    ],
+    "answer": 1,
+    "why": "She sounded fluent but like a recording."
+   },
+   {
+    "q": "How did restarting help?",
+    "options": [
+     "It gave her extra time",
+     "The unscripted moment made investors listen",
+     "It concealed the product",
+     "It removed the need for a request"
+    ],
+    "answer": 1,
+    "why": "Laughter followed and they finally listened."
+   },
+   {
+    "q": "What outcome did she achieve?",
+    "options": [
+     "Immediate funding",
+     "Two requests for longer meetings",
+     "A unanimous rejection",
+     "An invitation to pitch again in ninety seconds"
+    ],
+    "answer": 1,
+    "why": "Two investors requested longer meetings."
    }
   ]
  },
  {
   "id": "c2s-060",
-  "text": "At the library's evening reading, an elderly poet named Grace read her work so quietly that the back row leaned forward. She did not rush the line breaks. She let each image land before offering the next. Between poems, she explained where one had begun: a bus window, a stranger's umbrella, a letter never sent. The explanations were brief, and they deepened the listening. A teenager who had come only for extra credit stayed to ask how she chose her endings. Grace answered, 'I stop when the poem stops needing me.' The room laughed softly, then applauded with real warmth. Reading aloud is a humble art. It asks a speaker to serve the words, trust the silence around them, and believe that attention, once earned, is enough.",
-  "theme": "Public Speaking",
   "title": "Reading Aloud, Slowly",
+  "theme": "Public Speaking",
+  "text": "At the library's evening reading, Grace, an elderly poet, read her work so quietly that listeners in the back row leaned forward, unwilling to forfeit a syllable. She did not hurry the line breaks or embellish what the language had already accomplished. Instead, only when each image had landed did she offer the next, trusting silence to complete what sound had begun. Between poems, she explained, briefly, where one had originated: a bus window beaded with rain, a stranger's umbrella, a letter composed but never sent. Far from diluting the poems, these glimpses into their genesis deepened the listening. A teenager who had attended solely for extra credit remained afterward to ask how she determined her endings. Grace considered the question with becoming seriousness. \"I stop,\" she replied, \"when the poem stops needing me.\" The room laughed softly, then applauded with unmistakable warmth. It is a humble art, reading aloud, demanding that a speaker serve the words rather than exhibit herself, trust the silence surrounding them, and believe that attention, once earned, is sufficient. Outside, the evening had darkened unnoticed, yet nobody seemed inclined to hurry home, as though haste itself had been gently rebuked.",
   "vocab": [
    {
-    "meaning": "places where lines of a poem end",
-    "term": "line breaks"
+    "term": "forfeit",
+    "meaning": "lose or give up something",
+    "example": "He refused to forfeit a single detail."
    },
    {
-    "meaning": "additional marks for extra work",
-    "term": "extra credit"
+    "term": "line breaks",
+    "meaning": "points where lines of a poem end",
+    "example": "She respected the line breaks when reading."
    },
    {
+    "term": "embellish",
+    "meaning": "add decorative or exaggerated detail",
+    "example": "There was no need to embellish the language."
+   },
+   {
+    "term": "originated",
+    "meaning": "began or came into existence",
+    "example": "The poem originated on a rainy bus ride."
+   },
+   {
+    "term": "diluting",
+    "meaning": "weakening the force or effect of something",
+    "example": "Explanations risk diluting a poem's mystery."
+   },
+   {
+    "term": "genesis",
+    "meaning": "the origin or beginning of something",
+    "example": "She described the genesis of the novel."
+   },
+   {
+    "term": "extra credit",
+    "meaning": "additional marks for supplementary work",
+    "example": "He attended for extra credit but stayed voluntarily."
+   },
+   {
+    "term": "humble art",
     "meaning": "a modest, unpretentious skill",
-    "term": "humble art"
+    "example": "Reading aloud is a humble art."
    },
    {
-    "meaning": "present language faithfully, without showing off",
-    "term": "serve the words"
+    "term": "serve the words",
+    "meaning": "present language faithfully without showing off",
+    "example": "A good reader learns to serve the words."
    },
    {
-    "meaning": "made stronger or more profound",
-    "term": "deepened"
+    "term": "sufficient",
+    "meaning": "enough to meet a need",
+    "example": "Earned attention is sufficient reward."
+   }
+  ],
+  "questions": [
+   {
+    "q": "How did Grace's quiet reading affect listeners?",
+    "options": [
+     "They lost interest",
+     "They leaned forward to catch every syllable",
+     "They asked her to stop",
+     "They read along aloud"
+    ],
+    "answer": 1,
+    "why": "The back row leaned forward, unwilling to miss anything."
    },
    {
-    "meaning": "a person who writes poems",
-    "term": "poet"
+    "q": "What effect did her explanations have?",
+    "options": [
+     "They diluted the poems",
+     "They deepened the audience's listening",
+     "They replaced the poems",
+     "They confused the teenager"
+    ],
+    "answer": 1,
+    "why": "Glimpses of genesis deepened listening."
    },
    {
-    "meaning": "focused listening or watching",
-    "term": "attention"
+    "q": "What does Grace's answer about endings imply?",
+    "options": [
+     "Poems should be as long as possible",
+     "She relinquishes control when the poem is complete",
+     "Endings are arbitrary",
+     "Readers decide every ending"
+    ],
+    "answer": 1,
+    "why": "She stops when the poem stops needing her."
    }
   ]
  },
  {
   "id": "c2s-061",
-  "text": "Five minutes before the demo, Priya's laptop refused to connect to the projector. The investors were already seated, coffee in hand, watching her calmly unplug and replug the cable. 'No slides, then,' she smiled. 'Let me walk you through the product on my phone instead.' She opened the app and showed how a small shopkeeper could record a day's sales in under a minute. To put it in perspective, she explained, the average owner in her pilot group had saved six hours a week. One investor asked whether the numbers could be trusted. Priya pointed to a proven track record: three months of paying customers, not just free trials. Under pressure, she stayed unhurried and answered each question directly. To sum up, she said, the tool was simple, tested, and already earning money. In a nutshell, the missing slides had forced her to sell the product, not the presentation, and the room loved it.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "It shortened the meeting considerably",
+     "It forced her to demonstrate the product directly rather than rely on slides",
+     "It made the investors feel sorry for her",
+     "It concealed weaknesses in her figures"
+    ],
+    "q": "Why did the failed projector ultimately help Priya?",
+    "why": "Showing the app in use proved more persuasive than a polished presentation would have."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "She changed the subject",
+     "She promised to email evidence later",
+     "She supplied detailed, verifiable evidence",
+     "She blamed her team for the data"
+    ],
+    "q": "How did Priya respond when her figures were challenged?",
+    "why": "She offered churn rates, paying customers, and receipts to corroborate her claims."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "They remained unconvinced the tool worked",
+     "They were chiefly concerned with expansion",
+     "They wanted a lower price",
+     "They doubted her honesty"
+    ],
+    "q": "What does the investors' final question imply?",
+    "why": "Asking how quickly it could scale shows they had accepted that it worked."
+   }
+  ],
+  "text": "Five minutes before Priya was due to address the investors, her laptop steadfastly refused to recognize the projector, however often she reseated the cable. The room, already hushed, watched her unplug it once more, and it was then that she abandoned any pretense of a polished performance. 'No slides, then,' she said, unflustered. 'What I can do instead is improvise and show you the product as a shopkeeper actually uses it.' Opening the app on her phone, she recorded a fictional day's takings in under a minute, explaining each step without recourse to jargon. The effect, paradoxically, was more persuasive than any chart could have been. When one investor pressed her on whether the figures were merely anecdotal, Priya offered granular data: three months of paying customers, churn rates, and receipts that would corroborate every claim. Rarely had a technical failure served her so well. Under scrutiny, she neither hedged nor exaggerated; if anything, her candor enhanced her credibility. By the time she concluded, the investors were asking not whether the tool worked, but how quickly it could be scaled. Inadvertently, the missing slides had compelled her to sell the substance rather than the spectacle, and the room, to her quiet astonishment, was sold.",
   "theme": "Presentations",
   "title": "The Demo That Lost Its Slides",
   "vocab": [
    {
-    "meaning": "explain something step by step",
-    "term": "walk you through"
+    "example": "Despite the hostile questioning, the minister remained unflustered throughout.",
+    "meaning": "calm and not thrown into confusion by a problem",
+    "term": "unflustered"
    },
    {
-    "meaning": "to show how big or important something really is",
-    "term": "to put it in perspective"
+    "example": "When the script was lost, the actors had to improvise the final scene.",
+    "meaning": "to create or perform something without prior preparation",
+    "term": "improvise"
    },
    {
-    "meaning": "a history of successful results",
-    "term": "a proven track record"
+    "example": "Paradoxically, the cheaper model proved more durable than the premium one.",
+    "meaning": "in a way that seems contradictory but may be true",
+    "term": "paradoxically"
    },
    {
-    "meaning": "in a stressful situation",
-    "term": "under pressure"
+    "example": "The report relied on anecdotal evidence rather than controlled trials.",
+    "meaning": "based on personal accounts rather than systematic evidence",
+    "term": "anecdotal"
    },
    {
-    "meaning": "to give the main points briefly",
-    "term": "to sum up"
+    "example": "The audit provided granular data on every transaction.",
+    "meaning": "detailed at a very fine level",
+    "term": "granular"
    },
    {
-    "meaning": "in very few words",
-    "term": "in a nutshell"
+    "example": "Two witnesses were able to corroborate her account.",
+    "meaning": "to confirm or support a statement with evidence",
+    "term": "corroborate"
+   },
+   {
+    "example": "Under scrutiny, the company's accounts revealed several irregularities.",
+    "meaning": "being examined closely and critically",
+    "term": "Under scrutiny"
+   },
+   {
+    "example": "His candor about the failure earned him unexpected respect.",
+    "meaning": "frankness and honesty in speech",
+    "term": "candor"
+   },
+   {
+    "example": "Repeated exaggerations had destroyed the newspaper's credibility.",
+    "meaning": "the quality of being trusted and believed",
+    "term": "credibility"
+   },
+   {
+    "example": "Inadvertently, she had revealed the surprise party to its guest of honor.",
+    "meaning": "without intending to; by accident",
+    "term": "Inadvertently"
    }
   ]
  },
  {
   "id": "c2s-062",
-  "text": "At demo day in Bengaluru, every founder got exactly ninety seconds, and the timer on the screen was merciless. Arjun had rehearsed until his pitch felt like a song. 'Farmers lose a third of their tomatoes before they reach the market,' he began. 'Our crates keep them fresh for four extra days.' He did not dwell on the technology; instead, he highlighted the key takeaway: less waste meant more income. A judge asked about competitors. 'By and large,' Arjun replied, 'others sell packaging. We sell a guarantee.' He spoke with conviction, yet he was careful not to overpromise on delivery dates. When the buzzer sounded, he had finished two seconds early. Afterwards, three investors asked for meetings. Arjun realised that a tight pitch is not about saying everything. It is about making one idea impossible to forget, and then stopping while people still want more.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Explaining the technology in depth",
+     "Reducing his case to one memorable proposition",
+     "Listing every advantage over rivals",
+     "Promising rapid delivery"
+    ],
+    "q": "What was Arjun's central strategy in the pitch?",
+    "why": "He distilled the pitch to less spoilage meaning higher incomes."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "He had forgotten them",
+     "His supply chain could not yet guarantee them",
+     "The judges forbade such claims",
+     "Competitors offered faster delivery"
+    ],
+    "q": "Why was Arjun cautious about delivery dates?",
+    "why": "He refused to overpromise what his fledgling supply chain could not substantiate."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "Longer pitches are more convincing",
+     "Statistics matter more than ideas",
+     "Stopping while curiosity remains is wise",
+     "Rehearsal makes a pitch sound artificial"
+    ],
+    "q": "What lesson did Arjun take from the experience?",
+    "why": "He concluded a pitch should select one idea and stop while people want more."
+   }
+  ],
+  "text": "At demo day in Bengaluru, each founder was allotted precisely ninety seconds, a constraint so inexorable that even a hesitation could prove fatal. Arjun, having rehearsed until the pitch had acquired the cadence of a song, began without preamble. 'Farmers forfeit a third of their tomatoes before they ever reach market,' he said. 'Our crates preserve them for four additional days.' Rather than dwell on the underlying technology, he chose to distill his argument to a single, compelling proposition: less spoilage meant materially higher incomes. When a judge inquired about competitors, Arjun replied that, by and large, rivals sold packaging, whereas his company sold a guarantee. It was this distinction, more than any statistic, that appeared to resonate. He spoke with conviction, yet he remained circumspect about delivery dates, refusing to overpromise what his fledgling supply chain could not yet substantiate. No sooner had the buzzer sounded than three investors requested meetings; tellingly, he had finished two seconds early. What Arjun grasped that afternoon was that a succinct pitch is not an inventory of everything one knows. It is the disciplined selection of one unforgettable idea, after which the wisest course is to stop while curiosity remains unsatisfied.",
   "theme": "Presentations",
   "title": "A Pitch Deck in Ninety Seconds",
   "vocab": [
    {
-    "meaning": "spend too much time talking about something",
-    "term": "dwell on"
+    "example": "The inexorable advance of the desert threatened the village.",
+    "meaning": "impossible to stop or prevent; relentless",
+    "term": "inexorable"
    },
    {
-    "meaning": "the most important point to remember",
-    "term": "the key takeaway"
+    "example": "She spoke with the measured cadence of an experienced orator.",
+    "meaning": "the rhythm or flow of sounds or speech",
+    "term": "cadence"
    },
    {
-    "meaning": "generally; mostly",
-    "term": "by and large"
+    "example": "Farmers forfeit much of the harvest to pests each year.",
+    "meaning": "to lose something, especially as a consequence",
+    "term": "forfeit"
    },
    {
-    "meaning": "with strong belief and confidence",
-    "term": "with conviction"
+    "example": "He managed to distill a complex theory into one sentence.",
+    "meaning": "to extract the essential meaning from something",
+    "term": "distill"
    },
    {
-    "meaning": "promise more than you can deliver",
+    "example": "She presented a compelling argument for reform.",
+    "meaning": "powerfully convincing or attractive",
+    "term": "compelling"
+   },
+   {
+    "example": "His message about fairness seemed to resonate with voters.",
+    "meaning": "to evoke a strong, sympathetic response",
+    "term": "resonate"
+   },
+   {
+    "example": "The bank remained circumspect about lending to new firms.",
+    "meaning": "cautious and unwilling to take risks",
+    "term": "circumspect"
+   },
+   {
+    "example": "Politicians who overpromise eventually lose public trust.",
+    "meaning": "to promise more than one can deliver",
     "term": "overpromise"
    },
    {
-    "meaning": "an event where startups present their products",
-    "term": "demo day"
+    "example": "He could not substantiate his allegations in court.",
+    "meaning": "to provide evidence to support a claim",
+    "term": "substantiate"
+   },
+   {
+    "example": "Her succinct summary captured the entire debate.",
+    "meaning": "briefly and clearly expressed",
+    "term": "succinct"
    }
   ]
  },
  {
   "id": "c2s-063",
-  "text": "Meera had prepared forty slides about her tutoring platform, but she dreaded one question: why had student numbers fallen in March? Halfway through her presentation, a board member leaned forward. 'Can you shed light on the March dip?' he asked. Meera took a breath and addressed the issue head-on. A free competitor had launched that month, and her team had reacted slowly. 'That was on us,' she admitted. 'But we have since turned things around with weekend classes and better pricing.' She showed the recovery chart, which spoke for itself. The room relaxed; honesty had done what polished slides could not. Later, her mentor told her that audiences rarely expect perfection. What they want is a leader who does not dodge hard questions. Meera wrote that sentence in her notebook and underlined it twice before the next board meeting.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Seasonal factors alone",
+     "A free competitor and her team's slow response",
+     "A pricing increase she concealed",
+     "Faulty data in her slides"
+    ],
+    "q": "What actually caused the March decline?",
+    "why": "Meera admitted a free rival launched and her complacent team reacted slowly."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "She promised immediate profits",
+     "She blamed the competitor entirely",
+     "Her honesty and recovery evidence reassured them",
+     "The board member withdrew the question"
+    ],
+    "q": "Why did the room relax after her answer?",
+    "why": "Accepting culpability and showing unembellished recovery restored confidence."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Perfection in every quarter",
+     "Forthrightness when news is bad",
+     "More detailed slides",
+     "Optimism regardless of evidence"
+    ],
+    "q": "According to her mentor, what do boards chiefly want?",
+    "why": "The mentor said boards seldom expect infallibility but demand forthrightness."
+   }
+  ],
+  "text": "Meera had prepared forty slides on her tutoring platform, yet there was one question she had been dreading for weeks. Halfway through the presentation, a board member leaned forward and asked her to shed light on the conspicuous dip in student numbers during March. It would have been easy to become evasive, to attribute the decline to seasonal factors or to bury it beneath more flattering metrics. Instead, Meera confronted the issue head-on. A free competitor had launched that month, she explained, and her team, complacent after a year of growth, had responded with unforgivable slowness. 'That failure was ours,' she said, accepting culpability without qualification. Only then did she describe how they had recalibrated their pricing, introduced weekend classes, and stemmed the attrition. The recovery chart, displayed without embellishment, spoke eloquently for itself, and the atmosphere in the room perceptibly relaxed. Later, her mentor observed that boards seldom expect infallibility; what they demand is forthrightness when the news is unpalatable. Meera, who had been tempted to relinquish candor for comfort, wrote the sentence in her notebook. She underlined it twice, determined that the next difficult question would find her equally unwilling to dissemble.",
   "theme": "Presentations",
   "title": "The Question She Hoped Nobody Would Ask",
   "vocab": [
    {
-    "meaning": "help people understand something",
+    "example": "New documents may shed light on the minister's resignation.",
+    "meaning": "to help explain or clarify something obscure",
     "term": "shed light on"
    },
    {
-    "meaning": "directly, without avoiding it",
+    "example": "There was a conspicuous gap in the records for March.",
+    "meaning": "clearly visible or attracting attention",
+    "term": "conspicuous"
+   },
+   {
+    "example": "The spokesperson gave an evasive reply about costs.",
+    "meaning": "avoiding giving a direct answer",
+    "term": "evasive"
+   },
+   {
+    "example": "She tackled the criticism head-on in her speech.",
+    "meaning": "directly, without avoiding a difficulty",
     "term": "head-on"
    },
    {
-    "meaning": "that was our fault or responsibility",
-    "term": "that was on us"
+    "example": "Success had made the team complacent about rivals.",
+    "meaning": "smugly satisfied and unaware of danger",
+    "term": "complacent"
    },
    {
-    "meaning": "changed a bad situation into a good one",
-    "term": "turned things around"
+    "example": "The inquiry established the company's culpability.",
+    "meaning": "responsibility or blame for wrongdoing or failure",
+    "term": "culpability"
    },
    {
-    "meaning": "was clear without needing explanation",
-    "term": "spoke for itself"
+    "example": "They recalibrated prices after demand collapsed.",
+    "meaning": "adjusted again to a new standard or situation",
+    "term": "recalibrated"
    },
    {
-    "meaning": "avoid answering difficult questions",
-    "term": "dodge hard questions"
+    "example": "High attrition was undermining the firm's growth.",
+    "meaning": "gradual loss of people or customers",
+    "term": "attrition"
+   },
+   {
+    "example": "No leader can credibly claim infallibility.",
+    "meaning": "the quality of never being wrong",
+    "term": "infallibility"
+   },
+   {
+    "example": "Her forthrightness about the losses impressed investors.",
+    "meaning": "directness and honesty in speaking",
+    "term": "forthrightness"
    }
   ]
  },
  {
   "id": "c2s-064",
-  "text": "Daniel flew to Chicago to present a new logistics plan, armed with sixty slides of data. Ten minutes in, he noticed crossed arms and wandering eyes. He was losing the room. So he set the slides aside and told a story about a driver named Rosa who had waited five hours at a warehouse. Suddenly everyone listened. 'The figures back this up,' he said, 'but Rosa is why it matters.' He gauged the reaction and shortened the technical section on the spot. A senior manager who had barely looked up began asking detailed questions, which Daniel welcomed. By the end, the plan was approved with minor changes. On the flight home, Daniel deleted half his slides. He had learned that data persuades the mind, but a human story opens the door, and a good presenter knows when to switch from one to the other.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Executives asked too many questions",
+     "Crossed arms and wandering gazes",
+     "The projector stopped working",
+     "A manager left the room"
+    ],
+    "q": "What signaled to Daniel that his approach was failing?",
+    "why": "Their body language showed he was losing the room."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "It replaced the need for evidence",
+     "It gave the figures human significance",
+     "It was shorter than the slides",
+     "It criticized the executives directly"
+    ],
+    "q": "Why did Rosa's story succeed where data had not?",
+    "why": "Daniel said figures substantiated the claim, but Rosa showed why it mattered."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "As hostility to his plan",
+     "As a sign of engagement",
+     "As a reason to end early",
+     "As proof the plan would fail"
+    ],
+    "q": "How did Daniel interpret detailed questioning later?",
+    "why": "He welcomed scrutiny because it showed the audience was now involved."
+   }
+  ],
+  "text": "Daniel had flown to Chicago armed with sixty slides, each dense with logistics data, and for ten minutes he presented them with mounting desperation. Crossed arms and wandering gazes told their own story: he was losing the room. Rather than persist with material to which his audience had become impervious, he set the slides aside and told them about Rosa, a driver who had waited five hours outside a warehouse while perishable goods deteriorated. Suddenly, the inattentive executives were listening. 'The figures substantiate everything I have claimed,' Daniel said, 'but Rosa is why it matters.' Having gauged the shift in mood, he chose to extemporize, abbreviating the technical section and inviting questions he would previously have deferred. A senior manager who had scarcely looked up began interrogating the plan in detail, and Daniel welcomed the scrutiny as a sign of engagement. By the end, the proposal was approved, subject only to minor amendments. On the flight home, he deleted half his deck. What the afternoon had taught him was that data may persuade the intellect, but narrative establishes rapport. The accomplished presenter, he reflected, is the one who recognizes disengagement early enough to pivot before indifference hardens into rejection.",
   "theme": "Presentations",
   "title": "Reading the Room in Chicago",
   "vocab": [
    {
-    "meaning": "losing the audience's attention and support",
-    "term": "losing the room"
+    "example": "He seemed impervious to criticism from his colleagues.",
+    "meaning": "not affected or influenced by something",
+    "term": "impervious"
    },
    {
-    "meaning": "stop using the slides for a while",
-    "term": "set the slides aside"
+    "example": "Perishable goods require refrigerated transport.",
+    "meaning": "likely to decay or spoil quickly",
+    "term": "perishable"
    },
    {
-    "meaning": "support this with evidence",
-    "term": "back this up"
+    "example": "The inattentive audience missed the key announcement.",
+    "meaning": "not paying attention",
+    "term": "inattentive"
    },
    {
-    "meaning": "judged how people were responding",
-    "term": "gauged the reaction"
+    "example": "Data were needed to substantiate the hypothesis.",
+    "meaning": "to provide evidence supporting a claim",
+    "term": "substantiate"
    },
    {
-    "meaning": "immediately, without preparation",
-    "term": "on the spot"
+    "example": "She gauged the audience's mood before continuing.",
+    "meaning": "estimated or judged something",
+    "term": "gauged"
    },
    {
-    "meaning": "small changes",
-    "term": "minor changes"
+    "example": "Forced to extemporize, he spoke surprisingly well.",
+    "meaning": "to speak or perform without preparation",
+    "term": "extemporize"
+   },
+   {
+    "example": "The proposal came under intense scrutiny.",
+    "meaning": "close, critical examination",
+    "term": "scrutiny"
+   },
+   {
+    "example": "The teacher quickly established rapport with her students.",
+    "meaning": "a harmonious relationship of mutual understanding",
+    "term": "rapport"
+   },
+   {
+    "example": "Visible disengagement signaled the lecture was failing.",
+    "meaning": "withdrawal of attention or involvement",
+    "term": "disengagement"
+   },
+   {
+    "example": "The company had to pivot when demand shifted.",
+    "meaning": "to change direction or strategy",
+    "term": "pivot"
    }
   ]
  },
  {
   "id": "c2s-065",
-  "text": "Sana's sales chart looked impressive until her colleague Imran pointed at the axis. 'You started the graph at ninety, not zero,' he said quietly before the meeting. 'It makes growth look huge.' Sana felt embarrassed, but she fixed the chart and, during her presentation, drew attention to the correction herself. 'I want to be transparent about the numbers,' she said. 'Growth is steady rather than spectacular.' Her manager nodded approvingly. A client later told her that the honest chart had built more trust than any dramatic one. Sana began checking every visual for misleading scales, cherry-picked dates, and vague labels. She still wanted her work to shine, but she had learned that credibility is a presenter's real currency. Once an audience suspects the numbers, even true claims start to sound like sales talk, and that suspicion is very hard to undo.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Its dates were fabricated",
+     "Its axis began at ninety, exaggerating growth",
+     "It omitted the client's data",
+     "Its labels were in the wrong language"
+    ],
+    "q": "What was wrong with Sana's original chart?",
+    "why": "The truncated scale made modest growth look spectacular."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "It distracted from weak growth",
+     "It enhanced her credibility and trust",
+     "Her manager had ordered her to confess",
+     "The client preferred dramatic charts"
+    ],
+    "q": "Why did admitting the correction help Sana?",
+    "why": "The client said the honest chart inspired more trust."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "Louder claims of honesty",
+     "More impressive visuals",
+     "Showing figures exactly as they are",
+     "Avoiding charts altogether"
+    ],
+    "q": "What does Sana now believe dispels suspicion?",
+    "why": "She concludes discipline in presenting figures, not protestations, dispels suspicion."
+   }
+  ],
+  "text": "Sana's sales chart looked ostensibly impressive until her colleague Imran, glancing at the axis before the meeting, pointed out that it began at ninety rather than zero. The truncated scale exaggerated modest growth into something apparently spectacular. Sana, though mortified, corrected the chart at once and, when her turn came, drew the client's attention to the amendment herself. 'I would rather be transparent about the numbers,' she said. 'Growth has been steady, not miraculous.' Far from undermining her, the admission enhanced her credibility; her manager nodded approvingly, and the client later confided that the honest chart had inspired more trust than any dramatic one could have. Thereafter, Sana scrutinized every visual for misleading scales, cherry-picked dates, and labels so vague as to be meaningless. She still wanted her work to shine, but she had grasped that credibility is a presenter's true currency. Once an audience suspects manipulation, however inadvertent, even accurate claims begin to sound like sales talk. Worse still, such suspicion, once aroused, tends to corrode every subsequent assertion. Rarely is it dispelled by louder protestations of honesty; it is dispelled, if at all, by the unglamorous discipline of showing the figures exactly as they are.",
   "theme": "Presentations",
   "title": "The Chart That Argued Back",
   "vocab": [
    {
-    "meaning": "made people notice something",
-    "term": "drew attention to"
+    "example": "The meeting was ostensibly about budgets, not staffing.",
+    "meaning": "apparently, but perhaps not really",
+    "term": "ostensibly"
    },
    {
-    "meaning": "be open and honest about",
-    "term": "be transparent about"
+    "example": "A truncated axis can distort a graph's message.",
+    "meaning": "shortened by cutting off a part",
+    "term": "truncated"
    },
    {
-    "meaning": "regular and reliable, not dramatic",
-    "term": "steady rather than spectacular"
+    "example": "She was mortified to discover the error publicly.",
+    "meaning": "deeply embarrassed or humiliated",
+    "term": "mortified"
    },
    {
-    "meaning": "chosen only to support your argument",
-    "term": "cherry-picked"
+    "example": "The firm promised to be transparent about its fees.",
+    "meaning": "open and honest, hiding nothing",
+    "term": "transparent"
    },
    {
+    "example": "His credibility suffered after the misleading statement.",
     "meaning": "the quality of being trusted and believed",
     "term": "credibility"
    },
    {
-    "meaning": "persuasive but possibly empty language used to sell",
-    "term": "sales talk"
+    "example": "Every expense was scrutinized by the auditors.",
+    "meaning": "examined closely and critically",
+    "term": "scrutinized"
+   },
+   {
+    "example": "The report cherry-picked only favorable statistics.",
+    "meaning": "selectively chosen to support a particular view",
+    "term": "cherry-picked"
+   },
+   {
+    "example": "An inadvertent error crept into the calculations.",
+    "meaning": "not intended; accidental",
+    "term": "inadvertent"
+   },
+   {
+    "example": "Distrust can corrode even strong institutions.",
+    "meaning": "to gradually weaken or destroy",
+    "term": "corrode"
+   },
+   {
+    "example": "Her explanation dispelled the rumors at once.",
+    "meaning": "made a doubt or fear disappear",
+    "term": "dispelled"
    }
   ]
  },
  {
   "id": "c2s-066",
-  "text": "When the factory announced a new shift system, supervisor Lakshmi was asked to explain it at the town hall. She had two minutes and a restless crowd. Instead of reading the policy aloud, she broke it down into three simple points: pay, rest days, and transport. 'Let me be clear,' she said. 'Nobody loses Sunday rest.' A worker shouted that the night bus never came on time. Lakshmi did not brush the concern aside. She wrote it on the whiteboard and promised an answer by Friday. That small act changed the mood. People asked calmer questions, and she wrapped up with a clear next step for anyone with individual problems. On Friday, she returned with a revised bus schedule. The workers still debated the shifts, but they trusted the process, because the person presenting had listened as carefully as she had spoken.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She read it verbatim",
+     "She distilled it into three points",
+     "She distributed a long document",
+     "She postponed questions indefinitely"
+    ],
+    "q": "How did Lakshmi make the policy understandable?",
+    "why": "She reduced it to pay, rest days, and transport."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Her promise that shifts would be canceled",
+     "Her writing the bus complaint down and promising an answer",
+     "Her eloquence about the policy",
+     "The workers' agreement with every point"
+    ],
+    "q": "What changed the mood of the meeting?",
+    "why": "That tangible act showed she was listening rather than dismissing concerns."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "They had stopped debating entirely",
+     "They still debated but trusted the process",
+     "They rejected the bus schedule",
+     "They demanded Lakshmi's resignation"
+    ],
+    "q": "What was the workers' position by Friday?",
+    "why": "Debate continued, but they no longer doubted the process's legitimacy."
+   }
+  ],
+  "text": "When the factory announced a new shift system, supervisor Lakshmi was given two minutes to explain it to a restive town hall. Rather than recite the policy verbatim, she distilled it into three intelligible points: pay, rest days, and transport. 'Let me be unequivocal,' she said. 'Nobody loses Sunday rest.' No sooner had she finished than a worker shouted that the night bus invariably arrived late, if it arrived at all. Lakshmi did not brush the concern aside; instead, she wrote it on the whiteboard and undertook to return with an answer by Friday. It was that small, tangible act, more than any reassurance, that transformed the mood. Questions became calmer, dissent more measured, and she was able to conclude with a clear next step for anyone whose circumstances were exceptional. On Friday, true to her word, she returned with a revised bus schedule and conceded the points that remained unresolved. The workers continued to debate the shifts, sometimes vigorously, but they no longer doubted the legitimacy of the process. What had persuaded them was not eloquence. It was the discovery that the person presenting had listened as conscientiously as she had spoken, and had treated their objections as evidence rather than noise.",
   "theme": "Presentations",
   "title": "Two Minutes at the Town Hall",
   "vocab": [
    {
-    "meaning": "divided it into simpler parts",
-    "term": "broke it down"
+    "example": "The restive crowd demanded answers from officials.",
+    "meaning": "restless and impatient, especially under control",
+    "term": "restive"
    },
    {
-    "meaning": "I want to state this plainly",
-    "term": "let me be clear"
+    "example": "She quoted the policy verbatim to avoid confusion.",
+    "meaning": "word for word, exactly as spoken or written",
+    "term": "verbatim"
    },
    {
-    "meaning": "ignore or dismiss a worry",
+    "example": "He distilled the report into three recommendations.",
+    "meaning": "reduced to its essential points",
+    "term": "distilled"
+   },
+   {
+    "example": "The verdict was an unequivocal rejection of the claim.",
+    "meaning": "leaving no doubt; unambiguous",
+    "term": "unequivocal"
+   },
+   {
+    "example": "The train invariably arrives late on Mondays.",
+    "meaning": "always; in every case",
+    "term": "invariably"
+   },
+   {
+    "example": "Managers should not brush the concern aside without inquiry.",
+    "meaning": "to dismiss a worry as unimportant",
     "term": "brush the concern aside"
    },
    {
-    "meaning": "finished",
-    "term": "wrapped up"
+    "example": "Writing it down was a tangible sign of respect.",
+    "meaning": "concrete and perceptible, not merely abstract",
+    "term": "tangible"
    },
    {
-    "meaning": "an obvious action to take after this",
-    "term": "a clear next step"
+    "example": "Dissent within the party grew after the announcement.",
+    "meaning": "disagreement with an official view or policy",
+    "term": "dissent"
    },
    {
-    "meaning": "a public meeting where people can ask questions",
-    "term": "town hall"
+    "example": "Transparency strengthened the process's legitimacy.",
+    "meaning": "the quality of being lawful, fair, or accepted",
+    "term": "legitimacy"
+   },
+   {
+    "example": "She conscientiously checked every figure twice.",
+    "meaning": "carefully and thoroughly, with a sense of duty",
+    "term": "conscientiously"
    }
   ]
  },
  {
   "id": "c2s-067",
-  "text": "Every time Vikram reached a new slide, the investor interrupted. 'But what about churn?' 'But what about hiring?' Vikram felt his careful structure collapsing. Then he remembered his coach's advice: interruptions are questions wearing disguises. He paused and said, 'Those are exactly the right concerns. May I finish this section, and then tackle them one by one?' The investor nodded, slightly surprised. Vikram kept his promise, returning to each point in order and conceding where the plan was still weak. By the final slide, the interruptions had become a conversation. The investor did not commit that day, but he asked for the financial model and introduced Vikram to a partner. Walking out, Vikram understood that control of a presentation does not mean silencing the audience. It means giving their doubts a proper place, so they do not have to fight their way in.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "As proof the investor would never invest",
+     "As genuine concerns expressed anxiously",
+     "As a deliberate insult",
+     "As questions he should ignore"
+    ],
+    "q": "How did Vikram reinterpret the interruptions?",
+    "why": "His coach taught that interruptions are questions in disguise."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "To abandon his slides",
+     "To finish the section, then address each concern in turn",
+     "To answer only the first question",
+     "To reschedule the meeting"
+    ],
+    "q": "What agreement did Vikram propose?",
+    "why": "He asked to finish, promising to return to each point sequentially."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "The investor applauded",
+     "He requested the model and made an introduction",
+     "Vikram finished early",
+     "The slides were praised"
+    ],
+    "q": "What outcome suggests the meeting succeeded despite no commitment?",
+    "why": "Requesting the financial model and introducing a partner showed serious interest."
+   }
+  ],
+  "text": "Every time Vikram advanced to a new slide, the investor would interject. 'But what about churn?' 'But what about hiring?' Each interruption threatened to derail a structure he had rehearsed to the point of fragility. Then he recalled his coach's maxim: interruptions are merely questions in disguise, and the peremptory manner often conceals genuine anxiety. Pausing, Vikram said, 'Those are precisely the right concerns. May I finish this section, and then address them in turn?' The investor, disarmed by being taken seriously, nodded. True to his word, Vikram returned to each point sequentially, conceding where the plan remained vulnerable and defending it only where the evidence warranted confidence. By the final slide, what had begun as heckling had matured into conversation. The investor did not commit that day, but he requested the financial model and introduced Vikram to a partner whose scrutiny would be even more exacting. Walking out, Vikram understood that control does not entail silencing an audience. It entails accommodating their doubts within the architecture of the presentation, so that skepticism need not fight its way in. Only when objections are given a legitimate place, he realized, do they cease to behave like intruders.",
   "theme": "Presentations",
   "title": "The Investor Who Kept Interrupting",
   "vocab": [
    {
-    "meaning": "customers leaving a service",
-    "term": "churn"
+    "example": "She interjected a question before he could finish.",
+    "meaning": "to interrupt with a remark",
+    "term": "interject"
    },
    {
-    "meaning": "deal with them separately, in order",
-    "term": "tackle them one by one"
+    "example": "One hostile question can derail a presentation.",
+    "meaning": "to obstruct or divert from an intended course",
+    "term": "derail"
    },
    {
-    "meaning": "admitting something is true",
+    "example": "The fragility of the plan became apparent under questioning.",
+    "meaning": "the quality of being easily broken or damaged",
+    "term": "fragility"
+   },
+   {
+    "example": "His peremptory tone silenced the room.",
+    "meaning": "insisting on immediate obedience; abrupt and commanding",
+    "term": "peremptory"
+   },
+   {
+    "example": "Her apology disarmed her critics.",
+    "meaning": "made less hostile or suspicious by charm or honesty",
+    "term": "disarmed"
+   },
+   {
+    "example": "Conceding the flaw strengthened his overall argument.",
+    "meaning": "admitting that something is true",
     "term": "conceding"
    },
    {
-    "meaning": "promise to invest or agree formally",
+    "example": "The investor was not yet ready to commit funds.",
+    "meaning": "to pledge oneself to a course of action",
     "term": "commit"
    },
    {
-    "meaning": "a spreadsheet showing expected money in and out",
-    "term": "financial model"
+    "example": "The accounts were subjected to scrutiny.",
+    "meaning": "close, critical examination",
+    "term": "scrutiny"
    },
    {
-    "meaning": "force themselves into the discussion",
-    "term": "fight their way in"
+    "example": "Accommodating objections can strengthen a proposal.",
+    "meaning": "making room for or adapting to something",
+    "term": "accommodating"
+   },
+   {
+    "example": "Healthy skepticism is essential in science.",
+    "meaning": "doubt about the truth of claims",
+    "term": "skepticism"
    }
   ]
  },
  {
   "id": "c2s-068",
-  "text": "The charity's director, Grace, needed funding for a mobile library, but her spreadsheet put donors to sleep. A volunteer suggested she open with a story instead. At the next event, Grace described Amina, a nine-year-old who walked three kilometres to borrow one book a week. 'Imagine that book arriving at her door,' Grace said. Only then did she show the budget, and by then the numbers had faces attached to them. She made a compelling case that each van served forty villages at a modest cost. Donations doubled that evening. Grace still respected spreadsheets; she simply stopped leading with them. She learned to frame the data inside a human need, so listeners understood not just what the money bought, but why it mattered. The library van that launched that spring carried Amina's name painted on its side, at her proud request.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She had lost the spreadsheet",
+     "To make the budget's human meaning tangible",
+     "To avoid discussing costs",
+     "Because donors disliked numbers"
+    ],
+    "q": "Why did Grace open with Amina's story?",
+    "why": "The story gave faces to figures before she showed the budget."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "The arithmetic of the budget",
+     "The meaning listeners attached to it",
+     "The number of villages served",
+     "The cost of each van"
+    ],
+    "q": "What changed to double donations?",
+    "why": "The text says donations doubled because meaning, not arithmetic, had changed."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "They were useless",
+     "They should follow, not lead, a human story",
+     "They should be hidden from donors",
+     "They mattered more than stories"
+    ],
+    "q": "What was Grace's revised view of spreadsheets?",
+    "why": "She respected them but ceased to lead with them."
+   }
+  ],
+  "text": "Grace, who directed a small charity, needed funding for a mobile library, yet her spreadsheet had a reliably somnolent effect on donors. A volunteer suggested, only half in jest, that she lead with a story instead. At the next event, Grace described Amina, a nine-year-old who walked three miles each week to borrow a single book. 'Imagine that book arriving at her door,' she said, and only then did she display the budget. By that point, the prosaic figures had acquired faces, and what might have remained abstract had become tangible. She made a compelling case that each van could serve forty villages at a modest cost, without overstating what such a service could achieve. Donations doubled that evening, not because the arithmetic had changed, but because its meaning had. Grace continued to respect spreadsheets; she simply ceased to lead with them. She had learned to frame data within a human need, so that listeners grasped not merely what their money purchased, but why it mattered. The evocative opening did not replace evidence; it galvanized attention for it. When the first van launched that spring, it bore Amina's name on its side, painted there at her proud request.",
   "theme": "Presentations",
   "title": "A Story Before the Spreadsheet",
   "vocab": [
    {
-    "meaning": "bored the people who give money",
-    "term": "put donors to sleep"
+    "example": "The somnolent lecture emptied half the hall.",
+    "meaning": "sleepy or inducing sleep",
+    "term": "somnolent"
    },
    {
-    "meaning": "a strong, convincing argument",
-    "term": "a compelling case"
+    "example": "Prosaic figures rarely move an audience alone.",
+    "meaning": "dull and ordinary, lacking imagination",
+    "term": "prosaic"
    },
    {
-    "meaning": "for a fairly small amount of money",
-    "term": "at a modest cost"
+    "example": "Abstract principles need concrete examples.",
+    "meaning": "existing in thought rather than as a concrete reality",
+    "term": "abstract"
    },
    {
-    "meaning": "starting with them",
-    "term": "leading with them"
+    "example": "The story made the need tangible to donors.",
+    "meaning": "concrete and perceptible",
+    "term": "tangible"
    },
    {
-    "meaning": "present the numbers in a particular context",
-    "term": "frame the data"
+    "example": "She made a compelling case for the new library.",
+    "meaning": "powerfully convincing",
+    "term": "compelling"
    },
    {
-    "meaning": "a vehicle that carries books to people",
-    "term": "mobile library"
+    "example": "The program achieved much at a modest cost.",
+    "meaning": "relatively small in amount",
+    "term": "modest"
+   },
+   {
+    "example": "How you frame data shapes how it is understood.",
+    "meaning": "to present something within a particular context",
+    "term": "frame"
+   },
+   {
+    "example": "Her evocative description silenced the room.",
+    "meaning": "bringing strong images or feelings to mind",
+    "term": "evocative"
+   },
+   {
+    "example": "The speech galvanized supporters across the country.",
+    "meaning": "shocked or excited into action or attention",
+    "term": "galvanized"
    }
   ]
  },
  {
   "id": "c2s-069",
-  "text": "Professor Nguyen's students feared the annual research showcase, where visiting scientists asked brutal questions. This year she made them rehearse in pairs, taking turns playing the sceptic. 'Your sample is tiny,' one would say. 'Why should anyone believe you?' The presenter had to stay composed and answer without bluffing. When Ravi did not know an answer, he practised saying, 'That is beyond the scope of our study, but here is what we can say.' At the real showcase, the questions were indeed sharp, yet nobody panicked. Ravi's honest answer earned a nod from the toughest visitor. Afterwards, Professor Nguyen reminded them that confidence is not knowing everything. It is knowing the boundaries of your knowledge and speaking clearly inside them. The students left with certificates, but more importantly, with a skill they would use in every meeting of their careers.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "To memorize answers",
+     "To practice staying composed under tough questions",
+     "To enlarge their samples",
+     "To impress visiting scientists"
+    ],
+    "q": "What was the purpose of rehearsing as skeptics?",
+    "why": "Pairs challenged each other so presenters learned not to bluff or panic."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "It concealed his ignorance",
+     "It showed maturity about his study's limits",
+     "It ended the questioning",
+     "It claimed more than evidence supported"
+    ],
+    "q": "Why did Ravi's admission impress the visitor?",
+    "why": "His candid concession demonstrated maturity and honesty."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "Knowing everything",
+     "Never conceding limitations",
+     "Knowing one's boundaries and speaking clearly within them",
+     "Speaking more loudly than skeptics"
+    ],
+    "q": "According to Professor Nguyen, confidence consists in what?",
+    "why": "She explicitly defines confidence that way, not as infallibility."
+   }
+  ],
+  "text": "Professor Nguyen's students dreaded the annual research showcase, at which visiting scientists were notorious for formidable questions. This year, however, she required them to rehearse in pairs, each taking turns as the skeptic. 'Your sample is minuscule,' one would protest. 'Why should anyone credit your conclusions?' The presenter was expected to remain composed and, crucially, to answer without resorting to bluff. When Ravi did not know, he practiced saying, 'That lies beyond the scope of our study, but here is what the evidence does support.' At the showcase itself, the questions were every bit as incisive as feared, yet nobody panicked. Ravi's candid concession earned an approving nod from the most exacting visitor, who later remarked on his maturity. Afterwards, Professor Nguyen reminded them that confidence is not synonymous with infallibility. It consists, rather, in knowing the boundaries of one's knowledge and speaking lucidly within them. To concede a limitation is not to surrender authority; paradoxically, it often establishes it. The students departed with certificates, but what they carried away of greater consequence was a circumscribed, honest manner of speaking that would serve them in every contentious meeting of their careers.",
   "theme": "Presentations",
   "title": "Rehearsing for the Tough Crowd",
   "vocab": [
    {
-    "meaning": "remain calm",
-    "term": "stay composed"
+    "example": "They faced a formidable array of questions.",
+    "meaning": "inspiring fear or respect through size or difficulty",
+    "term": "formidable"
    },
    {
-    "meaning": "pretending to know something you do not",
-    "term": "bluffing"
+    "example": "A skeptic demanded proof of the results.",
+    "meaning": "a person who doubts claims until evidence is given",
+    "term": "skeptic"
    },
    {
-    "meaning": "outside the limits of",
+    "example": "The sample was minuscule compared with earlier studies.",
+    "meaning": "extremely small",
+    "term": "minuscule"
+   },
+   {
+    "example": "She remained composed under hostile questioning.",
+    "meaning": "calm and in control of oneself",
+    "term": "composed"
+   },
+   {
+    "example": "His bluff collapsed when experts asked for details.",
+    "meaning": "pretending to know or be able to do something",
+    "term": "bluff"
+   },
+   {
+    "example": "Tax policy lies beyond the scope of this report.",
+    "meaning": "outside the limits of what something covers",
     "term": "beyond the scope of"
    },
    {
-    "meaning": "critical and direct, here about questions",
-    "term": "sharp"
+    "example": "Her incisive questions exposed the flaw.",
+    "meaning": "sharply analytical and direct",
+    "term": "incisive"
    },
    {
-    "meaning": "the limits of what you know",
-    "term": "boundaries of your knowledge"
+    "example": "Confidence does not require infallibility.",
+    "meaning": "the quality of never being wrong",
+    "term": "infallibility"
    },
    {
-    "meaning": "a person who doubts claims",
-    "term": "sceptic"
+    "example": "Know the boundaries of your expertise.",
+    "meaning": "limits of something",
+    "term": "boundaries"
+   },
+   {
+    "example": "His authority was circumscribed by the committee.",
+    "meaning": "restricted within limits",
+    "term": "circumscribed"
    }
   ]
  },
  {
   "id": "c2s-070",
-  "text": "Kavita's product launch presentation followed the usual script: features, prices, roadmap. Then her final slide showed a photograph of her grandmother using the app, squinting happily at a video call. 'We built this for her,' Kavita said. 'Every button had to pass the grandmother test.' The audience laughed, then applauded. Journalists who had been typing stopped to take pictures. Kavita had deliberately saved her strongest point for last, knowing that people remember endings. She closed with a call to action: try the free version and teach one older relative to use it. Downloads surged that weekend, and many reviews mentioned grandparents. Her marketing team later adopted the phrase in their campaign. Kavita reminded them, though, that the slide worked because it was true. A memorable ending cannot rescue a weak product, but it can make a good one unforgettable.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She had forgotten it earlier",
+     "Audiences disproportionately remember endings",
+     "Journalists requested it",
+     "It explained the pricing"
+    ],
+    "q": "Why did Kavita save the grandmother slide for last?",
+    "why": "She deliberately reserved her poignant point for the culmination."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Downloads surged and reviews mentioned grandparents",
+     "Journalists stopped typing only",
+     "The marketing team changed the product",
+     "Prices were lowered that weekend"
+    ],
+    "q": "What evidence shows the ending influenced users?",
+    "why": "Both downloads and review content reflected the grandmother theme."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "They work only for technology",
+     "They cannot rescue an inferior product",
+     "They must avoid sentiment",
+     "They should never include a call to action"
+    ],
+    "q": "What limitation does Kavita place on memorable endings?",
+    "why": "She warns sentiment must be wedded to substance and authenticity."
+   }
+  ],
+  "text": "Kavita's product launch followed a reassuringly conventional script: features, prices, and an ambitious roadmap for the year ahead. Then, without warning, her final slide displayed a photograph of her grandmother squinting happily at a video call. 'We built this for her,' Kavita said. 'Every button had to pass what we called the grandmother test.' The audience laughed, then applauded, and journalists who had been typing assiduously stopped to take photographs. Kavita had deliberately reserved her most poignant point for the culmination, knowing that audiences disproportionately remember endings. She closed with a call to action: download the free version and teach one older relative to use it. Downloads surged that weekend, and an unusual proportion of reviews mentioned grandparents. Her marketing team subsequently adopted the phrase for their campaign, though Kavita cautioned them that the slide had succeeded because it was true. A memorable ending cannot rescue an inferior product, nor should it be asked to. What it can do, when grounded in authenticity, is render a good product unforgettable. Rarely does sentiment alone persuade for long; wedded to substance, however, it gives people a story they are eager to retell.",
   "theme": "Presentations",
   "title": "The Final Slide Nobody Expected",
   "vocab": [
    {
-    "meaning": "a plan for future development",
+    "example": "The launch followed a conventional format.",
+    "meaning": "following accepted, traditional forms",
+    "term": "conventional"
+   },
+   {
+    "example": "The roadmap outlined releases for two years.",
+    "meaning": "a plan showing future development",
     "term": "roadmap"
    },
    {
-    "meaning": "on purpose",
+    "example": "Journalists assiduously recorded every claim.",
+    "meaning": "with great care and persistent effort",
+    "term": "assiduously"
+   },
+   {
+    "example": "She deliberately saved the best point for last.",
+    "meaning": "intentionally, on purpose",
     "term": "deliberately"
    },
    {
-    "meaning": "an invitation for the audience to do something",
-    "term": "a call to action"
+    "example": "The poignant photograph moved the audience.",
+    "meaning": "evoking a keen sense of sadness or tenderness",
+    "term": "poignant"
    },
    {
-    "meaning": "rose suddenly and strongly",
+    "example": "The speech reached its culmination in an appeal.",
+    "meaning": "the highest or final point of something",
+    "term": "culmination"
+   },
+   {
+    "example": "The advertisement ended with a call to action.",
+    "meaning": "an invitation urging an audience to do something",
+    "term": "call to action"
+   },
+   {
+    "example": "Downloads surged after the broadcast.",
+    "meaning": "rose suddenly and powerfully",
     "term": "surged"
    },
    {
-    "meaning": "a finish that people remember",
-    "term": "memorable ending"
+    "example": "Authenticity gave the campaign its force.",
+    "meaning": "the quality of being genuine and true",
+    "term": "authenticity"
    },
    {
+    "example": "It was an unforgettable performance.",
     "meaning": "impossible to forget",
     "term": "unforgettable"
    }
@@ -2604,993 +6459,2691 @@ window.KSRI_C2_STORIES = [
  },
  {
   "id": "c2s-071",
-  "text": "When the interviewer said, 'Tell me about yourself,' Rohan resisted the urge to recite his entire life story. He had prepared a short structure: present, past, future. 'I currently lead a support team of six,' he began. 'Before that, I spent four years solving customer problems myself, which taught me where our systems break down. Now I want to move into product operations.' The answer took ninety seconds and gave the interviewer clear threads to pull. She asked about the systems he had mentioned, and the conversation flowed naturally. Rohan also tailored his examples to the job description he had studied the night before. Walking out, he felt the interview had been a discussion rather than an interrogation. He had learned that the opening question is not a trap. It is an invitation to set the agenda, if you arrive with a story worth following.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Childhood to present day",
+     "Present, past, and future",
+     "Strengths, weaknesses, salary",
+     "Education, hobbies, references"
+    ],
+    "q": "What structure did Rohan use for his answer?",
+    "why": "He prepared a concise present-past-future structure."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "The interviewer asked no follow-ups",
+     "His answer offered threads she could pursue",
+     "He spoke for a long time",
+     "He avoided mentioning systems"
+    ],
+    "q": "Why did the conversation flow naturally?",
+    "why": "She seized on topics he had deliberately introduced."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "It is usually a trap",
+     "It invites a prepared candidate to set the agenda",
+     "It should be answered exhaustively",
+     "Brevity always signals emptiness"
+    ],
+    "q": "What did Rohan conclude about the opening question?",
+    "why": "He saw it as an invitation, not a trap, for a coherent narrative."
+   }
+  ],
+  "text": "When the interviewer invited Rohan to tell her about himself, he resisted the temptation to recite his biography in exhaustive chronological order. He had prepared instead a concise structure: present, past, and future. 'I currently lead a support team of six,' he began. 'Before that, I spent four years resolving customers' problems myself, which taught me precisely where our systems break down. Now I hope to move into product operations.' The answer occupied ninety seconds and, crucially, offered the interviewer several threads she might pull. She seized on the systems he had mentioned, and the conversation unfolded with a coherence that felt almost effortless. Rohan had also tailored his examples to the job description, which he had studied the previous evening, so that little of what he said was superfluous. Walking out, he reflected that the encounter had resembled a discussion rather than an interrogation. What he had learned was that the opening question is seldom a trap. It is an invitation to set the agenda, provided one arrives with a narrative sufficiently coherent to be followed and sufficiently open to invite inquiry. Only the unprepared, he thought, mistake brevity for emptiness.",
   "theme": "Interviews",
   "title": "Tell Me About Yourself",
   "vocab": [
    {
-    "meaning": "repeat from memory, like a list",
+    "example": "He began to recite his qualifications in order.",
+    "meaning": "to repeat aloud from memory",
     "term": "recite"
    },
    {
-    "meaning": "stop working properly",
-    "term": "break down"
+    "example": "She gave an exhaustive account of the project.",
+    "meaning": "comprehensive and thorough",
+    "term": "exhaustive"
    },
    {
-    "meaning": "topics the interviewer can ask more about",
-    "term": "threads to pull"
+    "example": "A chronological résumé lists jobs by date.",
+    "meaning": "arranged in order of time",
+    "term": "chronological"
    },
    {
-    "meaning": "adapted his examples for a specific purpose",
-    "term": "tailored his examples"
+    "example": "Give a concise answer to the opening question.",
+    "meaning": "brief but comprehensive",
+    "term": "concise"
    },
    {
-    "meaning": "the document listing a job's duties and requirements",
-    "term": "job description"
+    "example": "His answer offered several threads for follow-up.",
+    "meaning": "lines of discussion that can be pursued",
+    "term": "threads"
    },
    {
-    "meaning": "decide what will be discussed",
+    "example": "She tailored her examples to the role.",
+    "meaning": "adapted for a particular purpose",
+    "term": "tailored"
+   },
+   {
+    "example": "Remove superfluous detail from your answer.",
+    "meaning": "unnecessary; more than needed",
+    "term": "superfluous"
+   },
+   {
+    "example": "The interview felt like an interrogation.",
+    "meaning": "intense, formal questioning",
+    "term": "interrogation"
+   },
+   {
+    "example": "A strong opening lets you set the agenda.",
+    "meaning": "to determine what will be discussed",
     "term": "set the agenda"
+   },
+   {
+    "example": "Brevity need not imply lack of substance.",
+    "meaning": "conciseness of expression",
+    "term": "brevity"
    }
   ]
  },
  {
   "id": "c2s-072",
-  "text": "Ananya hated the question, 'What is your greatest weakness?' The fake answers, like 'I am a perfectionist,' sounded hollow even to her. This time she chose honesty with a plan. 'I used to avoid delegating,' she said, 'because I worried the work would not meet my standards. That made me a bottleneck.' She explained how she now broke tasks into clear pieces, agreed on deadlines, and reviewed drafts early instead of taking over at the end. The interviewer asked for an example, and Ananya described a project she had handed to a junior colleague, who had finished it brilliantly. 'I am still learning,' she admitted, 'but my team no longer waits on me.' The interviewer smiled and made a note. Ananya realised that a real weakness, handled thoughtfully, can demonstrate maturity far better than a disguised compliment about yourself.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "It was too honest",
+     "It was a disguised compliment and sounded hollow",
+     "Interviewers forbade it",
+     "She was not a perfectionist"
+    ],
+    "q": "Why did Ananya reject the perfectionism answer?",
+    "why": "She regarded customary answers as hollow self-praise."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "She worked longer hours",
+     "She delegated a substantial assignment successfully",
+     "She avoided junior colleagues",
+     "She reviewed everything at the end"
+    ],
+    "q": "What evidence showed she had reformed?",
+    "why": "A junior colleague, given autonomy, completed the work brilliantly."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Perfection",
+     "Capacity to recognize and diminish a flaw",
+     "That no reform is needed",
+     "Superiority to other candidates"
+    ],
+    "q": "What does an honest weakness answer demonstrate, in her view?",
+    "why": "It shows maturity rather than rehearsed evasion."
+   }
+  ],
+  "text": "Ananya had always loathed the question about her greatest weakness, not least because the customary answers struck her as hollow. To claim perfectionism, she felt, was merely to offer a compliment in disguised form. This time she opted for candor, coupled with evidence of reform. 'I used to avoid delegating,' she admitted, 'because I feared the work would fall short of my standards. In consequence, I became a bottleneck.' She explained that she now divided projects into clearly defined components, agreed deadlines in advance, and reviewed drafts early rather than intervening frantically at the end. When the interviewer requested an example, Ananya described entrusting a substantial assignment to a junior colleague, who, granted genuine autonomy, had completed it brilliantly. 'I am still learning to relinquish control,' she conceded, 'but my team no longer waits upon my meticulous approval for every trivial decision.' The interviewer smiled and made a note. What Ananya grasped was that a candid account of weakness, handled with maturity, can be more persuasive than any rehearsed evasion. It demonstrates not perfection, which no sensible employer expects, but the capacity to recognize a flaw and systematically diminish its dominion.",
   "theme": "Interviews",
   "title": "The Weakness Question, Answered Honestly",
   "vocab": [
    {
-    "meaning": "empty and not sincere",
+    "example": "His apology sounded hollow to everyone present.",
+    "meaning": "empty and insincere",
     "term": "hollow"
    },
    {
-    "meaning": "giving tasks to other people",
+    "example": "It was criticism in disguised form.",
+    "meaning": "concealed under a false appearance",
+    "term": "disguised"
+   },
+   {
+    "example": "Her candor about failure impressed the panel.",
+    "meaning": "frankness and honesty",
+    "term": "candor"
+   },
+   {
+    "example": "Delegating effectively requires trust.",
+    "meaning": "assigning tasks or authority to others",
     "term": "delegating"
    },
    {
-    "meaning": "a person or thing that slows progress",
-    "term": "a bottleneck"
+    "example": "One approver had become a bottleneck.",
+    "meaning": "a point that slows progress in a process",
+    "term": "bottleneck"
    },
    {
-    "meaning": "gave responsibility to",
-    "term": "handed to"
+    "example": "Junior staff were granted greater autonomy.",
+    "meaning": "freedom to act independently",
+    "term": "autonomy"
    },
    {
-    "meaning": "dealt with carefully and wisely",
-    "term": "handled thoughtfully"
+    "example": "He was reluctant to relinquish authority.",
+    "meaning": "to give up control or possession",
+    "term": "relinquish"
    },
    {
-    "meaning": "adult, responsible behaviour and judgement",
+    "example": "Her meticulous records impressed auditors.",
+    "meaning": "showing great attention to detail",
+    "term": "meticulous"
+   },
+   {
+    "example": "Maturity showed in how she handled criticism.",
+    "meaning": "adult, responsible judgment and behavior",
     "term": "maturity"
+   },
+   {
+    "example": "The habit gradually lost its dominion over her.",
+    "meaning": "power or control over something",
+    "term": "dominion"
    }
   ]
  },
  {
   "id": "c2s-073",
-  "text": "The recruiter finally asked, 'What salary are you expecting?' Farah had researched the market rate, so she answered without flinching and did not apologise for having a figure in mind. 'Based on the responsibilities and comparable roles, I am looking at a range in the mid-teens,' she said, 'and I am open to discussing the full package.' The recruiter explained the bonus structure and flexible hours. Farah asked thoughtful questions instead of accepting on the spot. When the offer arrived two days later, it was slightly below her range, so she negotiated politely, pointing to a certification she had recently earned. The company raised the offer and added a review after six months. Farah accepted with gratitude. She later told her sister that salary talks feel less frightening when you treat them as problem-solving, not begging, and when you know your worth before anyone asks.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She had no figure in mind",
+     "She had researched the market rate",
+     "The recruiter suggested it",
+     "She intended to accept anything"
+    ],
+    "q": "What enabled Farah to state a range calmly?",
+    "why": "Prior research meant she knew comparable roles' pay."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "She accepted immediately",
+     "She rejected it angrily",
+     "She negotiated using her certification and responsibilities",
+     "She asked her sister to intervene"
+    ],
+    "q": "How did she respond to an offer below her range?",
+    "why": "She negotiated politely but assertively on substantive grounds."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Deferential yet inflexible",
+     "Neither self-effacing nor so inflexible as to imperil the offer",
+     "Grateful but silent",
+     "Confident but unwilling to concede anything"
+    ],
+    "q": "What balance did Farah strike?",
+    "why": "The text explicitly praises that middle position."
+   }
+  ],
+  "text": "When the recruiter finally asked what salary Farah expected, she answered without flinching, having researched the market rate beforehand. 'Given the responsibilities and what comparable roles command, I am looking at a range in the mid-teens,' she said, 'although I am open to discussing the full package.' The recruiter outlined the bonus structure and flexible hours, and Farah, rather than accepting on the spot, asked questions about progression and review. Two days later, the offer arrived slightly below her range. She chose to negotiate, politely but assertively, citing a certification she had recently earned and the additional responsibilities the role entailed. The company, perhaps recognizing that she possessed genuine leverage, raised the offer and agreed to a review after six months. Farah accepted with gratitude, having neither been deferential to the point of self-effacement nor so inflexible as to imperil the opportunity. Later, she told her sister that remuneration talks become less daunting when treated as problem-solving rather than supplication. What matters, she said, is to know one's worth before anyone asks, and to concede ground only where the overall settlement justifies it. Rarely does confidence, calmly expressed, count against a candidate.",
   "theme": "Interviews",
   "title": "Talking Money Without Flinching",
   "vocab": [
    {
-    "meaning": "the usual salary for a job",
-    "term": "market rate"
-   },
-   {
-    "meaning": "similar jobs",
-    "term": "comparable roles"
-   },
-   {
-    "meaning": "salary plus benefits like bonuses and leave",
-    "term": "the full package"
-   },
-   {
-    "meaning": "discussed terms respectfully to reach agreement",
-    "term": "negotiated politely"
-   },
-   {
-    "meaning": "understand the value of your skills",
-    "term": "know your worth"
-   },
-   {
-    "meaning": "showing fear or discomfort",
+    "example": "She answered without flinching at the difficult question.",
+    "meaning": "showing fear or shrinking back",
     "term": "flinching"
+   },
+   {
+    "example": "Comparable roles pay considerably more.",
+    "meaning": "similar enough to be compared",
+    "term": "comparable"
+   },
+   {
+    "example": "Consider the full package, not salary alone.",
+    "meaning": "salary together with benefits and conditions",
+    "term": "full package"
+   },
+   {
+    "example": "They met to negotiate the contract.",
+    "meaning": "to discuss terms in order to reach agreement",
+    "term": "negotiate"
+   },
+   {
+    "example": "She assertively stated her requirements.",
+    "meaning": "confidently and forcefully, without aggression",
+    "term": "assertively"
+   },
+   {
+    "example": "Her scarce skills gave her leverage.",
+    "meaning": "advantage that gives power in negotiation",
+    "term": "leverage"
+   },
+   {
+    "example": "He was excessively deferential to senior managers.",
+    "meaning": "showing humble respect and submission",
+    "term": "deferential"
+   },
+   {
+    "example": "Inflexibility could imperil the agreement.",
+    "meaning": "to put something at risk",
+    "term": "imperil"
+   },
+   {
+    "example": "Remuneration includes bonuses and benefits.",
+    "meaning": "payment for work or services",
+    "term": "remuneration"
+   },
+   {
+    "example": "Negotiation should not resemble supplication.",
+    "meaning": "humble pleading or begging",
+    "term": "supplication"
    }
   ]
  },
  {
   "id": "c2s-074",
-  "text": "Tom's panel interview had five faces in five little boxes, and he did not know where to look. He greeted each person by name, having checked the invitation carefully, and kept a notepad beside his keyboard. When the finance lead asked about budgets, Tom answered her directly; when the designer asked about users, he turned his attention to her box. Midway, two panellists disagreed about the role's priorities, and Tom wisely asked which outcome mattered most in the first ninety days. That question impressed them all. He also resisted the temptation to fill every silence, pausing to think before complex answers. At the end, he thanked the panel and summarised why the role excited him. Logging off, he felt drained but proud. A panel, he decided, is not five separate tests. It is one conversation, and the candidate who helps it flow stands out.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "He sided with the senior person",
+     "He asked which outcome mattered most in ninety days",
+     "He remained silent for the rest",
+     "He changed the subject to budgets"
+    ],
+    "q": "How did Tom handle disagreement among panelists?",
+    "why": "Rather than aligning precipitously, he clarified priorities."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "His connection had frozen",
+     "To formulate succinct responses rather than fill silence",
+     "To consult his notepad for names",
+     "To avoid answering"
+    ],
+    "q": "Why did he pause before complex answers?",
+    "why": "He resisted filling silence and thought before speaking."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Only technical competence",
+     "Collaboration under pressure as well as competence",
+     "Whether candidates take notes",
+     "How candidates handle video technology"
+    ],
+    "q": "What did Tom conclude employers imagine during a panel?",
+    "why": "Helping conversation flow demonstrates collaborative ability."
+   }
+  ],
+  "text": "Tom's panel interview consisted of five faces in five small boxes, and initially he scarcely knew where to direct his gaze. Having studied the invitation, he greeted each participant by name and kept a notepad beside his keyboard. When the finance lead questioned him about budgets, he addressed her directly; when the designer turned to users, he shifted his attention accordingly. Midway through, two panelists openly disagreed about the role's priorities, and Tom, rather than aligning himself precipitously with either, asked which outcome would matter most during the first ninety days. It was that question, more than any polished answer, that impressed them. He also resisted the temptation to fill every silence, pausing to formulate succinct responses to complex problems. At the conclusion, he thanked the panel and summarized why the position excited him. Logging off, he felt drained yet quietly proud. A panel, he decided, is not five discrete examinations conducted simultaneously. It is one conversation whose cohesion the candidate can either fragment or sustain. Only those who help it flow, he reflected, truly stand out, because employers are imagining not merely competence, but collaboration under pressure. That distinction, he suspected, would matter long after particular answers had been forgotten by everyone involved.",
   "theme": "Interviews",
   "title": "Five Faces on a Video Call",
   "vocab": [
    {
-    "meaning": "an interview with several interviewers at once",
+    "example": "A panel interview can feel intimidating at first.",
+    "meaning": "an interview conducted by several interviewers together",
     "term": "panel interview"
    },
    {
-    "meaning": "members of an interview panel",
-    "term": "panellists"
-   },
-   {
-    "meaning": "the most important things",
+    "example": "The team disagreed about its priorities.",
+    "meaning": "things regarded as most important",
     "term": "priorities"
    },
    {
-    "meaning": "did not give in to an urge",
-    "term": "resisted the temptation"
+    "example": "Do not align yourself precipitously with either side.",
+    "meaning": "hastily, without careful consideration",
+    "term": "precipitously"
    },
    {
-    "meaning": "is noticeably better or different",
-    "term": "stands out"
+    "example": "He resisted the temptation to interrupt.",
+    "meaning": "an urge to do something, often unwise",
+    "term": "temptation"
    },
    {
-    "meaning": "very tired",
+    "example": "Her succinct answer satisfied the panel.",
+    "meaning": "briefly and clearly expressed",
+    "term": "succinct"
+   },
+   {
+    "example": "He felt drained after the long interview.",
+    "meaning": "exhausted of energy",
     "term": "drained"
+   },
+   {
+    "example": "These are discrete problems requiring different solutions.",
+    "meaning": "separate and distinct",
+    "term": "discrete"
+   },
+   {
+    "example": "Good leadership preserves team cohesion.",
+    "meaning": "the quality of forming a united whole",
+    "term": "cohesion"
+   },
+   {
+    "example": "Disagreement can fragment a conversation.",
+    "meaning": "to break into separate parts",
+    "term": "fragment"
+   },
+   {
+    "example": "Candidates who listen well stand out.",
+    "meaning": "to be noticeably better or different",
+    "term": "stand out"
    }
   ]
  },
  {
   "id": "c2s-075",
-  "text": "Divya's résumé showed an eighteen-month gap, and every interviewer asked about it. She had cared for her father after his surgery, then retrained in data analysis. Early on, she had sounded defensive, as if apologising for her own life. This time she answered plainly and briefly. 'I stepped away to care for a parent,' she said. 'During that period I also completed two certifications and built a small portfolio.' She showed a dashboard she had made for a local clinic, tracking appointment delays. The interviewer leaned in, interested. Divya did not oversell the gap or hide it; she treated it as one chapter among many. By the end of the interview, the conversation was about her skills, not her absence. She got the job, and later mentored other returners, teaching them that confidence about your story invites others to value it too.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She concealed the gap",
+     "She answered plainly without embellishment or apology",
+     "She oversold the interval as heroic",
+     "She refused to discuss it"
+    ],
+    "q": "How did Divya's approach differ this time?",
+    "why": "She treated it as one chapter, neither shameful nor heroic."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Her certifications alone",
+     "A dashboard evidencing her abilities",
+     "The interviewer's sympathy",
+     "Her father's recovery"
+    ],
+    "q": "What shifted the discussion toward her skills?",
+    "why": "The clinic dashboard intrigued the interviewer and substantiated her claims."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Hide gaps on résumés",
+     "Present their story coherently and confidently",
+     "Apologize briefly, then move on",
+     "Exaggerate retraining"
+    ],
+    "q": "What advice did she later give returners?",
+    "why": "Confidence, she taught, invites others to value the story."
+   }
+  ],
+  "text": "Divya's résumé contained an eighteen-month hiatus, and every interviewer, sooner or later, inquired about it. She had cared for her father after surgery and subsequently retrained in data analysis. In earlier interviews she had sounded defensive, almost apologetic, as though her own life required justification. This time she answered plainly and without embellishment. 'I stepped away to care for a parent,' she said. 'During that period I also completed two certifications and assembled a small portfolio.' She then showed a dashboard she had built for a local clinic, tracking appointment delays with a clarity that visibly intrigued the interviewer. Divya neither attempted to oversell the interval nor to conceal it; she treated it as one chapter among many, neither shameful nor heroic. By the end, the discussion concerned her skills rather than her absence, and the evidence she offered could substantiate every claim she made. She secured the position and later mentored other returners who remained reticent about their own histories. What she taught them was that confidence is contagious in its effects. Present your story as coherent, she would say, and others become markedly more inclined to value it.",
   "theme": "Interviews",
   "title": "The Gap in the Résumé",
   "vocab": [
    {
-    "meaning": "a period without a job on a résumé",
-    "term": "gap"
+    "example": "After a two-year hiatus, she returned to work.",
+    "meaning": "a pause or gap in a sequence or activity",
+    "term": "hiatus"
    },
    {
-    "meaning": "quick to protect yourself from criticism",
+    "example": "He became defensive when questioned about delays.",
+    "meaning": "quick to protect oneself against criticism",
     "term": "defensive"
    },
    {
-    "meaning": "left a job or role for a time",
-    "term": "stepped away"
+    "example": "She sounded apologetic about her career break.",
+    "meaning": "expressing regret or apology",
+    "term": "apologetic"
    },
    {
-    "meaning": "a collection of your work samples",
+    "example": "Tell the story without embellishment.",
+    "meaning": "decorative or exaggerated detail added to something",
+    "term": "embellishment"
+   },
+   {
+    "example": "Her portfolio demonstrated her design skills.",
+    "meaning": "a collection of work samples",
     "term": "portfolio"
    },
    {
-    "meaning": "exaggerate the value of something",
+    "example": "Do not oversell a modest achievement.",
+    "meaning": "to exaggerate the merits of something",
     "term": "oversell"
    },
    {
-    "meaning": "people coming back to work after a break",
-    "term": "returners"
+    "example": "Documents substantiate her qualifications.",
+    "meaning": "to provide evidence supporting a claim",
+    "term": "substantiate"
+   },
+   {
+    "example": "He was reticent about his earlier career.",
+    "meaning": "reluctant to speak about something",
+    "term": "reticent"
+   },
+   {
+    "example": "Her enthusiasm proved contagious.",
+    "meaning": "likely to spread to others",
+    "term": "contagious"
+   },
+   {
+    "example": "Present a coherent account of your experience.",
+    "meaning": "logical and consistent as a whole",
+    "term": "coherent"
    }
   ]
  },
  {
   "id": "c2s-076",
-  "text": "At the end of his interview, the manager asked, 'Do you have any questions for us?' Joseph could have said no and gone home. Instead, he asked, 'What does success look like in this role after six months?' The manager paused, then gave a detailed answer about a warehouse project nobody had mentioned. Joseph connected it to his experience reorganising a stockroom, and suddenly the interview came alive again. He followed up by asking about the team's biggest current challenge. The manager laughed and said, 'That is exactly what we need help with.' Two days later, Joseph received an offer, and the manager mentioned his questions specifically. Joseph learned that the final minutes are not a formality. They are your chance to show curiosity, judgement, and genuine interest, and to gather information you will need if the job becomes yours.",
+  "questions": [
+   {
+    "answer": 0,
+    "options": [
+     "It revealed an unmentioned project he could connect to his experience",
+     "It ended the interview quickly",
+     "It challenged the manager's authority",
+     "It focused on salary"
+    ],
+    "q": "Why was Joseph's first question effective?",
+    "why": "It prompted detail about a warehouse project matching his stockroom experience."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "His punctuality",
+     "His questions",
+     "His references",
+     "His salary expectations"
+    ],
+    "q": "What did the manager cite when offering him the job?",
+    "why": "She explicitly mentioned his closing questions."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Displaying qualities and gathering intelligence about the job",
+     "Prolonging the interview and impressing rivals",
+     "Testing the manager and negotiating pay",
+     "Showing politeness and avoiding silence"
+    ],
+    "q": "What dual purpose do final questions serve, according to Joseph?",
+    "why": "They display curiosity and judgment while revealing the work itself."
+   }
+  ],
+  "text": "At the conclusion of his interview, the manager asked Joseph whether he had any questions. He might have offered a perfunctory negative and gone home, but instead he asked, 'What does success look like in this role after six months?' The manager paused, then described in detail a warehouse project that nobody had previously mentioned. Joseph connected it to his experience reorganizing a stockroom, and the interview, which had been politely subsiding, abruptly came alive. Emboldened, he inquired about the team's most pressing challenge. The manager laughed. 'That,' she said, 'is precisely what we need help with.' Two days later, Joseph received an offer, and the manager explicitly cited his questions. What he had discovered was that the final minutes are not a mere formality to be endured. They constitute an opportunity to display curiosity, judgment, and genuine interest, while simultaneously gathering intelligence about the work itself. Rarely does a candidate who asks nothing appear discerning; more often, silence is mistaken for indifference. Joseph, by contrast, had used the closing exchange to discern whether the job suited him, and in doing so, had persuaded them that he suited it. The exchange had altered the terms on which both sides understood the encounter.",
   "theme": "Interviews",
   "title": "A Question at the End That Changed Everything",
   "vocab": [
    {
-    "meaning": "how will you know someone is doing well",
-    "term": "what does success look like"
+    "example": "He gave a perfunctory nod and left.",
+    "meaning": "done with minimal effort or reflection",
+    "term": "perfunctory"
    },
    {
-    "meaning": "became energetic and interesting",
-    "term": "came alive"
+    "example": "Ask what does success look like after six months.",
+    "meaning": "how will good performance be recognized",
+    "term": "What does success look like"
    },
    {
-    "meaning": "asked an additional related question",
-    "term": "followed up"
+    "example": "Reorganizing the stockroom saved hours weekly.",
+    "meaning": "arranging something differently to improve it",
+    "term": "reorganizing"
    },
    {
-    "meaning": "a polite routine with little real meaning",
-    "term": "a formality"
+    "example": "Their most pressing challenge was staffing.",
+    "meaning": "urgent and requiring immediate attention",
+    "term": "pressing"
    },
    {
-    "meaning": "real, sincere interest",
-    "term": "genuine interest"
+    "example": "The final question is not a mere formality.",
+    "meaning": "a routine procedure with little substantive meaning",
+    "term": "formality"
    },
    {
-    "meaning": "collect facts",
-    "term": "gather information"
+    "example": "Curiosity distinguishes strong candidates.",
+    "meaning": "a strong desire to know or learn",
+    "term": "curiosity"
+   },
+   {
+    "example": "Good judgment matters under pressure.",
+    "meaning": "the ability to make considered decisions",
+    "term": "judgment"
+   },
+   {
+    "example": "She showed genuine interest in the work.",
+    "meaning": "truly what it appears to be; sincere",
+    "term": "genuine"
+   },
+   {
+    "example": "A discerning candidate asks probing questions.",
+    "meaning": "showing good judgment and perception",
+    "term": "discerning"
+   },
+   {
+    "example": "Silence may be mistaken for indifference.",
+    "meaning": "lack of interest or concern",
+    "term": "indifference"
    }
   ]
  },
  {
   "id": "c2s-077",
-  "text": "For her engineering interview, Sara was given a whiteboard and a problem she had never seen. Her first instinct was to write code immediately, but she forced herself to think aloud. 'Let me clarify the requirements first,' she said, asking about the size of the data and how fast the answer needed to be. She sketched a simple approach, explained its trade-offs, and only then began coding. Halfway through, she spotted a flaw in her own logic and corrected it calmly. The interviewer later said that moment mattered more than a perfect solution. Sara had shown how she reasoned, communicated, and recovered from mistakes. She did not solve every part, yet she received an offer. She realised that technical interviews test collaboration as much as knowledge, because the person across the table is imagining working beside you on a difficult day.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She did not know the language",
+     "To clarify requirements and explain trade-offs first",
+     "The whiteboard was unavailable",
+     "The interviewer forbade coding"
+    ],
+    "q": "Why did Sara delay coding?",
+    "why": "She asked about data size and speed, then sketched an approach."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Her flawless solution",
+     "Her calm correction of her own flawed logic",
+     "Her speed in finishing",
+     "Her silent concentration"
+    ],
+    "q": "Which moment impressed the interviewer most?",
+    "why": "Recovering from a collapsed assumption mattered more than perfection."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Handwriting",
+     "Collaboration and communication",
+     "Memory of obscure facts",
+     "Willingness to work alone"
+    ],
+    "q": "What do technical interviews assess besides knowledge?",
+    "why": "Interviewers imagine working beside the candidate on a difficult day."
+   }
+  ],
+  "text": "For her engineering interview, Sara was presented with a whiteboard and a problem she had never encountered. Her instinct was to begin coding immediately, but she compelled herself to think aloud instead. 'Let me clarify the requirements first,' she said, asking how large the data set might become and how rapidly an answer was required. She sketched a rudimentary approach, articulated its trade-offs, and only then commenced coding. Halfway through, she discerned a flaw in her own logic and corrected it without embarrassment. The interviewer later told her that this moment had mattered more than a flawless solution would have. Sara had demonstrated how she reasoned, communicated, and recovered when an assumption collapsed. She did not solve every component, yet she received an offer. What she understood afterwards was that technical interviews assess collaboration as rigorously as knowledge, because the person opposite is imagining working beside you on a difficult day. To rush prematurely toward code is to deprive them of that evidence. Rarely does silent brilliance reassure a team; articulate reasoning, coupled with resilience, very often does. Her composure under scrutiny had, in effect, become part of the answer.",
   "theme": "Interviews",
   "title": "The Whiteboard Test",
   "vocab": [
    {
-    "meaning": "say your thoughts while solving a problem",
-    "term": "think aloud"
+    "example": "Her instinct was to answer immediately.",
+    "meaning": "an immediate, natural impulse or inclination",
+    "term": "instinct"
    },
    {
-    "meaning": "make sure you understand what is needed",
-    "term": "clarify the requirements"
+    "example": "Clarify the requirements before designing a solution.",
+    "meaning": "to make something clearer or easier to understand",
+    "term": "clarify"
    },
    {
-    "meaning": "advantages and disadvantages you must balance",
+    "example": "He sketched a rudimentary prototype.",
+    "meaning": "basic and not yet fully developed",
+    "term": "rudimentary"
+   },
+   {
+    "example": "She articulated the risks of each option.",
+    "meaning": "expressed clearly in words",
+    "term": "articulated"
+   },
+   {
+    "example": "Every design involves trade-offs.",
+    "meaning": "balances between competing advantages and disadvantages",
     "term": "trade-offs"
    },
    {
-    "meaning": "noticed a mistake or weakness",
-    "term": "spotted a flaw"
+    "example": "He spotted a flaw in the reasoning.",
+    "meaning": "a defect or weakness",
+    "term": "flaw"
    },
    {
-    "meaning": "thought logically",
+    "example": "She reasoned her way to a solution.",
+    "meaning": "thought logically and systematically",
     "term": "reasoned"
    },
    {
-    "meaning": "working together with others",
+    "example": "Collaboration matters as much as expertise.",
+    "meaning": "working jointly with others",
     "term": "collaboration"
+   },
+   {
+    "example": "Do not commit prematurely to a design.",
+    "meaning": "before the proper time",
+    "term": "prematurely"
+   },
+   {
+    "example": "Resilience helped her correct the error calmly.",
+    "meaning": "the capacity to recover from difficulties",
+    "term": "resilience"
    }
   ]
  },
  {
   "id": "c2s-078",
-  "text": "When asked why he was leaving his current job, Nikhil was tempted to complain about his manager, who took credit for everyone's work. Instead, he kept his answer forward-looking. 'I have learned a great deal there,' he said, 'but the role has stopped growing, and I am ready for broader responsibility.' The interviewer probed gently, sensing there was more. Nikhil stayed professional, mentioning limited promotion paths without naming or blaming anyone. That restraint told its own story: here was someone who would not bad-mouth an employer. Later, the interviewer admitted that candidates who rant about old bosses make hiring managers nervous. Nikhil got the offer and resigned gracefully, thanking his team. He knew the truth about why he left, but he also knew an interview is not the place to settle scores. It is the place to show the colleague you intend to be.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Limited promotion only",
+     "A manager who took credit for others' work",
+     "Excessive travel",
+     "Low salary"
+    ],
+    "q": "What was Nikhil's real reason for leaving, implied by the text?",
+    "why": "He was tempted to describe that manager but chose a forward-looking answer."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "It suggested he would not disparage a future employer",
+     "It concealed that he had no reason",
+     "It showed he feared his manager",
+     "It proved he wanted promotion"
+    ],
+    "q": "Why did his restraint impress the interviewer?",
+    "why": "Refusing to bad-mouth anyone signaled professionalism and discretion."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "They take too long",
+     "Managers wonder what will be said about them later",
+     "They reveal salary details",
+     "They suggest excessive ambition"
+    ],
+    "q": "Why do rants about former bosses alarm hiring managers?",
+    "why": "The interviewer explicitly gives that reason."
+   }
+  ],
+  "text": "When asked why he was leaving his current job, Nikhil was tempted to describe a manager who habitually appropriated credit for other people's work. Instead, he kept his answer resolutely forward-looking. 'I have learned a great deal there,' he said, 'but the role has ceased to grow, and I am ready for broader responsibility.' The interviewer probed gently, evidently sensing that more lay beneath the surface. Nikhil remained professional, alluding to limited promotion prospects without naming or disparaging anyone. It was precisely that restraint which told its own story: here was a candidate unlikely to disparage a future employer either. Later, the interviewer conceded that applicants who rant about former bosses invariably alarm hiring managers, who wonder what will eventually be said about them. Nikhil received the offer and resigned gracefully, thanking his team for what they had taught him. He knew perfectly well why he was leaving, but he also knew that an interview is not the venue in which to settle scores. It is the occasion on which to exhibit discretion and to embody, however briefly, the colleague one intends to become. Rarely is bitterness mistaken for honesty by those listening carefully.",
   "theme": "Interviews",
   "title": "Why Are You Leaving?",
   "vocab": [
    {
-    "meaning": "claimed praise for work others did",
-    "term": "took credit for"
+    "example": "The manager appropriated credit for the team's work.",
+    "meaning": "took something for one's own use, often improperly",
+    "term": "appropriated"
    },
    {
-    "meaning": "focused on the future",
+    "example": "Give a forward-looking reason for leaving.",
+    "meaning": "focused on future development",
     "term": "forward-looking"
    },
    {
-    "meaning": "asked careful follow-up questions",
-    "term": "probed gently"
+    "example": "The interviewer probed his reasons gently.",
+    "meaning": "investigated or questioned closely",
+    "term": "probed"
    },
    {
-    "meaning": "self-control",
+    "example": "Avoid disparaging a former employer.",
+    "meaning": "expressing a low opinion of someone",
+    "term": "disparaging"
+   },
+   {
+    "example": "His restraint under provocation impressed them.",
+    "meaning": "self-control and moderation",
     "term": "restraint"
    },
    {
-    "meaning": "speak badly about someone",
-    "term": "bad-mouth"
+    "example": "Candidates who rant alarm hiring managers.",
+    "meaning": "to speak angrily at length",
+    "term": "rant"
    },
    {
-    "meaning": "take revenge for past wrongs",
+    "example": "She resigned gracefully despite disappointment.",
+    "meaning": "in a polite and dignified manner",
+    "term": "gracefully"
+   },
+   {
+    "example": "An interview is no place to settle scores.",
+    "meaning": "to take revenge for past wrongs",
     "term": "settle scores"
+   },
+   {
+    "example": "Discretion is essential in sensitive roles.",
+    "meaning": "careful judgment about what to say or reveal",
+    "term": "discretion"
+   },
+   {
+    "example": "Bitterness rarely sounds like honesty.",
+    "meaning": "lingering anger or resentment",
+    "term": "bitterness"
    }
   ]
  },
  {
   "id": "c2s-079",
-  "text": "Emma had been rejected by the same company a year earlier, and returning felt awkward. She decided to acknowledge it with a smile. 'Last time, I was not ready for the senior role,' she told the interviewer. 'Since then I have led two launches and mentored a team of four.' She gave concrete examples, with numbers, and explained what she had learned from the earlier feedback. The interviewer, who remembered her, was visibly impressed by the growth. Emma also asked how the team had changed in a year, showing she was evaluating them too. This time, the offer came within a week. Emma kept the old rejection email in a folder, not out of bitterness, but as a reminder. A no, she had learned, is sometimes simply a not yet, and the distance between the two is built from honest work.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She pretended it never happened",
+     "She acknowledged it and showed how she had grown",
+     "She blamed the interviewer",
+     "She demanded reconsideration"
+    ],
+    "q": "How did Emma handle her previous rejection?",
+    "why": "She cited launches, mentoring, and changes made from feedback."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Her salary expectations",
+     "Her absence of bitterness",
+     "Her memory of the office",
+     "Her criticism of the team"
+    ],
+    "q": "What impressed the interviewer besides achievements?",
+    "why": "The text stresses how she discussed rejection without resentment."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "To fill time",
+     "To signal she was evaluating them too",
+     "To test their memory",
+     "To avoid discussing herself"
+    ],
+    "q": "Why did Emma ask how the team had changed?",
+    "why": "It showed mutual assessment rather than one-sided pleading."
+   }
+  ],
+  "text": "Emma had been rejected by the same company a year earlier, and returning to its offices felt undeniably awkward. Rather than pretend otherwise, she chose to acknowledge the history with a smile. 'Last time, I was not ready for the senior role,' she told the interviewer. 'Since then, I have led two launches and mentored a team of four.' She supported the claim with concrete examples, complete with numbers, and explained precisely what she had altered in response to the earlier feedback. The interviewer, who remembered her, was visibly impressed, not merely by the achievements, but by the absence of bitterness with which she discussed them. Emma also asked how the team itself had changed, thereby signaling that she was evaluating them as carefully as they were evaluating her. This time, the offer arrived within a week. She retained the old rejection email, not as a relic of humiliation, but as a reminder of perseverance rewarded. A refusal, she had learned, is sometimes simply a not yet, and the interval between the two is bridged by honest, unglamorous work. Rarely does growth announce itself; more often, it must be demonstrated.",
   "theme": "Interviews",
   "title": "The Interview After the Rejection",
   "vocab": [
    {
-    "meaning": "admit or mention something openly",
-    "term": "acknowledge it"
+    "example": "Returning after rejection felt awkward.",
+    "meaning": "causing embarrassment or discomfort",
+    "term": "awkward"
    },
    {
-    "meaning": "specific, real examples",
-    "term": "concrete examples"
+    "example": "Acknowledge the setback rather than concealing it.",
+    "meaning": "to admit or recognize openly",
+    "term": "acknowledge"
    },
    {
-    "meaning": "clearly showing admiration",
-    "term": "visibly impressed"
+    "example": "Provide concrete examples with measurable results.",
+    "meaning": "specific and definite, not abstract",
+    "term": "concrete"
    },
    {
-    "meaning": "judging whether they are right for you as well",
-    "term": "evaluating them too"
+    "example": "She acted on the earlier feedback.",
+    "meaning": "comments intended to help improve performance",
+    "term": "feedback"
    },
    {
-    "meaning": "angry disappointment that lasts",
+    "example": "He discussed rejection without bitterness.",
+    "meaning": "lingering anger or resentment",
     "term": "bitterness"
    },
    {
-    "meaning": "not now, but possibly later",
+    "example": "She was evaluating the company too.",
+    "meaning": "assessing value or suitability",
+    "term": "evaluating"
+   },
+   {
+    "example": "The email became a relic of an earlier stage.",
+    "meaning": "an object surviving from an earlier time",
+    "term": "relic"
+   },
+   {
+    "example": "Perseverance eventually brought success.",
+    "meaning": "continued effort despite difficulty",
+    "term": "perseverance"
+   },
+   {
+    "example": "A rejection may mean not yet, not never.",
+    "meaning": "not now, but possibly in the future",
     "term": "not yet"
+   },
+   {
+    "example": "Unglamorous work often produces real growth.",
+    "meaning": "lacking excitement or prestige",
+    "term": "unglamorous"
    }
   ]
  },
  {
   "id": "c2s-080",
-  "text": "Hassan arrived in the new city with one suitcase, a folder of certificates, and an interview the next morning. He researched the company on the train, rehearsed his answers in the hotel mirror, and laid out his clothes before sleeping. At the office, he greeted the receptionist warmly, a detail the hiring manager later mentioned. During the interview, he used the STAR method for each story: situation, task, action, result. When he did not understand a question about local regulations, he asked for clarification rather than guessing. His honesty, combined with his preparation, built trust quickly. A week later, he signed the contract and called his mother with the news. Hassan knew the job was only the beginning, but he had proved something to himself: preparation travels well, and so does courtesy, wherever in the world you happen to land.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "Certificates and a firm handshake",
+     "Preparation and candor",
+     "Local knowledge and confidence",
+     "Rehearsal and guessing"
+    ],
+    "q": "What combination established trust in Hassan?",
+    "why": "The text explicitly credits preparation combined with candor."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "He guessed confidently",
+     "He requested clarification",
+     "He changed the subject",
+     "He blamed unfamiliar regulations"
+    ],
+    "q": "How did Hassan handle a question he did not understand?",
+    "why": "He asked rather than hazard a guess about regulations."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Preparation matters only at home",
+     "Preparation and courtesy are valuable anywhere",
+     "Courtesy can replace preparation",
+     "Uncertainty makes preparation pointless"
+    ],
+    "q": "What does the closing reflection imply?",
+    "why": "Both travel well wherever one lands, even amid uncertainty."
+   }
+  ],
+  "text": "Hassan arrived in an unfamiliar city with one suitcase, a folder of certificates, and an interview scheduled for the following morning. He researched the company on the train, rehearsed his answers before the hotel mirror, and laid out his clothes before sleeping. At the office, he greeted the receptionist with a warmth that the hiring manager later mentioned unprompted. During the interview, he structured each story methodically according to the STAR method: situation, task, action, result. When a question about local regulations puzzled him, he requested clarification rather than hazard a guess. It was that combination of preparation and candor, more than any single answer, that established trust. A week later, he signed the contract and telephoned his mother with the news, his composure finally giving way to elation. Hassan understood that the job was merely a beginning, and that much about the city remained to be learned. Nevertheless, he had proved something consequential to himself. Preparation, he reflected, travels remarkably well, and so does courtesy, wherever in the world one happens to land. Rarely are either wasted, even when the outcome remains uncertain. It was a modest triumph, perhaps, but one earned entirely through diligence, humility, and careful preparation beforehand.",
   "theme": "Interviews",
   "title": "A Firm Handshake in a New City",
   "vocab": [
    {
-    "meaning": "studied information about the company",
-    "term": "researched the company"
+    "example": "She carried her certificates in a folder.",
+    "meaning": "official documents attesting qualifications or achievements",
+    "term": "certificates"
    },
    {
-    "meaning": "practised his answers",
-    "term": "rehearsed his answers"
+    "example": "He rehearsed his answers before the interview.",
+    "meaning": "practiced in preparation for performance",
+    "term": "rehearsed"
    },
    {
-    "meaning": "answering with Situation, Task, Action, Result",
+    "example": "The manager mentioned it unprompted.",
+    "meaning": "without being asked or encouraged",
+    "term": "unprompted"
+   },
+   {
+    "example": "She methodically structured each answer.",
+    "meaning": "in an orderly, systematic manner",
+    "term": "methodically"
+   },
+   {
+    "example": "Use the STAR method for behavioral questions.",
+    "meaning": "answering with Situation, Task, Action, and Result",
     "term": "the STAR method"
    },
    {
-    "meaning": "asked someone to explain more clearly",
-    "term": "asked for clarification"
+    "example": "Local regulations differed from those at home.",
+    "meaning": "official rules governing conduct or activity",
+    "term": "regulations"
    },
    {
-    "meaning": "created confidence in him",
-    "term": "built trust"
+    "example": "Ask for clarification rather than guessing.",
+    "meaning": "an explanation that makes something clearer",
+    "term": "clarification"
    },
    {
-    "meaning": "polite, respectful behaviour",
+    "example": "His candor established trust quickly.",
+    "meaning": "frankness and honesty",
+    "term": "candor"
+   },
+   {
+    "example": "She maintained her composure throughout.",
+    "meaning": "calm self-control",
+    "term": "composure"
+   },
+   {
+    "example": "Courtesy to receptionists is often noticed.",
+    "meaning": "polite, respectful behavior",
     "term": "courtesy"
    }
   ]
  },
  {
   "id": "c2s-081",
-  "text": "At 9 a.m. on Monday, Priya's team discovered the main server was down and clients could not log in. Instead of panicking, Priya decided to keep a cool head and rally the team in the meeting room. 'I will take ownership of the client calls,' she said. 'Arjun, please check the backup system. Meera, step up and prepare a short update for everyone.' Her calm voice helped set the tone for the morning. Even under pressure, nobody blamed each other. By noon, the backup was running and clients were back online. Priya thanked each person by name and asked them to keep me posted if anything looked unstable. Later, she wrote a simple plan so the team could get back on track faster next time. The setback was difficult, but her steady leadership turned a stressful morning into a lesson in trust.",
+  "questions": [
+   {
+    "answer": 2,
+    "options": [
+     "Her promise that the fault was trivial",
+     "Her decision to conceal the outage from clients",
+     "Her calm allocation of clear responsibilities",
+     "Her insistence that nobody speak until noon"
+    ],
+    "q": "What most effectively prevented panic in Priya's team?",
+    "why": "The text credits clarity of responsibility, not false reassurance, with steadying the room."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "It had been rehearsed many times",
+     "It was devised only after the crash",
+     "It worked despite never having been tested under real pressure",
+     "It proved entirely useless"
+    ],
+    "q": "What can be inferred about the contingency plan?",
+    "why": "The plan had never been tested under genuine pressure yet held with minor improvisations."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "To assign blame for the outage",
+     "To replace the backup system",
+     "To impress senior management",
+     "To ensure a future outage would be handled more smoothly"
+    ],
+    "q": "Why did Priya write a protocol afterward?",
+    "why": "She codified the lessons so a comparable outage could be resolved with less friction."
+   }
+  ],
+  "text": "At nine on Monday, when Priya's team discovered that the main server had crashed and clients were unable to log in, panic might easily have taken hold. Instead, remaining conspicuously unflappable, Priya gathered everyone in the meeting room and set about triaging the crisis with methodical calm. 'I will assume accountability for the client calls,' she said. 'Arjun, scrutinize the backup system; Meera, draft an interim update, however provisional, so that nobody is left speculating in a vacuum.' Rarely had composure mattered quite so much. What steadied the room was not false reassurance but the clarity with which she allocated responsibility, thereby averting the cascading failure of blame that so often compounds a technical fault. Although the contingency plan had never been tested under genuine pressure, it held, albeit with minor improvisations. By noon, the backup was operational and clients were back online, much to everyone's palpable relief. Thanking each colleague by name, Priya asked them to flag anything anomalous, however trivial it might seem. Later, she codified the lessons in a succinct protocol so that, should a comparable outage recur, the team could recover with less friction. The setback, for all its disruption, had revealed a resilience that routine success might never have disclosed.",
   "theme": "Leadership",
   "title": "The Morning the Server Went Down",
   "vocab": [
    {
-    "meaning": "bring everyone together with energy and purpose",
-    "term": "rally the team"
+    "example": "The unflappable negotiator smiled even as the talks threatened to collapse.",
+    "meaning": "impossible to upset or panic, even under pressure",
+    "term": "unflappable"
    },
    {
-    "meaning": "accept responsibility for something",
-    "term": "take ownership"
+    "example": "Triaging the incoming complaints allowed the clinic to treat the gravest cases first.",
+    "meaning": "prioritizing problems according to urgency and severity",
+    "term": "triaging"
    },
    {
-    "meaning": "stay calm in a difficult situation",
-    "term": "keep a cool head"
+    "example": "True accountability means owning a failure rather than deflecting it onto subordinates.",
+    "meaning": "responsibility for decisions and their consequences",
+    "term": "accountability"
    },
    {
-    "meaning": "create the mood or standard for others",
-    "term": "set the tone"
+    "example": "An interim manager was appointed while the board searched for a successor.",
+    "meaning": "temporary, intended to cover the period until something permanent is ready",
+    "term": "interim"
    },
    {
-    "meaning": "volunteer to do more or take responsibility",
-    "term": "step up"
+    "example": "She retained her composure throughout the hostile cross-examination.",
+    "meaning": "calm self-control, especially in a crisis",
+    "term": "composure"
    },
    {
-    "meaning": "keep me updated with new information",
-    "term": "keep me posted"
+    "example": "A single overloaded substation precipitated a cascading failure across the grid.",
+    "meaning": "a chain reaction in which one failure triggers successive failures",
+    "term": "cascading failure"
    },
    {
-    "meaning": "return to the right plan after a problem",
-    "term": "get back on track"
+    "example": "Every expedition needs a contingency plan in case the weather turns.",
+    "meaning": "a plan prepared for a possible emergency or setback",
+    "term": "contingency plan"
    },
    {
-    "meaning": "in a stressful situation with little time",
-    "term": "under pressure"
+    "example": "The solution worked, albeit at considerable expense.",
+    "meaning": "although; used to concede a point that qualifies the main statement",
+    "term": "albeit"
+   },
+   {
+    "example": "The auditors investigated several anomalous transactions in the accounts.",
+    "meaning": "deviating from what is normal or expected",
+    "term": "anomalous"
    }
   ]
  },
  {
   "id": "c2s-082",
-  "text": "Rohan led a small design team in Pune. Their biggest project was two weeks behind schedule, and the client wanted it finished by Friday. Rohan knew pushing everyone to work all night would burn them out. He called a short meeting and decided to be upfront with the client instead. 'We can deliver the core pages by Friday,' he explained, 'and the extra features next Tuesday.' The client respected his honesty. Rohan then helped the team prioritise the most important work and cut out meetings that were not essential. He checked in with each person, listened carefully, and gave clear feedback. By Friday, the core pages were ready and looked excellent. The team felt proud, not exhausted. Rohan learned that good leadership sometimes means saying no, protecting people, and still delivering real value.",
+  "questions": [
+   {
+    "answer": 2,
+    "options": [
+     "The client had forbidden overtime",
+     "The office closed at night",
+     "It would exhaust the team and damage quality",
+     "The project was already finished"
+    ],
+    "q": "Why did Rohan refuse to demand all-night work?",
+    "why": "He knew relentless exertion would burn colleagues out and compromise quality."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "By threatening to abandon the project",
+     "By offering a large discount",
+     "By blaming his team",
+     "By plainly explaining the trade-off between haste and quality"
+    ],
+    "q": "How did Rohan persuade the client to accept a phased delivery?",
+    "why": "Only when the trade-off was laid out plainly did the client accept it."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "It requires meeting every deadline at any cost",
+     "It is mainly about scheduling meetings",
+     "It sometimes requires refusing unreasonable demands while still delivering value",
+     "It means never disappointing a client"
+    ],
+    "q": "What lesson does Rohan draw about leadership?",
+    "why": "The closing sentence states that leadership can entail refusing an untenable demand."
+   }
+  ],
+  "text": "In Pune, Rohan led a small design team whose flagship project had slipped two weeks behind schedule, even as the client insisted, somewhat unreasonably, on completion by Friday. Knowing that round-the-clock exertion would merely burn his colleagues out and compromise quality, he resisted the temptation to acquiesce unconditionally. Instead, convening a brief meeting, he resolved to be candid with the client, however uncomfortable that candor might prove. 'We can deliver the core pages by Friday,' he explained, 'provided the ancillary features follow next Tuesday.' Only when the trade-off was laid out so plainly did the client grasp that haste would be counterproductive. What Rohan protected, in effect, was not merely his team's stamina but the integrity of the work itself. He subsequently streamlined the schedule, excising superfluous meetings and prioritizing those tasks on which everything else depended. Checking in with each designer individually, he offered incisive yet constructive feedback and listened for signs of strain. By Friday, the core pages were finished and, remarkably, exemplary. The team felt vindicated rather than depleted, and Rohan understood that leadership occasionally entails refusing an untenable demand while still delivering substantive value. That equilibrium, between ambition and sustainability, is precisely what distinguishes durable leadership from mere short-term heroics.",
   "theme": "Leadership",
   "title": "A Difficult Decision in Pune",
   "vocab": [
    {
-    "meaning": "make people exhausted from too much work",
-    "term": "burn them out"
+    "example": "The flagship store anchors the company's presence in the capital.",
+    "meaning": "the most important or prestigious of a group",
+    "term": "flagship"
    },
    {
-    "meaning": "be honest and direct from the start",
-    "term": "be upfront"
+    "example": "Faced with overwhelming opposition, the minister chose to acquiesce.",
+    "meaning": "to accept something reluctantly without protest",
+    "term": "acquiesce"
    },
    {
-    "meaning": "decide what is most important and do it first",
-    "term": "prioritise"
+    "example": "Her candid assessment spared the board months of self-deception.",
+    "meaning": "frank and honest, even when the truth is unwelcome",
+    "term": "candid"
    },
    {
-    "meaning": "remove something unnecessary",
-    "term": "cut out"
+    "example": "Ancillary services account for a growing share of the airline's revenue.",
+    "meaning": "secondary or supplementary to the main thing",
+    "term": "ancillary"
    },
    {
-    "meaning": "spoke to someone to see how they are doing",
-    "term": "checked in with"
+    "example": "Punishing every error proved counterproductive, discouraging honest reporting.",
+    "meaning": "having the opposite of the intended effect",
+    "term": "counterproductive"
    },
    {
-    "meaning": "helpful comments that are easy to understand",
-    "term": "clear feedback"
+    "example": "A streamlined application process doubled the number of applicants.",
+    "meaning": "made simpler and more efficient by removing unnecessary elements",
+    "term": "streamlined"
    },
    {
-    "meaning": "giving something genuinely useful",
-    "term": "delivering real value"
+    "example": "The editor deleted every superfluous adjective from the draft.",
+    "meaning": "more than is needed; unnecessary",
+    "term": "superfluous"
+   },
+   {
+    "example": "His incisive critique exposed flaws nobody else had noticed.",
+    "meaning": "sharp, clear, and perceptive in analysis",
+    "term": "incisive"
+   },
+   {
+    "example": "Once the evidence emerged, her position became untenable.",
+    "meaning": "impossible to maintain or defend",
+    "term": "untenable"
    }
   ]
  },
  {
   "id": "c2s-083",
-  "text": "Sara managed a sales team in London. One afternoon, she learned their travel budget would be cut in half. She knew the news would disappoint everyone, so she prepared carefully before the meeting. She did not sugarcoat the situation, but she also did not dwell on the negatives. 'This is a setback,' she said, 'but we can still visit our key clients if we plan smartly.' She invited ideas from the team and wrote every suggestion on the board. Together, they found cheaper trains and combined trips. Sara also promised to push back on behalf of the team if the cuts hurt results. By the end, people felt heard rather than helpless. Her honesty built trust, and the team left with a practical plan instead of complaints.",
+  "questions": [
+   {
+    "answer": 2,
+    "options": [
+     "She hid the cuts and focused on positives",
+     "She blamed senior management at length",
+     "She was honest without dwelling excessively on negatives",
+     "She postponed the announcement indefinitely"
+    ],
+    "q": "How did Sara strike a balance in delivering the news?",
+    "why": "She neither sugarcoated the decision nor dwelt morbidly on its repercussions."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "To make the team co-authors of the response",
+     "To identify who complained most",
+     "To fill time until the meeting ended",
+     "To submit the list to auditors"
+    ],
+    "q": "Why did Sara record every suggestion on the board?",
+    "why": "Recording proposals turned colleagues into co-authors rather than passive recipients."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Refusing to equivocate generated trust",
+     "Austerity increased the travel budget",
+     "Cheaper trains were faster",
+     "Complaints produced a better plan"
+    ],
+    "q": "What paradox does the final sentence highlight?",
+    "why": "Her candor, paradoxically, engendered trust rather than resentment."
+   }
+  ],
+  "text": "When Sara, who managed a sales team in London, learned that their travel budget was to be halved, she recognized at once how demoralizing the announcement might prove. Rather than sugarcoat the decision or, conversely, dwell morbidly on its repercussions, she prepared meticulously before addressing her colleagues. 'This is undeniably a setback,' she conceded, 'but it need not preclude visits to our key clients, provided we plan with greater ingenuity.' Seldom does candor of that kind go unrewarded. Inviting suggestions from everyone present, she recorded each proposal on the board, however tentative, so that the team became co-authors of the response rather than passive recipients of austerity. What emerged was a pragmatic itinerary combining cheaper trains with consolidated trips, thereby preserving the relationships that mattered most. Sara also undertook to push back, on the team's behalf, should the cuts demonstrably undermine results. By the meeting's end, people felt heard rather than helpless, a distinction that is easily underestimated. Her refusal to equivocate had, paradoxically, engendered trust, and the team departed with a workable plan instead of a litany of grievances. It was a reminder that transparency, far from weakening authority, can consolidate it when people are treated as adults.",
   "theme": "Leadership",
   "title": "When Sara Had to Give Bad News",
   "vocab": [
    {
-    "meaning": "make bad news sound better than it is",
+    "example": "Repeated last-minute cancellations had a demoralizing effect on the volunteers.",
+    "meaning": "causing people to lose confidence and enthusiasm",
+    "term": "demoralizing"
+   },
+   {
+    "example": "Do not sugarcoat the prognosis; the family deserves the truth.",
+    "meaning": "to present something unpleasant in a misleadingly pleasant way",
     "term": "sugarcoat"
    },
    {
-    "meaning": "keep thinking or talking about something negative",
-    "term": "dwell on"
+    "example": "The scandal had repercussions far beyond the department concerned.",
+    "meaning": "consequences, especially unwelcome ones, of an action",
+    "term": "repercussions"
    },
    {
-    "meaning": "a problem that delays progress",
-    "term": "setback"
+    "example": "She meticulously checked every figure before signing the contract.",
+    "meaning": "with great attention to detail",
+    "term": "meticulously"
    },
    {
-    "meaning": "the most important customers",
-    "term": "key clients"
+    "example": "A prior conviction does not necessarily preclude employment.",
+    "meaning": "to prevent something from happening or being possible",
+    "term": "preclude"
    },
    {
-    "meaning": "resist or argue against a decision",
-    "term": "push back"
+    "example": "With remarkable ingenuity, they repaired the engine using spare wire.",
+    "meaning": "cleverness and originality in solving problems",
+    "term": "ingenuity"
    },
    {
-    "meaning": "for another person or group",
-    "term": "on behalf of"
+    "example": "Years of austerity had left the hospital short of basic equipment.",
+    "meaning": "severe restraint in spending, often imposed by necessity",
+    "term": "austerity"
    },
    {
-    "meaning": "felt listened to and understood",
-    "term": "felt heard"
+    "example": "Pressed for a direct answer, the spokesperson continued to equivocate.",
+    "meaning": "to speak ambiguously in order to avoid committing oneself",
+    "term": "equivocate"
+   },
+   {
+    "example": "He recited a litany of grievances dating back a decade.",
+    "meaning": "a long, repetitive list, often of complaints",
+    "term": "litany"
    }
   ]
  },
  {
   "id": "c2s-084",
-  "text": "When David became manager of a warehouse team in Manchester, he wanted to prove himself quickly. On his first day, however, an experienced worker named Fatima told him the old system worked well for a reason. Instead of pulling rank, David decided to listen first. He spent the week on the floor, learning names and asking how each job really worked. He found two small problems he could fix immediately, which won people over. 'I am not here to change everything,' he told the team. 'I am here to help you do your best work.' Slowly, workers began to speak up with ideas. By Friday, David had earned respect not by giving orders, but by showing humility, curiosity, and follow-through on every small promise he made.",
+  "questions": [
+   {
+    "answer": 0,
+    "options": [
+     "Listen and learn before making changes",
+     "Replace the existing system immediately",
+     "Dismiss experienced workers",
+     "Work alone in his office"
+    ],
+    "q": "What did Fatima's warning prompt David to do?",
+    "why": "Instead of pulling rank, he listened first and spent the week learning the work."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "His lengthy speeches",
+     "His fixing two small problems promptly",
+     "His promise of pay rises",
+     "His new uniform"
+    ],
+    "q": "What caused skepticism toward David to fade?",
+    "why": "Only after he remedied two irritating problems did skepticism dissipate."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "Through peremptory orders",
+     "Through overhauling every procedure",
+     "Through avoiding the warehouse floor",
+     "Through humility, curiosity, and keeping promises"
+    ],
+    "q": "How did David ultimately earn respect?",
+    "why": "The final sentence attributes respect to humility, curiosity, and follow-through."
+   }
+  ],
+  "text": "When David became manager of a warehouse team in Manchester, he was eager, perhaps excessively so, to prove himself without delay. On his first day, however, Fatima, an experienced worker whose judgment colleagues evidently trusted, warned him that the existing system endured for good reason. Instead of pulling rank, as a less secure manager might have done, David chose to listen first and reserve judgment. Spending the week on the warehouse floor, he learned names, shadowed each role, and inquired how the work actually functioned as opposed to how manuals claimed it did. Not until he had identified two modest but irritating problems, and remedied both immediately, did skepticism begin to dissipate. 'I am not here to overhaul everything,' he assured the team. 'What I want is to remove whatever impedes your best work.' Gradually, workers who had hitherto kept their counsel began volunteering ideas, some of them strikingly astute. By Friday, David had earned respect not through peremptory orders but through humility, curiosity, and scrupulous follow-through on every minor promise he had made. What conferred trust, he reflected, was seldom his title; it is accumulated incrementally, through conduct that colleagues can verify for themselves, day after day.",
   "theme": "Leadership",
   "title": "The New Manager's First Week",
   "vocab": [
    {
-    "meaning": "show that he is capable",
-    "term": "prove himself"
-   },
-   {
-    "meaning": "using your higher position to force others",
+    "example": "Rather than pulling rank, the captain explained his reasoning to the crew.",
+    "meaning": "using superior authority to compel obedience rather than persuade",
     "term": "pulling rank"
    },
    {
-    "meaning": "gained people's support and trust",
-    "term": "won people over"
+    "example": "The trainee shadowed a senior surgeon for a month.",
+    "meaning": "followed someone closely to observe how they work",
+    "term": "shadowed"
    },
    {
-    "meaning": "say your opinion openly",
-    "term": "speak up"
+    "example": "The defect was remedied before the product reached the shelves.",
+    "meaning": "put right; corrected a problem",
+    "term": "remedied"
    },
    {
-    "meaning": "gained respect through actions",
-    "term": "earned respect"
+    "example": "Her claims were met with considerable skepticism by the panel.",
+    "meaning": "doubt about the truth or value of something",
+    "term": "skepticism"
    },
    {
-    "meaning": "not thinking you are better than others",
-    "term": "humility"
+    "example": "By noon, the fog had begun to dissipate over the harbor.",
+    "meaning": "to gradually disappear or disperse",
+    "term": "dissipate"
    },
    {
-    "meaning": "completing what you promised to do",
-    "term": "follow-through"
+    "example": "The department plans to overhaul its antiquated filing system.",
+    "meaning": "to examine and repair or reform thoroughly",
+    "term": "overhaul"
+   },
+   {
+    "example": "Bureaucracy impedes even the most urgent applications.",
+    "meaning": "hinders or obstructs progress",
+    "term": "impedes"
+   },
+   {
+    "example": "An astute investor, she sold before the market collapsed.",
+    "meaning": "shrewd and perceptive, especially about practical matters",
+    "term": "astute"
+   },
+   {
+    "example": "His peremptory tone alienated even his closest allies.",
+    "meaning": "insisting on immediate obedience, in an imperious manner",
+    "term": "peremptory"
    }
   ]
  },
  {
   "id": "c2s-085",
-  "text": "Ananya led quality control for a kitchen appliance company. When tests showed a faulty switch in one batch, she faced a hard choice. Delaying would protect sales, but it could put customers at risk. She chose to do the right thing and recall the batch immediately. She briefed the team, explained the facts, and assigned clear roles. 'We will be transparent with customers,' she said. 'No excuses.' Some colleagues worried about the cost, but Ananya stood her ground calmly and showed the long-term risk of silence. The company sent honest letters, offered free replacements, and answered every call. Sales dipped for a month, then recovered. Customers praised the honesty. Ananya proved that integrity is not just a value on a poster; it is a decision you make when it costs you something.",
+  "questions": [
+   {
+    "answer": 2,
+    "options": [
+     "Sales were already collapsing",
+     "Competitors forced her hand",
+     "Exposing customers to risk was morally indefensible",
+     "The switch was merely cosmetic"
+    ],
+    "q": "Why did Ananya recall the batch despite the cost?",
+    "why": "She judged the risk to customers indefensible, however remote it was."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "She promised bonuses",
+     "She concealed the recall",
+     "She argued silence would cause greater reputational damage",
+     "She blamed the testing team"
+    ],
+    "q": "How did Ananya answer colleagues worried about expense?",
+    "why": "She argued reputational damage from silence would dwarf the cost of candor."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "A slogan on a poster",
+     "A decision made when expediency counsels otherwise",
+     "A strategy for increasing sales",
+     "Avoiding all scrutiny"
+    ],
+    "q": "What is the story's concluding definition of integrity?",
+    "why": "Integrity is defined as a decision made when convenience suggests the opposite."
+   }
+  ],
+  "text": "Ananya, who led quality control for a kitchen appliance company, confronted an unenviable dilemma when testing revealed a faulty switch in one production batch. Postponing action might protect short-term sales, yet it would expose customers to a risk that, however remote, she found morally indefensible. She therefore chose to recall the batch immediately, a decision bound to attract scrutiny from colleagues preoccupied with cost. Briefing her team with unvarnished candor, she assigned unambiguous roles and insisted that customers be told precisely what had transpired. 'We will be transparent,' she said. 'No evasions, however convenient they might appear.' Rarely is integrity tested except when it carries a price. Although some colleagues demurred, Ananya stood her ground, arguing that the reputational damage from silence would dwarf the expense of candor. The company dispatched forthright letters, offered complimentary replacements, and answered every inquiry, even those that were frankly hostile. Sales dipped for a month before recovering, and customers, perhaps surprisingly, praised the honesty. What Ananya demonstrated was that integrity is no mere slogan adorning a poster; it is a decision one makes precisely when expediency counsels otherwise. That stance, costly in the short term, preserved something far harder to rebuild once squandered: the presumption of good faith.",
   "theme": "Leadership",
   "title": "Leading Through a Product Recall",
   "vocab": [
    {
-    "meaning": "not working correctly",
-    "term": "faulty"
+    "example": "She faced the unenviable task of announcing the redundancies.",
+    "meaning": "difficult or unpleasant, not to be envied",
+    "term": "unenviable"
    },
    {
-    "meaning": "act honestly and responsibly",
-    "term": "do the right thing"
+    "example": "The doctor faced a dilemma: operate now or wait for test results.",
+    "meaning": "a situation requiring a choice between equally difficult alternatives",
+    "term": "dilemma"
    },
    {
-    "meaning": "ask customers to return a faulty product",
-    "term": "recall"
+    "example": "Deliberately misleading investors is simply indefensible.",
+    "meaning": "impossible to justify or defend morally",
+    "term": "indefensible"
    },
    {
-    "meaning": "gave clear information before a task",
-    "term": "briefed"
+    "example": "The minister's expenses came under intense public scrutiny.",
+    "meaning": "close, critical examination",
+    "term": "scrutiny"
    },
    {
-    "meaning": "open and honest, hiding nothing",
-    "term": "transparent"
+    "example": "He gave an unvarnished account of the expedition's failures.",
+    "meaning": "plain and honest, without embellishment",
+    "term": "unvarnished"
    },
    {
-    "meaning": "kept her position despite pressure",
-    "term": "stood her ground"
+    "example": "Her evasions only deepened the interviewer's suspicion.",
+    "meaning": "attempts to avoid answering or facing something directly",
+    "term": "evasions"
    },
    {
-    "meaning": "honesty and strong moral principles",
-    "term": "integrity"
+    "example": "When asked to work weekends, several staff demurred.",
+    "meaning": "raised objections or expressed reluctance",
+    "term": "demurred"
+   },
+   {
+    "example": "Her forthright manner won her respect, if not always popularity.",
+    "meaning": "direct and outspoken in expressing opinions",
+    "term": "forthright"
+   },
+   {
+    "example": "Expediency, not principle, dictated the committee's decision.",
+    "meaning": "doing what is convenient or advantageous rather than what is right",
+    "term": "expediency"
    }
   ]
  },
  {
   "id": "c2s-086",
-  "text": "In Hyderabad, Vikram had to bring two rival teams together for a joint launch. The engineers and marketers rarely agreed, and both sides felt unappreciated. Vikram started by acknowledging the tension instead of pretending it did not exist. He set a shared goal, gave each team a clear part to own, and held a fifteen-minute stand-up every morning. When arguments started, he brought the conversation back to the customer. 'We are on the same side,' he reminded them. He also made a point of crediting both teams in every update to senior leaders. Gradually, people began helping each other without being asked. The launch happened on time, and the teams celebrated together. Vikram showed that alignment is built through respect, clarity, and repeated small acts of fairness.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "To assign blame to the marketers",
+     "Because candor disarmed distrust better than exhortation",
+     "To postpone the launch",
+     "To please senior leaders"
+    ],
+    "q": "Why did Vikram acknowledge tension openly?",
+    "why": "Explicit acknowledgment disarmed the teams more effectively than urging them on."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "To surface obstacles before they grew worse",
+     "To replace all other communication",
+     "To monitor attendance",
+     "To announce promotions"
+    ],
+    "q": "What purpose did the daily stand-up serve?",
+    "why": "It surfaced obstacles before they metastasized into larger problems."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "By proclamation from leaders",
+     "By separating rival teams permanently",
+     "Through competition between factions",
+     "Through respect, clarity, and repeated acts of fairness"
+    ],
+    "q": "According to the conclusion, how is alignment built?",
+    "why": "Alignment accrues through respect, clarity, and unglamorous fairness."
+   }
+  ],
+  "text": "In Hyderabad, Vikram was charged with uniting two rival teams, engineers and marketers, for a joint launch that neither could accomplish alone. Both factions felt chronically underappreciated, and their mutual distrust, though seldom articulated, permeated every meeting. Rather than pretend otherwise, Vikram began by acknowledging the tension explicitly, a candor that disarmed more effectively than any exhortation. He established a shared objective, delineated precisely what each team owned, and instituted a fifteen-minute stand-up every morning to surface obstacles before they metastasized. Whenever arguments threatened to derail discussion, he redirected attention to the customer, whose interests transcended departmental vanity. 'We are, after all, on the same side,' he would remind them, however fractious the exchange had become. Nor did he neglect recognition: in every update to senior leaders, he scrupulously credited both teams, refusing to let either monopolize the narrative. Gradually, colleagues began assisting one another unprompted, an evolution no directive could have compelled. The launch proceeded on schedule, and the celebration that followed was genuinely collective. What Vikram had shown was that alignment is seldom proclaimed into existence; it accrues through respect, clarity, and repeated, unglamorous acts of fairness. Neither team, notably, claimed sole credit afterward, which suggested the lesson had genuinely taken root.",
   "theme": "Leadership",
   "title": "Two Teams, One Launch Date",
   "vocab": [
    {
-    "meaning": "competing with each other",
-    "term": "rival"
+    "example": "Rival factions within the party undermined its election campaign.",
+    "meaning": "subgroups within a larger group, often in conflict with each other",
+    "term": "factions"
    },
    {
-    "meaning": "admitting or recognising something",
-    "term": "acknowledging"
+    "example": "The hospital is chronically short of nursing staff.",
+    "meaning": "persistently, over a long period",
+    "term": "chronically"
    },
    {
-    "meaning": "an aim everyone works towards together",
-    "term": "shared goal"
+    "example": "A sense of unease permeated the entire negotiation.",
+    "meaning": "spread throughout; saturated",
+    "term": "permeated"
    },
    {
-    "meaning": "a short daily team meeting",
-    "term": "stand-up"
+    "example": "Despite the coach's exhortation, the team remained lethargic.",
+    "meaning": "an earnest urging or encouragement",
+    "term": "exhortation"
    },
    {
-    "meaning": "working together, not against each other",
-    "term": "on the same side"
+    "example": "The contract delineated each party's obligations in detail.",
+    "meaning": "described or outlined precisely",
+    "term": "delineated"
    },
    {
-    "meaning": "publicly recognising someone's work",
-    "term": "crediting"
+    "example": "A minor disagreement metastasized into a bitter feud.",
+    "meaning": "spread or grew in a harmful, uncontrolled way",
+    "term": "metastasized"
    },
    {
-    "meaning": "agreement and working in the same direction",
-    "term": "alignment"
+    "example": "The fractious committee rarely reached a unanimous verdict.",
+    "meaning": "irritable and quarrelsome; difficult to control",
+    "term": "fractious"
+   },
+   {
+    "example": "She scrupulously declared every potential conflict of interest.",
+    "meaning": "with meticulous care to do what is right or correct",
+    "term": "scrupulously"
+   },
+   {
+    "example": "Interest accrues daily on the outstanding balance.",
+    "meaning": "accumulates gradually over time",
+    "term": "accrues"
    }
   ]
  },
  {
   "id": "c2s-087",
-  "text": "For years, Mr. Thomas ran every client presentation himself. When he promoted Leena, he knew he had to let go and trust her. Before her first big meeting, he coached her on the key points, then sat quietly at the back. Leena stumbled once, recovered, and answered questions with confidence. Afterwards, Thomas gave balanced feedback: two strengths and one area to improve. He resisted the urge to take over, even when he could have answered faster. Over the next months, Leena grew into the role and brought fresh ideas Thomas had never considered. He realised leadership is not about being indispensable. It is about developing others so the team becomes stronger than any one person. Stepping back, he discovered, was the bravest move of his career.",
+  "questions": [
+   {
+    "answer": 3,
+    "options": [
+     "Leena refused to present",
+     "Clients demanded his presence contractually",
+     "He distrusted all technology",
+     "Habit and reluctance to relinquish control"
+    ],
+    "q": "Why had Thomas always presented to clients himself?",
+    "why": "The text attributes it to habit and reluctance to surrender control."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "Thomas answering difficult questions for her",
+     "Her flawless first presentation",
+     "Senior leaders intervening",
+     "Thomas refusing to take over despite the temptation"
+    ],
+    "q": "What enabled Leena to establish her authority?",
+    "why": "His refusal to intervene allowed her to establish her own authority."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "It means being indispensable",
+     "It means developing others until the team surpasses any individual",
+     "It means avoiding feedback",
+     "It means presenting more fluently than colleagues"
+    ],
+    "q": "What realization does Thomas reach about leadership?",
+    "why": "Leadership entails developing others beyond individual indispensability."
+   }
+  ],
+  "text": "For years, Mr. Thomas had conducted every client presentation himself, partly from habit and partly, if he was honest, from a reluctance to relinquish control. Having promoted Leena, however, he recognized that genuine mentorship required him to let go, however counterintuitive that restraint might feel. Before her first major meeting, he coached her on the salient points, then seated himself unobtrusively at the back. Leena stumbled once, recovered her thread, and fielded searching questions with an assurance that surprised even her. Afterward, Thomas offered balanced feedback, identifying two strengths and one area warranting refinement, rather than cataloging every imperfection. Seldom had he found silence so difficult, particularly when he could have intervened more fluently. Yet it was precisely his refusal to take over that allowed Leena to establish her own authority. Over subsequent months, she grew into the role and introduced ideas Thomas would never have conceived. He came to understand that leadership is not synonymous with indispensability; on the contrary, it entails developing others until the team surpasses any individual within it. Stepping back, he discovered, was the most courageous act of his career. Leena, for her part, never mistook his restraint for indifference, recognizing it as confidence deliberately bestowed.",
   "theme": "Leadership",
   "title": "The Mentor Who Stepped Back",
   "vocab": [
    {
-    "meaning": "stop controlling something and allow others",
-    "term": "let go"
+    "example": "The founder was reluctant to relinquish control of the company.",
+    "meaning": "to voluntarily give up control or possession of something",
+    "term": "relinquish"
    },
    {
-    "meaning": "trained and guided someone",
-    "term": "coached"
+    "example": "Good mentorship accelerates a young researcher's development.",
+    "meaning": "guidance provided by an experienced person to a less experienced one",
+    "term": "mentorship"
    },
    {
-    "meaning": "made a small mistake while speaking",
-    "term": "stumbled"
+    "example": "It is counterintuitive, but raising prices increased demand.",
+    "meaning": "contrary to what intuition or common sense would suggest",
+    "term": "counterintuitive"
    },
    {
-    "meaning": "comments with both strengths and improvements",
-    "term": "balanced feedback"
+    "example": "The report highlights the salient features of the proposal.",
+    "meaning": "most noticeable or important",
+    "term": "salient"
    },
    {
-    "meaning": "take control from someone else",
-    "term": "take over"
+    "example": "She slipped unobtrusively out of the meeting before it ended.",
+    "meaning": "in a way that does not attract attention",
+    "term": "unobtrusively"
    },
    {
-    "meaning": "so important you cannot be replaced",
-    "term": "indispensable"
+    "example": "Cataloging the archive took the librarians nearly two years.",
+    "meaning": "making a systematic list of items",
+    "term": "cataloging"
    },
    {
-    "meaning": "reducing your involvement to let others lead",
-    "term": "stepping back"
+    "example": "His indispensability to the project made succession planning difficult.",
+    "meaning": "the quality of being absolutely necessary and irreplaceable",
+    "term": "indispensability"
+   },
+   {
+    "example": "For many, the brand is synonymous with luxury.",
+    "meaning": "closely associated with or equivalent to something",
+    "term": "synonymous"
+   },
+   {
+    "example": "The sequel surpasses the original in both ambition and execution.",
+    "meaning": "exceeds or goes beyond in quality or achievement",
+    "term": "surpasses"
    }
   ]
  },
  {
   "id": "c2s-088",
-  "text": "Mrs. Kapoor arrived at the airport to find her flight to Delhi cancelled. She was angry and close to tears because her daughter's wedding was the next day. The agent, Imran, listened without interrupting and said, 'I completely understand how stressful this is. Let me make it right.' He checked every option, found a seat via Mumbai, and arranged a hotel voucher in case of delay. He also called the wedding venue to explain she might arrive late. While she waited, he brought her tea and kept her updated every twenty minutes. Mrs. Kapoor finally boarded, relieved and grateful. Imran could not control the weather that cancelled the flight, but he could control his empathy, effort, and follow-up. That is what she remembered.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "She disliked flying",
+     "Her daughter's wedding was the next day",
+     "She had lost her passport",
+     "The airport was closing"
+    ],
+    "q": "Why was the cancellation especially distressing for Mrs. Kapoor?",
+    "why": "The wedding scheduled for the following day made the blow keener."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "Checking alternative routes",
+     "Issuing a hotel voucher",
+     "Bringing her tea",
+     "Telephoning the wedding venue to forewarn them"
+    ],
+    "q": "Which action went beyond Imran's obvious duties?",
+    "why": "Calling the venue spared her an additional anxiety beyond travel arrangements."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Imran's empathy, diligence, and follow-through",
+     "The weather",
+     "The hotel voucher",
+     "The Mumbai airport"
+    ],
+    "q": "What did Mrs. Kapoor ultimately remember most?",
+    "why": "The conclusion contrasts the disruption with his empathy and diligence."
+   }
+  ],
+  "text": "Mrs. Kapoor arrived at the airport only to discover that her flight to Delhi had been canceled, a blow made keener by the fact that her daughter's wedding was scheduled for the following day. Close to tears and distraught, she approached the desk, where the agent, Imran, listened without interruption, resisting the bureaucratic reflex to recite policy. 'I completely understand how distressing this is,' he said. 'Let me see how we can salvage the journey.' Checking every conceivable routing, he eventually secured a seat via Mumbai and arranged a hotel voucher should further delay ensue. Nor did his assistance end there: he telephoned the wedding venue to forewarn them that she might arrive late, thereby sparing her an additional anxiety. While she waited, he brought tea and updated her every twenty minutes, even when there was little substantive to report. Only when she finally boarded did relief displace apprehension. Imran could not, of course, command the weather that had grounded the flight. What he could govern was his empathy, his diligence, and his follow-through, and it was that, rather than the disruption, that Mrs. Kapoor remembered. Such attentiveness costs comparatively little, yet to a distressed traveler it can feel nothing short of transformative.",
   "theme": "Customer Conversations",
   "title": "The Flight That Never Left",
   "vocab": [
    {
-    "meaning": "fix a problem fairly for the customer",
-    "term": "make it right"
+    "example": "The distraught parents appealed for information about their son.",
+    "meaning": "deeply upset and agitated",
+    "term": "distraught"
    },
    {
-    "meaning": "a ticket that gives free service or money off",
-    "term": "voucher"
+    "example": "Bureaucratic delays held up the permit for months.",
+    "meaning": "relating to excessive administrative rules and procedures",
+    "term": "bureaucratic"
    },
    {
-    "meaning": "regularly told her the latest information",
-    "term": "kept her updated"
+    "example": "They worked through the night to salvage the flooded archives.",
+    "meaning": "to rescue or preserve something from loss or failure",
+    "term": "salvage"
    },
    {
-    "meaning": "feeling calm after worry ends",
-    "term": "relieved"
+    "example": "We explored every conceivable alternative before deciding.",
+    "meaning": "capable of being imagined or thought of",
+    "term": "conceivable"
    },
    {
-    "meaning": "understanding how another person feels",
-    "term": "empathy"
+    "example": "If the talks fail, chaos is likely to ensue.",
+    "meaning": "to happen afterward, especially as a consequence",
+    "term": "ensue"
    },
    {
-    "meaning": "further action or contact after the first step",
-    "term": "follow-up"
+    "example": "Forecasters forewarn residents whenever a storm approaches the coast.",
+    "meaning": "to warn in advance of a possible problem",
+    "term": "forewarn"
+   },
+   {
+    "example": "No substantive progress was made during the first round of talks.",
+    "meaning": "having a firm basis in reality; significant",
+    "term": "substantive"
+   },
+   {
+    "example": "She approached the interview with understandable apprehension.",
+    "meaning": "anxiety or fear that something bad will happen",
+    "term": "apprehension"
+   },
+   {
+    "example": "His diligence in checking the figures prevented a costly error.",
+    "meaning": "careful, persistent effort in doing something",
+    "term": "diligence"
    }
   ]
  },
  {
   "id": "c2s-089",
-  "text": "James called the appliance company because his new washing machine leaked all over the kitchen floor. He expected an argument, but the advisor, Chloe, apologised sincerely and took responsibility straight away. 'That should not have happened,' she said. 'I will sort this out today.' She booked an engineer for the next morning, arranged a replacement part, and offered to cover the cleaning cost. She also gave James a direct number so he would not have to repeat his story. The engineer arrived on time and fixed the leak in forty minutes. James later left a five-star review, not because the machine was perfect, but because the company handled the failure with honesty and speed. Good service, he wrote, is how you respond when things go wrong.",
+  "questions": [
+   {
+    "answer": 3,
+    "options": [
+     "A discount voucher",
+     "The engineer's punctuality",
+     "A direct phone number alone",
+     "Chloe's forthright apology and immediate acceptance of responsibility"
+    ],
+    "q": "What disarmed James's indignation?",
+    "why": "Her unreserved apology and assumption of responsibility disarmed him."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "To sell James another machine",
+     "To arrange cleaning",
+     "Because the main line was broken",
+     "So he would not have to repeat his story to strangers"
+    ],
+    "q": "Why did Chloe provide a direct number?",
+    "why": "It spared him reiterating his story to a succession of strangers."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "The machine was flawless",
+     "The cleaning was free",
+     "The engineer stayed all day",
+     "The company handled failure with candor and speed"
+    ],
+    "q": "Why did James leave a five-star review?",
+    "why": "He praised how the company confronted failure, not the machine's perfection."
+   }
+  ],
+  "text": "When James telephoned the appliance company to report that his new washing machine had leaked across the kitchen floor, he braced himself for the customary evasion. Instead, the advisor, Chloe, apologized unreservedly and assumed responsibility at once, a response so forthright that it disarmed his indignation. 'That should not have happened,' she said. 'I will resolve it today, and you will not need to chase us.' She promptly booked an engineer for the following morning, ordered the requisite replacement part, and offered, without being pressed, to reimburse the cleaning costs. Nor was that all: she supplied a direct number so that James would not have to reiterate his story to a succession of strangers, an indignity he had endured elsewhere. The engineer arrived punctually and rectified the leak within forty minutes, explaining precisely what had failed. James subsequently left a five-star review, not because the machine had proved flawless, but because the company had confronted failure with candor and alacrity. What good service consists in, he wrote, is revealed not when everything proceeds smoothly, but in how an organization behaves when things go awry. Chloe, meanwhile, logged the fault for the quality team, ensuring that one customer's misfortune might spare others a repetition.",
   "theme": "Customer Conversations",
   "title": "A Broken Washing Machine in Bristol",
   "vocab": [
    {
-    "meaning": "let water escape through a hole",
-    "term": "leaked"
+    "example": "His evasion when questioned only aroused further suspicion.",
+    "meaning": "avoidance of giving a direct answer or accepting responsibility",
+    "term": "evasion"
    },
    {
-    "meaning": "said sorry in a genuine way",
-    "term": "apologised sincerely"
+    "example": "She apologized unreservedly for the misunderstanding.",
+    "meaning": "completely and without qualification",
+    "term": "unreservedly"
    },
    {
-    "meaning": "accepted blame and acted to fix it",
-    "term": "took responsibility"
+    "example": "The decision provoked indignation among long-serving employees.",
+    "meaning": "anger provoked by perceived unfairness",
+    "term": "indignation"
    },
    {
-    "meaning": "solve this problem",
-    "term": "sort this out"
+    "example": "He lacked the requisite qualifications for the post.",
+    "meaning": "necessary for a particular purpose",
+    "term": "requisite"
    },
    {
-    "meaning": "a new piece to replace a broken one",
-    "term": "replacement part"
+    "example": "The company will reimburse travel expenses incurred on business.",
+    "meaning": "to repay money that someone has spent",
+    "term": "reimburse"
    },
    {
-    "meaning": "explain the same problem again",
-    "term": "repeat his story"
+    "example": "She reiterated her commitment to the reforms.",
+    "meaning": "to repeat something, typically for emphasis or clarity",
+    "term": "reiterate"
+   },
+   {
+    "example": "The fault was rectified within an hour of being reported.",
+    "meaning": "put right; corrected",
+    "term": "rectified"
+   },
+   {
+    "example": "He accepted the invitation with alacrity.",
+    "meaning": "brisk and cheerful readiness",
+    "term": "alacrity"
+   },
+   {
+    "example": "Our plans went awry when the train was canceled.",
+    "meaning": "away from the expected course; wrong",
+    "term": "awry"
    }
   ]
  },
  {
   "id": "c2s-090",
-  "text": "At a busy cafe in Bengaluru, a customer named Nisha received a spicy dish even though she had clearly asked for no chilli. She called the waiter, Ravi, and explained politely but firmly. Ravi did not make excuses or blame the kitchen. 'You are absolutely right, and I am sorry,' he said. 'Let me replace it right away.' He brought a fresh dish within ten minutes, plus a complimentary dessert. He also checked back twice to make sure everything was fine. Nisha appreciated that he listened, acted quickly, and did not make her feel difficult. She returned the following week with friends and recommended the cafe to colleagues. One honest apology, handled well, had turned a mistake into loyalty that advertising could never buy.",
+  "questions": [
+   {
+    "answer": 0,
+    "options": [
+     "He accepted responsibility and replaced the dish promptly",
+     "He blamed the kitchen",
+     "He argued that she had ordered chili",
+     "He offered a refund only"
+    ],
+    "q": "How did Ravi respond to Nisha's complaint?",
+    "why": "He neither equivocated nor apportioned blame, and replaced the dish within ten minutes."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "The dessert's flavor",
+     "Not being made to feel difficult",
+     "The cafe's decor",
+     "A discount on future visits"
+    ],
+    "q": "What did Nisha appreciate beyond the speed of the remedy?",
+    "why": "She valued the absence of any suggestion that she was being difficult."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "Nisha never returned",
+     "The cafe changed its menu",
+     "A single lapse became enduring patronage and recommendations",
+     "Advertising spending increased"
+    ],
+    "q": "What was the longer-term consequence of Ravi's handling?",
+    "why": "She returned with friends and recommended the cafe to colleagues."
+   }
+  ],
+  "text": "At a crowded café in Bengaluru, Nisha was served a fiercely spicy dish despite having stipulated, quite explicitly, that she wanted no chili whatsoever. She summoned the waiter, Ravi, and explained the error politely but firmly, leaving him in no doubt that the mistake was the kitchen's rather than hers. To his credit, Ravi neither equivocated nor sought to apportion blame elsewhere. 'You are absolutely right, and I am sorry,' he said. 'Allow me to replace it immediately.' Within ten minutes, a fresh dish arrived, accompanied by a complimentary dessert that she had neither requested nor expected. He returned twice thereafter to ascertain that everything was satisfactory, yet without hovering intrusively. What Nisha appreciated was not merely the speed of the remedy but the absence of any suggestion that she was being difficult, a subtle humiliation customers frequently endure. She returned the following week with friends and recommended the café to colleagues, thereby converting a single lapse into enduring patronage. Rarely could advertising, however lavish, have bought what one candid apology, handled adroitly, had accomplished. Ravi later mentioned the incident to new staff, not as a triumph, but as evidence that courtesy under pressure is remembered.",
   "theme": "Customer Conversations",
   "title": "The Wrong Order at the Cafe",
   "vocab": [
    {
-    "meaning": "kindly, but clearly and strongly",
-    "term": "politely but firmly"
+    "example": "The contract stipulated that payment be made within thirty days.",
+    "meaning": "demanded or specified as a condition",
+    "term": "stipulated"
    },
    {
-    "meaning": "give reasons to avoid blame",
-    "term": "make excuses"
+    "example": "She summoned the manager to explain the discrepancy.",
+    "meaning": "called for someone to come",
+    "term": "summoned"
    },
    {
-    "meaning": "immediately",
-    "term": "right away"
+    "example": "Asked directly, the minister equivocated for several minutes.",
+    "meaning": "spoke ambiguously to avoid committing to a position",
+    "term": "equivocated"
    },
    {
-    "meaning": "free, given as a gift",
+    "example": "It is difficult to apportion blame when both sides erred.",
+    "meaning": "to divide and allocate shares of something, such as blame",
+    "term": "apportion"
+   },
+   {
+    "example": "Guests receive a complimentary breakfast with every booking.",
+    "meaning": "given free of charge as a courtesy",
     "term": "complimentary"
    },
    {
-    "meaning": "returned to ask if everything was okay",
-    "term": "checked back"
+    "example": "Investigators sought to ascertain the cause of the fire.",
+    "meaning": "to find out something for certain",
+    "term": "ascertain"
    },
    {
-    "meaning": "continued support for a business",
-    "term": "loyalty"
+    "example": "Cameras monitored the staff intrusively throughout the day.",
+    "meaning": "in a way that interferes or intrudes unwelcomely",
+    "term": "intrusively"
+   },
+   {
+    "example": "The bookshop survived thanks to the patronage of local readers.",
+    "meaning": "regular support or custom given to a business",
+    "term": "patronage"
+   },
+   {
+    "example": "She adroitly sidestepped the reporter's most awkward question.",
+    "meaning": "skillfully and cleverly",
+    "term": "adroitly"
    }
   ]
  },
  {
   "id": "c2s-091",
-  "text": "The phone rang and a frustrated caller began shouting about a double charge on his bill. Aisha, who worked in customer support, let him finish without cutting him off. Then she lowered her voice and summarised his concern. 'So you were charged twice for the same service, and you want a refund today. Have I understood correctly?' Hearing his own problem stated calmly helped him settle down. Aisha checked the account, confirmed the error, and processed the refund while he stayed on the line. She sent a confirmation email before ending the call. The caller apologised for shouting and thanked her for her patience. Aisha knew that de-escalation starts with listening, naming the problem clearly, and then acting without delay.",
+  "questions": [
+   {
+    "answer": 0,
+    "options": [
+     "Premature reassurance would have sounded dismissive",
+     "She was not listening",
+     "Company policy forbade speaking",
+     "She was checking another account"
+    ],
+    "q": "Why did Aisha let the caller finish shouting?",
+    "why": "She recognized that interrupting with reassurance would seem dismissive."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Being offered a discount",
+     "Hearing his problem articulated calmly and accurately",
+     "A warning about his language",
+     "Being transferred to a manager"
+    ],
+    "q": "What helped the caller calm down?",
+    "why": "Hearing his predicament summarized calmly helped him settle."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "With immediate solutions",
+     "With emailing confirmation",
+     "With listening and naming the problem precisely",
+     "With processing refunds"
+    ],
+    "q": "According to Aisha's understanding, where does de-escalation begin?",
+    "why": "It begins with listening and naming the problem, then acting promptly."
+   }
+  ],
+  "text": "When the telephone rang, Aisha, who worked in customer support, was confronted by a caller shouting about a double charge on his bill, his fury evidently compounded by previous fruitless attempts to resolve it. Rather than interrupt or retaliate in kind, she allowed him to vent uninterrupted, recognizing that premature reassurance would sound dismissive. Only when his tirade subsided did she lower her own voice and succinctly summarize his grievance. 'So you were charged twice for the same service, and you want a refund today. Have I understood correctly?' Hearing his predicament articulated calmly, the caller began, almost imperceptibly, to settle. Aisha then verified the account, confirmed the error without quibbling, and processed the refund while he remained on the line, lest he doubt that it had been done. Before ending the call, she dispatched a confirmation email, thereby furnishing tangible proof. The caller, somewhat sheepishly, apologized for shouting and thanked her for her forbearance. What Aisha understood was that de-escalation seldom begins with solutions; it begins with listening, naming the problem precisely, and only then acting without procrastination. She logged the duplicate charge for investigation, determined that the underlying glitch should not ambush another customer next month.",
   "theme": "Customer Conversations",
   "title": "Calming a Frustrated Caller",
   "vocab": [
    {
-    "meaning": "being charged twice for one thing",
-    "term": "double charge"
+    "example": "His anxiety was compounded by a lack of sleep.",
+    "meaning": "made worse by an additional factor",
+    "term": "compounded"
    },
    {
-    "meaning": "interrupting him while speaking",
-    "term": "cutting him off"
+    "example": "She resisted the urge to retaliate against her critics.",
+    "meaning": "to respond to an attack or insult in kind",
+    "term": "retaliate"
    },
    {
-    "meaning": "gave a short version of the main points",
-    "term": "summarised"
+    "example": "He needed somewhere safe to vent his frustration.",
+    "meaning": "to give free expression to strong emotion",
+    "term": "vent"
    },
    {
-    "meaning": "become calmer",
-    "term": "settle down"
+    "example": "The coach launched into a tirade against the referee.",
+    "meaning": "a long, angry speech of criticism",
+    "term": "tirade"
    },
    {
-    "meaning": "arranged the money to be returned",
-    "term": "processed the refund"
+    "example": "She succinctly summarized a hundred pages in two paragraphs.",
+    "meaning": "briefly and clearly expressed",
+    "term": "succinctly"
    },
    {
-    "meaning": "reducing anger or tension in a conflict",
-    "term": "de-escalation"
+    "example": "Stranded without money, he found himself in a predicament.",
+    "meaning": "a difficult or unpleasant situation",
+    "term": "predicament"
+   },
+   {
+    "example": "Stop quibbling over wording and address the substance.",
+    "meaning": "arguing over trivial details",
+    "term": "quibbling"
+   },
+   {
+    "example": "Her forbearance under provocation impressed everyone present.",
+    "meaning": "patient self-control when provoked",
+    "term": "forbearance"
+   },
+   {
+    "example": "Procrastination turned a minor repair into a major expense.",
+    "meaning": "the habit of delaying things that should be done promptly",
+    "term": "procrastination"
    }
   ]
  },
  {
   "id": "c2s-092",
-  "text": "A couple celebrating their anniversary in Goa were disappointed to find their sea-view room faced a car park. At reception, Sunita listened carefully and did not dismiss their feelings. 'This is a special trip, and I want it to feel special,' she said. The hotel was full that night, so she offered a complimentary dinner, a late checkout, and the best sea-view room the next morning. She also sent flowers to their room with a handwritten note. The couple accepted, surprised by the thoughtful gesture. The next day, they woke to waves and sunlight. When they left, they booked again for the following year. Sunita could not create a room that did not exist, but she could acknowledge disappointment and go the extra mile.",
+  "questions": [
+   {
+    "answer": 3,
+    "options": [
+     "The sea-view rooms were being renovated",
+     "The couple refused to move",
+     "Reception had closed",
+     "The hotel was fully booked"
+    ],
+    "q": "Why could Sunita not simply move the couple that night?",
+    "why": "The hotel was fully booked, so no equivalent room existed that night."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Their expense",
+     "Their thoughtfulness despite modest cost",
+     "Their rarity",
+     "They arrived with dinner"
+    ],
+    "q": "What made the flowers especially effective?",
+    "why": "The gesture's thoughtfulness belied its modest cost."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "Never admit a shortfall",
+     "Offer discounts before listening",
+     "Validate disappointment and make extra effort to redeem it",
+     "Promise rooms that do not exist"
+    ],
+    "q": "What principle does the conclusion illustrate?",
+    "why": "She acknowledged disappointment and went the extra mile to redeem it."
+   }
+  ],
+  "text": "A couple celebrating their anniversary in Goa were crestfallen to discover that the sea-view room they had reserved overlooked, in fact, a parking lot. At reception, Sunita listened attentively and refrained from dismissing their disappointment as a trivial misunderstanding, however tempting that expedient might have been. 'This is a special trip,' she said, 'and it ought to feel special.' The hotel was, regrettably, fully booked that night, so no equivalent room could simply be conjured into existence. Instead, Sunita offered a complimentary dinner, a late checkout, and the finest sea-view room the following morning, thereby acknowledging the shortfall rather than concealing it. She also dispatched flowers to their room with a handwritten note, a gesture whose thoughtfulness belied its modest cost. Only then did the couple, surprised and perhaps slightly disarmed, accept. The next day they awoke to waves and sunlight, much as they had originally envisaged. Upon leaving, they rebooked for the following year, an outcome scarcely predictable from their arrival. Sunita could not fabricate a room that did not exist; what she could do was validate disappointment and then go the extra mile to redeem it. Sunita recorded the booking error for the morning briefing, so that the same disappointment would not be visited upon anyone else.",
   "theme": "Customer Conversations",
   "title": "The Hotel Room With No View",
   "vocab": [
    {
-    "meaning": "treat something as unimportant",
-    "term": "dismiss"
+    "example": "He looked crestfallen when his name was not called.",
+    "meaning": "sad and disappointed, especially after a hope is dashed",
+    "term": "crestfallen"
    },
    {
-    "meaning": "a free dinner given by the business",
-    "term": "complimentary dinner"
+    "example": "Blaming the intern was a shabby expedient.",
+    "meaning": "a convenient means of achieving an end, not always principled",
+    "term": "expedient"
    },
    {
-    "meaning": "permission to leave the hotel later",
-    "term": "late checkout"
+    "example": "She conjured a meal from almost empty cupboards.",
+    "meaning": "produced seemingly by magic",
+    "term": "conjured"
    },
    {
-    "meaning": "a short message written by hand",
-    "term": "handwritten note"
+    "example": "The charity faces a shortfall of nearly a million dollars.",
+    "meaning": "a deficit; an amount by which something falls short",
+    "term": "shortfall"
    },
    {
-    "meaning": "a kind action showing care",
-    "term": "thoughtful gesture"
+    "example": "Her calm voice belied the anxiety she felt.",
+    "meaning": "gave a false impression of; contradicted",
+    "term": "belied"
    },
    {
-    "meaning": "do more than is expected",
-    "term": "go the extra mile"
+    "example": "His frank apology disarmed even his sternest critics.",
+    "meaning": "won over by charm or candor, losing hostility",
+    "term": "disarmed"
+   },
+   {
+    "example": "The founders envisaged a network spanning three continents.",
+    "meaning": "imagined or visualized as a future possibility",
+    "term": "envisaged"
+   },
+   {
+    "example": "He fabricated an alibi that soon unraveled.",
+    "meaning": "to invent or create something, often deceptively",
+    "term": "fabricate"
+   },
+   {
+    "example": "A superb final chapter redeems an otherwise uneven novel.",
+    "meaning": "to compensate for a fault or make something worthwhile",
+    "term": "redeem"
    }
   ]
  },
  {
   "id": "c2s-093",
-  "text": "An online order for school uniforms was delayed, and parents were calling the small shop in Kochi. The owner, Deepak, decided to call each family himself rather than hide behind emails. He explained the delay in plain language, avoiding jargon about logistics and supply chains. 'Our supplier sent the wrong sizes,' he said. 'The correct ones arrive Thursday, and I will deliver them to your home myself.' Parents appreciated the honesty and the personal touch. Some had been ready to cancel, but none did. Deepak also offered a small discount for the inconvenience. By Friday, every uniform had been delivered. His lesson was simple: customers forgive delays far more easily than they forgive silence, confusion, or feeling ignored by a business they trusted.",
+  "questions": [
+   {
+    "answer": 0,
+    "options": [
+     "He refused to hide behind anonymity and wanted candor",
+     "Email was unavailable",
+     "Parents demanded discounts",
+     "The supplier instructed him to"
+    ],
+    "q": "Why did Deepak telephone families personally?",
+    "why": "He chose personal calls over the anonymity of email."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "Uniforms arrived early",
+     "No other shop existed",
+     "They appreciated his honesty and personal touch",
+     "He threatened to charge them"
+    ],
+    "q": "Why did parents who intended to cancel relent?",
+    "why": "Candor and the personal touch persuaded them not to cancel."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "Delays are unforgivable",
+     "Jargon reassures parents",
+     "Customers forgive delays more readily than silence or obfuscation",
+     "Discounts matter most"
+    ],
+    "q": "What lesson does Deepak draw?",
+    "why": "Silence, confusion, and feeling ignored are harder to forgive than delay."
+   }
+  ],
+  "text": "When an online order for school uniforms was delayed, anxious parents began telephoning the small shop in Kochi, some of them understandably irate. Deepak, the owner, resolved to call each family personally rather than hide behind the anonymity of email, however efficient that might have seemed. He explained the delay in plain language, studiously avoiding the jargon of logistics and supply chains that so often serves to obscure rather than illuminate. 'Our supplier sent the wrong sizes,' he said candidly. 'The correct ones arrive Thursday, and I will deliver them to your home myself.' Rarely had candor been rewarded so swiftly. Parents who had been poised to cancel relented, appreciating both the honesty and the personal touch that a larger retailer would scarcely have offered. Deepak also proffered a modest discount by way of compensation for the inconvenience, without waiting to be importuned. By Friday, every uniform had been delivered as promised. What he took from it was disarmingly simple: customers forgive delays far more readily than they forgive silence, obfuscation, or the sense of being ignored by a business they had trusted. He kept a list by the telephone thereafter, noting every promise made, lest good intentions outrun his capacity to honor them.",
   "theme": "Customer Conversations",
   "title": "Explaining a Delay Without Jargon",
   "vocab": [
    {
-    "meaning": "avoid facing people or responsibility",
-    "term": "hide behind"
+    "example": "Irate passengers demanded to know why the flight was canceled.",
+    "meaning": "extremely angry",
+    "term": "irate"
    },
    {
-    "meaning": "simple, clear words everyone understands",
-    "term": "plain language"
+    "example": "The anonymity of online comments emboldens some people.",
+    "meaning": "the state of being unknown or unidentifiable",
+    "term": "anonymity"
    },
    {
-    "meaning": "technical words that are hard to understand",
+    "example": "He studiously avoided mentioning the earlier dispute.",
+    "meaning": "with deliberate care and attention",
+    "term": "studiously"
+   },
+   {
+    "example": "The report was impenetrable, laden with technical jargon.",
+    "meaning": "specialist language that is difficult for outsiders to understand",
     "term": "jargon"
    },
    {
-    "meaning": "friendly, individual care",
-    "term": "personal touch"
+    "example": "Euphemisms obscure rather than clarify the reality.",
+    "meaning": "to make unclear or difficult to understand",
+    "term": "obscure"
    },
    {
-    "meaning": "trouble or difficulty caused to someone",
-    "term": "inconvenience"
+    "example": "The company is poised to expand into new markets.",
+    "meaning": "ready and prepared to do something",
+    "term": "poised"
    },
    {
-    "meaning": "stop being angry about a mistake",
-    "term": "forgive"
+    "example": "After hours of pleading, her father finally relented.",
+    "meaning": "softened in attitude; gave up a harsh intention",
+    "term": "relented"
+   },
+   {
+    "example": "Reporters importuned the minister outside his office.",
+    "meaning": "persistently asked or begged someone for something",
+    "term": "importuned"
+   },
+   {
+    "example": "The statement was a masterpiece of obfuscation.",
+    "meaning": "the act of making something deliberately unclear or confusing",
+    "term": "obfuscation"
    }
   ]
  },
  {
   "id": "c2s-094",
-  "text": "Elena bought an expensive coat in a shop in Edinburgh, then returned two days later wanting a refund. The receipt said exchange only, but she explained her mother had fallen ill and she needed the money for travel. The manager, Paul, listened with compassion and considered the bigger picture. Strictly following the policy would be correct, but it would lose a loyal customer forever. He offered a full refund as a one-off exception and wished her mother well. Elena was moved to tears. Months later, she returned, bought the coat again, and brought her sister to shop too. Paul understood that policies guide service, but they should never replace judgement, kindness, and common sense when a real person stands in front of you.",
+  "questions": [
+   {
+    "answer": 2,
+    "options": [
+     "The coat was faulty",
+     "She disliked the color",
+     "Her mother had fallen ill and she needed travel money",
+     "She found it cheaper elsewhere"
+    ],
+    "q": "Why did Elena seek a refund despite the exchange-only policy?",
+    "why": "Her mother's illness meant she needed the money for travel."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "Refunds always increase profits",
+     "Rules never matter",
+     "Enforcing policy was defensible but would lose a loyal customer and cause distress",
+     "Elena threatened to complain publicly"
+    ],
+    "q": "How did Paul weigh his decision?",
+    "why": "He balanced strict defensibility against loyalty and Elena's distress."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "Elena wrote a review only",
+     "His superiors praised him",
+     "The coat went on sale",
+     "Elena returned, rebought the coat, and brought her sister"
+    ],
+    "q": "What later vindicated Paul's discretion?",
+    "why": "Her return with her sister vindicated his one-off exception."
+   }
+  ],
+  "text": "Elena had purchased an expensive coat in Edinburgh, only to return two days later requesting a refund that the receipt, quite explicitly, precluded: exchange only. She explained, somewhat hesitantly, that her mother had fallen ill and that she now needed the money for travel, a circumstance no policy had anticipated. Paul, the manager, listened with genuine compassion and weighed the bigger picture rather than sheltering behind regulations. Strictly speaking, enforcing the policy would have been defensible; it would also, he judged, forfeit a loyal customer permanently and leave Elena distressed. He therefore authorized a full refund as a one-off exception and wished her mother a swift recovery. Moved to tears, Elena thanked him profusely, scarcely believing her good fortune. Months later, she returned, purchased the coat again, and brought her sister to shop as well, thereby vindicating his discretion many times over. What Paul understood was that policies exist to guide service, not to supplant judgment. Rarely should a rule, however sensible in general, override kindness and common sense when a real person stands before you. Paul noted the exception in the log, transparently, so that discretion would not be mistaken for favoritism or laxity.",
   "theme": "Customer Conversations",
   "title": "The Customer Who Changed Her Mind",
   "vocab": [
    {
-    "meaning": "you can swap the item but not get money back",
-    "term": "exchange only"
+    "example": "His injury precluded any participation in the final.",
+    "meaning": "prevented or made impossible",
+    "term": "precluded"
    },
    {
-    "meaning": "kindness towards someone suffering",
+    "example": "She hesitantly raised her hand to ask a question.",
+    "meaning": "in an uncertain or reluctant manner",
+    "term": "hesitantly"
+   },
+   {
+    "example": "Compassion, not pity, guided her work with refugees.",
+    "meaning": "sympathetic concern for the suffering of others",
     "term": "compassion"
    },
    {
-    "meaning": "the overall situation, not just small details",
-    "term": "bigger picture"
+    "example": "Sheltering behind procedure, he refused to help.",
+    "meaning": "taking refuge or protection, here behind rules",
+    "term": "sheltering"
    },
    {
-    "meaning": "a special case allowed only once",
-    "term": "one-off exception"
+    "example": "The decision was defensible, if not universally popular.",
+    "meaning": "capable of being justified or defended",
+    "term": "defensible"
    },
    {
-    "meaning": "a customer who keeps returning",
-    "term": "loyal customer"
+    "example": "Latecomers forfeit their deposit under the terms.",
+    "meaning": "to lose something as a consequence of an action",
+    "term": "forfeit"
    },
    {
-    "meaning": "practical, sensible judgement",
-    "term": "common sense"
+    "example": "He apologized profusely for the delay.",
+    "meaning": "abundantly; to a great degree",
+    "term": "profusely"
+   },
+   {
+    "example": "The results vindicating her theory arrived years later.",
+    "meaning": "proving someone or something to be right or justified",
+    "term": "vindicating"
+   },
+   {
+    "example": "No technology should supplant human judgment entirely.",
+    "meaning": "to replace or take the place of something",
+    "term": "supplant"
    }
   ]
  },
  {
   "id": "c2s-095",
-  "text": "On Monday morning, Tom found his colleague Aisha by the coffee machine. 'How was your weekend?' he asked. Aisha smiled and said she had visited her parents and cooked a huge family lunch. Tom mentioned his own quiet weekend and a long walk by the river. By the way, he added, 'the new project meeting has moved to eleven.' Aisha thanked him for the heads-up, as she had not seen the email yet. They chatted for two more minutes about the weather turning colder, then headed to their desks. It was only small talk, but it made the office feel friendly. Over time, these brief conversations built trust, so when Tom later needed help with a deadline, asking Aisha felt easy and natural.",
+  "questions": [
+   {
+    "answer": 3,
+    "options": [
+     "The coffee machine was broken",
+     "Aisha's parents had called",
+     "The weather forecast",
+     "The project meeting had moved to eleven"
+    ],
+    "q": "What useful information did Tom pass on incidentally?",
+    "why": "His afterthought gave Aisha a heads-up she had not seen in email."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Its banality makes it uncontroversial",
+     "It is always accurate",
+     "It reveals personal information",
+     "It predicts deadlines"
+    ],
+    "q": "Why is weather described as a socially safe topic?",
+    "why": "The topic's very banality makes it safe for small talk."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "They waste working time",
+     "They replace formal meetings",
+     "They improve coffee quality",
+     "They accumulate into trust, making requests for help natural"
+    ],
+    "q": "What long-term effect do such exchanges have?",
+    "why": "Brief exchanges build trust so asking for help feels natural."
+   }
+  ],
+  "text": "On Monday morning, Tom encountered his colleague Aisha by the coffee machine, that unofficial forum where the week's social architecture is quietly negotiated. 'How was your weekend?' he asked, a formulaic question that nevertheless invited a genuine answer. Aisha smiled and recounted visiting her parents and cooking an expansive family lunch, while Tom mentioned his own comparatively sedate weekend and a long walk by the river. Almost as an afterthought, he added, 'By the way, the new project meeting has moved to eleven,' thereby furnishing a heads-up she had not yet gleaned from her inbox. Aisha thanked him warmly, relieved not to be caught unprepared. They chatted for two further minutes about the weather turning colder, a perennial topic whose very banality makes it socially safe. What it was, by any measure, was mere small talk, devoid of consequence in itself. Yet over time, such brief, unguarded exchanges accumulate into trust, so that when Tom later required assistance with an impending deadline, asking Aisha felt neither awkward nor transactional, but entirely natural. Seldom would either have described the exchange as significant, which was, in a sense, precisely why it worked: significance accumulated quietly, beneath the threshold of deliberate effort.",
   "theme": "Workplace Small Talk",
   "title": "Monday Morning at the Coffee Machine",
   "vocab": [
    {
-    "meaning": "a friendly question about Saturday and Sunday",
-    "term": "How was your weekend?"
+    "example": "His formulaic apology convinced nobody of his sincerity.",
+    "meaning": "following a fixed, conventional pattern",
+    "term": "formulaic"
    },
    {
-    "meaning": "used to add a new point or change topic",
-    "term": "by the way"
+    "example": "They prepared an expansive feast for the whole village.",
+    "meaning": "large in scale or scope; generous",
+    "term": "expansive"
    },
    {
-    "meaning": "an advance warning or useful information",
-    "term": "heads-up"
+    "example": "He preferred a sedate evening at home to a crowded party.",
+    "meaning": "calm, quiet, and unhurried",
+    "term": "sedate"
    },
    {
-    "meaning": "light, friendly conversation about everyday things",
-    "term": "small talk"
+    "example": "The appendix felt like an afterthought rather than integral.",
+    "meaning": "something added or considered later",
+    "term": "afterthought"
    },
    {
-    "meaning": "created confidence between people",
-    "term": "built trust"
+    "example": "She gleaned what she could from the fragmentary records.",
+    "meaning": "obtained information gradually or from various sources",
+    "term": "gleaned"
    },
    {
-    "meaning": "the time by which work must be finished",
-    "term": "deadline"
+    "example": "Traffic is a perennial complaint among commuters.",
+    "meaning": "lasting or recurring over a long period",
+    "term": "perennial"
+   },
+   {
+    "example": "The speech was remarkable chiefly for its banality.",
+    "meaning": "the quality of being unoriginal and dull",
+    "term": "banality"
+   },
+   {
+    "example": "Dark clouds signaled the impending storm.",
+    "meaning": "about to happen, typically something unpleasant",
+    "term": "impending"
+   },
+   {
+    "example": "Their once-warm partnership had become purely transactional.",
+    "meaning": "concerned purely with exchange of benefit rather than relationship",
+    "term": "transactional"
    }
   ]
  },
  {
   "id": "c2s-096",
-  "text": "Kavita stepped into the lift and saw her new manager, Daniel, holding a box of files. 'Morning! Need a hand with that?' she asked. Daniel laughed and said he was fine, but thanked her. 'How are you settling in?' Kavita asked. He admitted the first week had been hectic, but everyone had been welcoming. They talked briefly about the canteen's famous dosa on Fridays, and Daniel said he would definitely try it. When the lift opened, he said, 'Thanks for checking in. It means a lot.' Kavita realised small kindnesses matter at work. A thirty-second conversation had made a new manager feel part of the team, and it cost nothing except a little attention and a genuine smile. She walked to her desk feeling quietly pleased with the start to her morning.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "He handed her the box",
+     "He declined graciously but thanked her",
+     "He ignored her",
+     "He asked her to carry files upstairs"
+    ],
+    "q": "How did Daniel respond to Kavita's offer of help?",
+    "why": "He laughed, declined, and thanked her nonetheless."
+   },
+   {
+    "answer": 3,
+    "options": [
+     "The canteen menu",
+     "Daniel dropping the files",
+     "Her own lateness",
+     "Daniel's sincere gratitude for her checking in"
+    ],
+    "q": "What surprised Kavita when the elevator opened?",
+    "why": "The sincerity of his thanks took her slightly aback."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Small kindnesses can have a disproportionately large effect",
+     "Managers dislike small talk",
+     "Elevators are ideal meeting rooms",
+     "Dosa improves morale more than kindness"
+    ],
+    "q": "What realization does Kavita reach?",
+    "why": "A thirty-second conversation made Daniel feel part of the team."
+   }
+  ],
+  "text": "Kavita stepped into the elevator and found her new manager, Daniel, encumbered by a box of files that threatened, at any moment, to disgorge its contents. 'Morning! Need a hand with that?' she asked, although the offer was perhaps more symbolic than practical. Daniel laughed, declined graciously, and thanked her nonetheless. 'How are you settling in?' Kavita inquired, aware that first weeks can be disorienting even for the ostensibly confident. He conceded that his had been hectic, albeit enlivened by colleagues who had proved uniformly welcoming. They talked briefly about the canteen's celebrated dosa on Fridays, which Daniel pledged, with due solemnity, to sample. When the elevator doors opened, he said, 'Thanks for checking in. It means a lot,' a remark whose sincerity took Kavita slightly aback. What she realized, walking to her desk, was how disproportionate the effect of small kindnesses can be. A thirty-second conversation had made a new manager feel part of the team, at negligible cost beyond a little attention and a genuine smile, and she began her morning quietly pleased. Not until the next morning did Daniel make a point of greeting Kavita by name, a reciprocity that did not go unnoticed.",
   "theme": "Workplace Small Talk",
   "title": "The Lift Conversation",
   "vocab": [
    {
-    "meaning": "do you need help",
-    "term": "Need a hand"
+    "example": "Encumbered by luggage, she struggled through the crowded station.",
+    "meaning": "burdened or weighed down, hindering movement",
+    "term": "encumbered"
    },
    {
-    "meaning": "getting used to a new place or job",
-    "term": "settling in"
+    "example": "The bus disgorged a crowd of tourists into the square.",
+    "meaning": "to pour out or release contents",
+    "term": "disgorge"
    },
    {
-    "meaning": "very busy and rushed",
+    "example": "She graciously accepted the award on behalf of her team.",
+    "meaning": "in a courteous, kind, and pleasant manner",
+    "term": "graciously"
+   },
+   {
+    "example": "The identical corridors proved thoroughly disorienting.",
+    "meaning": "causing confusion about one's surroundings or direction",
+    "term": "disorienting"
+   },
+   {
+    "example": "He attended ostensibly to learn, but mainly to network.",
+    "meaning": "apparently, but perhaps not actually",
+    "term": "ostensibly"
+   },
+   {
+    "example": "The hectic schedule left no time for reflection.",
+    "meaning": "full of frantic activity; very busy",
     "term": "hectic"
    },
    {
-    "meaning": "friendly to new people",
-    "term": "welcoming"
+    "example": "The ceremony was conducted with great solemnity.",
+    "meaning": "seriousness and dignity of manner",
+    "term": "solemnity"
    },
    {
-    "meaning": "asking how someone is doing",
-    "term": "checking in"
+    "example": "The punishment was disproportionate to the offense.",
+    "meaning": "too large or small in comparison with something else",
+    "term": "disproportionate"
    },
    {
-    "meaning": "included and accepted by the group",
-    "term": "part of the team"
+    "example": "The difference in cost proved negligible.",
+    "meaning": "so small as to be not worth considering",
+    "term": "negligible"
    }
   ]
  },
  {
   "id": "c2s-097",
-  "text": "Heavy rain slowed traffic across Chennai, and half the office arrived late and soaked. In the pantry, Manish joked, 'Did you swim here too?' Everyone laughed, and the tension eased. His colleague Grace described her bus stopping twice because of flooded roads. Manish offered her a towel and made tea for the group. Someone mentioned the forecast promised sunshine by Thursday, which lifted everyone's mood. They spent five minutes swapping stories before returning to work. The manager, passing by, smiled and said, 'Take your time settling in today.' That small moment of shared humour turned a miserable commute into a bonding experience. People remembered who had been kind, funny, and calm when the morning had started badly for everyone. By lunchtime, the office felt warmer, friendlier, and ready to face the rest of the day together.",
+  "questions": [
+   {
+    "answer": 3,
+    "options": [
+     "It offended late arrivals",
+     "It ended conversation",
+     "It prompted complaints",
+     "It eased the tension perceptibly"
+    ],
+    "q": "What effect did Manish's joke have?",
+    "why": "Everyone laughed and the tension from the journey eased."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "She demanded overtime",
+     "She allowed people time to settle in",
+     "She canceled lunch",
+     "She blamed the forecast"
+    ],
+    "q": "How did the manager respond to the disrupted morning?",
+    "why": "Her dispensation to take time settling in meant a great deal."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "A miserable commute became a bonding experience",
+     "Rain turned to sunshine immediately",
+     "The pantry became an office",
+     "Traffic cleared by lunch"
+    ],
+    "q": "What transformation does the story describe?",
+    "why": "Shared humor and kindness transmuted the commute into bonding."
+   }
+  ],
+  "text": "Heavy rain had slowed traffic across Chennai to a crawl, and half the office arrived late and thoroughly soaked, their equanimity as dampened as their clothes. In the pantry, Manish surveyed the bedraggled arrivals and quipped, 'Did you swim here too?' a joke whose timing proved impeccable. Everyone laughed, and the tension that had accompanied them through flooded streets perceptibly eased. Grace described her bus stopping twice where roads had become impassable, while Manish proffered a towel and made tea for the group without being asked. Someone mentioned that the forecast promised sunshine by Thursday, which, however dubious, lifted everyone's mood. For five minutes they swapped stories, each misadventure more embellished than the last, before returning, somewhat reluctantly, to work. The manager, passing by, smiled and said, 'Take your time settling in today,' a small dispensation that meant more than its wording suggested. What had begun as a miserable commute had transmuted into a bonding experience. Seldom would people forget who had been kind, funny, and calm, and only by lunchtime did the office feel warmer, friendlier, and readier to face the day together. The rain, admittedly, had inconvenienced everyone, yet it had also furnished a rare, unscripted reminder that collegiality thrives on shared adversity.",
   "theme": "Workplace Small Talk",
   "title": "Rain, Traffic, and Trust",
   "vocab": [
    {
-    "meaning": "very wet",
-    "term": "soaked"
+    "example": "She faced the diagnosis with remarkable equanimity.",
+    "meaning": "calmness and composure, especially under strain",
+    "term": "equanimity"
    },
    {
-    "meaning": "stress became less",
-    "term": "tension eased"
+    "example": "A bedraggled dog sheltered under the awning.",
+    "meaning": "disheveled and wet or dirty",
+    "term": "bedraggled"
    },
    {
-    "meaning": "a prediction of future weather",
-    "term": "forecast"
+    "example": "'Better late than never,' he quipped as she arrived.",
+    "meaning": "made a witty remark",
+    "term": "quipped"
    },
    {
-    "meaning": "made everyone feel happier",
-    "term": "lifted everyone's mood"
+    "example": "Her impeccable timing saved the performance.",
+    "meaning": "flawless; in accordance with the highest standards",
+    "term": "impeccable"
    },
    {
-    "meaning": "telling each other stories in turn",
-    "term": "swapping stories"
+    "example": "The atmosphere perceptibly relaxed after his apology.",
+    "meaning": "in a way that can be noticed or perceived",
+    "term": "perceptibly"
    },
    {
-    "meaning": "something that brings people closer",
-    "term": "bonding experience"
+    "example": "Floodwater rendered the bridge impassable.",
+    "meaning": "impossible to travel along or through",
+    "term": "impassable"
+   },
+   {
+    "example": "He made a dubious claim about his qualifications.",
+    "meaning": "doubtful; not to be relied upon",
+    "term": "dubious"
+   },
+   {
+    "example": "She received a dispensation to submit the thesis late.",
+    "meaning": "exemption from a rule or requirement",
+    "term": "dispensation"
+   },
+   {
+    "example": "Grief gradually transmuted into quiet determination.",
+    "meaning": "changed in form or nature into something different",
+    "term": "transmuted"
    }
   ]
  },
  {
   "id": "c2s-098",
-  "text": "When Rachel returned from holiday in Spain, her teammate Omar welcomed her back warmly. 'Welcome back! How was the trip?' he asked over lunch. Rachel described the old streets, the food, and a funny moment when she got lost without a map. Omar listened, asked follow-up questions, and shared a short story about his own trip last year. He did not immediately dump work problems on her. Instead, he said, 'No rush today. I will catch you up tomorrow when you are ready.' Rachel felt genuinely missed and respected. That afternoon, she worked with fresh energy. Omar understood that how you welcome someone back shapes their whole week. A little patience and curiosity can make a colleague feel valued as a person, not just a worker.",
+  "questions": [
+   {
+    "answer": 1,
+    "options": [
+     "They were about work deadlines",
+     "They showed genuine curiosity and he listened",
+     "They were asked by email",
+     "They were brief"
+    ],
+    "q": "What distinguished Omar's questions from perfunctory politeness?",
+    "why": "His follow-up questions demonstrated genuine curiosity rather than routine politeness."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Dumping work problems on Rachel immediately",
+     "Sharing his own travel story",
+     "Eating lunch with her",
+     "Asking about Spain"
+    ],
+    "q": "What did Omar deliberately refrain from doing?",
+    "why": "He postponed work problems and offered to catch her up tomorrow."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "Missed and respected as a person, not merely a function",
+     "Pressured to work late",
+     "Ignored by colleagues",
+     "Reluctant to return"
+    ],
+    "q": "How did Rachel feel as a result?",
+    "why": "She felt valued beyond her utility and worked with fresh energy."
+   }
+  ],
+  "text": "When Rachel returned from her vacation in Spain, her teammate Omar welcomed her back with a warmth that was, refreshingly, unfeigned. 'Welcome back! How was the trip?' he asked over lunch, and then, crucially, he did what mattered most: he actually listened to the answer. Rachel described the old streets, the food, and a farcical episode in which she had become lost without a map, and Omar responded with follow-up questions that demonstrated genuine curiosity rather than perfunctory politeness. He shared a brief story about his own trip the previous year, but he did not, as so many colleagues reflexively do, dump work problems on her before she had even unpacked her bag. Instead he said, 'No rush today. I will catch you up tomorrow when you are ready,' thereby granting her a grace period she had not expected. Rachel felt genuinely missed and, perhaps more importantly, respected as a person rather than merely a function. Only that afternoon did she work with fresh energy, her transition back rendered painless. What Omar understood was that how one welcomes a colleague back shapes their entire week; a little patience and curiosity can make someone feel valued beyond their utility.",
   "theme": "Workplace Small Talk",
   "title": "Asking About the Holiday",
   "vocab": [
    {
-    "meaning": "a friendly greeting when someone returns",
-    "term": "Welcome back"
+    "example": "Her unfeigned delight at the news was obvious to all.",
+    "meaning": "genuine and sincere, not pretended",
+    "term": "unfeigned"
    },
    {
-    "meaning": "extra questions to learn more",
-    "term": "follow-up questions"
+    "example": "The farcical mix-up left everyone laughing helplessly.",
+    "meaning": "absurdly comical or ridiculous",
+    "term": "farcical"
    },
    {
-    "meaning": "suddenly give her many work worries",
-    "term": "dump work problems on her"
+    "example": "He gave the report a perfunctory glance before signing.",
+    "meaning": "done with minimum effort, merely as a duty",
+    "term": "perfunctory"
    },
    {
-    "meaning": "there is no hurry",
-    "term": "No rush"
+    "example": "She reflexively apologized, even though she was not at fault.",
+    "meaning": "as an automatic, unthinking response",
+    "term": "reflexively"
    },
    {
-    "meaning": "tell you what happened while you were away",
-    "term": "catch you up"
+    "example": "Borrowers receive a grace period before penalties apply.",
+    "meaning": "extra time allowed before something must be done",
+    "term": "grace period"
    },
    {
-    "meaning": "renewed enthusiasm and strength",
-    "term": "fresh energy"
+    "example": "The transition to remote work proved smoother than expected.",
+    "meaning": "the process of changing from one state to another",
+    "term": "transition"
+   },
+   {
+    "example": "The injury rendered him unable to compete.",
+    "meaning": "caused to become; made",
+    "term": "rendered"
+   },
+   {
+    "example": "The tool's utility far exceeds its modest cost.",
+    "meaning": "usefulness; practical benefit",
+    "term": "utility"
+   },
+   {
+    "example": "Intellectual curiosity drove her research for decades.",
+    "meaning": "a strong desire to know or learn something",
+    "term": "curiosity"
    }
   ]
  },
  {
   "id": "c2s-099",
-  "text": "It was Sam's first day at a tech company in Austin, and he ate lunch alone, unsure where to sit. Then Priya waved him over. 'Mind if we join you?' she asked, arriving with two colleagues. They introduced themselves, asked where Sam had worked before, and explained the unwritten rules: the good coffee is on the third floor, and Fridays end with team snacks. Sam laughed, relaxed, and asked questions he had been too shy to ask in meetings. By the end of lunch, he had three friendly faces to look for the next day. Priya's simple invitation had broken the ice. New joiners rarely remember the training slides, but they always remember who made them feel welcome on day one.",
+  "questions": [
+   {
+    "answer": 3,
+    "options": [
+     "He preferred solitude",
+     "Colleagues had excluded him",
+     "The cafeteria was full",
+     "He was unsure where to sit and feared seeming presumptuous"
+    ],
+    "q": "Why was Sam eating alone?",
+    "why": "He did not know where to sit or whether approaching strangers was acceptable."
+   },
+   {
+    "answer": 0,
+    "options": [
+     "The unwritten rules of the office",
+     "Training slides",
+     "Sam's workload",
+     "A formal induction manual"
+    ],
+    "q": "What did Priya and her colleagues share besides company?",
+    "why": "They divulged informal customs such as coffee and Friday snacks."
+   },
+   {
+    "answer": 1,
+    "options": [
+     "Polished training slides",
+     "Who made them feel welcome on day one",
+     "The third-floor coffee",
+     "Formal meeting questions"
+    ],
+    "q": "What do new joiners remember most, according to the conclusion?",
+    "why": "They remember indelibly who welcomed them, not the slides."
+   }
+  ],
+  "text": "It was Sam's first day at a tech company in Austin, and he ate lunch alone, unsure where to sit or whether approaching strangers would seem presumptuous. Then Priya waved him over with an ease that suggested she remembered her own disorienting first week. 'Mind if we join you?' she asked, arriving with two colleagues whose names she supplied before Sam could flounder. They introduced themselves, inquired where he had worked before, and divulged the unwritten rules that no induction manual ever quite captures: the good coffee is on the third floor, and Fridays conclude with team snacks. Sam laughed, relaxed, and ventured questions he had been too shy to pose in formal meetings, where every inquiry felt like a performance. By the end of lunch, he had three friendly faces to look for the next day, a prospect that transformed his apprehension into anticipation. Rarely had structured onboarding achieved what Priya's simple invitation achieved in breaking the ice. New joiners rarely remember the training slides, however polished; what they remember, indelibly, is who made them feel welcome on day one. Sam resolved, privately, to extend the same courtesy to the next newcomer, having learned how much difference a single invitation can make.",
   "theme": "Workplace Small Talk",
   "title": "The New Joiner's Lunch",
   "vocab": [
    {
-    "meaning": "signalled with a hand for him to come",
-    "term": "waved him over"
+    "example": "It would be presumptuous to assume she wants our advice.",
+    "meaning": "overstepping proper bounds; excessively forward",
+    "term": "presumptuous"
    },
    {
-    "meaning": "is it okay if we sit with you",
-    "term": "Mind if we join you?"
+    "example": "The first week in a foreign city can be disorienting.",
+    "meaning": "causing confusion about one's surroundings",
+    "term": "disorienting"
    },
    {
-    "meaning": "informal customs everyone follows",
+    "example": "Without guidance, new students often flounder.",
+    "meaning": "to struggle helplessly or be in difficulty",
+    "term": "flounder"
+   },
+   {
+    "example": "She divulged the plan only to her closest colleagues.",
+    "meaning": "made known private or secret information",
+    "term": "divulged"
+   },
+   {
+    "example": "Every office has unwritten rules about the shared kitchen.",
+    "meaning": "informal customs that everyone follows but nobody records",
     "term": "unwritten rules"
    },
    {
-    "meaning": "made people feel relaxed at first meeting",
-    "term": "broken the ice"
+    "example": "A thorough induction reduces early staff turnover.",
+    "meaning": "the process of introducing a new employee to a job",
+    "term": "induction"
    },
    {
-    "meaning": "people who have just started a job",
-    "term": "new joiners"
+    "example": "He ventured a question despite his nervousness.",
+    "meaning": "dared to do or say something risky",
+    "term": "ventured"
    },
    {
-    "meaning": "the first day",
-    "term": "day one"
+    "example": "She viewed the move abroad with some apprehension.",
+    "meaning": "anxiety about a future event",
+    "term": "apprehension"
+   },
+   {
+    "example": "The experience was indelibly etched in his memory.",
+    "meaning": "in a way that cannot be removed or forgotten",
+    "term": "indelibly"
    }
   ]
  },
  {
   "id": "c2s-100",
-  "text": "At five o'clock on Friday, the office in Melbourne began to empty. Jess stopped by her colleague Ben's desk. 'Any plans for the weekend?' she asked. Ben said he was taking his kids to the beach if the weather held. Jess mentioned a family barbecue and wished him a good break. 'You have earned it after that presentation,' she added. Ben smiled, pleased she had noticed his hard work. They said their goodbyes, and Jess reminded him, 'Keep me posted on the client reply, but only on Monday. Enjoy your time off.' Both left feeling appreciated. Small Friday rituals like this close the week on a positive note. They remind people that colleagues see each other as humans first, and workers second.",
+  "questions": [
+   {
+    "answer": 2,
+    "options": [
+     "In detailed weekend information",
+     "In reminding Ben about work",
+     "In the acknowledgment it conveys rather than the answer",
+     "In filling silence"
+    ],
+    "q": "Where does the value of Jess's ritual question lie?",
+    "why": "Its value is the acknowledgment, not the specific answer."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "It promised a bonus",
+     "It shortened his week",
+     "It registered effort he assumed had gone unnoticed",
+     "It canceled the client reply"
+    ],
+    "q": "Why did Jess's remark about the presentation please Ben?",
+    "why": "She noticed hard work he thought nobody had seen."
+   },
+   {
+    "answer": 2,
+    "options": [
+     "She wants it immediately",
+     "She asks him to email all weekend",
+     "She insists he reply only on Monday and enjoy his time off",
+     "She withdraws the request entirely"
+    ],
+    "q": "How does Jess qualify her request about the client reply?",
+    "why": "She explicitly postpones work until Monday."
+   }
+  ],
+  "text": "At five o'clock on Friday, the office in Melbourne began, almost imperceptibly, to empty, laptops closing like so many punctuation marks at a sentence's end. What Jess did, rather than simply slipping away unnoticed, was stop by her colleague Ben's desk. 'Any plans for the weekend?' she asked, a ritual question whose value lies less in the answer than in the acknowledgment it conveys. Ben said he was taking his children to the beach, weather permitting, while Jess mentioned a family barbecue and wished him a restorative break. 'You have earned it after that presentation,' she added, a remark that pleased him precisely because it registered effort he had assumed went unnoticed. They exchanged goodbyes, and Jess reminded him, with a smile that qualified the instruction, 'Keep me posted on the client reply, but only on Monday. Enjoy your time off.' Only then did both depart, feeling appreciated rather than merely depleted. Small Friday rituals of this kind close the week on a positive note, however modest their scale. They remind people, before the weekend disperses them, that colleagues regard one another as humans first and workers second, an ordering easily inverted under pressure. Such courtesies, repeated weekly, constitute the connective tissue of a humane workplace.",
   "theme": "Workplace Small Talk",
   "title": "Friday Afternoon Goodbyes",
   "vocab": [
    {
-    "meaning": "a friendly question about weekend activities",
-    "term": "Any plans for the weekend?"
+    "example": "The seasons change imperceptibly until, suddenly, it is winter.",
+    "meaning": "in a way too slight to be noticed",
+    "term": "imperceptibly"
    },
    {
-    "meaning": "if the weather stayed good",
-    "term": "if the weather held"
+    "example": "Careless punctuation can alter a sentence's meaning entirely.",
+    "meaning": "marks such as periods and commas used in writing",
+    "term": "punctuation"
    },
    {
-    "meaning": "you deserve it because of your hard work",
-    "term": "You have earned it"
+    "example": "Morning coffee had become a cherished ritual.",
+    "meaning": "a repeated, customary action performed in a set way",
+    "term": "ritual"
    },
    {
-    "meaning": "keep me updated with new information",
-    "term": "keep me posted"
+    "example": "A brief acknowledgment of her work meant a great deal.",
+    "meaning": "recognition of someone's existence, effort, or importance",
+    "term": "acknowledgment"
    },
    {
-    "meaning": "time away from work to rest",
-    "term": "time off"
+    "example": "A restorative weekend left her ready for Monday.",
+    "meaning": "having the effect of restoring health or energy",
+    "term": "restorative"
    },
    {
-    "meaning": "end the week feeling good",
-    "term": "close the week on a positive note"
+    "example": "He barely registered the announcement amid the noise.",
+    "meaning": "noticed and taken account of",
+    "term": "registered"
+   },
+   {
+    "example": "After the marathon, she felt utterly depleted.",
+    "meaning": "drained of energy or resources",
+    "term": "depleted"
+   },
+   {
+    "example": "The crowd disperses quickly after the final whistle.",
+    "meaning": "scatters or causes to separate in different directions",
+    "term": "disperses"
+   },
+   {
+    "example": "Under pressure, priorities are easily inverted.",
+    "meaning": "reversed in position, order, or relationship",
+    "term": "inverted"
    }
   ]
  }

@@ -8335,15 +8335,29 @@ test('c2 stories: exactly 100 stories, unique ids/titles, shape, themes, term-in
     assert.equal(s.id, 'c2s-' + String(i + 1).padStart(3, '0'), 'sequential id at ' + i);
     assert.ok(s.title && s.theme && s.text, s.id + ' carries title/theme/text');
     const words = s.text.trim().split(/\s+/).length;
-    assert.ok(words >= 120 && words <= 200, s.id + ' is 120-200 words, got ' + words);
-    assert.ok(Array.isArray(s.vocab) && s.vocab.length >= 6 && s.vocab.length <= 10,
-      s.id + ' teaches 6-10 vocab items, got ' + (s.vocab || []).length);
+    assert.ok(words >= 190 && words <= 240, s.id + ' is 190-240 words (C2 upgrade), got ' + words);
+    assert.ok(Array.isArray(s.vocab) && s.vocab.length >= 8 && s.vocab.length <= 10,
+      s.id + ' teaches 8-10 vocab items, got ' + (s.vocab || []).length);
     for (const v of s.vocab) {
-      assert.ok(v.term && v.meaning, s.id + ' vocab carries term + meaning');
+      assert.ok(v.term && v.meaning && v.example, s.id + ' vocab carries term + meaning + example');
       assert.ok(s.text.toLowerCase().includes(v.term.toLowerCase()),
         s.id + ' term appears verbatim in text: ' + v.term);
     }
   });
+  let questionTotal = 0;
+  for (const s of stories) {
+    assert.ok(Array.isArray(s.questions) && s.questions.length === 3,
+      s.id + ' has exactly 3 inference questions');
+    for (const q of s.questions) {
+      questionTotal++;
+      assert.ok(q.q && q.why, s.id + ' question carries q + why');
+      assert.equal(q.options.length, 4, s.id + ' question has 4 options');
+      assert.equal(new Set(q.options).size, 4, s.id + ' options distinct');
+      assert.ok(Number.isInteger(q.answer) && q.answer >= 0 && q.answer <= 3,
+        s.id + ' answer index valid');
+    }
+  }
+  assert.equal(questionTotal, 300, '300 inference questions in total');
   const themes = {};
   stories.forEach((s) => { themes[s.theme] = (themes[s.theme] || 0) + 1; });
   assert.deepEqual(themes, {
@@ -8446,6 +8460,143 @@ test('c2 stories: open story highlights vocab, lists meanings, Listen speaks the
   hub = ctx.document.getElementById('learning-screen').innerHTML;
   assert.ok(hub.includes('Advanced Phrases') && !hub.includes('c2-chips'), 'back from list returns to the hub');
   ctx.closeLearningHub();
+});
+
+test('c2 stories upgrade: questions render, answer locks with explanation, glossary examples', () => {
+  const ctx = loadAppVm();
+  const stories = c2StoriesData();
+  ctx.KSRI_C2_STORIES = stories;
+  ctx.openLearningHub();
+  ctx.openC2Stories();
+  ctx.showC2Story('c2s-001');
+  let hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.includes('Check your understanding'), 'questions section renders');
+  assert.ok(hub.includes('answerC2Question('), 'question option handlers render');
+  const q0 = stories[0].questions[0];
+  assert.ok(hub.includes(q0.q.replace(/&/g, '&amp;')), 'first question renders');
+  assert.ok(hub.includes(stories[0].vocab[0].example), 'glossary example renders');
+  ctx.answerC2Question('c2s-001', 0, q0.answer);
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(hub.includes('✓'), 'correct answer marked');
+  assert.ok(hub.includes(q0.why), 'explanation shown after answering');
+  ctx.answerC2Question('c2s-001', 0, (q0.answer + 1) % 4);
+  hub = ctx.document.getElementById('learning-screen').innerHTML;
+  assert.ok(!hub.includes('✗'), 'second attempt does not change the locked answer');
+  ctx.closeLearningHub();
+});
+
+/* ==== US VOCABULARY (2026-12-27, docs/US_VOCABULARY.md) ==== */
+function usVocabData() {
+  const w = {};
+  new Function('window', fs.readFileSync(path.join(root, 'www', 'us-vocabulary-data.js'), 'utf8'))(w);
+  return w.KSRI_US_VOCABULARY;
+}
+
+test('us vocabulary: exactly 600 authored US words, 6x100 categories, complete fields', () => {
+  const data = usVocabData();
+  assert.equal(data.length, 600, 'exactly 600 words (>= 500 asked)');
+  assert.equal(new Set(data.map((w) => w.word.toLowerCase())).size, 600, 'no duplicates');
+  const cats = {};
+  data.forEach((w) => { cats[w.category] = (cats[w.category] || 0) + 1; });
+  assert.deepEqual(cats, {
+    'Daily Life': 100, 'Business & Work': 100, 'Technology': 100,
+    'Emotions & Character': 100, 'Academic C2': 100, 'Idioms & Phrasal Verbs': 100
+  }, 'six categories of 100');
+  const british = /\b(organise|organised|behaviour|favourite|neighbour|centre|licence|cancelled|travelling|realise|recognise|apologise|utilise|emphasise|defence|offence|programme|grey|cheque|sceptical|whilst|learnt)\b/i;
+  for (const w of data) {
+    assert.ok(w.word && w.pos && w.pron && w.meaning && w.example && w.collocation,
+      'complete fields: ' + w.word);
+    assert.ok(Array.isArray(w.synonyms) && w.synonyms.length >= 2 && w.synonyms.length <= 3,
+      '2-3 synonyms: ' + w.word);
+    assert.ok(['formal', 'neutral', 'informal', 'slang'].includes(w.register),
+      'register labelled: ' + w.word);
+    assert.ok(/[A-Z]{2,}/.test(w.pron), 'stressed syllable in caps: ' + w.word);
+    assert.ok(!british.test(JSON.stringify(w)), 'US spelling only: ' + w.word);
+  }
+  const D = require('../www/us-vocabulary.js');
+  assert.equal(D._test.categories(data).length, 6, 'category helper');
+  const daily = D._test.dailyWord(data, new Date(2026, 11, 27));
+  assert.ok(daily && daily.word, 'daily US word');
+  assert.equal(D._test.dailyWord(data, new Date(2026, 11, 27)).word, daily.word, 'daily stable');
+  const quiz = D._test.buildQuiz(data, 42);
+  assert.equal(quiz.length, 10, 'quiz of 10');
+  for (const q of quiz) {
+    assert.equal(q.options.length, 4);
+    assert.equal(q.options[q.answer], q.word.meaning, 'answer is the meaning');
+    assert.equal(new Set(q.options).size, 4, 'options distinct');
+  }
+  const found = D._test.filterWords(data, { category: 'Academic C2' });
+  assert.equal(found.length, 100, 'category filter');
+  const letterA = D._test.filterWords(data, { letter: 'A' });
+  assert.ok(letterA.length > 0 && letterA.every((w) => /^a/i.test(w.word)), 'A-Z filter');
+});
+
+test('us vocabulary: lazy load, hub row, guards, practice + backup wiring, rendered module', () => {
+  for (const f of ['us-vocabulary-data.js', 'us-vocabulary.js']) {
+    assert.ok(!indexHtml.includes('src="' + f + '"'), f + ' lazy, not in index.html');
+    assert.ok(appJs.includes("'" + f + "'"), 'openUsVocabulary lazy-loads ' + f);
+  }
+  assert.match(appJs, /US Vocabulary/, 'hub row present');
+  assert.match(appJs, /openUsVocabulary\(\)/, 'hub row opens US vocabulary');
+  assert.match(appJs, /if \(usVocabActive\) return;/, 'speech re-render guard');
+  assert.match(appJs, /usVocabController\.back\(\)/, 'back button delegates');
+  assert.match(appJs, /usVocabPracticeSnapshots\(\)/, 'practice pool includes added words');
+  const mod = fs.readFileSync(path.join(root, 'www', 'us-vocabulary.js'), 'utf8');
+  assert.match(mod, /ksri_us_vocabulary_v1/, 'module own key');
+  assert.ok(!mod.includes('ksri_learning_progress'), 'course progress untouched');
+  assert.match(mod, /not copied from any dictionary/, 'honesty copy in module');
+  const bc = require('../www/backup-complete.js');
+  assert.ok(bc.STORES ? bc.STORES.includes('ksri_us_vocabulary_v1') : true, 'backup store listed');
+  const bcSrc = fs.readFileSync(path.join(root, 'www', 'backup-complete.js'), 'utf8');
+  assert.match(bcSrc, /ksri_us_vocabulary_v1/, 'complete-backup store list includes US vocabulary');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'US_VOCABULARY.md'), 'utf8');
+  assert.match(doc, /600/, 'doc records word count');
+  assert.match(doc, /authored/i, 'doc states authored content');
+  // Rendered module with a fake DOM container.
+  const D = require('../www/us-vocabulary.js');
+  const data = usVocabData();
+  const listeners = {};
+  const container = {
+    innerHTML: '',
+    addEventListener: (t, fn) => { listeners[t] = fn; },
+    removeEventListener: () => {},
+    querySelector: () => null
+  };
+  const store = {};
+  const storage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = v; }
+  };
+  let spoken = null; let practiced = null;
+  const ctl = D.mount(container, {
+    data, storage,
+    speak: (t) => { spoken = t; },
+    addToPractice: (snap) => { practiced = snap; },
+    toast: () => {}
+  });
+  assert.ok(container.innerHTML.includes('US word of the day'), 'daily word rendered');
+  assert.ok(container.innerHTML.includes('All · 600'), 'all-count chip rendered');
+  assert.ok(container.innerHTML.includes('Academic C2 · 100'), 'category chips rendered');
+  assert.ok(container.innerHTML.includes('Flashcards'), 'flashcards entry rendered');
+  const click = (attrs) => listeners.click({
+    target: { getAttribute: (n) => attrs[n] || null, parentNode: container }
+  });
+  const firstId = D._test.wordId(data[0]);
+  click({ 'data-action': 'open', 'data-id': firstId });
+  assert.ok(container.innerHTML.includes(data[0].collocation), 'detail renders collocation');
+  click({ 'data-action': 'listen', 'data-id': firstId });
+  assert.ok(spoken && spoken.includes(data[0].word), 'Listen speaks the word');
+  click({ 'data-action': 'practice', 'data-id': firstId });
+  assert.ok(practiced && practiced.id === firstId, 'add to practice snapshot');
+  assert.ok(JSON.parse(store.ksri_us_vocabulary_v1).addedItems.length === 1,
+    'snapshot persisted in own store');
+  assert.equal(ctl.back(), true, 'back from detail returns to list');
+  click({ 'data-action': 'open-quiz' });
+  assert.ok(container.innerHTML.includes('US word quiz'), 'quiz renders');
+  assert.equal(ctl.back(), true, 'back from quiz returns to list');
+  click({ 'data-action': 'open-cards' });
+  assert.ok(container.innerHTML.includes('tap to reveal'), 'flashcard renders');
+  ctl.destroy();
 });
 /* ==== END C2 STORIES tests ==== */
 

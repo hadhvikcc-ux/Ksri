@@ -8261,6 +8261,8 @@ function closeLearningHub() {
   var nb = $('pill-news'); if (nb) nb.classList.remove('active');
   ieltsActive = false;
   if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } ieltsController = null; }
+  usVocabActive = false;
+  if (usVocabController) { try { usVocabController.destroy(); } catch (e) { /* ignore */ } usVocabController = null; }
   pmActive = false;
   if (pmController) { try { pmController.destroy(); } catch (e) { /* ignore */ } pmController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
@@ -8276,6 +8278,7 @@ function learningBack() {
   if (newsletterActive) { newsletterBack(); return; }
   if (dictationActive) { closeDictation(); return; }
   if (ieltsActive) { if (!(ieltsController && ieltsController.back())) closeIeltsDictionary(); return; }
+  if (usVocabActive) { if (!(usVocabController && usVocabController.back())) closeUsVocabulary(); return; }
   if (pmActive) { if (!(pmController && pmController.back())) closePmCourse(); return; }
   if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
   if (learningView.practice) { learningView.practice = null; renderLearningHub(); return; }
@@ -8799,7 +8802,7 @@ function practiceStreakSummary(today) {
 function practiceItems() {
   var P = practiceEngine(); if (!P) return [];
   if (!practiceItemsCache) {
-    var built = P.buildItems({ content: learningContent(), course: learningCourse(), extras: learningUpdates(), items: ieltsPracticeSnapshots() });
+    var built = P.buildItems({ content: learningContent(), course: learningCourse(), extras: learningUpdates(), items: ieltsPracticeSnapshots().concat(usVocabPracticeSnapshots()) });
     if (!learningDataReady()) return built; /* extras-only pool: never cache it */
     practiceItemsCache = built;
     practiceItemLookup = {};
@@ -9316,6 +9319,14 @@ function consumePendingDailyWord() {
    rather than building a parallel state system. Listen reuses the
    shared speakLearningText core (native TTS first). */
 var c2StoriesTheme = '';
+var c2StoryAnswers = {}; /* storyId -> {questionIndex: pickedOption} (session only) */
+function answerC2Question(storyId, qi, oi) {
+  if (!c2StoryById(storyId)) return;
+  if (!c2StoryAnswers[storyId]) c2StoryAnswers[storyId] = {};
+  if (c2StoryAnswers[storyId][qi] != null) return; /* one attempt, then explanation */
+  c2StoryAnswers[storyId][qi] = oi;
+  renderLearningHub();
+}
 var c2StoriesQuery = '';
 function c2Stories() {
   var s = (typeof window !== 'undefined' && window.KSRI_C2_STORIES) || null;
@@ -9392,7 +9403,7 @@ function c2StoryHighlightedHtml(story) {
 function c2StoriesHubRow(row) {
   var n = c2Stories().length;
   if (!n) return '';
-  return row('book', 'C2 Stories', 'Short C2 stories for meetings, speaking & social life · ' + n + ' stories', 'openC2Stories()');
+  return row('book', 'C2 Stories', 'True C2 stories with glossary & inference questions · ' + n + ' stories', 'openC2Stories()');
 }
 function renderC2Stories(head, row) {
   var stories = c2Stories();
@@ -9412,8 +9423,24 @@ function renderC2Stories(head, row) {
       '<div class="micro-label">Target vocabulary</div>' +
       (story.vocab || []).map(function (v) {
         return '<div class="learn-entry"><div class="t">' + esc(v.term) + '</div>' +
-          '<div class="m">' + esc(v.meaning) + '</div></div>';
+          '<div class="m">' + esc(v.meaning) + '</div>' +
+          (v.example ? '<div class="s">\u201c' + esc(v.example) + '\u201d</div>' : '') + '</div>';
       }).join('') +
+      ((story.questions || []).length
+        ? '<div class="micro-label">Check your understanding</div>' +
+          story.questions.map(function (q, qi) {
+            var picked = (c2StoryAnswers[story.id] || {})[qi];
+            return '<div class="learn-entry"><div class="t">' + (qi + 1) + '. ' + esc(q.q) + '</div>' +
+              (q.options || []).map(function (o, oi) {
+                var mark = picked == null ? '' : (oi === q.answer ? ' \u2713' : (oi === picked ? ' \u2717' : ''));
+                return '<button class="btn-outline" style="display:block;width:100%;text-align:left;margin:6px 0" ' +
+                  'onclick="answerC2Question(\'' + story.id + '\',' + qi + ',' + oi + ')">' +
+                  esc(o) + mark + '</button>';
+              }).join('') +
+              (picked != null && q.why ? '<div class="s">' + esc(q.why) + '</div>' : '') +
+              '</div>';
+          }).join('')
+        : '') +
       '<div class="c2-story-nav">' +
       (prev ? '<button class="btn-outline" onclick="showC2Story(\'' + prev.id + '\')">‹ Previous story</button>' : '<span></span>') +
       (next ? '<button class="btn-outline" onclick="showC2Story(\'' + next.id + '\')">Next story ›</button>' : '<span></span>') +
@@ -9435,7 +9462,7 @@ function renderC2Stories(head, row) {
         return row('book', s.title, s.theme + ' · ' + (s.vocab || []).length + ' target words', 'showC2Story(\'' + s.id + '\')');
       }).join('');
   }).join('');
-  return head('C2 Stories', stories.length + ' short stories · authored reference material, levels approximate') +
+  return head('C2 Stories', stories.length + ' C2 stories · authored reference material, levels approximate') +
     '<div class="learn-body">' + chips +
     '<input id="c2-story-search" type="text" placeholder="Search title, theme or target word…" value="' +
     esc(c2StoriesQuery) + '" oninput="onC2StorySearchInput(this.value)" style="width:100%;margin:10px 0 2px">' +
@@ -9479,6 +9506,7 @@ function renderLearningHub() {
   var el = $('learning-screen'); if (!el) return;
   if (dictationActive) return; /* dictation owns the screen; speech must not wipe typing */
   if (ieltsActive) return; /* IELTS dictionary owns the screen; speech must not wipe search/quiz */
+  if (usVocabActive) return; /* US Vocabulary owns the screen */
   if (pmActive) return; /* PM course owns the screen; speech must not wipe search/quiz */
   if (newsletterActive) return; /* Newsletter owns the screen; speech must not wipe search */
   if (mathsActive()) { window.KsriMaths.render(); return; }
@@ -9599,6 +9627,7 @@ function renderLearningHub() {
       '<div class="micro-label">Practice</div>' +
       row('volume', 'Dictation & guided writing', 'Listen-and-type checking and writing prompts with self-check', 'openDictation()') +
       row('book', 'IELTS Dictionary — C1/C2', '3,000 advanced IELTS words · search, topics, quiz & bookmarks', 'openIeltsDictionary()') +
+      row('book', 'US Vocabulary', '600 American words & idioms · categories, flashcards, quiz & daily word', 'openUsVocabulary()') +
       '<div class="micro-label">Product</div>' +
       row('book', 'Product Management — Complete Course', '12 modules · diagrams, templates, interview bank, scenarios, projects & videos', 'openPmCourse()') +
       '<div class="micro-label">Maths</div>' +
@@ -23500,6 +23529,7 @@ try {
     openLearningHub: openLearningHub,
     openMathsHub: openMathsHub,
     openIeltsDictionary: openIeltsDictionary,
+    openUsVocabulary: openUsVocabulary,
     ensureLearningData: ensureLearningData,
     ensurePracticeEngine: ensurePracticeEngine,
     practiceStreakSummary: practiceStreakSummary,
@@ -23542,6 +23572,7 @@ try {
     onC2StorySearchInput: onC2StorySearchInput,
     showC2Story: showC2Story,
     speakC2Story: speakC2Story,
+    answerC2Question: answerC2Question,
     practiceSpeakText: practiceSpeakText,
     renderSettings: renderSettings,
     openUpdateSettings: openUpdateSettings,
@@ -23763,6 +23794,62 @@ function closeIeltsDictionary() {
   renderLearningHub();
 }
 
+/* --- US Vocabulary (lazy module + data, own screen) ---
+   www/us-vocabulary.js + www/us-vocabulary-data.js load only
+   on first open (cold start unaffected, offline after
+   install). 600 authored American words/idioms; progress
+   in ksri_us_vocabulary_v1 (complete-backup stores);
+   practice snapshots feed the SM-2 engine like IELTS. */
+var usVocabActive = false;
+var usVocabController = null;
+var usVocabPromise = null;
+function usVocabPracticeSnapshots() {
+  try {
+    var raw = localStorage.getItem('ksri_us_vocabulary_v1');
+    if (!raw) return [];
+    var parsed = JSON.parse(raw);
+    return (parsed && Array.isArray(parsed.addedItems)) ? parsed.addedItems : [];
+  } catch (e) { return []; }
+}
+function openUsVocabulary() {
+  var el = $('learning-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  var lb = $('pill-learn'); if (lb) lb.classList.add('active');
+  el.innerHTML = '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>US Vocabulary</b><span class="muted small">600 American words &amp; idioms \u00b7 flashcards, quiz &amp; daily word</span></div></header>' +
+    '<div class="learn-body" id="usv-body"><p class="muted">Loading US vocabulary\u2026</p></div>';
+  usVocabActive = true;
+  if (!usVocabPromise) {
+    usVocabPromise = Promise.all(['us-vocabulary-data.js', 'us-vocabulary.js'].map(function (src) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = src; s.onload = resolve; s.onerror = reject;
+        (document.head || document.body).appendChild(s);
+      });
+    })).catch(function (e) { usVocabPromise = null; throw e; });
+  }
+  usVocabPromise.then(function () {
+    if (!usVocabActive) return;
+    var body = $('usv-body'); if (!body || !window.KsriUsVocabulary) return;
+    if (usVocabController) { try { usVocabController.destroy(); } catch (e) { /* ignore */ } }
+    usVocabController = window.KsriUsVocabulary.mount(body, {
+      speak: speakLearningText,
+      addToPractice: ieltsAddToPractice,
+      toast: toast
+    });
+  }, function () {
+    var body = $('usv-body');
+    if (body) body.innerHTML = '<p class="muted">Could not load US vocabulary from the app files. Please close and reopen Ksri, then try again.</p>' +
+      '<button class="btn-primary" onclick="openUsVocabulary()">Retry</button>';
+  });
+}
+function closeUsVocabulary() {
+  usVocabActive = false;
+  try { stopLearningSpeech(); } catch (e) { /* ignore */ }
+  if (usVocabController) { try { usVocabController.destroy(); } catch (e) { /* ignore */ } usVocabController = null; }
+  renderLearningHub();
+}
+
 
 /* --- Product Management — Complete Course (lazy module + data) ---
    www/pm-course.js + www/pm-course-data.js load only on first
@@ -23827,6 +23914,8 @@ function openNewsletter() {
   var el = $('learning-screen'); if (!el) return;
   ieltsActive = false;
   if (ieltsController) { try { ieltsController.destroy(); } catch (e) { /* ignore */ } ieltsController = null; }
+  usVocabActive = false;
+  if (usVocabController) { try { usVocabController.destroy(); } catch (e) { /* ignore */ } usVocabController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
   el.classList.remove('hidden');
   var nb = $('pill-news'); if (nb) nb.classList.add('active');
