@@ -8267,6 +8267,8 @@ function closeLearningHub() {
   if (pmController) { try { pmController.destroy(); } catch (e) { /* ignore */ } pmController = null; }
   aiActive = false;
   if (aiController) { try { aiController.destroy(); } catch (e) { /* ignore */ } aiController = null; }
+  fdeActive = false;
+  if (fdeController) { try { fdeController.destroy(); } catch (e) { /* ignore */ } fdeController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
   stopLearningSpeech();
   var el = $('learning-screen'); if (!el) return;
@@ -8283,6 +8285,7 @@ function learningBack() {
   if (usVocabActive) { if (!(usVocabController && usVocabController.back())) closeUsVocabulary(); return; }
   if (pmActive) { if (!(pmController && pmController.back())) closePmCourse(); return; }
   if (aiActive) { if (!(aiController && aiController.back())) closeAiCourse(); return; }
+  if (fdeActive) { if (!(fdeController && fdeController.back())) closeFdeCourse(); return; }
   if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
   if (learningView.practice) { learningView.practice = null; renderLearningHub(); return; }
   if (learningView.lesson) { learningView.lesson = null; renderLearningHub(); return; }
@@ -9512,6 +9515,7 @@ function renderLearningHub() {
   if (usVocabActive) return; /* US Vocabulary owns the screen */
   if (pmActive) return; /* PM course owns the screen; speech must not wipe search/quiz */
   if (aiActive) return; /* AI course owns the screen; speech must not wipe search/quiz */
+  if (fdeActive) return; /* FDE course owns the screen; speech must not wipe search/quiz */
   if (newsletterActive) return; /* Newsletter owns the screen; speech must not wipe search */
   if (mathsActive()) { window.KsriMaths.render(); return; }
   var head = function (title, sub, extra) {
@@ -9636,6 +9640,8 @@ function renderLearningHub() {
       row('book', 'Product Management — Complete Course', '12 modules · diagrams, templates, interview bank, scenarios, projects & videos', 'openPmCourse()') +
       '<div class="micro-label">AI &amp; GenAI</div>' +
       row('book', 'AI Agents & GenAI — Complete Hands-on Course', '12 modules · code labs, RAG, LangGraph, MCP, 12 projects, videos in roadmap order', 'openAiCourse()') +
+      '<div class="micro-label">Career</div>' +
+      row('book', 'Forward Deployed Engineer — Complete Course', '12 modules · discovery, prototyping, enterprise AI, pilots, 10 projects, interview prep & videos', 'openFdeCourse()') +
       '<div class="micro-label">Maths</div>' +
       row('book', 'Maths Learning — Class 1 to 12', 'Concepts, smart tricks, abacus, fingers, animated lessons & tests', 'openMathsHub()') + '</div>';
     return;
@@ -23954,6 +23960,53 @@ function closeAiCourse() {
   renderLearningHub();
 }
 
+/* --- Forward Deployed Engineer — Complete Course (lazy) ---
+   www/fde-course.js + www/fde-course-data.js load only on
+   first open. Progress ksri_fde_course_v1 in complete-backup
+   stores. Authored, not accredited; company practices
+   generic/labelled. Videos external, roadmap order. */
+var fdeActive = false;
+var fdeController = null;
+var fdePromise = null;
+function openFdeCourse() {
+  var el = $('learning-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  var lb = $('pill-learn'); if (lb) lb.classList.add('active');
+  el.innerHTML = '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>Forward Deployed Engineer — Complete Course</b><span class="muted small">Discover \u2192 Prototype \u2192 Data \u2192 Deploy \u2192 Enterprise AI \u2192 Pilot \u2192 Impact</span></div></header>' +
+    '<div class="learn-body" id="fde-body"><p class="muted">Loading course\u2026</p></div>';
+  fdeActive = true;
+  if (!fdePromise) {
+    fdePromise = Promise.all(['fde-course-data.js', 'fde-course.js'].map(function (src) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = src; s.onload = resolve; s.onerror = reject;
+        (document.head || document.body).appendChild(s);
+      });
+    })).catch(function (e) { fdePromise = null; throw e; });
+  }
+  fdePromise.then(function () {
+    if (!fdeActive) return;
+    var body = $('fde-body'); if (!body || !window.KsriFdeCourse) return;
+    if (fdeController) { try { fdeController.destroy(); } catch (e) { /* ignore */ } }
+    fdeController = window.KsriFdeCourse.mount(body, {
+      speak: speakLearningText,
+      toast: toast,
+      openLink: function (url) { openExternalLink(url); }
+    });
+  }, function () {
+    var body = $('fde-body');
+    if (body) body.innerHTML = '<p class="muted">Could not load the course from the app files. Please close and reopen Ksri, then try again.</p>' +
+      '<button class="btn-primary" onclick="openFdeCourse()">Retry</button>';
+  });
+}
+function closeFdeCourse() {
+  fdeActive = false;
+  try { stopLearningSpeech(); } catch (e) { /* ignore */ }
+  if (fdeController) { try { fdeController.destroy(); } catch (e) { /* ignore */ } fdeController = null; }
+  renderLearningHub();
+}
+
 /* --- Newsletter (lazy module, own screen) ---
    www/newsletter.js loads only on first open (cold start
    unaffected). It fetches the public RSS feeds of TLDR AI,
@@ -23973,6 +24026,8 @@ function openNewsletter() {
   if (usVocabController) { try { usVocabController.destroy(); } catch (e) { /* ignore */ } usVocabController = null; }
   aiActive = false;
   if (aiController) { try { aiController.destroy(); } catch (e) { /* ignore */ } aiController = null; }
+  fdeActive = false;
+  if (fdeController) { try { fdeController.destroy(); } catch (e) { /* ignore */ } fdeController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
   el.classList.remove('hidden');
   var nb = $('pill-news'); if (nb) nb.classList.add('active');
