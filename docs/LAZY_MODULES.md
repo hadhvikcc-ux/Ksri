@@ -54,11 +54,7 @@ button already guarded `storageManagerIsOpen` with a
 Deliberately still eager: modules that render message
 bodies or chat-list previews (`expenses.js`,
 `group-lists.js`, `channels.js`) — lazy-loading them would
-blank those messages until first open. Next candidates by
-size: `auto-backup.js` (~48 KB, but it must run its schedule
-check at startup — needs a tiny eager stub or a deferred
-timer) and `reminders.js` (~36 KB, must fire due reminders
-at startup).
+blank those messages until first open.
 
 Added 2026-12-27 (caretaker): `learning-practice.js`
 (~36 KB) — the flashcards/quiz/bookmarks/daily-word engine
@@ -102,3 +98,25 @@ start. Same sprint: global-search typing is debounced
 (140 ms, clearing is immediate) and the archived chat list
 is no longer rebuilt while hidden. See
 docs/IMPROVEMENT_BACKLOG.md for the ranked queue.
+
+Added 2026-12-28 (caretaker): `auto-backup.js` (~48 KB) and
+`reminders.js` (~36 KB) are deferred, not on-demand only —
+both must run startup checks, so `scheduleDeferredModules()`
+in `www/app.js` loads them just after first render
+(`requestIdleCallback`, 2.5 s timeout fallback / 1.2 s timer)
+and then runs the exact startup work: reminders
+reschedule/consume-pending/check-due plus a chat-list
+re-render for folder-chip counts, and the auto-backup
+due-check (`maybeAutoBackup('enter')`). Any tap that needs
+them sooner loads-then-applies: message-reminder picker and
+Settings → Message reminders (shim `openMessageReminders`),
+Settings itself (count shows "Loading…" then re-renders),
+Chat backup (auto-backup card shows "Loading auto-backup…"
+then refreshes only if that screen is still open; a load
+failure says so plainly), reminder notification taps, and
+unlock/foreground auto-backup checks (shim `maybeAutoBackup`,
+overwritten by the module once loaded). ~84 KB off cold-start
+parse. Phone proof needed: cold start to chats (folder chips
+gain counts within a couple of seconds), long-press a message
+→ Remind me, Settings → Message reminders count, Settings →
+Chat backup auto-backup card appears.

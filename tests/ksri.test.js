@@ -7408,8 +7408,11 @@ test('group lists & events: module + integration hooks', { skip: !integrated }, 
 
 test('auto-backup: wiring, honesty copy, pure scheduling/rotation', async () => {
   const A = require('../www/auto-backup.js');
-  assert.ok(indexHtml.includes('<script src="auto-backup.js"></script>'), 'module loaded');
-  assert.ok(indexHtml.indexOf('auto-backup.js') < indexHtml.indexOf('app.js'), 'loads before app.js');
+  // Deferred since 2026-12-28 (caretaker): not eager in index.html;
+  // loads after first render / on demand via ensureAutoBackup().
+  assert.ok(!indexHtml.includes('<script src="auto-backup.js"></script>'), 'not eager');
+  assert.ok(appJs.includes("ensureLazyModule('auto-backup.js', 'KsriAutoBackup')"), 'deferred loader');
+  assert.ok(appJs.includes('scheduleDeferredModules()'), 'startup check still runs deferred');
   for (const fn of ['backupCollectExport: backupCollectExport,',
     'backupEncryptText: backupEncryptText,', 'esc: esc,', 'ic: ic,', 'openModal: openModal,'])
     assert.ok(appJs.includes(fn), fn + ' published for auto-backup module');
@@ -9141,9 +9144,12 @@ test('smart folders: chip rendering carries counts + active state', () => {
 test('message reminders + smart folders: wiring, handlers, docs', () => {
   const remindersJs = fs.readFileSync(path.join(root, 'www', 'reminders.js'), 'utf8');
   const doc = fs.readFileSync(path.join(root, 'docs', 'REMINDERS_FOLDERS.md'), 'utf8');
-  // Loaded before app.js; handlers published for inline onclick.
-  assert.ok(indexHtml.indexOf('reminders.js') !== -1 &&
-    indexHtml.indexOf('reminders.js') < indexHtml.indexOf('app.js'));
+  // Deferred since 2026-12-28 (caretaker): not eager in index.html;
+  // loads after first render / on demand via ensureReminders(),
+  // then runs reschedule/consume/checkDue + folder-chip render.
+  assert.ok(!indexHtml.includes('<script src="reminders.js"></script>'), 'not eager');
+  assert.ok(appJs.includes("ensureLazyModule('reminders.js', 'KsriReminders')"), 'deferred loader');
+  assert.ok(appJs.includes('function openMessageReminders()'), 'load-then-open shim');
   for (const s of ['setMessageReminderChoice', 'setMessageReminderCustom',
     'cancelMessageReminder', 'openMessageReminders', 'openMessageReminderById',
     "kind: 'message-reminder'", 'ksri_message_reminders_v1', '770000']) {

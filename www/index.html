@@ -416,11 +416,11 @@
 <!-- learning-practice.js (~36 KB engine) loads lazily with the learning data (ensureLearningData) -->
 <!-- QR add/scan (qrcode-gen/jsqr/qr-add, ~94 KB) loads lazily via ensureQrModules() on first QR open -->
 <script src="group-lists.js"></script>
-<script src="auto-backup.js"></script>
+<!-- auto-backup.js (~48 KB) loads deferred after first render (scheduleDeferredModules) -->
 <script src="status-upgrades.js"></script>
 <script src="expenses.js"></script>
 <script src="data-saver.js"></script>
-<script src="reminders.js"></script>
+<!-- reminders.js (~36 KB) loads deferred after first render (scheduleDeferredModules) -->
 <!-- username handles (www/username.js) -->
 <script src="username.js"></script>
 <!-- real channels (www/channels.js) -->

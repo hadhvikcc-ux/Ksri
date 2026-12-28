@@ -500,6 +500,56 @@ function openQrAdd() { return qrShim('openQrAdd', []); }
 function openMyQr() { return qrShim('openMyQr', []); }
 function openGroupInviteQr(chatId) { return qrShim('openGroupInviteQr', [chatId]); }
 function openQrScanner(context) { return qrShim('openQrScanner', [context]); }
+/* Auto-backup (~48 KB) + message reminders/folders (~36 KB),
+   caretaker 2026-12-28: both must still run their startup
+   checks (due backup, due/pending reminders, folder chips),
+   so they are deferred, not on-demand only — they load just
+   after first render via scheduleDeferredModules(), and any
+   tap that needs them sooner loads-then-applies. ~84 KB off
+   cold-start parse; files ship in the app, fully offline. */
+function ensureAutoBackup() { return ensureLazyModule('auto-backup.js', 'KsriAutoBackup'); }
+function ensureReminders() { return ensureLazyModule('reminders.js', 'KsriReminders'); }
+var deferredModulesScheduled = false;
+function scheduleDeferredModules() {
+  if (deferredModulesScheduled) return;
+  deferredModulesScheduled = true;
+  var run = function () {
+    ensureReminders().then(function () {
+      try {
+        window.KsriReminders.rescheduleAll(true);
+        window.KsriReminders.consumePending();
+        window.KsriReminders.checkDue();
+      } catch (e) { /* reminders retry on next foreground */ }
+      try { renderChats(); } catch (e) { /* folder chips refresh on next render */ }
+    }, function () { /* a later tap/foreground retries (promise cache cleared) */ });
+    ensureAutoBackup().then(function () {
+      try { window.KsriAutoBackup.maybeAutoBackup('enter'); } catch (e) { /* next open retries */ }
+    }, function () { /* next open retries */ });
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2500 });
+  else setTimeout(run, 1200);
+}
+/* Shim: auto-backup.js overwrites window.maybeAutoBackup when
+   it loads. Before that, load-then-run the due check; a load
+   failure is silent here (next open/foreground retries) —
+   the Backup screen itself reports load failure plainly. */
+function maybeAutoBackup(reason) {
+  if (window.KsriAutoBackup) return window.KsriAutoBackup.maybeAutoBackup(reason);
+  return ensureAutoBackup().then(function () {
+    return window.KsriAutoBackup.maybeAutoBackup(reason);
+  }, function () { return false; });
+}
+/* Shim: reminders.js overwrites window.openMessageReminders
+   when it loads. */
+function openMessageReminders() {
+  if (window.KsriReminders) return window.KsriReminders.openMessageReminders();
+  toast('Loading reminders…');
+  return ensureReminders().then(function () {
+    return window.KsriReminders.openMessageReminders();
+  }, function () {
+    toastError('Could not load message reminders from the app files. Please close and reopen Ksri, then try again.');
+  });
+}
 /* One short, plain, readable sentence for anything the user sees —
    never a raw Firebase code ("auth/invalid-credential"), a raw SDK
    message ("Firebase: Error (auth/…)."), "[object Object]" or a
@@ -1617,7 +1667,7 @@ function enterApp() {
   refreshDailyWordSchedule();
   /* Auto-backup: runs on open/foreground/unlock when due (it cannot
      run while Ksri is closed — the card says so plainly). */
-  if (window.maybeAutoBackup) maybeAutoBackup('enter');
+  if (window.KsriAutoBackup) maybeAutoBackup('enter'); /* else deferred load below runs it */
   /* Fetch fresh TURN credentials for your own relay, if configured
      in turn-config.js (fire-and-forget — calls use direct STUN until
      the fetch lands). */
@@ -1654,6 +1704,9 @@ function enterApp() {
     window.KsriReminders.consumePending();
     window.KsriReminders.checkDue();
   }
+  /* Deferred modules (auto-backup + reminders) load just after
+     first render and run their startup checks then. */
+  scheduleDeferredModules();
   /* App Lock: the lock overlay goes up over the entered app — the
      funnel is single (every sign-in path ends in enterApp), so the
      lock cannot be skipped by navigating. */
@@ -5501,12 +5554,18 @@ function remindMessage(mid) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
   if (window.KsriReminders) { window.KsriReminders.openRemindPicker(chat, m); return; }
-  toastError('Reminders are unavailable in this build.');
+  toast('Loading reminders…');
+  ensureReminders().then(function () { window.KsriReminders.openRemindPicker(chat, m); },
+    function () { toastError('Could not load reminders from the app files. Please close and reopen Ksri, then try again.'); });
 }
 function setReminder(mid, mins) {
   var chat = getChat(currentChatId); if (!chat) return;
   var m = chat.messages.find(function (x) { return x.id === mid; }); if (!m) return;
-  if (!window.KsriReminders) { toastError('Reminders are unavailable in this build.'); return; }
+  if (!window.KsriReminders) {
+    ensureReminders().then(function () { setReminder(mid, mins); },
+      function () { toastError('Could not load reminders from the app files. Please close and reopen Ksri, then try again.'); });
+    return;
+  }
   window.KsriReminders.setForMessage(chat, m, Date.now() + mins * 60000).then(function (res) {
     if (!res.ok) { toastError(res.error); return; }
     closeModal(); toast('Reminder set ⏰');
@@ -5938,7 +5997,7 @@ function unlockAppLock() {
   appLockBackgroundedAt = 0;
   appLockShown = false;
   var el = $('app-lock'); if (el) el.classList.add('hidden');
-  if (window.maybeAutoBackup) maybeAutoBackup('unlock');
+  maybeAutoBackup('unlock');
   if (pendingWidgetAction) { var _wa = pendingWidgetAction; pendingWidgetAction = null; handleWidgetAction(_wa); }
   if (pendingShortcutAction) { var _sa = pendingShortcutAction; pendingShortcutAction = null; handleShortcutAction(_sa); } /* ksri-shortcuts */
   /* A message-reminder tap stashed behind the lock replays now,
@@ -15507,6 +15566,17 @@ function openBatterySettings() {
 }
 /* ---------- SETTINGS ---------- */
 function renderSettings() {
+  /* Deferred modules: if Settings beats the idle load, fetch
+     them now and re-render once so counts/card are real. */
+  if ((!window.KsriReminders || !window.KsriAutoBackup) && !renderSettings._deferredKick) {
+    renderSettings._deferredKick = true; /* once: a load failure must not retry-loop */
+    Promise.all([ensureReminders().catch(function () { return false; }),
+      ensureAutoBackup().catch(function () { return false; })]).then(function () {
+      var t = $('tab-settings');
+      if (window.KsriReminders && window.KsriAutoBackup &&
+          t && !t.classList.contains('hidden')) renderSettings();
+    });
+  }
   var s = state.settings;
   var row = function (label, val, onclick) {
     return '<div class="settings-row" onclick="' + onclick + '"><div><div class="lbl">' + label + '</div><div class="val">' + val + '</div></div><span>›</span></div>';
@@ -15542,7 +15612,7 @@ function renderSettings() {
     row(ic('book') + ' English learning', 'Phrases, idioms, words, conversations & meeting skills', 'openLearningHub()') +
     row(ic('clock') + ' Scheduled messages', state.scheduled.length + ' scheduled', 'openScheduledList()') +
     row(ic('bell') + ' Scheduled call reminders', scheduledCallReminders().length + ' scheduled · this phone only', 'openScheduledCallReminders()') +
-    row(ic('bell') + ' Message reminders', (window.KsriReminders ? window.KsriReminders.count() : 0) + ' set · this phone only · tap jumps to the message', 'openMessageReminders()') +
+    row(ic('bell') + ' Message reminders', (window.KsriReminders ? window.KsriReminders.count() + ' set' : 'Loading…') + ' · this phone only · tap jumps to the message', 'openMessageReminders()') +
     row(ic('calendar') + ' Calendar & ' + ic('check-square') + ' Tasks', (state.events || []).length + ' events · ' + (state.todos || []).filter(function (t) { return !t.done; }).length + ' open tasks', 'openPlannerFromSettings()') +
     row(ic('database') + ' Chat backup', 'Back up or restore chats, notes & tasks', 'openBackup()') +
     row(ic('database') + ' Chat storage', 'See which chats use space on this phone and clear media', 'openStorageManager()') +
@@ -16449,13 +16519,26 @@ function openBackup() {
     '<p class="small">Restore adds the backup back as <b>read-only copies on this phone</b> (“… (restored)”). ' +
     'Nothing is sent to anyone, and your current chats are never wiped or changed.</p>' +
     '<button class="btn-primary" onclick="exportBackup()">' + ic('download') + ' Export backup</button>' +
-    (window.autoBackupCardHtml ? autoBackupCardHtml() : '') +
+    (window.autoBackupCardHtml ? autoBackupCardHtml() : '<p class="muted small">Loading auto-backup…</p>') +
     '<label style="margin-top:14px">Restore from a backup file</label>' +
     '<input id="backup-import-file" type="file" accept=".json,application/json" onchange="importBackup(event)">' +
     '<button class="btn-danger-outline" onclick="clearAllData()">Erase all Ksri data on this phone</button>' +
     '<p class="muted tiny">Erasing removes local data on this phone only. Your real chats stay in your account and come back when you sign in.</p>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
   openModal(html);
+  if (!window.KsriAutoBackup) {
+    ensureAutoBackup().then(function () {
+      /* Only refresh if the Backup screen is still open. */
+      var card = $('modal-card');
+      if (isModalOpen() && card && card.innerHTML.indexOf('Loading auto-backup') !== -1) openBackup();
+    }, function () {
+      var card = $('modal-card');
+      if (isModalOpen() && card && card.innerHTML.indexOf('Loading auto-backup') !== -1) {
+        card.innerHTML = card.innerHTML.replace('Loading auto-backup…',
+          'Auto-backup could not load from the app files. Please close and reopen Ksri, then try again.');
+      }
+    });
+  }
 }
 /* Fetch one real chat's full message history. The public
    KsriFirebase API only listens to the open chat (newest listener
@@ -21392,7 +21475,10 @@ function registerNotifTapListener() {
       else if (x && x.kind === 'call-reminder' && state.user) openScheduledCallReminder(x);
       else if (x && x.kind === 'daily-word') openDailyWord(x);
       else if (x && x.kind === 'group-event' && state.user && window.KsriGroupLists) window.KsriGroupLists.openGroupEventReminder(x);
-      else if (x && x.kind === 'message-reminder' && window.KsriReminders) window.KsriReminders.openMessageReminder(x);
+      else if (x && x.kind === 'message-reminder') {
+        if (window.KsriReminders) window.KsriReminders.openMessageReminder(x);
+        else ensureReminders().then(function () { window.KsriReminders.openMessageReminder(x); }, function () {});
+      }
       else if (x && x.kind === 'auto-backup' && state.user) openBackup();
       else if (x && x.chatId && state.user) openChat(x.chatId);
     });
@@ -22134,7 +22220,7 @@ document.addEventListener('DOMContentLoaded', function () {
      clock, returning after it re-locks. */
   if (document.addEventListener) document.addEventListener('visibilitychange', function () {
     if (document.hidden) { markPresenceOffline(); appLockWentBackground(); if (voicePlayer.mid && voicePlayer.audio) { var vf = findVoiceMessage(voicePlayer.mid); setVoiceResume(voicePlayer.mid, voicePosOf(vf ? vf.m : { id: voicePlayer.mid }), vf ? voiceDurationOf(vf.m) : null); } }
-    else { startPresenceHeartbeat(); appLockCameForeground(); reconcileActiveCall('foreground'); maybeResumeUpdateInstall(); if (window.maybeAutoBackup) maybeAutoBackup('foreground'); syncWidgetData(); consumeWidgetAction(); consumeShortcutAction(); syncShortcuts(); }
+    else { startPresenceHeartbeat(); appLockCameForeground(); reconcileActiveCall('foreground'); maybeResumeUpdateInstall(); maybeAutoBackup('foreground'); syncWidgetData(); consumeWidgetAction(); consumeShortcutAction(); syncShortcuts(); }
   });
   onTypingInput();
   var booted = false;
@@ -23173,6 +23259,9 @@ try {
     openShareContactCard: openShareContactCard,
     ensureLazyModule: ensureLazyModule,
     ensureQrModules: ensureQrModules,
+    ensureAutoBackup: ensureAutoBackup,
+    ensureReminders: ensureReminders,
+    scheduleDeferredModules: scheduleDeferredModules,
     openQrAdd: openQrAdd,
     openMyQr: openMyQr,
     openGroupInviteQr: openGroupInviteQr,
