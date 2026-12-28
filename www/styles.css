@@ -1816,3 +1816,28 @@ body.elder-mode button:focus-visible,body.elder-mode a:focus-visible{
 body.elder-mode #space-pill{flex-wrap:wrap; justify-content:center;
   max-width:calc(100vw - 12px); border-radius:30px; row-gap:4px}
 body.elder-mode .pill-btn{flex:0 0 auto}
+
+/* AI Engineer Mastery (www/ai-engineer.js): animated concept
+   explainers + calculators. Schematic SVG, pulse on current
+   stage, reduced-motion removes pulse/transitions. */
+.aie-anim-svg .aie-anim-link{stroke:var(--border); stroke-width:2.5}
+.aie-anim-svg .aie-anim-link-on{stroke:var(--green); stroke-width:3}
+.aie-pulse{fill:#fff; animation:aie-pulse 1.2s ease-in-out 3}
+@keyframes aie-pulse{0%,100%{opacity:.35}50%{opacity:1}}
+.aie-dots{display:flex; gap:6px; justify-content:center; margin:10px 0}
+.aie-dot{width:9px; height:9px; border-radius:50%; background:var(--border)}
+.aie-dot-on{background:var(--green)}
+.aie-calc-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:8px 0}
+.aie-calc-field{display:flex; flex-direction:column; gap:4px; font-size:14px; color:var(--muted)}
+.aie-calc-field input{min-height:52px; border-radius:14px; border:1px solid var(--border);
+  background:var(--bg); color:var(--text); font-size:17px; padding:8px 12px; width:100%;
+  box-sizing:border-box}
+.aie-calc-field input:focus{border-color:var(--green); outline:none}
+.aie-calc-out{font-size:17px; line-height:1.5}
+body.elder-mode .aie-calc-field{font-size:16px}
+body.elder-mode .aie-calc-field input{min-height:64px; font-size:20px}
+body.elder-mode .aie-calc-out{font-size:20px}
+@media (prefers-reduced-motion: reduce){
+  .aie-pulse{animation:none}
+  .aie-anim-svg .pm-stage{transition:none}
+}

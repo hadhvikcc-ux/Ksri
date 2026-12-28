@@ -12546,3 +12546,194 @@ test('fde course: rendered home, module, lesson, lab, quiz, project, videos (fak
   assert.equal(ctrl.back(), false, 'back at home not consumed');
   ctrl.destroy();
 });
+
+/* ==== AI ENGINEER MASTERY (2026-12-28, docs/AI_ENGINEER_COURSE.md) ==== */
+test('ai engineer: 8 areas, 160 concepts, 48 lessons, animations, labs, videos', () => {
+  const vm = require('node:vm');
+  const sandbox = { window: {} };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'ai-engineer-data.js'), 'utf8'), sandbox);
+  const AIE = require('../www/ai-engineer.js');
+  const course = AIE.normalize(sandbox.window.KSRI_AI_ENGINEER);
+  const c = AIE.counts(course);
+  assert.equal(c.areas, 8, 'eight areas');
+  assert.equal(c.concepts, 160, '160 concepts');
+  assert.equal(c.lessons, 48, '48 lessons');
+  assert.equal(c.labs, 8, '8 labs');
+  assert.equal(c.animations, 24, '24 animated concepts');
+  assert.equal(c.projects, 8, '8 build projects');
+  assert.equal(c.interview, 96, '96 interview questions');
+  assert.equal(c.scenarios, 24, '24 scenarios');
+  assert.equal(c.templates, 8, '8 templates');
+  assert.equal(c.videos, 24, '24 verified videos');
+  assert.equal(c.calculators, 5, '5 calculators');
+  assert.equal(course.areas.map(a => a.title).join('|'),
+    'Backend|LLM|RAG|AI Agents|Evals|AI System Design|AI Security|Deployment',
+    'roadmap order');
+  const names = new Set();
+  for (const a of course.areas) {
+    assert.equal(a.concepts.length, 20, a.id + ' 20 concepts');
+    assert.equal(a.lessons.length, 6, a.id + ' 6 lessons');
+    assert.equal(course.videos.filter(v => v.area === a.id).length, 3, a.id + ' 3 videos');
+    assert.ok(a.lab.title && a.lab.code.length > 500 && a.lab.steps.length >= 6 &&
+      a.lab.expected && a.lab.tryIt.options.length === 4, a.id + ' lab');
+    assert.ok(a.project.title && a.project.code.length > 500 &&
+      a.project.steps.length >= 7 && a.project.deliverables.length >= 4 &&
+      a.project.stretch.length >= 3 && a.project.evaluate, a.id + ' project');
+    for (const x of a.concepts) {
+      assert.ok(!names.has(x.n), 'no dup concept ' + x.n); names.add(x.n);
+      for (const k of ['g', 'h', 't', 'f', 'q']) assert.ok(x[k] && x[k].length > 30, x.n + ' ' + k);
+    }
+    for (const l of a.lessons) {
+      assert.ok(l.title && l.concept.length > 600 && l.example && l.mistake, 'lesson ' + l.id);
+      assert.ok(l.points.length >= 4, 'points ' + l.id);
+      assert.equal(l.check.options.length, 4, 'check ' + l.id);
+      assert.ok(l.check.answer >= 0 && l.check.answer < 4 && l.check.explain, 'check ans ' + l.id);
+    }
+    assert.equal(AIE.areaQuiz(a).length, 6, 'quiz ' + a.id);
+  }
+  for (const must of ['KV cache', 'HNSW index', 'PagedAttention', 'Continuous batching',
+    'Speculative decoding', 'Prompt injection', 'OWASP LLM Top 10', 'vLLM',
+    'Model routing', 'Golden datasets', 'MCP servers', 'Idempotency']) {
+    assert.ok(names.has(must), 'concept present: ' + must);
+  }
+  assert.equal(new Set(course.interview.map(q => q.q)).size, 96, 'no dup questions');
+  for (const q of course.interview) assert.ok(q.q && q.framework && q.outline.length > 100, 'question');
+  for (const s of course.scenarios) assert.ok(s.title && s.situation && s.steps.length >= 4 && s.model, 'scenario');
+  for (const t of course.templates) assert.ok(t.title && t.purpose && t.body.length > 200, 'template');
+  for (const v of course.videos) assert.match(v.url, /^https:\/\/www\.youtube\.com\/watch\?v=/, 'youtube ' + v.title);
+  for (const an of AIE.ANIMATIONS) {
+    assert.ok(an.stages.length >= 5, an.id + ' stages');
+    for (const s of an.stages) assert.ok(s[0] && s[1].length > 40, an.id + ' caption');
+    const svg = AIE.animationSvg(an.id, 1);
+    assert.match(svg, /<svg/); assert.match(svg, /data-action="anim-stage"/);
+    assert.match(svg, /aie-pulse/, an.id + ' pulse on current stage');
+  }
+  assert.ok(AIE.searchAll(course, 'KV cache').length > 3, 'search KV cache');
+  assert.ok(AIE.searchAll(course, 'HNSW').length > 2, 'search HNSW');
+  assert.ok(AIE.searchAll(course, 'vLLM').length > 2, 'search vLLM');
+  // Calculator math
+  const tc = AIE.tokenCost(2000, 500, 2.5, 10, 10000);
+  assert.equal(tc.perRequest, 0.01); assert.equal(tc.total, 100); assert.equal(tc.per1k, 10);
+  assert.ok(Math.abs(AIE.kvCacheGB(32, 8, 128, 8192, 16, 2) - 17.18) < 0.01, 'kv gb');
+  assert.equal(AIE.gpuMemoryGB(70, 4, 0).weights, 35, '70B INT4 = 35GB');
+  assert.equal(AIE.gpuMemoryGB(70, 16, 0).weights, 140, '70B FP16 = 140GB');
+  assert.ok(AIE.costPer1k(2, 2, 0.7) > 0.39 && AIE.costPer1k(2, 2, 0.7) < 0.41, 'cost/1k');
+  assert.equal(AIE.concurrency(20, 2.5), 50, 'Little law');
+});
+
+test('ai engineer: lazy load, hub row, guards, backup, honesty', () => {
+  for (const f of ['ai-engineer-data.js', 'ai-engineer.js']) {
+    assert.ok(!indexHtml.includes(f), f + ' not eager');
+  }
+  assert.match(appJs, /AI Engineer Mastery — 8 Areas, 160 Concepts/, 'hub row');
+  assert.match(appJs, /openAiEngineer\(\)/, 'hub opens');
+  assert.match(appJs, /if \(aieActive\) return;/, 'speech guard');
+  assert.match(appJs, /aieController\.back\(\)/, 'back delegates');
+  const mod = fs.readFileSync(path.join(root, 'www', 'ai-engineer.js'), 'utf8');
+  assert.match(mod, /ksri_ai_engineer_v1/, 'own key');
+  assert.match(mod, /not accredited/, 'honesty');
+  assert.match(mod, /no on-device AI/, 'Ksri AI removal clear');
+  assert.match(mod, /approximate and change/, 'price/spec honesty');
+  assert.match(mod, /prefers-reduced-motion/, 'reduced motion respected');
+  assert.ok(css.includes('.aie-anim-svg') && css.includes('.aie-calc-grid') &&
+    css.includes('body.elder-mode .aie-calc-field'), 'animation/calc css + elder');
+  const bc = require('../www/backup-complete.js');
+  assert.ok(bc.STORES.includes('ksri_ai_engineer_v1'), 'backup store');
+  const merged = bc.mergeInto(
+    { ksri_ai_engineer_v1: { done: { a1l1: true }, mastered: { a1c1: true }, quizBest: { a1: 5 } } },
+    { ksri_ai_engineer_v1: { done: { a1l2: true }, mastered: { a1c2: true }, quizBest: { a1: 3 } } });
+  assert.equal(merged.ksri_ai_engineer_v1.done.a1l1, true);
+  assert.equal(merged.ksri_ai_engineer_v1.done.a1l2, true);
+  assert.equal(merged.ksri_ai_engineer_v1.mastered.a1c1, true);
+  assert.equal(merged.ksri_ai_engineer_v1.mastered.a1c2, true);
+  assert.equal(merged.ksri_ai_engineer_v1.quizBest.a1, 5, 'quiz best never lowered');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'AI_ENGINEER_COURSE.md'), 'utf8');
+  assert.match(doc, /160 concepts/); assert.match(doc, /24 animated/);
+  assert.match(doc, /24 verified/); assert.match(doc, /not accredited/i);
+});
+
+test('ai engineer: rendered home, area, concept, animation, calculators (fake DOM)', () => {
+  const vm = require('node:vm');
+  const sandbox = { window: {} };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'www', 'ai-engineer-data.js'), 'utf8'), sandbox);
+  const AIE = require('../www/ai-engineer.js');
+  const store = {};
+  const storage = { getItem: k => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); } };
+  const handlers = {};
+  const container = { innerHTML: '', scrollTop: 0,
+    addEventListener: (t, fn) => { handlers[t] = fn; },
+    removeEventListener: () => {}, querySelector: () => null };
+  const spoken = [], opened = [];
+  const ctrl = AIE.mount(container, { data: sandbox.window.KSRI_AI_ENGINEER, storage,
+    speak: t => spoken.push(t), toast: () => {}, openLink: u => opened.push(u) });
+  assert.match(container.innerHTML, /0 \/ 160 concepts mastered/);
+  assert.match(container.innerHTML, /Animated concepts/);
+  assert.match(container.innerHTML, /not accredited/);
+  const click = (action, id, idx, url) => handlers.click({ target: {
+    parentNode: container,
+    getAttribute: n => (n === 'data-action' ? action : n === 'data-id' ? id
+      : n === 'data-idx' ? (idx == null ? null : String(idx))
+      : n === 'data-url' ? url : null) } });
+  click('area', 'a2');
+  assert.match(container.innerHTML, /20 concepts/);
+  assert.match(container.innerHTML, /KV cache/);
+  click('concept', 'a2c5');
+  assert.match(container.innerHTML, /How it works/);
+  assert.match(container.innerHTML, /Interview angle/);
+  click('listen'); assert.equal(spoken.length, 1, 'listen speaks');
+  click('master', 'a2c5');
+  assert.equal(ctrl._state().mastered.a2c5, true, 'mastery saved');
+  assert.ok(store[AIE.STORAGE_KEY], 'persisted own key');
+  assert.equal(ctrl.back(), true, 'back to area');
+  click('lesson', 'a2l1');
+  assert.match(container.innerHTML, /Quick check/);
+  const course = AIE.normalize(sandbox.window.KSRI_AI_ENGINEER);
+  click('check', null, AIE.findLesson(course, 'a2l1').lesson.check.answer);
+  assert.match(container.innerHTML, /✓ Correct/);
+  click('done'); assert.equal(ctrl._state().done.a2l1, true);
+  assert.equal(ctrl.back(), true);
+  click('lab', 'a2');
+  assert.match(container.innerHTML, /Copy code/);
+  assert.match(container.innerHTML, /Expected output/);
+  click('lab-done', 'a2');
+  assert.equal(ctrl._state().labsDone.a2, true);
+  assert.equal(ctrl.back(), true);
+  click('quiz', 'a2');
+  for (let i = 0; i < 6; i++) { click('quiz-pick', null, 0); click('quiz-next'); }
+  assert.match(container.innerHTML, /Area quiz — result/);
+  assert.equal(ctrl.back(), true); assert.equal(ctrl.back(), true);
+  click('section', 'animations');
+  assert.match(container.innerHTML, /Animated concepts/);
+  click('open-animation', 'kv-cache');
+  assert.match(container.innerHTML, /Step 1 of 5/);
+  assert.match(container.innerHTML, /aie-anim-svg/);
+  click('anim-next');
+  assert.match(container.innerHTML, /Step 2 of 5/, 'animation steps');
+  click('anim-stage', null, 4);
+  assert.match(container.innerHTML, /Step 5 of 5/, 'tap stage jumps');
+  click('anim-prev');
+  assert.match(container.innerHTML, /Step 4 of 5/);
+  assert.equal(ctrl.back(), true); assert.equal(ctrl.back(), true);
+  click('section', 'calculators');
+  assert.match(container.innerHTML, /Token cost/);
+  assert.match(container.innerHTML, /KV cache memory/);
+  assert.match(container.innerHTML, /per 1K requests/);
+  assert.equal(ctrl.back(), true);
+  click('section', 'projects');
+  click('open-project', 'a8p');
+  assert.match(container.innerHTML, /Architecture/);
+  assert.match(container.innerHTML, /Deliverable checklist/);
+  click('project-check', 'a8p', 0);
+  assert.equal(ctrl._state().projectChecks.a8p[0], true);
+  assert.equal(ctrl.back(), true); assert.equal(ctrl.back(), true);
+  click('section', 'videos');
+  assert.match(container.innerHTML, /Video library — roadmap order/);
+  click('video', null, null, course.videos[0].url);
+  assert.deepEqual(opened, [course.videos[0].url], 'video opens external');
+  assert.equal(ctrl.back(), true);
+  assert.equal(ctrl.back(), false, 'back at home not consumed');
+  ctrl.destroy();
+});

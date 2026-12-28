@@ -8328,6 +8328,8 @@ function closeLearningHub() {
   if (aiController) { try { aiController.destroy(); } catch (e) { /* ignore */ } aiController = null; }
   fdeActive = false;
   if (fdeController) { try { fdeController.destroy(); } catch (e) { /* ignore */ } fdeController = null; }
+  aieActive = false;
+  if (aieController) { try { aieController.destroy(); } catch (e) { /* ignore */ } aieController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
   stopLearningSpeech();
   var el = $('learning-screen'); if (!el) return;
@@ -8345,6 +8347,7 @@ function learningBack() {
   if (pmActive) { if (!(pmController && pmController.back())) closePmCourse(); return; }
   if (aiActive) { if (!(aiController && aiController.back())) closeAiCourse(); return; }
   if (fdeActive) { if (!(fdeController && fdeController.back())) closeFdeCourse(); return; }
+  if (aieActive) { if (!(aieController && aieController.back())) closeAiEngineer(); return; }
   if (mathsActive()) { if (!window.KsriMaths.back()) renderLearningHub(); return; }
   if (learningView.practice) { learningView.practice = null; renderLearningHub(); return; }
   if (learningView.lesson) { learningView.lesson = null; renderLearningHub(); return; }
@@ -9575,6 +9578,7 @@ function renderLearningHub() {
   if (pmActive) return; /* PM course owns the screen; speech must not wipe search/quiz */
   if (aiActive) return; /* AI course owns the screen; speech must not wipe search/quiz */
   if (fdeActive) return; /* FDE course owns the screen; speech must not wipe search/quiz */
+  if (aieActive) return; /* AI Engineer Mastery owns the screen; speech must not wipe search/quiz/animation */
   if (newsletterActive) return; /* Newsletter owns the screen; speech must not wipe search */
   if (mathsActive()) { window.KsriMaths.render(); return; }
   var head = function (title, sub, extra) {
@@ -9699,6 +9703,7 @@ function renderLearningHub() {
       row('book', 'Product Management — Complete Course', '12 modules · diagrams, templates, interview bank, scenarios, projects & videos', 'openPmCourse()') +
       '<div class="micro-label">AI &amp; GenAI</div>' +
       row('book', 'AI Agents & GenAI — Complete Hands-on Course', '12 modules · code labs, RAG, LangGraph, MCP, 12 projects, videos in roadmap order', 'openAiCourse()') +
+      row('book', 'AI Engineer Mastery — 8 Areas, 160 Concepts', 'Backend → LLM → RAG → Agents → Evals → System Design → Security → Deployment · animated concepts, labs, calculators', 'openAiEngineer()') +
       '<div class="micro-label">Career</div>' +
       row('book', 'Forward Deployed Engineer — Complete Course', '12 modules · discovery, prototyping, enterprise AI, pilots, 10 projects, interview prep & videos', 'openFdeCourse()') +
       '<div class="micro-label">Maths</div>' +
@@ -24049,6 +24054,53 @@ function closeAiCourse() {
   renderLearningHub();
 }
 
+/* --- AI Engineer Mastery — 8 areas, 160 concepts (lazy) ---
+   www/ai-engineer.js + www/ai-engineer-data.js load only on
+   first open. Progress ksri_ai_engineer_v1 in complete-backup
+   stores. Authored, not accredited; deeper engineering track
+   than AI Agents & GenAI. Videos external, roadmap order. */
+var aieActive = false;
+var aieController = null;
+var aiePromise = null;
+function openAiEngineer() {
+  var el = $('learning-screen'); if (!el) return;
+  el.classList.remove('hidden');
+  var lb = $('pill-learn'); if (lb) lb.classList.add('active');
+  el.innerHTML = '<header class="learn-head"><button class="icon-btn" onclick="learningBack()">' + ic('back') + '</button>' +
+    '<div class="learn-head-info"><b>AI Engineer Mastery \u2014 8 Areas, 160 Concepts</b><span class="muted small">Backend \u2192 LLM \u2192 RAG \u2192 Agents \u2192 Evals \u2192 System Design \u2192 Security \u2192 Deployment</span></div></header>' +
+    '<div class="learn-body" id="aie-body"><p class="muted">Loading course\u2026</p></div>';
+  aieActive = true;
+  if (!aiePromise) {
+    aiePromise = Promise.all(['ai-engineer-data.js', 'ai-engineer.js'].map(function (src) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = src; s.onload = resolve; s.onerror = reject;
+        (document.head || document.body).appendChild(s);
+      });
+    })).catch(function (e) { aiePromise = null; throw e; });
+  }
+  aiePromise.then(function () {
+    if (!aieActive) return;
+    var body = $('aie-body'); if (!body || !window.KsriAiEngineer) return;
+    if (aieController) { try { aieController.destroy(); } catch (e) { /* ignore */ } }
+    aieController = window.KsriAiEngineer.mount(body, {
+      speak: speakLearningText,
+      toast: toast,
+      openLink: function (url) { openExternalLink(url); }
+    });
+  }, function () {
+    var body = $('aie-body');
+    if (body) body.innerHTML = '<p class="muted">Could not load the course from the app files. Please close and reopen Ksri, then try again.</p>' +
+      '<button class="btn-primary" onclick="openAiEngineer()">Retry</button>';
+  });
+}
+function closeAiEngineer() {
+  aieActive = false;
+  try { stopLearningSpeech(); } catch (e) { /* ignore */ }
+  if (aieController) { try { aieController.destroy(); } catch (e) { /* ignore */ } aieController = null; }
+  renderLearningHub();
+}
+
 /* --- Forward Deployed Engineer — Complete Course (lazy) ---
    www/fde-course.js + www/fde-course-data.js load only on
    first open. Progress ksri_fde_course_v1 in complete-backup
@@ -24117,6 +24169,8 @@ function openNewsletter() {
   if (aiController) { try { aiController.destroy(); } catch (e) { /* ignore */ } aiController = null; }
   fdeActive = false;
   if (fdeController) { try { fdeController.destroy(); } catch (e) { /* ignore */ } fdeController = null; }
+  aieActive = false;
+  if (aieController) { try { aieController.destroy(); } catch (e) { /* ignore */ } aieController = null; }
   if (window.KsriMaths) window.KsriMaths.active = false;
   el.classList.remove('hidden');
   var nb = $('pill-news'); if (nb) nb.classList.add('active');
