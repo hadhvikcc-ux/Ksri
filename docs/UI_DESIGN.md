@@ -216,3 +216,45 @@ Internal class/storage names (`body.city-3d`,
 `ksri_city_theme_v1`) are kept so the saved on/off choice
 and complete backups carry over; `KsriMetallicTheme` is
 exported as an alias. Phone verdict pending.
+
+## UI refinement (2026-12-29 evening)
+
+Hadhvik, after the metallic paint build: "Improve UI".
+
+Audit (metallic layer + every screen: chats/Today, Learn +
+courses, News, Calls, Calendar, Tasks, Settings, open chat,
+Status, Channels, dial pad, cleanup, modals/sheets,
+elder/dark/light) found: oversized Today greeting (40px),
+weak 11px section titles, misaligned gutters (rows 8px,
+section titles 20px, Today card 12px), 38px pill / 40px
+chip touch targets, copper borders and heavy contact
+shadows on every card, sheen animating on every row at
+once, and text-shadows on solid surfaces.
+
+Refinement layer at the end of `www/styles.css`, CSS only,
+no behaviour/DOM/data change:
+
+- **Hierarchy**: greeting 40→30px, section titles 11→12px
+  with stronger weight, modal/news headings steadier,
+  body line-heights 1.45–1.65.
+- **One gutter, one radius**: 16px gutter token, 16px card
+  radius; rows, settings, Today/Status/profile cards,
+  Learn entries and News/PM cards share alignment.
+- **Touch targets**: chips/pill/icon buttons 44px, primary
+  buttons/inputs 48px, menu items 52px. Pill height only —
+  widths keep the fit-layer shrink rules so Learn/News
+  labels never clip; chat-header buttons stay narrower so
+  its 8 controls fit a 360px phone.
+- **Calmer metallic**: sheen peak halved, 16s × 6 cycles,
+  fainter brush/speckle, neutral hairlines instead of
+  copper borders, softer shadows, accent sparing, no
+  text-shadow on solid surfaces, backdrop opacity .32
+  (elder .10).
+- **Empty states** centred with breathing room.
+
+Kept exactly: build-172 screen isolation (opaque isolated
+overlay screens, solid surfaces, no bleed on any screen),
+AA contrast (surfaces unchanged, ratios re-asserted),
+elder mode's injected sizes, reduced-motion/Data Saver
+still modes, metallic toggle default-on. Phone verdict
+pending.

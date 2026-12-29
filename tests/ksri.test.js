@@ -12925,3 +12925,51 @@ test('metallic paint: sheen covers chrome/cards, still modes stop it', () => {
     'video call stays black');
   assert.ok(!/animation:[^;]*infinite/.test(layer), 'sheen finite');
 });
+
+/* ---- UI refinement (2026-12-29 evening) ---- */
+test('ui refinement: hierarchy, gutter, touch targets', () => {
+  const layer = css.slice(css.indexOf('UI REFINEMENT'));
+  assert.ok(layer.length > 3000, 'refinement layer present at end');
+  /* Oversized greeting down, weak section titles up. */
+  assert.match(layer, /\.today-hello\{font-size:30px/);
+  assert.match(layer, /\.section-title\{font-size:12px/);
+  /* One gutter / one radius across rows, settings, cards. */
+  assert.match(layer, /--ui-gutter:16px; --ui-radius:16px/);
+  assert.match(layer, /\.settings-row\{margin:0 12px/);
+  assert.match(layer, /\.learn-entry\{padding:16px; margin:10px 0/);
+  assert.match(layer, /\.news-card,\.pm-card\{padding:16px 18px/);
+  /* 44px+ touch targets; pill height only, never width. */
+  assert.match(layer, /\.chip\{min-height:44px/);
+  assert.match(layer, /\.pill-btn\{height:44px\}/);
+  assert.match(layer, /\.icon-btn\{min-width:44px; min-height:44px\}/);
+  assert.match(layer, /\.menu-item\{min-height:52px/);
+  assert.match(layer, /\.btn-primary,\.btn-outline[^{]*\{[^}]*min-height:48px/);
+  assert.ok(!/\.pill-(btn|learn|news)\{[^}]*width/.test(layer),
+    'refinement never sizes labelled pills (fit fix kept)');
+  /* Empty states + composer rhythm. */
+  assert.match(layer, /\.news-empty,\.ielts-empty,\.gl-empty\{padding:24px 16px/);
+  assert.match(layer, /#msg-input\{min-height:48px/);
+  const doc = fs.readFileSync(path.join(root, 'docs', 'UI_DESIGN.md'), 'utf8');
+  assert.match(doc, /UI refinement \(2026-12-29 evening\)/);
+  assert.match(doc, /Improve UI/);
+});
+
+test('ui refinement: calmer metallic, isolation + AA kept', () => {
+  const layer = css.slice(css.indexOf('UI REFINEMENT'));
+  /* Sheen half peak, slower, fewer cycles; backdrop quieter. */
+  assert.match(layer, /rgba\(235,240,243,\.05\) 50%/);
+  assert.match(layer, /animation-duration:16s; animation-iteration-count:6/);
+  assert.match(layer, /body\.city-3d #city-scene\{opacity:\.32\}/);
+  assert.match(layer, /body\.elder-mode\.city-3d #city-scene\{opacity:\.10\}/);
+  /* Neutral hairlines + softer shadows, no text-shadow. */
+  assert.match(layer, /border:1px solid rgba\(255,255,255,\.08\)/);
+  assert.match(layer, /body\.city-3d \.section-title[^{]*\{text-shadow:none\}/);
+  assert.ok(!/animation:[^;]*infinite/.test(layer), 'no infinite animation');
+  /* Isolation untouched: no transparent overlay in refinement. */
+  assert.ok(!/\.learning-screen[^}]*background:transparent/.test(layer));
+  assert.ok(!/\.channels-screen[^}]*background:transparent/.test(layer));
+  /* Surfaces unchanged, so metallic AA ratios still hold. */
+  assert.ok(uiRatio('#F2F3F1', '#3D454F') >= 7, 'text AAA kept');
+  assert.ok(uiRatio('#C9CDC9', '#3D454F') >= 4.5, 'muted AA kept');
+  assert.ok(uiRatio('#FFFFFF', '#8A5A38') >= 4.5, 'copper AA kept');
+});

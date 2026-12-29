@@ -2209,3 +2209,191 @@ body.city-still .pill-new{animation:none}
   body.city-3d .btn-primary,body.city-3d .send-btn,
   body.city-3d .pill-new{animation:none}
 }
+
+/* ============================================================
+   UI REFINEMENT (2026-12-29 evening, docs/UI_DESIGN.md)
+   Hadhvik: "Improve UI" — after the metallic paint theme.
+   Audit of the metallic layer + every screen found: oversized
+   Today greeting (40px), weak 11px section titles, misaligned
+   gutters (rows 8px / section titles 20px / Today card 12px),
+   38px pill + 40px chip touch targets, copper borders and
+   heavy contact shadows on every card, sheen animating on
+   every row at once, and text-shadows on solid surfaces.
+   This layer is clean premium, not clumsy: one 16px gutter,
+   one 16px card radius, calmer metallic (subtler sheen,
+   neutral hairlines, softer shadows, accent sparing), 44px+
+   touch targets where the layout allows, stronger type
+   hierarchy. CSS only — no behaviour/DOM/data change.
+   Screen isolation is preserved exactly: overlay screens
+   stay opaque + isolated, surfaces stay solid, and this
+   layer never sizes the labelled Learn/News pills (height
+   only). Elder mode's injected sizes still win; reduced
+   motion / Data Saver still stop the sheen (rules above).
+   ============================================================ */
+:root{--ui-gutter:16px; --ui-radius:16px}
+
+/* Type hierarchy: greeting down, section titles up */
+.today-hello{font-size:30px; line-height:1.15; letter-spacing:-.02em}
+.today-line{font-size:15px; line-height:1.55; margin-top:6px}
+.section-title{font-size:12px; font-weight:700; letter-spacing:.07em;
+  padding:20px var(--ui-gutter) 8px}
+.brand{font-size:19px}
+.modal-card h3{font-size:19px; line-height:1.3; margin-bottom:12px}
+.news-headline{font-size:18px; line-height:1.35}
+.news-summary{font-size:15px; line-height:1.65; margin:8px 0 4px}
+.learn-entry .t{line-height:1.35}
+.learn-entry .m{line-height:1.55}
+
+/* One gutter, one radius: rows/cards/settings align */
+.list{padding:6px 12px; gap:6px}
+.row{border-radius:var(--ui-radius); padding:14px; gap:13px; min-height:72px}
+.archived-row{margin:2px 12px; padding:14px; border-radius:var(--ui-radius);
+  min-height:52px; display:flex; align-items:center}
+.settings-row{margin:0 12px; padding:15px 14px; min-height:60px;
+  border-radius:var(--ui-radius)}
+.settings-profile,.status-my{margin:10px 12px 4px; padding:16px;
+  border-radius:var(--ui-radius)}
+#today-section{margin:10px 12px 4px; padding:18px; border-radius:var(--ui-radius)}
+.learn-body{padding:0 var(--ui-gutter)}
+.learn-entry{padding:16px; margin:10px 0; border-radius:var(--ui-radius)}
+.news-card,.pm-card{padding:16px 18px; margin-bottom:14px;
+  border-radius:var(--ui-radius)}
+.folder-chips{padding:12px var(--ui-gutter) 6px; gap:8px}
+#global-search{margin:calc(58px + env(safe-area-inset-top)) var(--ui-gutter) 0;
+  padding:10px 14px; min-height:48px; align-items:center}
+.tab-page{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+
+/* Touch targets: 44px+ where layout allows. Pill height only
+   (widths keep the fit-layer shrink rules; chat header keeps
+   narrower buttons so its 8 controls fit a 360px phone). */
+.chip{min-height:44px; padding:10px 14px; font-size:14px;
+  display:inline-flex; align-items:center}
+.pill-btn{height:44px}
+.pill-learn,.pill-news{height:44px}
+#space-pill{padding:6px; gap:2px}
+.icon-btn{min-width:44px; min-height:44px}
+#chat-header .icon-btn{min-width:38px}
+.btn-primary,.btn-outline,.btn-danger-outline,.btn-google,.method-btn{
+  min-height:48px}
+input,textarea,select{min-height:48px}
+label{margin:16px 0 6px; font-weight:600}
+.menu-item{min-height:52px; padding:14px 12px; display:flex;
+  align-items:center; gap:10px; border-radius:12px}
+.cal-day{min-height:44px; border-radius:12px}
+.cal-nav-btn{min-width:44px; min-height:44px}
+.news-source-chip{min-height:44px; padding:10px 14px;
+  display:inline-flex; align-items:center}
+.smart-replies button{min-height:44px}
+
+/* Headers / composer / bubbles: steadier rhythm */
+#app-header{padding:calc(10px + env(safe-area-inset-top)) var(--ui-gutter) 10px}
+#chat-header{padding:calc(6px + env(safe-area-inset-top)) 10px 6px; gap:4px}
+.learn-head{padding:10px var(--ui-gutter) 12px}
+.messages{padding:18px 14px 12px; gap:5px}
+.msg{padding:9px 13px 7px; line-height:1.45; max-width:82%}
+.day-chip{padding:6px 14px; margin:14px 0 8px; font-size:12px; font-weight:600}
+#composer{gap:6px; padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+#msg-input{min-height:48px; padding:13px 16px; border-radius:24px}
+.modal-card{padding:14px 20px 24px}
+.modal-card::before{width:40px; margin:2px auto 16px}
+.toast{padding:14px 18px; line-height:1.45}
+
+/* Empty states: centred, breathing room, readable */
+.news-empty,.ielts-empty,.gl-empty{padding:24px 16px; text-align:center;
+  line-height:1.6; font-size:15px}
+#chat-list>p.muted.center{padding:32px 24px; line-height:1.6}
+
+/* Calmer metallic: neutral hairlines, softer shadows, accent
+   sparing, subtler + slower sheen, no text-shadow on solid
+   surfaces, backdrop quieter. Surfaces stay solid/opaque. */
+body.city-3d{--border:#4A545E; --glass-border:rgba(255,255,255,.10)}
+body.dark.city-3d{--border:#39424B}
+body.city-3d #city-scene{opacity:.32}
+body.dark.city-3d #city-scene{opacity:.28}
+body.elder-mode.city-3d #city-scene{opacity:.10}
+body.city-3d .row,body.city-3d .settings-row,body.city-3d .learn-entry,
+body.city-3d .news-card,body.city-3d .pm-card,body.city-3d .auth-card,
+body.city-3d #today-section,body.city-3d .settings-profile,
+body.city-3d .status-my{
+  border:1px solid rgba(255,255,255,.08);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),
+    0 4px 12px rgba(8,10,12,.32)}
+body.city-3d #app-header,body.city-3d #chat-header,
+body.city-3d .learn-head,body.city-3d .ch-head{
+  box-shadow:0 4px 14px rgba(8,10,12,.32)}
+body.city-3d .learn-head,body.city-3d .ch-head{
+  border-bottom:1px solid rgba(255,255,255,.08)}
+body.city-3d #space-pill,body.city-3d #composer{
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),
+    0 10px 24px rgba(8,10,12,.42)}
+body.city-3d .chip{border:1px solid rgba(255,255,255,.10); box-shadow:none}
+body.city-3d .btn-primary,body.city-3d .send-btn,body.city-3d .mic-btn,
+body.city-3d .pill-new,body.city-3d .toggle.on{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),
+    0 4px 12px rgba(8,10,12,.35)}
+body.city-3d .modal-card{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),
+    0 18px 40px rgba(0,0,0,.5)}
+body.city-3d .msg.out{box-shadow:inset 0 0 10px rgba(216,178,138,.10),
+  inset 0 1px 0 rgba(255,255,255,.12),0 3px 8px rgba(8,10,12,.3)}
+body.city-3d .msg.in{box-shadow:inset 0 0 8px rgba(190,200,205,.06),
+  inset 0 1px 0 rgba(255,255,255,.08),0 3px 8px rgba(8,10,12,.3)}
+body.city-3d .avatar{box-shadow:inset 0 0 6px rgba(216,178,138,.12),
+  inset 0 1px 0 rgba(255,255,255,.14),0 2px 6px rgba(8,10,12,.3)}
+body.city-3d .section-title,body.city-3d .today-hello,
+body.city-3d .today-line{text-shadow:none}
+/* Sheen: half the peak, slower, fewer cycles, fainter brush */
+body.city-3d #app-header,body.city-3d #chat-header,
+body.city-3d .learn-head,body.city-3d .ch-head,
+body.city-3d #space-pill,body.city-3d #composer,
+body.city-3d .row,body.city-3d .settings-row,
+body.city-3d .learn-entry,body.city-3d .news-card,
+body.city-3d .pm-card,body.city-3d .auth-card,
+body.city-3d #today-section,body.city-3d .settings-profile,
+body.city-3d .status-my,body.city-3d .modal-card,
+body.city-3d .btn-primary,body.city-3d .send-btn,
+body.city-3d .pill-new{
+  background-image:
+    linear-gradient(105deg, transparent 44%, rgba(235,240,243,.05) 50%, transparent 56%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.012) 0 1px, transparent 1px 3px),
+    radial-gradient(rgba(255,255,255,.02) 1px, transparent 1.4px),
+    linear-gradient(160deg, var(--city-surface-2), var(--city-surface));
+  animation-duration:16s; animation-iteration-count:6}
+body.city-3d #app-header,body.city-3d #chat-header,
+body.city-3d .learn-head,body.city-3d .ch-head{
+  background-image:
+    linear-gradient(105deg, transparent 44%, rgba(235,240,243,.045) 50%, transparent 56%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.01) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg,#343B43,#23282E)}
+body.dark.city-3d #app-header,body.dark.city-3d #chat-header,
+body.dark.city-3d .learn-head,body.dark.city-3d .ch-head{
+  background-image:
+    linear-gradient(105deg, transparent 44%, rgba(235,240,243,.04) 50%, transparent 56%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.01) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg,#262C33,#171B1F)}
+body.city-3d #space-pill,body.city-3d #composer{
+  background-image:
+    linear-gradient(105deg, transparent 44%, rgba(235,240,243,.055) 50%, transparent 56%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.012) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg,#454E58,#2E343B)}
+body.dark.city-3d #space-pill,body.dark.city-3d #composer{
+  background-image:
+    linear-gradient(105deg, transparent 44%, rgba(235,240,243,.045) 50%, transparent 56%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.01) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg,#31383F,#1B2025)}
+body.city-3d .btn-primary,body.city-3d .send-btn,body.city-3d .pill-new{
+  background-image:
+    linear-gradient(105deg, transparent 44%, rgba(255,244,230,.07) 50%, transparent 56%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.015) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg,#96663F,#7A4E2E)}
+.metal-sheen-band{opacity:.28}
+/* Narrow phones: keep the rhythm, slightly tighter gutters */
+@media (max-width:380px){
+  .row{padding:13px 12px}
+  .settings-row{padding:14px 12px}
+  .learn-entry{padding:15px 14px}
+  .news-card,.pm-card{padding:15px 16px}
+  .today-hello{font-size:28px}
+}
+.menu-item .ic{margin-right:0; flex-shrink:0}
