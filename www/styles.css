@@ -1841,3 +1841,202 @@ body.elder-mode .aie-calc-out{font-size:20px}
   .aie-pulse{animation:none}
   .aie-anim-svg .pm-stage{transition:none}
 }
+
+/* ============================================================
+   LIVE 3D CITY THEME (2026-12-29, docs/UI_DESIGN.md)
+   Hadhvik: "Make the app look live 3D city theme. Use all 11
+   option" — the 11 effects from his screenshot, mapped:
+     1 Textures            procedural SVG patterns (windows,
+                           brick, asphalt) + CSS noise gradients
+                           on surfaces
+     2 Roughness map       matte rows/cards vs glossy composer,
+                           pill nav, bubbles and send button
+     3 Normal map          embossed edges: 1px top highlight +
+                           darker bottom edge on raised surfaces
+     4 Ambient occlusion   contact/corner shadows under header,
+                           cards, bubbles, pill and composer
+     5 Key light           warm directional glow from top-right
+                           (streetlight side) over the shell
+     6 Subsurface scatter  soft translucent inner glow on
+                           bubbles, avatars and the red kite
+     7 Emission and bloom  glowing shop signs, badges, active
+                           pill and presence dot
+     8 Planar reflection   wet-street mirrored light streaks in
+                           the scene + reflection sheen under
+                           pill nav / composer
+     9 Volumetric light    streetlight cones + haze gradient
+    10 Depth of field      far buildings/stars blurred, mid
+                           street softer, foreground UI sharp
+    11 Filmic tone mapping cinematic grade: deep blues, warm
+                           highlights, vignette (.city-grade)
+   Everything is scoped under body.city-3d (Settings toggle,
+   default on; off restores the previous look exactly).
+   Animation is gentle and FINITE (twinkle/traffic/kite run
+   ~2 minutes then rest; parallax is transform-only), paused
+   when hidden, and fully still under elder mode, Data Saver
+   (body.city-still) and prefers-reduced-motion. Content
+   surfaces stay near-solid so text keeps AA contrast; the
+   labelled Learn/News pills keep the fit-layer sizing (this
+   layer never sets pill width/height).
+   ============================================================ */
+#city-scene{display:none}
+body.city-3d{
+  --green:#FFB36B; --green-dark:#FFCE8A; --teal:#7FD4C9; --blue:#9FD8FF;
+  --bg:#1B2745; --card:#1E2C47; --card-hi:#26365A;
+  --text:#F2F5F7; --muted:#B9C6D2; --border:#3A4C73;
+  --bubble-out:#7A3B2E; --bubble-in:#223354;
+  --bubble-out-hi:#8A4636; --bubble-in-hi:#2A3E66;
+  --header:#101B33; --header-hi:#1B2A4A;
+  --input-bg:#16233F; --chat-bg:#141F38; --danger:#FFA08F;
+  --glass:rgba(22,35,63,.88); --glass-hi:rgba(28,42,70,.96);
+  --glass-border:rgba(255,211,160,.22);
+  --header-glass:rgba(16,27,51,.9); --nav-glass:rgba(20,32,58,.9);
+  --accent-soft:rgba(255,179,107,.18); --accent-soft-2:rgba(255,179,107,.38);
+  --focus-ring:0 0 0 3px rgba(255,179,107,.5);
+  --city-surface:rgba(24,37,64,.92); --city-surface-2:rgba(30,44,71,.94);
+  --city-key:rgba(255,190,110,.16); --city-ao:rgba(4,8,18,.55);
+}
+body.dark.city-3d{
+  --bg:#0C1526; --card:#111C2E; --card-hi:#182740;
+  --muted:#AFC0CE; --border:#2C3E5E;
+  --bubble-in:#182740; --bubble-in-hi:#203354;
+  --header:#0A1220; --input-bg:#101C30; --chat-bg:#0A1220;
+  --glass:rgba(14,24,42,.9); --glass-hi:rgba(18,30,50,.97);
+  --header-glass:rgba(10,18,32,.92); --nav-glass:rgba(12,22,40,.92);
+  --city-surface:rgba(15,26,45,.93); --city-surface-2:rgba(19,32,54,.95);
+}
+body.city-3d #phone{background:#101E3E}
+/* Scene sits behind every screen; screens stay in flow above it */
+body.city-3d #city-scene{display:block; position:absolute; inset:0;
+  z-index:0; overflow:hidden; pointer-events:none}
+body.city-3d .screen{position:relative; z-index:1}
+body.city-3d .learning-screen,body.city-3d .dupclean-screen,
+body.city-3d .channels-screen,body.city-3d .dialpad-screen{
+  background:transparent}
+.city-svg{position:absolute; inset:-24px; width:calc(100% + 48px);
+  height:calc(100% + 48px)}
+/* 10 Depth of field + parallax depth (transform/opacity only) */
+.city-layer-far{filter:blur(2.2px); opacity:.85;
+  transform:translate(calc(var(--city-px,0px) * .35),calc(var(--city-py,0px) * .35))}
+.city-layer-mid{filter:blur(.4px);
+  transform:translate(calc(var(--city-px,0px) * .7),calc(var(--city-py,0px) * .7))}
+.city-layer-kite{transform:translate(var(--city-px,0px),var(--city-py,0px))}
+/* 11 Filmic tone mapping: grade + vignette over the scene only */
+.city-grade{position:absolute; inset:0;
+  background:
+    radial-gradient(90% 60% at 78% 8%, var(--city-key), transparent 55%),
+    linear-gradient(180deg, rgba(16,30,62,.18), transparent 34%,
+      transparent 62%, rgba(6,10,22,.5)),
+    radial-gradient(120% 90% at 50% 45%, transparent 58%, rgba(4,8,18,.55))}
+/* 5 Key light: warm wash from the streetlight side of the shell */
+body.city-3d #app-screen::before,body.city-3d #chat-screen::before{
+  content:""; position:absolute; inset:0; z-index:0; pointer-events:none;
+  background:radial-gradient(70% 34% at 82% 0%, var(--city-key), transparent 70%)}
+body.city-3d .tab-page,body.city-3d #messages{position:relative; z-index:1}
+/* 7 Emission and bloom: signs, badges, active pill, presence */
+.city-sign-warm{fill:#8A4A12; stroke:#FFCE8A; stroke-width:1.6;
+  filter:drop-shadow(0 0 7px rgba(255,190,110,.85))}
+.city-sign-cool{fill:#123A52; stroke:#9FD8FF; stroke-width:1.6;
+  filter:drop-shadow(0 0 7px rgba(120,200,255,.8))}
+.city-sign-red{fill:#6E1A14; stroke:#FF9A8A; stroke-width:1.6;
+  filter:drop-shadow(0 0 7px rgba(255,110,90,.85))}
+body.city-3d .unread-badge,body.city-3d .pill-badge{
+  background:#C94F38; color:#fff;
+  box-shadow:0 0 10px rgba(255,120,90,.75),0 0 0 2px rgba(16,27,51,.9)}
+body.city-3d .pill-btn.active{color:#FFCE8A;
+  box-shadow:inset 0 0 0 1.5px var(--accent-soft-2),0 0 12px rgba(255,190,110,.45)}
+body.city-3d .avatar .dot{background:#4ADE80;
+  box-shadow:0 0 8px rgba(74,222,128,.9)}
+/* 6 Subsurface scattering: translucent glow inside kite/bubbles */
+.city-kite{filter:drop-shadow(0 0 14px rgba(255,90,70,.55));
+  transform-origin:352px 118px; animation:city-kite-sway 7s ease-in-out 16 alternate}
+@keyframes city-kite-sway{from{transform:rotate(-2.4deg) translateY(0)}
+  to{transform:rotate(2.4deg) translateY(-7px)}}
+body.city-3d .msg.out{box-shadow:inset 0 0 18px rgba(255,150,100,.28),
+  inset 0 1px 0 rgba(255,255,255,.22),0 6px 14px var(--city-ao)}
+body.city-3d .msg.in{box-shadow:inset 0 0 16px rgba(120,180,255,.16),
+  inset 0 1px 0 rgba(255,255,255,.16),0 6px 14px var(--city-ao)}
+body.city-3d .avatar{box-shadow:inset 0 0 12px rgba(255,190,110,.35),
+  inset 0 1px 0 rgba(255,255,255,.3),0 4px 10px var(--city-ao)}
+/* Live, gentle, finite: twinkling windows/stars, traffic streaks */
+.city-twinkle{animation:city-twinkle 2.8s ease-in-out 40 alternate}
+.city-twinkle-b{animation-delay:1.1s}
+@keyframes city-twinkle{from{opacity:.35}to{opacity:1}}
+.city-streak{opacity:0; animation:city-streak 8s linear 12}
+.city-streak-b{animation-delay:3.4s}
+@keyframes city-streak{0%{opacity:0; transform:translateX(-26px)}
+  12%{opacity:.9}42%{opacity:.9}58%,100%{opacity:0; transform:translateX(46px)}}
+body.city-paused .city-twinkle,body.city-paused .city-streak,
+body.city-paused .city-kite{animation-play-state:paused}
+/* 1 Textures + 2 Roughness + 3 Normal map + 4 Ambient occlusion
+   on content surfaces: matte textured rows/cards with embossed
+   edges and contact shadows; glossy glass chrome. */
+body.city-3d .row,body.city-3d .settings-row,body.city-3d .learn-entry,
+body.city-3d .news-card,body.city-3d .pm-card,body.city-3d .auth-card{
+  background:
+    radial-gradient(rgba(255,255,255,.05) 1px, transparent 1.4px),
+    linear-gradient(160deg, var(--city-surface-2), var(--city-surface));
+  background-size:14px 14px,100% 100%;
+  border:1px solid rgba(255,211,160,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),
+    inset 0 -1px 0 rgba(0,0,0,.45),0 8px 18px var(--city-ao)}
+body.city-3d .row:active,body.city-3d .settings-row:active{
+  background:linear-gradient(160deg, rgba(58,76,115,.95), rgba(36,52,84,.95))}
+body.city-3d #app-header,body.city-3d #chat-header{
+  background:linear-gradient(180deg, rgba(27,42,74,.94), rgba(16,27,51,.92));
+  box-shadow:inset 0 1px 0 rgba(255,211,160,.25),0 10px 24px var(--city-ao)}
+body.city-3d #space-pill,body.city-3d #composer{
+  background:linear-gradient(180deg, rgba(38,54,90,.92), rgba(18,30,54,.94));
+  border:1px solid rgba(255,211,160,.28);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),
+    inset 0 -8px 16px rgba(0,0,0,.35),0 14px 30px var(--city-ao),
+    0 22px 26px -18px rgba(255,190,110,.5)}
+body.city-3d .pill-btn{color:var(--muted)}
+body.city-3d .pill-learn,body.city-3d .pill-news{color:#FFCE8A}
+body.city-3d .chip{background:rgba(22,35,63,.85); color:var(--muted);
+  border:1px solid rgba(255,211,160,.2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 5px 12px var(--city-ao)}
+body.city-3d .chip.active{color:#FFCE8A; background:rgba(90,58,28,.85)}
+body.city-3d #msg-input,body.city-3d input,body.city-3d textarea,
+body.city-3d select{background:rgba(16,27,51,.94); color:var(--text);
+  border:1px solid rgba(255,211,160,.24);
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.45),inset 0 -1px 0 rgba(255,255,255,.12)}
+body.city-3d .btn-primary,body.city-3d .send-btn,body.city-3d .mic-btn,
+body.city-3d .pill-new,body.city-3d .toggle.on{background-color:#B5442F;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 18px var(--city-ao),
+    0 0 14px rgba(255,120,90,.35)}
+body.city-3d .btn-outline{background:rgba(24,37,64,.92); color:#FFCE8A;
+  border-color:rgba(255,211,160,.4)}
+body.city-3d .modal-card{background:linear-gradient(170deg,#26365A,#16233F);
+  box-shadow:inset 0 1px 0 rgba(255,211,160,.3),0 24px 48px rgba(0,0,0,.6)}
+body.dark.city-3d .modal-card{background:linear-gradient(170deg,#182740,#0E1A2E)}
+body.city-3d .day-chip{background:rgba(22,35,63,.9); color:#FFCE8A;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 6px 14px var(--city-ao)}
+body.city-3d #chat-screen{background-image:none}
+body.city-3d .section-title,body.city-3d .today-hello,
+body.city-3d .today-line{text-shadow:0 2px 10px rgba(4,8,18,.8)}
+body.city-3d .learn-head,body.city-3d .ch-head{
+  background:rgba(16,27,51,.92);
+  box-shadow:0 10px 24px var(--city-ao)}
+/* Elder mode / Data Saver / reduced motion: city stays readable
+   and completely still; elder surfaces go solid high-contrast. */
+body.city-still .city-twinkle,body.city-still .city-streak,
+body.city-still .city-kite{animation:none}
+body.city-still .city-layer-far,body.city-still .city-layer-mid,
+body.city-still .city-layer-kite{transform:none}
+body.elder-mode.city-3d #city-scene{opacity:.22}
+body.elder-mode.city-3d .row,body.elder-mode.city-3d .settings-row,
+body.elder-mode.city-3d .learn-entry,body.elder-mode.city-3d .news-card,
+body.elder-mode.city-3d .pm-card,body.elder-mode.city-3d .auth-card{
+  background:var(--card); box-shadow:none; text-shadow:none}
+body.elder-mode.city-3d .section-title,body.elder-mode.city-3d .today-hello,
+body.elder-mode.city-3d .today-line{text-shadow:none}
+@media (prefers-reduced-motion: reduce){
+  .city-twinkle,.city-streak,.city-kite{animation:none}
+  .city-layer-far,.city-layer-mid,.city-layer-kite{transform:none}
+}
+@media (prefers-reduced-transparency: reduce){
+  body.city-3d #space-pill,body.city-3d #composer,
+  body.city-3d #app-header,body.city-3d #chat-header{backdrop-filter:none;
+    -webkit-backdrop-filter:none}
+}

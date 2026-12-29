@@ -12780,3 +12780,99 @@ test('ai engineer: rendered home, area, concept, animation, calculators (fake DO
   assert.equal(ctrl.back(), false, 'back at home not consumed');
   ctrl.destroy();
 });
+
+/* ---- Live 3D City theme (2026-12-29, docs/UI_DESIGN.md) ---- */
+test('city theme: all 11 effects mapped in scene + CSS layer', () => {
+  const layer = css.slice(css.indexOf('LIVE 3D CITY THEME'));
+  assert.ok(layer.length > 4000, 'city layer present at end of styles.css');
+  for (const fx of ['1 Textures', '2 Roughness map', '3 Normal map',
+    '4 Ambient occlusion', '5 Key light', '6 Subsurface scatter',
+    '7 Emission and bloom', '8 Planar reflection',
+    '9 Volumetric light', '10 Depth of field',
+    '11 Filmic tone mapping']) {
+    assert.ok(layer.includes(fx), 'effect mapped: ' + fx);
+  }
+  /* Scene markup: layered SVG night street, decorative only. */
+  for (const s of ['id="city-scene" aria-hidden="true"', 'city-layer-far',
+    'city-layer-mid', 'city-kite', 'city-volumetric', 'city-reflections',
+    'city-sign-warm', 'city-windows', 'city-brick', 'city-asphalt',
+    'city-grade', 'src="city-theme.js"']) {
+    assert.ok(indexHtml.includes(s), 'index.html should contain ' + s);
+  }
+  assert.match(indexHtml, /<body class="city-3d">/,
+    'default-on first paint is already the city');
+  /* Depth of field + parallax are transform/filter on layers,
+     never layout; animation finite, paused when hidden. */
+  assert.match(layer, /\.city-layer-far\{filter:blur\(2\.2px\)/);
+  assert.match(layer, /--city-px/);
+  assert.ok(!/animation:[^;]*infinite/.test(layer),
+    'no infinite animation in city layer');
+  assert.match(layer, /body\.city-paused/);
+  assert.match(layer, /body\.city-still/);
+  assert.match(layer, /body\.elder-mode\.city-3d #city-scene\{opacity:\.22\}/);
+  assert.match(layer, /@media \(prefers-reduced-motion: reduce\)\{\s*\.city-twinkle/);
+  /* Build-161 lesson: city layer never sizes the pill nav, so
+     labelled Learn/News pills cannot clip again. */
+  assert.ok(!/body\.city-3d \.pill-btn\{[^}]*width/.test(layer),
+    'city layer sets no pill width');
+  assert.ok(!/body\.city-3d #space-pill\{[^}]*width/.test(layer),
+    'city layer sets no pill container width');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'UI_DESIGN.md'), 'utf8');
+  assert.match(doc, /Live 3D City theme/, 'doc records the theme');
+  assert.match(doc, /Make the app look live 3D city theme/,
+    'doc records the request');
+});
+
+test('city theme: AA contrast on city surfaces, light and dark', () => {
+  /* Computed ratios for the exact city palette pairs. */
+  assert.ok(uiRatio('#F2F5F7', '#1E2C47') >= 7, 'city text on card AAA');
+  assert.ok(uiRatio('#B9C6D2', '#1E2C47') >= 4.5, 'city muted on card AA');
+  assert.ok(uiRatio('#F2F5F7', '#111C2E') >= 7, 'dark city text AAA');
+  assert.ok(uiRatio('#AFC0CE', '#111C2E') >= 4.5, 'dark city muted AA');
+  assert.ok(uiRatio('#FFFFFF', '#B5442F') >= 4.5,
+    'white on city filled accent AA');
+  assert.ok(uiRatio('#FFB36B', '#1E2C47') >= 4.5, 'city accent text AA');
+  assert.ok(uiRatio('#F2F5F7', '#7A3B2E') >= 4.5,
+    'city text on outgoing bubble AA');
+  assert.ok(uiRatio('#FFFFFF', '#16233F') >= 7, 'white on city header AAA');
+  assert.ok(uiRatio('#FFA08F', '#1E2C47') >= 4.5, 'city danger AA');
+});
+
+test('city theme: toggle module default-on, persists, still modes', () => {
+  const CT = require('../www/city-theme.js');
+  const mem = {};
+  const store = { getItem: (k) => (k in mem ? mem[k] : null),
+    setItem: (k, v) => { mem[k] = String(v); } };
+  assert.equal(CT.isEnabled({ storage: store }), true,
+    'absent choice defaults ON');
+  mem[CT.STORAGE_KEY] = '{"enabled":false}';
+  assert.equal(CT.isEnabled({ storage: store }), false, 'stored off wins');
+  mem[CT.STORAGE_KEY] = 'corrupt{';
+  assert.equal(CT.isEnabled({ storage: store }), true,
+    'corrupt choice falls back to default on');
+  /* apply() toggles body classes on a fake DOM. */
+  const cls = new Set();
+  const doc = { body: { classList: {
+    toggle: (c, f) => { if (f) cls.add(c); else cls.delete(c); },
+    remove: (c) => cls.delete(c), contains: (c) => cls.has(c) } } };
+  assert.equal(CT.setEnabled(true, { storage: store, document: doc }), true);
+  assert.ok(cls.has('city-3d') && !cls.has('city-still'),
+    'on + motion allowed: live city');
+  assert.equal(CT.apply({ storage: store, document: doc, elder: true }), true);
+  assert.ok(cls.has('city-still'), 'elder mode: city still');
+  assert.equal(CT.apply({ storage: store, document: doc, dataSaver: true }), true);
+  assert.ok(cls.has('city-still'), 'data saver: city still');
+  assert.equal(CT.apply({ storage: store, document: doc, reducedMotion: true }), true);
+  assert.ok(cls.has('city-still'), 'reduced motion: city still');
+  assert.equal(CT.setEnabled(false, { storage: store, document: doc }), false);
+  assert.ok(!cls.has('city-3d'), 'off removes the city class exactly');
+  assert.equal(mem[CT.STORAGE_KEY], '{"enabled":false}', 'choice persisted');
+  /* Settings wiring + backup store. */
+  assert.match(appJs, /3D City theme/, 'Settings row copy');
+  assert.match(appJs, /function toggleCityTheme\(\)/, 'toggle wired');
+  assert.match(appJs, /KsriCityTheme\.apply\(\)/,
+    'applyTheme re-syncs still state');
+  const bc = require('../www/backup-complete.js');
+  assert.ok(bc.STORES.includes('ksri_city_theme_v1'),
+    'city theme choice travels in complete backup');
+});

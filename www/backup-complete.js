@@ -86,7 +86,8 @@
     'ksri_us_vocabulary_v1',
     'ksri_ai_course_v1',
     'ksri_fde_course_v1',
-    'ksri_ai_engineer_v1'
+    'ksri_ai_engineer_v1',
+    'ksri_city_theme_v1'
   ];
 
   var LABELS = {
@@ -106,6 +107,7 @@
     ksri_ai_course_v1: 'AI Agents & GenAI course progress',
     ksri_fde_course_v1: 'Forward Deployed Engineer course progress',
     ksri_ai_engineer_v1: 'AI Engineer Mastery progress & mastered concepts',
+    ksri_city_theme_v1: '3D City theme setting',
     settings: 'App settings (never your App Lock PIN)'
   };
 

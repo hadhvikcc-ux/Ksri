@@ -87,3 +87,67 @@ at the end of styles.css: labelled pills size to content and never
 shrink, icon buttons shrink 36→30px floor, pill capped at
 100vw-16px, labels dropped under 340px instead of clipping, elder
 mode wraps to two rows at 56px targets.
+
+## Live 3D City theme (2026-12-29)
+
+Hadhvik sent a night-city screenshot (wet street, shop lights,
+red kite) listing 11 rendering effects and asked: "Make the app look live 3D city theme. Use all 11 option".
+
+The theme is a removable layer scoped under `body.city-3d`:
+the `#city-scene` inline-SVG backdrop in `www/index.html`
+(layered buildings, street perspective, streetlights, shop
+signs, red kite — no external or binary assets), the city
+layer at the end of `www/styles.css`, and `www/city-theme.js`
+(toggle + parallax only; no behaviour/data change).
+
+All 11 effects, mapped to visible techniques:
+
+1. **Textures** — procedural SVG patterns (lit windows, brick,
+   asphalt) in the scene; fine noise gradient on rows/cards.
+2. **Roughness map** — matte textured rows/cards vs glossy
+   glass pill nav, composer, bubbles and send button.
+3. **Normal map** — embossed edges: 1px top highlight and
+   darker bottom edge on raised surfaces.
+4. **Ambient occlusion** — contact/corner shadows under the
+   header, cards, bubbles, pill nav and composer.
+5. **Key light** — warm directional glow from the top-right
+   (streetlight side) over the app/chat shell.
+6. **Subsurface scattering** — soft translucent inner glow on
+   outgoing/incoming bubbles, avatars and the red kite.
+7. **Emission and bloom** — glowing CAFE/HOTEL/KSRI shop
+   signs, unread badges, active pill and presence dot.
+8. **Planar reflection** — mirrored light streaks on the wet
+   road in the scene, plus a reflection sheen under the pill
+   nav/composer.
+9. **Volumetric light** — streetlight cones through haze.
+10. **Depth of field** — far buildings/stars blurred, mid
+    street softer, foreground UI sharp; parallax depth.
+11. **Filmic tone mapping** — cinematic grade (deep blues,
+    warm highlights) and vignette via `.city-grade`.
+
+Live, but gentle: twinkling stars/windows, distant traffic
+light streaks and a swaying kite run finite cycles (~2
+minutes, then rest — no infinite animation, eye-friendly);
+parallax is transform-only (a few px, pointer + scroll,
+rAF-throttled, passive) and pauses while the app is hidden.
+
+Controls and safety:
+
+- **Default on** (he asked for the app to look this way);
+  Settings → "3D City theme" turns it off and restores the
+  previous look exactly. Choice persists in
+  `ksri_city_theme_v1` and travels in the complete backup.
+- Light mode is a dusk variant, dark mode deeper night; both
+  keep near-solid content surfaces with AA contrast (computed
+  and asserted in tests: text 12.7:1, muted 8.0:1 on cards,
+  white on the filled accent 5.5:1).
+- Elder mode, Data Saver and `prefers-reduced-motion` make
+  the city completely still; elder surfaces go solid
+  high-contrast with the scene dimmed behind them.
+- The city layer never sets pill-nav widths, so the labelled
+  Learn/News pills keep the 2026-12-26 fit fix.
+- Per-chat wallpaper/bubble themes still override defaults.
+- Honest limit: this is a CSS/SVG interpretation of the 11
+  effects, not a real 3D renderer; taste is hadhvik's call on
+  his phone, and the whole layer can be tuned or removed in
+  one push.
