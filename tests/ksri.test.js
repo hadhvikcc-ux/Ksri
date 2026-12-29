@@ -12876,3 +12876,41 @@ test('city theme: toggle module default-on, persists, still modes', () => {
   assert.ok(bc.STORES.includes('ksri_city_theme_v1'),
     'city theme choice travels in complete backup');
 });
+
+test('city theme: screen isolation — no bleed-through (build-171 screenshot)', () => {
+  /* Screenshot: Newsletter (learning-screen overlay) over Today —
+     greeting/online/pinned/chat rows bled through transparent
+     overlay + alpha cards. Every overlay screen must be an
+     opaque panel above the shell; content surfaces solid. */
+  const layer = css.slice(css.indexOf('LIVE 3D CITY THEME'));
+  assert.ok(!/body\.city-3d \.learning-screen[^}]*background:transparent/.test(layer),
+    'learning/news overlay never transparent');
+  assert.ok(!/body\.city-3d \.channels-screen[^}]*background:transparent/.test(layer),
+    'channels overlay never transparent');
+  assert.match(layer, /body\.city-3d \.learning-screen,body\.city-3d \.dupclean-screen\{\s*background:linear-gradient\(180deg,var\(--city-screen-2\),var\(--city-screen\) 240px\);\s*z-index:60; isolation:isolate\}/,
+    'Learn/News/cleanup overlay opaque + isolated above shell');
+  assert.match(layer, /body\.city-3d \.channels-screen,body\.city-3d \.dialpad-screen\{[^}]*z-index:55; isolation:isolate\}/,
+    'channels/dialpad overlay opaque + isolated');
+  /* Solid surface tokens (no alpha) light + dark. */
+  assert.match(layer, /--city-surface:#182740; --city-surface-2:#1E2E4D/);
+  assert.match(layer, /--city-surface:#101C2E; --city-surface-2:#14243C/);
+  /* Scene dimmed to backdrop; main shell solid below top zone. */
+  assert.match(layer, /body\.city-3d #city-scene\{opacity:\.5\}/);
+  assert.match(layer, /body\.elder-mode\.city-3d #city-scene\{opacity:\.14\}/);
+  for (const sel of ['#app-screen', '#chat-screen', '#today-section',
+    '.settings-profile', '.status-my', '.learn-head', '.news-btn',
+    '.news-source-chip', '.news-cal-day', '.cal-day', '.chip',
+    '#space-pill', '#composer', '#app-header', '.modal',
+    '#float-window', '.speech-bar', '.connection-banner']) {
+    assert.ok(layer.includes('body.city-3d ' + sel) ||
+      layer.includes('body.dark.city-3d ' + sel) ||
+      layer.includes(',' + sel) || layer.includes(sel + ','),
+      'city isolation covers ' + sel);
+  }
+  /* News controls that overlapped the greeting are solid. */
+  assert.match(layer, /body\.city-3d \.news-btn\{background:#182740/);
+  assert.match(layer, /body\.city-3d \.news-source-chip\{background:#16233F/);
+  /* Labelled pills still never sized by the city layer. */
+  assert.ok(!/body\.city-3d \.pill-(btn|learn|news)\{[^}]*width/.test(layer),
+    'Learn/News labels keep fit-layer sizing');
+});

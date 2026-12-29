@@ -1893,7 +1893,7 @@ body.city-3d{
   --header-glass:rgba(16,27,51,.9); --nav-glass:rgba(20,32,58,.9);
   --accent-soft:rgba(255,179,107,.18); --accent-soft-2:rgba(255,179,107,.38);
   --focus-ring:0 0 0 3px rgba(255,179,107,.5);
-  --city-surface:rgba(24,37,64,.92); --city-surface-2:rgba(30,44,71,.94);
+  --city-surface:#182740; --city-surface-2:#1E2E4D; --city-screen:#101B33; --city-screen-2:#16233F;
   --city-key:rgba(255,190,110,.16); --city-ao:rgba(4,8,18,.55);
 }
 body.dark.city-3d{
@@ -1903,16 +1903,24 @@ body.dark.city-3d{
   --header:#0A1220; --input-bg:#101C30; --chat-bg:#0A1220;
   --glass:rgba(14,24,42,.9); --glass-hi:rgba(18,30,50,.97);
   --header-glass:rgba(10,18,32,.92); --nav-glass:rgba(12,22,40,.92);
-  --city-surface:rgba(15,26,45,.93); --city-surface-2:rgba(19,32,54,.95);
+  --city-surface:#101C2E; --city-surface-2:#14243C; --city-screen:#0A1322; --city-screen-2:#101C30;
 }
 body.city-3d #phone{background:#101E3E}
 /* Scene sits behind every screen; screens stay in flow above it */
 body.city-3d #city-scene{display:block; position:absolute; inset:0;
   z-index:0; overflow:hidden; pointer-events:none}
 body.city-3d .screen{position:relative; z-index:1}
-body.city-3d .learning-screen,body.city-3d .dupclean-screen,
+/* Screen isolation (build-171 screenshot fix): overlay screens
+   are OPAQUE city panels stacked above the app shell — the
+   scene and the screen underneath must never bleed through
+   content. City shows only in the dimmed backdrop gaps of the
+   main shell, never through text. */
+body.city-3d .learning-screen,body.city-3d .dupclean-screen{
+  background:linear-gradient(180deg,var(--city-screen-2),var(--city-screen) 240px);
+  z-index:60; isolation:isolate}
 body.city-3d .channels-screen,body.city-3d .dialpad-screen{
-  background:transparent}
+  background:linear-gradient(180deg,var(--city-screen-2),var(--city-screen) 240px);
+  z-index:55; isolation:isolate}
 .city-svg{position:absolute; inset:-24px; width:calc(100% + 48px);
   height:calc(100% + 48px)}
 /* 10 Depth of field + parallax depth (transform/opacity only) */
@@ -2040,3 +2048,97 @@ body.elder-mode.city-3d .today-line{text-shadow:none}
   body.city-3d #app-header,body.city-3d #chat-header{backdrop-filter:none;
     -webkit-backdrop-filter:none}
 }
+
+/* ============================================================
+   CITY SCREEN-ISOLATION FIX (2026-12-29, build-171 screenshot)
+   Hadhvik: "Looks clumsy" — Newsletter over Today: greeting,
+   online/pinned/unread lines and chat rows bled through the
+   transparent overlay; Today/Calendar/Refresh pills overlapped
+   the greeting. Root cause: the city layer set overlay screens
+   background:transparent and content surfaces ~.92 alpha, so
+   the screen underneath showed through every gap.
+   Fix, every screen: scene dimmed to a backdrop, each screen
+   an opaque-enough panel, every content surface solid. The
+   city is visible only faintly behind the main shell's top
+   zone and in gaps — never through text. Checked: chats/Today,
+   Learn + courses (learning-screen), News, Calls, Calendar,
+   Tasks, Settings (tab-pages), open chat, Status, Channels,
+   dial pad, cleanup, modals/sheets, elder/dark/light.
+   ============================================================ */
+body.city-3d #city-scene{opacity:.5}
+body.dark.city-3d #city-scene{opacity:.42}
+/* Main shell: faint city at the very top, solid below. Tab
+   pages (chats/Today, Status, Calls, Calendar, Tasks,
+   Settings) share this; inactive tabs stay .hidden. */
+body.city-3d #app-screen,body.city-3d #auth-screen{
+  background:linear-gradient(180deg,rgba(18,30,55,.9),rgba(16,27,51,.97) 200px,var(--city-screen) 380px)}
+body.dark.city-3d #app-screen,body.dark.city-3d #auth-screen{
+  background:linear-gradient(180deg,rgba(10,19,34,.92),rgba(10,19,34,.98) 200px,var(--city-screen) 380px)}
+body.city-3d .tab-page{background:transparent}
+body.city-3d #today-section,body.city-3d .settings-profile,
+body.city-3d .status-my{background:linear-gradient(160deg,var(--city-surface-2),var(--city-surface));
+  border:1px solid rgba(255,211,160,.16); border-radius:18px;
+  margin:10px 12px 4px; box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 8px 18px var(--city-ao)}
+body.city-3d #today-section{padding:16px 18px 14px}
+/* Open chat: solid night panel, bubbles solid. */
+body.city-3d #chat-screen{
+  background:linear-gradient(180deg,rgba(18,30,55,.94),var(--city-screen) 220px)}
+body.city-3d .msg.out{background:linear-gradient(160deg,#8A4636,#7A3B2E)}
+body.city-3d .msg.in{background:linear-gradient(160deg,#2A3E66,#223354)}
+body.dark.city-3d .msg.in{background:linear-gradient(160deg,#203354,#182740)}
+/* Headers / pill / composer: solid, no bleed either way. */
+body.city-3d #app-header,body.city-3d #chat-header{
+  background:linear-gradient(180deg,#1B2A4A,#101B33); backdrop-filter:none; -webkit-backdrop-filter:none}
+body.dark.city-3d #app-header,body.dark.city-3d #chat-header{
+  background:linear-gradient(180deg,#101C30,#0A1322)}
+body.city-3d #space-pill,body.city-3d #composer{
+  background:linear-gradient(180deg,#26365A,#16233F); backdrop-filter:none; -webkit-backdrop-filter:none}
+body.dark.city-3d #space-pill,body.dark.city-3d #composer{
+  background:linear-gradient(180deg,#182740,#0E1A2E)}
+body.city-3d .learn-head,body.city-3d .ch-head{
+  background:var(--city-screen-2); border-bottom:1px solid rgba(255,211,160,.18)}
+/* Every content surface solid: rows, cards, chips, buttons,
+   inputs, calendar cells, course/news controls. */
+body.city-3d .chip{background:#16233F; color:var(--muted)}
+body.city-3d .chip.active{background:#5A3A1C; color:#FFCE8A}
+body.dark.city-3d .chip{background:#101C30}
+body.city-3d input,body.city-3d textarea,body.city-3d select,
+body.city-3d #msg-input{background:#101C30}
+body.city-3d .btn-outline{background:#182740}
+body.city-3d .news-btn{background:#182740; color:var(--text); border-color:rgba(255,211,160,.3)}
+body.city-3d .news-btn-primary{background:#B5442F; color:#fff; border-color:#B5442F}
+body.city-3d .news-source-chip{background:#16233F; color:var(--muted); border:1px solid rgba(255,211,160,.22)}
+body.city-3d .news-cal-day{background:#16233F; color:var(--text)}
+body.city-3d .news-cal-selected{background:#B5442F; color:#fff}
+body.city-3d .cal-day{background:#16233F; border-color:rgba(255,211,160,.14)}
+body.city-3d .cal-day.empty{background:transparent; border-color:transparent}
+body.city-3d .cal-day.selected{background:#B5442F; color:#fff}
+body.city-3d .cleanup-card,body.city-3d .ielts-chip,
+body.city-3d .pm-back,body.city-3d .speech-bar-btn{background:#182740}
+body.city-3d .day-chip{background:#16233F}
+body.city-3d #global-search,body.city-3d #in-chat-search{
+  background:#16233F; backdrop-filter:none; -webkit-backdrop-filter:none}
+body.city-3d #global-search input,body.city-3d #in-chat-search input{background:transparent; border:none; box-shadow:none}
+/* Banners: solid city panels, readable, above tab content. */
+body.city-3d .connection-banner{background:#4A3A10; color:#FFE08A; position:relative; z-index:5}
+body.city-3d .update-banner,body.city-3d .reminder-banner{
+  background:#1E3A2A; color:#D8F3DC; position:relative; z-index:5}
+/* Modals/sheets/floats: darker scrim, solid card, above overlays. */
+body.city-3d .modal{background:rgba(4,8,18,.74)}
+body.city-3d #float-window,body.city-3d #call-float,
+body.city-3d .reaction-bar,body.city-3d .speech-bar{
+  background:#16233F; backdrop-filter:none; -webkit-backdrop-filter:none;
+  border:1px solid rgba(255,211,160,.24)}
+body.dark.city-3d #float-window,body.dark.city-3d #call-float,
+body.dark.city-3d .reaction-bar,body.dark.city-3d .speech-bar{background:#101C30}
+body.city-3d .toast{background:#101C30}
+/* Elder: scene barely there, surfaces solid (unchanged rule). */
+body.elder-mode.city-3d #city-scene{opacity:.14}
+body.city-3d .voice-rec-bar,body.city-3d .emoji-picker,
+body.city-3d .sticker-picker,body.city-3d #in-chat-search-results{
+  background:#16233F; backdrop-filter:none; -webkit-backdrop-filter:none}
+body.city-3d .archived-row,body.city-3d .method-btn,
+body.city-3d .smart-replies button,body.city-3d .poll-opt,
+body.city-3d .sticker-tab,body.city-3d .markup-tool,
+body.city-3d .gl-rsvp{background:#182740}
+body.city-3d .share-banner{background:#4A3A10; color:#FFE08A}

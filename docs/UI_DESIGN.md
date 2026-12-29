@@ -151,3 +151,31 @@ Controls and safety:
   effects, not a real 3D renderer; taste is hadhvik's call on
   his phone, and the whole layer can be tuned or removed in
   one push.
+
+### Screen-isolation fix (2026-12-29, build 171 screenshot)
+
+Hadhvik, on build 171: "Looks clumsy" — Newsletter over Today:
+the greeting, online/pinned/unread lines and chat rows bled
+through, and Today/Calendar/Refresh pills overlapped the
+greeting. Root cause: the city layer set overlay screens
+(`.learning-screen` — shared by Learn and Newsletter —
+`.dupclean-screen`, `.channels-screen`, `.dialpad-screen`)
+`background:transparent`, and content surfaces were ~.92
+alpha, so the screen underneath showed through every gap.
+
+Fix (CSS only, theme stays default-on with the same toggle):
+overlay screens are opaque city panels (`z-index` 60/55,
+`isolation:isolate`); surface tokens are solid hex in light
+and dark; the scene is dimmed to a backdrop (opacity .5,
+elder .14) visible only faintly behind the main shell's top
+zone; Today/Settings-profile/Status cards, headers, pill nav,
+composer, chips, inputs, News buttons/source chips/calendar,
+Calendar cells, banners, modal scrim/card, float windows,
+speech bar, pickers and chat bubbles are all solid. Checked
+every screen: chats/Today, Learn + course screens, News,
+Calls, Calendar, Tasks, Settings, open chat, Status,
+Channels, dial pad, cleanup, modals/sheets, elder/dark/light.
+Regression test asserts no transparent overlay, opaque
+isolated panels, solid tokens and News controls, and that the
+city layer still never sizes the Learn/News pills. Phone
+verdict pending.
