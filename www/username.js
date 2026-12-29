@@ -2,8 +2,8 @@
    Ksri username handles — www/username.js
 
    Claim a unique @username, change it (30-day cooldown), and
-   find people by exact @username. Classic script, loads BEFORE
-   app.js: every app global (state, openModal, toast,
+   find people by exact @username. Classic script, deferred after first
+   render (docs/LAZY_MODULES.md): every app global (state, openModal, toast,
    startRealChatWith, isBlockedUid, ...) is read at call time
    via window.*, with small local fallbacks so a missing bridge
    degrades honestly instead of throwing. Firestore work lives

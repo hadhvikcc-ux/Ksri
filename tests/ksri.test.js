@@ -7437,6 +7437,45 @@ test('auto-backup: wiring, honesty copy, pure scheduling/rotation', async () => 
 });
 
 
+test('deferred username + call-links: shims, cached handle, no eager parse', () => {
+  // Caretaker 2026-12-29: ~70 KB off cold-start parse. Neither
+  // module renders chat bodies/previews; both idle-load after
+  // first render, and early taps load-then-apply.
+  assert.ok(!indexHtml.includes('<script src="username.js"></script>'));
+  assert.ok(!indexHtml.includes('<script src="call-links.js"></script>'));
+  for (const s of ['function ensureUsername()', 'function ensureCallLinks()',
+    'function openUsernameSettings()', 'function openCallLinks(chatId)',
+    'function cachedUsernameHandle(raw)', 'function usernameSettingsValue()',
+    'ensureUsername().then(function ()', 'ensureCallLinks().then(function ()',
+    "toastError('Could not load username settings from the app files.",
+    "toastError('Could not load call links from the app files.",
+    'Could not load @username search from the app files',
+    'ensureUsername().catch(function () { return false; })']) {
+    assert.ok(appJs.includes(s), 'app.js should contain ' + s);
+  }
+  // @ search must never fall through to phone/email search.
+  assert.match(appJs, /if \(v\.charAt\(0\) === '@'\) \{/);
+  // Share-in-call and the start-race fallback load-then-apply
+  // instead of silently returning / returning false.
+  assert.match(appJs, /shareCallLinkInCall[\s\S]{0,600}ensureCallLinks\(\)/);
+  assert.equal((appJs.match(/return ensureCallLinks\(\)\.then\(function \(\) \{\s*return window\.KsriCallLinks\.startOrJoinCallLink\(token\);/g) || []).length, 2,
+    'both start-race fallbacks load call-links first');
+  // Cached-handle format mirror: shape only, explicit undefined
+  // never falls back to my own handle.
+  const fn = appJs.match(/function cachedUsernameHandle\(raw\) \{[\s\S]*?\n\}/)[0];
+  const state = { user: { username: 'hadhvik' } };
+  const cached = new Function('state', fn + '; return cachedUsernameHandle;')(state);
+  assert.equal(cached(), 'hadhvik');
+  assert.equal(cached('kishor_1'), 'kishor_1');
+  assert.equal(cached(undefined), '');
+  assert.equal(cached(''), '');
+  assert.equal(cached('Ab'), '');
+  assert.equal(cached('a__b'), '');
+  assert.equal(cached('abc_'), '');
+  assert.equal(cached('1abc'), '');
+  assert.equal(cached(42), '');
+});
+
 test('stuck-call recovery: reservation, watchdog, reconciliation, Return/End', () => {
   // 2026-12-18: "Video Calls are not going" — toast "You are
   // already in a call" with no visible call, surviving force-stop
@@ -8061,9 +8100,12 @@ test('username: firebase transaction contract pins', () => {
 });
 
 test('username: wiring (script order, settings, find-people, profile)', () => {
-  assert.ok(indexHtml.indexOf('username.js') !== -1 &&
-    indexHtml.indexOf('username.js') < indexHtml.indexOf('app.js'),
-    'username.js loads before app.js');
+  // Deferred since 2026-12-29 (caretaker): not eager; idle load
+  // after first render + load-then-apply shims in app.js.
+  assert.ok(!indexHtml.includes('<script src="username.js"></script>'),
+    'username.js is deferred, not eager');
+  assert.ok(appJs.includes("ensureLazyModule('username.js', 'KsriUsername')"),
+    'username deferred loader');
   for (const handler of ['openUsernameSettings', 'usernameInputChanged',
     'usernameSubmitClaim', 'usernameOpenResult', 'usernameUnblockAndChat']) {
     assert.ok(usernameJs.includes('global.' + handler + ' ='),
@@ -9739,9 +9781,10 @@ test('pinned messages: wiring, rendered banner/menu buttons, docs', () => {
   const callLinksJs = fs.readFileSync(path.join(root, 'www', 'call-links.js'), 'utf8');
   assert.match(indexHtml, /id="pinned-banner"/);
   assert.match(indexHtml, /id="i-pushpin"/);
-  assert.ok(indexHtml.indexOf('call-links.js') !== -1 &&
-    indexHtml.indexOf('call-links.js') < indexHtml.indexOf('app.js'),
-    'call-links.js loads before app.js');
+  assert.ok(!indexHtml.includes('<script src="call-links.js"></script>'),
+    'call-links.js is deferred, not eager');
+  assert.ok(appJs.includes("ensureLazyModule('call-links.js', 'KsriCallLinks')"),
+    'call-links deferred loader');
   for (const s of ['togglePinMessage', 'unpinPinnedMessage', 'renderPinnedBanner',
     'normalizePinnedEntries', 'pinnedPreviewText', 'PINNED_MESSAGES_MAX = 3',
     'Pin message', 'Unpin message', 'Pinned message',

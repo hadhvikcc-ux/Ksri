@@ -26,7 +26,8 @@
  *   The UI then shows one honest needs-rules state and invents
  *   no link, list or success.
  *
- * Load order: before app.js (like channels.js). No app globals
+ * Load order: deferred after first render
+ * (docs/LAZY_MODULES.md); app.js shims cover early taps. No app globals
  * are touched at load time; esc/ic/toast/openModal/myUid/… are
  * read at call time via window.*. The call itself is started /
  * joined through app.js (startCallLinkSession / joinGroupCall)

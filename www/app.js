@@ -482,7 +482,10 @@ function ensureQrModules() {
   return Promise.all([
     ensureLazyModule('qrcode-gen.js', 'KsriQrGen'),
     ensureLazyModule('jsqr.js', 'KsriQrDecode'),
-    ensureLazyModule('qr-add.js', 'KsriQrAdd')
+    ensureLazyModule('qr-add.js', 'KsriQrAdd'),
+    /* My QR / contact card show the @handle; a username load
+       failure must not block QR, so it is failure-tolerant. */
+    ensureUsername().catch(function () { return false; })
   ]);
 }
 function qrShim(method, args) {
@@ -509,6 +512,30 @@ function openQrScanner(context) { return qrShim('openQrScanner', [context]); }
    cold-start parse; files ship in the app, fully offline. */
 function ensureAutoBackup() { return ensureLazyModule('auto-backup.js', 'KsriAutoBackup'); }
 function ensureReminders() { return ensureLazyModule('reminders.js', 'KsriReminders'); }
+/* Username handles (~33 KB) + call links (~37 KB), caretaker
+   2026-12-29: neither renders chat bodies or previews, so both
+   join the deferred idle load (~70 KB off cold-start parse).
+   Display of an already-claimed handle does not wait for the
+   module: cachedUsernameHandle() below reads the server-
+   confirmed handle cached on the local profile. Any tap that
+   needs a module sooner loads-then-applies via the shims. */
+function ensureUsername() { return ensureLazyModule('username.js', 'KsriUsername'); }
+function ensureCallLinks() { return ensureLazyModule('call-links.js', 'KsriCallLinks'); }
+/* Format mirror of username.js isValidHandle for a handle that
+   was already server-confirmed (cached profile / other person's
+   profile doc): shape only, never a claim check. */
+function cachedUsernameHandle(raw) {
+  var h = arguments.length ? raw
+    : (state && state.user && state.user.username);
+  if (typeof h !== 'string') return '';
+  return (/^[a-z][a-z0-9_]{2,19}$/.test(h) &&
+    h.charAt(h.length - 1) !== '_' && h.indexOf('__') === -1) ? h : '';
+}
+function usernameSettingsValue() {
+  if (window.KsriUsername) return window.KsriUsername.settingsValue();
+  var h = cachedUsernameHandle();
+  return h ? '@' + h : 'Claim a unique @username';
+}
 var deferredModulesScheduled = false;
 function scheduleDeferredModules() {
   if (deferredModulesScheduled) return;
@@ -525,6 +552,16 @@ function scheduleDeferredModules() {
     ensureAutoBackup().then(function () {
       try { window.KsriAutoBackup.maybeAutoBackup('enter'); } catch (e) { /* next open retries */ }
     }, function () { /* next open retries */ });
+    ensureUsername().then(function () {
+      try { updateMyAvatar(); } catch (e) { /* header refreshes on next render */ }
+      try {
+        var t = $('tab-settings');
+        if (t && !t.classList.contains('hidden')) renderSettings();
+      } catch (e) { /* settings refreshes on next open */ }
+    }, function () { /* a later tap retries (promise cache cleared) */ });
+    ensureCallLinks().then(function () {}, function () {
+      /* a later tap retries (promise cache cleared) */
+    });
   };
   if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2500 });
   else setTimeout(run, 1200);
@@ -548,6 +585,27 @@ function openMessageReminders() {
     return window.KsriReminders.openMessageReminders();
   }, function () {
     toastError('Could not load message reminders from the app files. Please close and reopen Ksri, then try again.');
+  });
+}
+/* Shims: username.js / call-links.js overwrite these globals
+   when they load. Before that, load-then-open; a load failure
+   says so plainly and a later tap can retry. */
+function openUsernameSettings() {
+  if (window.KsriUsername) return window.KsriUsername.openUsernameSettings();
+  toast('Loading username…');
+  return ensureUsername().then(function () {
+    return window.KsriUsername.openUsernameSettings();
+  }, function () {
+    toastError('Could not load username settings from the app files. Please close and reopen Ksri, then try again.');
+  });
+}
+function openCallLinks(chatId) {
+  if (window.KsriCallLinks) return window.KsriCallLinks.openCallLinks(chatId);
+  toast('Loading call links…');
+  return ensureCallLinks().then(function () {
+    return window.KsriCallLinks.openCallLinks(chatId);
+  }, function () {
+    toastError('Could not load call links from the app files. Please close and reopen Ksri, then try again.');
   });
 }
 /* One short, plain, readable sentence for anything the user sees —
@@ -1967,8 +2025,7 @@ function updateMyAvatar() {
   $('settings-bio').textContent = state.user.bio;
   /* username-handles: show the claimed @handle in the profile header */
   $('settings-id').textContent = state.user.value +
-    (window.KsriUsername && window.KsriUsername.myHandle()
-      ? ' · @' + window.KsriUsername.myHandle() : '');
+    (cachedUsernameHandle() ? ' · @' + cachedUsernameHandle() : '');
 }
 
 /* ---------- OPEN / CLOSE CHAT ---------- */
@@ -6199,7 +6256,7 @@ function openChatInfoFor(id) {
       '<div><div class="muted small">' + presenceText(realUserCache[chat.otherUid], chat.otherUid) + '</div>' + counts + '</div></div>' +
       (hasIdentity ?
         /* username-handles: other person's @handle (uniqueness only, no badge) */
-        (window.KsriUsername && window.KsriUsername.isValidHandle(p.username) ? '<div class="settings-row"><div><div class="lbl">' + ic('user') + ' Username</div><div class="val">@' + esc(p.username) + '</div></div></div>' : '') +
+        (cachedUsernameHandle(p.username) ? '<div class="settings-row"><div><div class="lbl">' + ic('user') + ' Username</div><div class="val">@' + esc(cachedUsernameHandle(p.username)) + '</div></div></div>' : '') +
         (p.bio ? '<div class="settings-row"><div><div class="lbl">' + ic('note') + ' Bio</div><div class="val">' + esc(p.bio) + '</div></div></div>' : '') +
         (p.phone ? '<div class="settings-row"><div><div class="lbl">' + ic('phone') + ' Phone</div><div class="val">' + esc(p.phone) + '</div></div></div>' : '') +
         (p.email ? '<div class="settings-row"><div><div class="lbl">' + ic('mail') + ' Email</div><div class="val">' + esc(p.email) + '</div></div></div>' : '') :
@@ -14984,8 +15041,19 @@ function joinGroupCall(doc, opts) {
    keeps the call open. */
 function shareCallLinkInCall() {
   var call = realGroupCall;
-  if (!call || !call.callLinkId || !window.KsriCallLinks) return;
-  window.KsriCallLinks.shareLinkByToken(call.callLinkId);
+  if (!call || !call.callLinkId) return;
+  if (window.KsriCallLinks) {
+    window.KsriCallLinks.shareLinkByToken(call.callLinkId);
+    return;
+  }
+  /* Deferred load has not landed yet (rare: a call-link session
+     implies the module opened it) — load-then-share, plainly. */
+  toast('Loading call link…');
+  ensureCallLinks().then(function () {
+    window.KsriCallLinks.shareLinkByToken(call.callLinkId);
+  }, function () {
+    toastError('Could not load the call link from the app files. Please close and reopen Ksri, then try again.');
+  });
 }
 function startCallLinkSession(token, link) {
   pauseVoicePlayback(); cancelVoiceRecording();
@@ -15100,9 +15168,9 @@ function startCallLinkSession(token, link) {
               .catch(function () { /* best effort */ });
           }
           toast('Someone else just started this call — joining theirs…');
-          return window.KsriCallLinks
-            ? window.KsriCallLinks.startOrJoinCallLink(token)
-            : false;
+          return ensureCallLinks().then(function () {
+            return window.KsriCallLinks.startOrJoinCallLink(token);
+          }, function () { return false; });
         }
         return enterLinkSession(stream);
       }).catch(function (err) {
@@ -15122,9 +15190,9 @@ function startCallLinkSession(token, link) {
                   .catch(function () { /* best effort */ });
               }
               toast('Someone else just started this call — joining theirs…');
-              return window.KsriCallLinks
-                ? window.KsriCallLinks.startOrJoinCallLink(token)
-                : false;
+              return ensureCallLinks().then(function () {
+                return window.KsriCallLinks.startOrJoinCallLink(token);
+              }, function () { return false; });
             }
             if (fresh && fresh.activeGroupCallId === groupCallId &&
                 !fresh.revoked) {
@@ -15573,10 +15641,11 @@ function openBatterySettings() {
 function renderSettings() {
   /* Deferred modules: if Settings beats the idle load, fetch
      them now and re-render once so counts/card are real. */
-  if ((!window.KsriReminders || !window.KsriAutoBackup) && !renderSettings._deferredKick) {
+  if ((!window.KsriReminders || !window.KsriAutoBackup || !window.KsriUsername) && !renderSettings._deferredKick) {
     renderSettings._deferredKick = true; /* once: a load failure must not retry-loop */
     Promise.all([ensureReminders().catch(function () { return false; }),
-      ensureAutoBackup().catch(function () { return false; })]).then(function () {
+      ensureAutoBackup().catch(function () { return false; }),
+      ensureUsername().catch(function () { return false; })]).then(function () {
       var t = $('tab-settings');
       if (window.KsriReminders && window.KsriAutoBackup &&
           t && !t.classList.contains('hidden')) renderSettings();
@@ -15595,7 +15664,7 @@ function renderSettings() {
     row(ic('user') + ' Profile', 'Name, bio, avatar colour', 'editMyProfile()') +
     row(ic('qr') + ' QR code', 'My code, scan to add people', 'openQrAdd()') +
     /* username-handles: claim/change @username */
-    row(ic('user') + ' Username', window.KsriUsername ? window.KsriUsername.settingsValue() : 'Claim a unique @username', 'openUsernameSettings()') +
+    row(ic('user') + ' Username', usernameSettingsValue(), 'openUsernameSettings()') +
     row(ic('shield') + ' Privacy', 'Last seen: ' + s.lastSeen + ' · Read receipts: ' + (s.readReceipts ? 'On' : 'Off'), 'openPrivacy()') +
     row(ic('shield') + ' Blocked people', blockedUsersList().length + ' blocked · ' + reportRecords().length + ' report' + (reportRecords().length === 1 ? '' : 's') + ' on this phone', 'openBlockedPeople()') +
     tog(ic('lock') + ' App Lock', appLockEnabled() ? 'Ksri asks for your PIN on open and after 30 s away' : 'Lock Ksri behind a PIN when you open it', appLockEnabled(), 'toggleAppLock()') +
@@ -15646,7 +15715,7 @@ function editMyProfile() {
     '<label>Bio</label><input id="edit-bio" type="text" value="' + esc(state.user.bio) + '">' +
     /* username-handles: profile shows @handle; editing lives in its own screen */
     '<label>Username</label><button class="btn-outline" style="width:100%;margin:0" onclick="openUsernameSettings()">' +
-    esc(window.KsriUsername ? window.KsriUsername.settingsValue() : 'Claim a unique @username') + '</button>' +
+    esc(usernameSettingsValue()) + '</button>' +
     '<label>Avatar colour</label><div>' + AVATAR_COLORS.map(function (c, i) {
       return '<div class="wallpaper-opt' + (state.user.color === c ? ' sel' : '') + '" style="background:' + c + '" onclick="setMyColor(' + i + ')"></div>';
     }).join('') + '</div>' +
@@ -21987,8 +22056,19 @@ function searchRealUser() {
   var v = ($('real-search-input').value || '').trim();
   /* username-handles: a leading @ means exact @username search
      (an email contains @ but never starts with it). */
-  if (v.charAt(0) === '@' && window.KsriUsername) {
-    window.KsriUsername.searchUsernameExact(v, 'real-search-results');
+  if (v.charAt(0) === '@') {
+    if (window.KsriUsername) {
+      window.KsriUsername.searchUsernameExact(v, 'real-search-results');
+      return;
+    }
+    var ubox = $('real-search-results');
+    if (ubox) ubox.innerHTML = '<p class="muted small">Searching…</p>';
+    ensureUsername().then(function () {
+      window.KsriUsername.searchUsernameExact(v, 'real-search-results');
+    }, function () {
+      var b = $('real-search-results');
+      if (b) b.innerHTML = '<p class="error">Could not load @username search from the app files. Please close and reopen Ksri, then try again.</p>';
+    });
     return;
   }
   /* Stored phones are normalised (+91…), so normalise the search too —
@@ -23266,6 +23346,12 @@ try {
     ensureQrModules: ensureQrModules,
     ensureAutoBackup: ensureAutoBackup,
     ensureReminders: ensureReminders,
+    ensureUsername: ensureUsername,
+    ensureCallLinks: ensureCallLinks,
+    cachedUsernameHandle: cachedUsernameHandle,
+    usernameSettingsValue: usernameSettingsValue,
+    openUsernameSettings: openUsernameSettings,
+    openCallLinks: openCallLinks,
     scheduleDeferredModules: scheduleDeferredModules,
     openQrAdd: openQrAdd,
     openMyQr: openMyQr,
@@ -24371,7 +24457,7 @@ function openReadiness() {
   try {
     deps.currentBuild = updateState.currentBuild; deps.latestBuild = updateState.latestBuild;
     if (window.KsriFirebase && window.KsriFirebase.connectionState) deps.connectionState = window.KsriFirebase.connectionState();
-    if (window.KsriUsername && window.KsriUsername.myHandle) deps.username = window.KsriUsername.myHandle() || '';
+    deps.username = cachedUsernameHandle() || '';
     if (window.KsriAutoBackup && window.KsriAutoBackup.loadSettings) deps.lastBackupAt = window.KsriAutoBackup.loadSettings().lastSuccessAt || null;
   } catch (e) { /* unknown rows stay honest */ }
   openModal('<h3>Family readiness check</h3>' +

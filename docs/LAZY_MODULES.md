@@ -120,3 +120,27 @@ parse. Phone proof needed: cold start to chats (folder chips
 gain counts within a couple of seconds), long-press a message
 → Remind me, Settings → Message reminders count, Settings →
 Chat backup auto-backup card appears.
+
+Added 2026-12-29 (caretaker): `username.js` (~33 KB) and
+`call-links.js` (~37 KB) are deferred like auto-backup/reminders
+— they idle-load just after first render via
+`scheduleDeferredModules()`, so ~70 KB more is off cold-start
+parse. Neither renders chat bodies or previews. Display of an
+already-claimed @handle does not wait for the module:
+`cachedUsernameHandle()` in `www/app.js` reads the
+server-confirmed handle cached on the local profile (shape
+check only, never a claim check; an explicit other-person
+value never falls back to my own handle), and the Settings /
+Edit-profile / profile / readiness surfaces use it. Early taps
+load-then-apply: Settings → Username and Edit profile
+(`openUsernameSettings` shim), Calls → Call link and group
+Call link (`openCallLinks` shim), New chat @username search
+(never falls through to phone/email search; a load failure
+says so in the results box), Share link inside a call-link
+call, and both call-link start-race fallbacks
+(`startOrJoinCallLink`). The QR trio load also brings
+`username.js` (failure-tolerant) so My QR / Share contact card
+keep the @handle even before the idle load. Phone proof
+needed: cold start to chats; Settings shows your @username;
+New chat search `@…`; Calls → Call link opens; group info →
+Call link opens.
