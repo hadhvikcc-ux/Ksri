@@ -179,3 +179,40 @@ Regression test asserts no transparent overlay, opaque
 isolated panels, solid tokens and News controls, and that the
 city layer still never sizes the Learn/News pills. Phone
 verdict pending.
+
+## Animated dull metallic paint theme (2026-12-29)
+
+Hadhvik, after the city theme read as clumsy on his phone:
+"Make animated dull metalic paint style".
+
+The city scene is gone. In its place: brushed gunmetal /
+graphite / pewter surfaces, matte metallic sheen sweeping
+slowly across headers, cards, pill nav and composer,
+subtle paint texture (fine brush lines + speckle), muted
+copper/bronze accents — dull, never shiny or neon — and
+soft reflections. The backdrop is brushed metal plates
+with seams, rivets and a dull copper paint streak; a soft
+sheen band drifts across it. Pure CSS/SVG, no assets.
+
+Animation: sheen sweep (10s, 12 alternate cycles, ~2
+minutes then rest) with staggered delays per surface type,
+background-position/transform/opacity only, paused while
+hidden, fully still under elder mode, Data Saver and
+`prefers-reduced-motion`.
+
+Kept exactly from the build-172 fix: opaque solid surfaces,
+overlay screens (Learn/News, cleanup, Channels, dial pad)
+isolated above the shell, no bleed/overlap on any screen
+(chats/Today, Learn + courses, News, Calls, Calendar,
+Tasks, Settings, open chat, Status, Channels, dial pad,
+cleanup, modals/sheets, elder/dark/light re-checked),
+AA contrast (computed/asserted: text 8.7:1, muted 6.0:1
+on pewter cards, white on dull copper 5.8:1), labelled
+Learn/News pills never sized by the theme layer.
+
+Controls: default on; Settings → "Metallic paint theme"
+turns it off and restores the previous look exactly.
+Internal class/storage names (`body.city-3d`,
+`ksri_city_theme_v1`) are kept so the saved on/off choice
+and complete backups carry over; `KsriMetallicTheme` is
+exported as an alias. Phone verdict pending.

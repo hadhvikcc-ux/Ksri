@@ -385,7 +385,7 @@ run('www/connection.js'); /* CONNECTION RESILIENCE */
 run('www/call-links.js'); /* CALL LINKS */
 run('www/export-contact.js'); /* EXPORT + CONTACT CARD */
 run('www/learning-record.js'); /* LEARNING RECORD */
-run('www/city-theme.js'); /* LIVE 3D CITY THEME */
+run('www/city-theme.js'); /* METALLIC PAINT THEME */
 run('www/app.js');
 
 // Boot waits up to 6s for Auth to restore a session in production;
@@ -8104,27 +8104,29 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   }
   /* ==== END EXPORT + CONTACT CARD + LEARNING RECORD + BATCH 6 ==== */
 
-  /* ==== LIVE 3D CITY THEME (2026-12-29): rendered Settings
+  /* ==== METALLIC PAINT THEME (2026-12-29): rendered Settings
      toggle, default on, off restores, choice persists ==== */
   {
     ctx.renderSettings();
     let html = els['settings-list'].innerHTML || '';
-    check('city theme: Settings row rendered, default on',
-      html.indexOf('3D City theme') !== -1 &&
-      html.indexOf('Live night-city look is on') !== -1 &&
+    check('metallic paint: Settings row rendered, default on',
+      html.indexOf('Metallic paint theme') !== -1 &&
+      html.indexOf('Animated dull metallic paint is on') !== -1 &&
       ctx.cityThemeOn() === true);
     ctx.toggleCityTheme();
     html = els['settings-list'].innerHTML || '';
-    check('city theme: toggle off persists + row flips',
+    check('metallic paint: toggle off persists + row flips',
       ctx.localStorage.getItem('ksri_city_theme_v1') === '{"enabled":false}' &&
       html.indexOf('Previous look is on') !== -1 &&
       ctx.cityThemeOn() === false);
     ctx.toggleCityTheme();
-    check('city theme: toggle back on persists',
+    check('metallic paint: toggle back on persists',
       ctx.localStorage.getItem('ksri_city_theme_v1') === '{"enabled":true}' &&
       ctx.cityThemeOn() === true);
-    check('city theme: module wired before app.js',
+    check('metallic paint: module wired before app.js',
       !!ctx.KsriCityTheme && ctx.KsriCityTheme.STORAGE_KEY === 'ksri_city_theme_v1');
+    check('metallic paint: KsriMetallicTheme alias exported',
+      !!ctx.KsriMetallicTheme && ctx.KsriMetallicTheme === ctx.KsriCityTheme);
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

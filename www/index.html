@@ -8,118 +8,80 @@
 </head>
 <body class="city-3d">
 <div id="phone">
-  <!-- Live 3D City theme backdrop (docs/UI_DESIGN.md): layered
-       inline SVG night street — buildings, wet road, streetlights,
-       shop signs and the red kite from hadhvik's screenshot.
+  <!-- Animated dull metallic paint backdrop (docs/UI_DESIGN.md):
+       brushed gunmetal plates with seams, rivets and a dull
+       copper paint streak; a soft sheen band drifts across.
        Pure decoration: aria-hidden, pointer-events none, shown
-       only under body.city-3d (Settings > 3D City theme). -->
+       only under the theme class (Settings > Metallic paint
+       theme). Content surfaces are opaque above it. -->
   <div id="city-scene" aria-hidden="true">
     <svg class="city-svg" viewBox="0 0 480 900" preserveAspectRatio="xMidYMid slice" focusable="false">
       <defs>
-        <linearGradient id="city-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#101E3E"/><stop offset=".55" stop-color="#1D2C52"/>
-          <stop offset="1" stop-color="#3A3358"/>
+        <linearGradient id="metal-plate" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#3A424B"/><stop offset=".5" stop-color="#2B3138"/>
+          <stop offset="1" stop-color="#22282E"/>
         </linearGradient>
-        <linearGradient id="city-street-grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#2A3350"/><stop offset="1" stop-color="#141B30"/>
+        <linearGradient id="metal-plate-b" x1="1" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#333B44"/><stop offset=".55" stop-color="#272D34"/>
+          <stop offset="1" stop-color="#1E242A"/>
         </linearGradient>
-        <linearGradient id="city-cone" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#FFD9A0" stop-opacity=".5"/>
-          <stop offset="1" stop-color="#FFD9A0" stop-opacity="0"/>
+        <linearGradient id="metal-copper" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#8A5A38" stop-opacity="0"/>
+          <stop offset=".5" stop-color="#A9764C" stop-opacity=".55"/>
+          <stop offset="1" stop-color="#8A5A38" stop-opacity="0"/>
         </linearGradient>
-        <radialGradient id="city-lamp" cx=".5" cy=".5" r=".5">
-          <stop offset="0" stop-color="#FFF3D6"/><stop offset=".35" stop-color="#FFCE8A" stop-opacity=".85"/>
-          <stop offset="1" stop-color="#FFCE8A" stop-opacity="0"/>
-        </radialGradient>
-        <linearGradient id="city-kite-grad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#FF6B5E"/><stop offset=".55" stop-color="#E63329"/>
-          <stop offset="1" stop-color="#B81F1F"/>
+        <linearGradient id="metal-band" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#EBF0F3" stop-opacity="0"/>
+          <stop offset=".5" stop-color="#EBF0F3" stop-opacity=".14"/>
+          <stop offset="1" stop-color="#EBF0F3" stop-opacity="0"/>
         </linearGradient>
-        <linearGradient id="city-refl" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#FFCE8A" stop-opacity=".55"/>
-          <stop offset="1" stop-color="#FFCE8A" stop-opacity="0"/>
-        </linearGradient>
-        <!-- 1 Textures: procedural window / brick / asphalt patterns -->
-        <pattern id="city-windows" width="22" height="30" patternUnits="userSpaceOnUse">
-          <rect x="4" y="6" width="9" height="12" rx="1.5" fill="#FFD9A0" opacity=".8"/>
-          <rect x="15" y="19" width="6" height="9" rx="1.5" fill="#9FD8FF" opacity=".45"/>
+        <!-- Brushed paint texture: fine vertical brush lines -->
+        <pattern id="metal-brush" width="6" height="40" patternUnits="userSpaceOnUse">
+          <rect x="0" width="1" height="40" fill="#FFF" opacity=".05"/>
+          <rect x="3" width="1" height="40" fill="#000" opacity=".14"/>
         </pattern>
-        <pattern id="city-brick" width="26" height="14" patternUnits="userSpaceOnUse">
-          <path d="M0 13.5H26M13 0v7M0 7h26M6 7v7M20 7v7" stroke="#000" stroke-opacity=".22" fill="none"/>
-        </pattern>
-        <pattern id="city-asphalt" width="16" height="16" patternUnits="userSpaceOnUse">
-          <circle cx="3" cy="5" r="1" fill="#FFF" opacity=".14"/>
-          <circle cx="11" cy="12" r="1.2" fill="#FFF" opacity=".1"/>
-          <circle cx="14" cy="3" r=".8" fill="#000" opacity=".25"/>
+        <!-- Paint speckle -->
+        <pattern id="metal-speckle" width="18" height="18" patternUnits="userSpaceOnUse">
+          <circle cx="4" cy="6" r="1" fill="#FFF" opacity=".08"/>
+          <circle cx="13" cy="14" r="1.2" fill="#000" opacity=".18"/>
+          <circle cx="16" cy="3" r=".8" fill="#D8B28A" opacity=".12"/>
         </pattern>
       </defs>
-      <rect class="city-sky-rect" width="480" height="900" fill="url(#city-sky)"/>
-      <!-- 10 Depth of field: far layer blurred, foreground sharp -->
+      <rect width="480" height="900" fill="url(#metal-plate)"/>
       <g class="city-layer city-layer-far">
-        <g class="city-stars" fill="#DCE9FF">
-          <circle class="city-twinkle" cx="52" cy="70" r="1.8"/><circle cx="130" cy="42" r="1.3"/>
-          <circle class="city-twinkle city-twinkle-b" cx="228" cy="86" r="1.6"/>
-          <circle cx="330" cy="48" r="1.2"/><circle class="city-twinkle" cx="418" cy="96" r="1.7"/>
-          <circle cx="286" cy="130" r="1.1"/><circle cx="86" cy="150" r="1.2"/>
-        </g>
-        <path d="M0 470V250h46v-52h38v72h34V190h44v280zM480 470V230h-42v-44h-40v64h-36V200h-42v270z" fill="#16233F"/>
-        <path d="M0 470V250h46v-52h38v72h34V190h44v280zM480 470V230h-42v-44h-40v64h-36V200h-42v270z" fill="url(#city-windows)" opacity=".5"/>
+        <polygon points="0,0 300,0 180,900 0,900" fill="url(#metal-plate-b)"/>
+        <polygon points="300,0 480,0 480,620 180,900" fill="url(#metal-plate)" opacity=".85"/>
+        <rect width="480" height="900" fill="url(#metal-brush)"/>
+        <rect width="480" height="900" fill="url(#metal-speckle)"/>
       </g>
       <g class="city-layer city-layer-mid">
-        <!-- Buildings in street perspective; brick texture + lit windows -->
-        <polygon points="0,900 0,300 118,392 150,900" fill="#24304F"/>
-        <polygon points="0,900 0,300 118,392 150,900" fill="url(#city-brick)"/>
-        <polygon points="8,880 8,340 108,418 132,880" fill="url(#city-windows)" opacity=".75"/>
-        <polygon points="480,900 480,286 366,386 336,900" fill="#202B47"/>
-        <polygon points="480,900 480,286 366,386 336,900" fill="url(#city-brick)"/>
-        <polygon points="472,880 472,330 378,410 354,880" fill="url(#city-windows)" opacity=".75"/>
-        <!-- 7 Emission and bloom: glowing shop signs -->
-        <g class="city-signs" font-family="inherit" font-weight="700">
-          <rect class="city-sign city-sign-warm" x="14" y="512" width="86" height="30" rx="7"/>
-          <text x="57" y="533" text-anchor="middle" font-size="16" fill="#FFF3D6">CAFE</text>
-          <rect class="city-sign city-sign-cool" x="384" y="500" width="84" height="30" rx="7"/>
-          <text x="426" y="521" text-anchor="middle" font-size="15" fill="#E6F6FF">HOTEL</text>
-          <rect class="city-sign city-sign-red" x="392" y="592" width="76" height="28" rx="7"/>
-          <text x="430" y="612" text-anchor="middle" font-size="14" fill="#FFE9E6">KSRI</text>
+        <!-- Plate seams + rivets -->
+        <g stroke="#14181C" stroke-width="3" opacity=".65">
+          <line x1="300" y1="0" x2="180" y2="900"/>
+          <line x1="480" y1="620" x2="180" y2="900"/>
+          <line x1="0" y1="300" x2="480" y2="210"/>
         </g>
-        <!-- Street: asphalt texture, centre dashes, wet sheen -->
-        <polygon points="150,900 196,470 288,470 336,900" fill="url(#city-street-grad)"/>
-        <polygon points="150,900 196,470 288,470 336,900" fill="url(#city-asphalt)"/>
-        <g stroke="#FFE9B8" stroke-width="5" stroke-linecap="round" opacity=".75">
-          <line x1="240" y1="520" x2="240" y2="548"/><line x1="240" y1="590" x2="240" y2="632"/>
-          <line x1="240" y1="690" x2="240" y2="752"/><line x1="240" y1="820" x2="240" y2="900"/>
+        <g stroke="#59636D" stroke-width="1" opacity=".5">
+          <line x1="303" y1="0" x2="183" y2="900"/>
+          <line x1="0" y1="303" x2="480" y2="213"/>
         </g>
-        <!-- 8 Planar reflection: lights mirrored on the wet road -->
-        <g class="city-reflections">
-          <polygon points="196,560 214,560 206,860 182,860" fill="url(#city-refl)"/>
-          <polygon points="272,560 290,560 306,860 282,860" fill="url(#city-refl)"/>
-          <polygon points="228,640 254,640 262,900 220,900" fill="url(#city-refl)" opacity=".6"/>
+        <g fill="#454E58" stroke="#14181C" stroke-width="1.4">
+          <circle cx="286" cy="60" r="6"/><circle cx="262" cy="240" r="6"/>
+          <circle cx="238" cy="420" r="6"/><circle cx="214" cy="600" r="6"/>
+          <circle cx="60" cy="282" r="6"/><circle cx="420" cy="226" r="6"/>
+          <circle cx="430" cy="640" r="6"/><circle cx="52" cy="820" r="6"/>
         </g>
-        <!-- Distant traffic light streaks -->
-        <g class="city-traffic" stroke-linecap="round">
-          <line class="city-streak" x1="196" y1="540" x2="232" y2="540" stroke="#FFD9A0" stroke-width="4"/>
-          <line class="city-streak city-streak-b" x1="252" y1="566" x2="292" y2="566" stroke="#FF8A7A" stroke-width="4"/>
+        <g fill="#C9CDC9" opacity=".35">
+          <circle cx="284" cy="58" r="2"/><circle cx="260" cy="238" r="2"/>
+          <circle cx="236" cy="418" r="2"/><circle cx="212" cy="598" r="2"/>
+          <circle cx="58" cy="280" r="2"/><circle cx="418" cy="224" r="2"/>
         </g>
-        <!-- 9 Volumetric light: streetlight cones through haze -->
-        <g class="city-volumetric">
-          <polygon points="128,430 84,640 176,640" fill="url(#city-cone)"/>
-          <polygon points="356,430 312,640 404,640" fill="url(#city-cone)"/>
-          <line x1="128" y1="430" x2="128" y2="620" stroke="#0E1626" stroke-width="6"/>
-          <line x1="356" y1="430" x2="356" y2="620" stroke="#0E1626" stroke-width="6"/>
-          <circle cx="128" cy="428" r="30" fill="url(#city-lamp)"/>
-          <circle cx="356" cy="428" r="30" fill="url(#city-lamp)"/>
-          <circle cx="128" cy="428" r="6" fill="#FFF6DE"/>
-          <circle cx="356" cy="428" r="6" fill="#FFF6DE"/>
-        </g>
-      </g>
-      <!-- The red kite, softly lit from within (6 subsurface) -->
-      <g class="city-layer city-layer-kite">
-        <g class="city-kite">
-          <path d="M352 118 Q300 210 258 300" fill="none" stroke="#E8EEF7" stroke-opacity=".55" stroke-width="1.6"/>
-          <polygon points="352,52 408,118 352,196 300,118" fill="url(#city-kite-grad)"/>
-          <polygon points="352,52 408,118 352,118" fill="#FFF" opacity=".22"/>
-          <path d="M352 52v144M300 118h108" stroke="#7E1414" stroke-width="2.4"/>
-        </g>
+        <!-- Dull copper paint streaks -->
+        <polygon points="0,700 480,520 480,566 0,760" fill="url(#metal-copper)"/>
+        <polygon points="0,120 480,40 480,58 0,142" fill="url(#metal-copper)" opacity=".6"/>
+        <!-- Drifting sheen band (finite, still in still modes) -->
+        <g transform="skewX(-14)"><rect class="metal-sheen-band" x="240" y="-80"
+              width="180" height="1060" fill="url(#metal-band)"/></g>
       </g>
     </svg>
     <div class="city-grade" aria-hidden="true"></div>
@@ -554,7 +516,7 @@
 <!-- readiness.js loads lazily on Settings open -->
 <script src="backup-complete.js"></script>
 <script src="elder-mode.js"></script>
-<!-- live 3D city theme toggle/parallax (www/city-theme.js) -->
+<!-- metallic paint theme toggle/parallax (www/city-theme.js) -->
 <script src="city-theme.js"></script>
 <!-- daily-plan.js loads lazily on Learning hub open -->
 <script src="app.js"></script>

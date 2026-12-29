@@ -1843,69 +1843,52 @@ body.elder-mode .aie-calc-out{font-size:20px}
 }
 
 /* ============================================================
-   LIVE 3D CITY THEME (2026-12-29, docs/UI_DESIGN.md)
-   Hadhvik: "Make the app look live 3D city theme. Use all 11
-   option" — the 11 effects from his screenshot, mapped:
-     1 Textures            procedural SVG patterns (windows,
-                           brick, asphalt) + CSS noise gradients
-                           on surfaces
-     2 Roughness map       matte rows/cards vs glossy composer,
-                           pill nav, bubbles and send button
-     3 Normal map          embossed edges: 1px top highlight +
-                           darker bottom edge on raised surfaces
-     4 Ambient occlusion   contact/corner shadows under header,
-                           cards, bubbles, pill and composer
-     5 Key light           warm directional glow from top-right
-                           (streetlight side) over the shell
-     6 Subsurface scatter  soft translucent inner glow on
-                           bubbles, avatars and the red kite
-     7 Emission and bloom  glowing shop signs, badges, active
-                           pill and presence dot
-     8 Planar reflection   wet-street mirrored light streaks in
-                           the scene + reflection sheen under
-                           pill nav / composer
-     9 Volumetric light    streetlight cones + haze gradient
-    10 Depth of field      far buildings/stars blurred, mid
-                           street softer, foreground UI sharp
-    11 Filmic tone mapping cinematic grade: deep blues, warm
-                           highlights, vignette (.city-grade)
-   Everything is scoped under body.city-3d (Settings toggle,
-   default on; off restores the previous look exactly).
-   Animation is gentle and FINITE (twinkle/traffic/kite run
-   ~2 minutes then rest; parallax is transform-only), paused
-   when hidden, and fully still under elder mode, Data Saver
-   (body.city-still) and prefers-reduced-motion. Content
-   surfaces stay near-solid so text keeps AA contrast; the
-   labelled Learn/News pills keep the fit-layer sizing (this
-   layer never sets pill width/height).
+   ANIMATED DULL METALLIC PAINT THEME (2026-12-29)
+   Hadhvik: "Make animated dull metalic paint style" — after
+   the 3D city look read as clumsy on his phone. Brushed
+   gunmetal / graphite / pewter surfaces, matte metallic
+   sheen sweeping slowly, subtle paint texture, muted
+   copper/bronze accents (dull, never shiny or neon), soft
+   reflections. The build-172 screen-isolation rules below
+   are KEPT EXACTLY: opaque solid surfaces, overlay screens
+   isolated above the shell, no bleed/overlap on any screen,
+   AA contrast, labelled pills never sized by this layer.
+   Internal class/storage names (body.city-3d,
+   ksri_city_theme_v1) are kept so the saved on/off choice
+   and complete backups carry over; user-facing copy says
+   "Metallic paint theme". Animation is a slow sheen sweep
+   + gentle gradient shift, FINITE cycles (~2 minutes then
+   rest), background-position/transform/opacity only, paused
+   when hidden, fully still under elder mode, Data Saver
+   (body.city-still) and prefers-reduced-motion.
    ============================================================ */
 #city-scene{display:none}
 body.city-3d{
-  --green:#FFB36B; --green-dark:#FFCE8A; --teal:#7FD4C9; --blue:#9FD8FF;
-  --bg:#1B2745; --card:#1E2C47; --card-hi:#26365A;
-  --text:#F2F5F7; --muted:#B9C6D2; --border:#3A4C73;
-  --bubble-out:#7A3B2E; --bubble-in:#223354;
-  --bubble-out-hi:#8A4636; --bubble-in-hi:#2A3E66;
-  --header:#101B33; --header-hi:#1B2A4A;
-  --input-bg:#16233F; --chat-bg:#141F38; --danger:#FFA08F;
-  --glass:rgba(22,35,63,.88); --glass-hi:rgba(28,42,70,.96);
-  --glass-border:rgba(255,211,160,.22);
-  --header-glass:rgba(16,27,51,.9); --nav-glass:rgba(20,32,58,.9);
-  --accent-soft:rgba(255,179,107,.18); --accent-soft-2:rgba(255,179,107,.38);
-  --focus-ring:0 0 0 3px rgba(255,179,107,.5);
-  --city-surface:#182740; --city-surface-2:#1E2E4D; --city-screen:#101B33; --city-screen-2:#16233F;
-  --city-key:rgba(255,190,110,.16); --city-ao:rgba(4,8,18,.55);
+  --green:#E3B088; --green-dark:#E8C39A; --teal:#9DB8B0; --blue:#A9BCC4;
+  --bg:#2B3138; --card:#363E47; --card-hi:#414A54;
+  --text:#F2F3F1; --muted:#C9CDC9; --border:#59636D;
+  --bubble-out:#6E4A30; --bubble-in:#3A434D;
+  --bubble-out-hi:#7D5638; --bubble-in-hi:#454F59;
+  --header:#23282E; --header-hi:#2E343B;
+  --input-bg:#2E343B; --chat-bg:#262C33; --danger:#E8A58F;
+  --glass:rgba(42,48,55,.88); --glass-hi:rgba(54,62,70,.96);
+  --glass-border:rgba(216,178,138,.22);
+  --header-glass:rgba(35,40,46,.9); --nav-glass:rgba(40,46,53,.9);
+  --accent-soft:rgba(211,154,106,.18); --accent-soft-2:rgba(211,154,106,.38);
+  --focus-ring:0 0 0 3px rgba(211,154,106,.5);
+  --city-surface:#31383F; --city-surface-2:#3D454F; --city-screen:#23282E; --city-screen-2:#2E343B;
+  --city-key:rgba(216,178,138,.13); --city-ao:rgba(8,10,12,.55);
 }
 body.dark.city-3d{
-  --bg:#0C1526; --card:#111C2E; --card-hi:#182740;
-  --muted:#AFC0CE; --border:#2C3E5E;
-  --bubble-in:#182740; --bubble-in-hi:#203354;
-  --header:#0A1220; --input-bg:#101C30; --chat-bg:#0A1220;
-  --glass:rgba(14,24,42,.9); --glass-hi:rgba(18,30,50,.97);
-  --header-glass:rgba(10,18,32,.92); --nav-glass:rgba(12,22,40,.92);
-  --city-surface:#101C2E; --city-surface-2:#14243C; --city-screen:#0A1322; --city-screen-2:#101C30;
+  --bg:#171B1F; --card:#23282E; --card-hi:#31383F;
+  --muted:#BFC5C2; --border:#454E57;
+  --bubble-in:#31383F; --bubble-in-hi:#363F48;
+  --header:#14181C; --input-bg:#22282E; --chat-bg:#14181C;
+  --glass:rgba(28,33,39,.9); --glass-hi:rgba(38,44,51,.97);
+  --header-glass:rgba(20,24,28,.92); --nav-glass:rgba(24,29,34,.92);
+  --city-surface:#23282E; --city-surface-2:#2E353D; --city-screen:#171B1F; --city-screen-2:#22282E;
 }
-body.city-3d #phone{background:#101E3E}
+body.city-3d #phone{background:#20262C}
 /* Scene sits behind every screen; screens stay in flow above it */
 body.city-3d #city-scene{display:block; position:absolute; inset:0;
   z-index:0; overflow:hidden; pointer-events:none}
@@ -1923,115 +1906,95 @@ body.city-3d .channels-screen,body.city-3d .dialpad-screen{
   z-index:55; isolation:isolate}
 .city-svg{position:absolute; inset:-24px; width:calc(100% + 48px);
   height:calc(100% + 48px)}
-/* 10 Depth of field + parallax depth (transform/opacity only) */
-.city-layer-far{filter:blur(2.2px); opacity:.85;
+/* Brushed-metal backdrop layers + parallax (transform only) */
+.city-layer-far{opacity:.9;
   transform:translate(calc(var(--city-px,0px) * .35),calc(var(--city-py,0px) * .35))}
-.city-layer-mid{filter:blur(.4px);
-  transform:translate(calc(var(--city-px,0px) * .7),calc(var(--city-py,0px) * .7))}
-.city-layer-kite{transform:translate(var(--city-px,0px),var(--city-py,0px))}
-/* 11 Filmic tone mapping: grade + vignette over the scene only */
+.city-layer-mid{transform:translate(calc(var(--city-px,0px) * .7),calc(var(--city-py,0px) * .7))}
+/* Dull grade: soft top light, deepened edges, no neon */
 .city-grade{position:absolute; inset:0;
   background:
     radial-gradient(90% 60% at 78% 8%, var(--city-key), transparent 55%),
-    linear-gradient(180deg, rgba(16,30,62,.18), transparent 34%,
-      transparent 62%, rgba(6,10,22,.5)),
-    radial-gradient(120% 90% at 50% 45%, transparent 58%, rgba(4,8,18,.55))}
-/* 5 Key light: warm wash from the streetlight side of the shell */
+    linear-gradient(180deg, rgba(210,218,224,.07), transparent 34%,
+      transparent 62%, rgba(8,10,12,.45)),
+    radial-gradient(120% 90% at 50% 45%, transparent 58%, rgba(8,10,12,.5))}
+/* Soft key light wash over the shell */
 body.city-3d #app-screen::before,body.city-3d #chat-screen::before{
   content:""; position:absolute; inset:0; z-index:0; pointer-events:none;
   background:radial-gradient(70% 34% at 82% 0%, var(--city-key), transparent 70%)}
 body.city-3d .tab-page,body.city-3d #messages{position:relative; z-index:1}
-/* 7 Emission and bloom: signs, badges, active pill, presence */
-.city-sign-warm{fill:#8A4A12; stroke:#FFCE8A; stroke-width:1.6;
-  filter:drop-shadow(0 0 7px rgba(255,190,110,.85))}
-.city-sign-cool{fill:#123A52; stroke:#9FD8FF; stroke-width:1.6;
-  filter:drop-shadow(0 0 7px rgba(120,200,255,.8))}
-.city-sign-red{fill:#6E1A14; stroke:#FF9A8A; stroke-width:1.6;
-  filter:drop-shadow(0 0 7px rgba(255,110,90,.85))}
+/* Dull copper accents: badges, active pill, presence — matte
+   glow only, nothing neon. */
 body.city-3d .unread-badge,body.city-3d .pill-badge{
-  background:#C94F38; color:#fff;
-  box-shadow:0 0 10px rgba(255,120,90,.75),0 0 0 2px rgba(16,27,51,.9)}
-body.city-3d .pill-btn.active{color:#FFCE8A;
-  box-shadow:inset 0 0 0 1.5px var(--accent-soft-2),0 0 12px rgba(255,190,110,.45)}
-body.city-3d .avatar .dot{background:#4ADE80;
-  box-shadow:0 0 8px rgba(74,222,128,.9)}
-/* 6 Subsurface scattering: translucent glow inside kite/bubbles */
-.city-kite{filter:drop-shadow(0 0 14px rgba(255,90,70,.55));
-  transform-origin:352px 118px; animation:city-kite-sway 7s ease-in-out 16 alternate}
-@keyframes city-kite-sway{from{transform:rotate(-2.4deg) translateY(0)}
-  to{transform:rotate(2.4deg) translateY(-7px)}}
-body.city-3d .msg.out{box-shadow:inset 0 0 18px rgba(255,150,100,.28),
-  inset 0 1px 0 rgba(255,255,255,.22),0 6px 14px var(--city-ao)}
-body.city-3d .msg.in{box-shadow:inset 0 0 16px rgba(120,180,255,.16),
-  inset 0 1px 0 rgba(255,255,255,.16),0 6px 14px var(--city-ao)}
-body.city-3d .avatar{box-shadow:inset 0 0 12px rgba(255,190,110,.35),
-  inset 0 1px 0 rgba(255,255,255,.3),0 4px 10px var(--city-ao)}
-/* Live, gentle, finite: twinkling windows/stars, traffic streaks */
-.city-twinkle{animation:city-twinkle 2.8s ease-in-out 40 alternate}
-.city-twinkle-b{animation-delay:1.1s}
-@keyframes city-twinkle{from{opacity:.35}to{opacity:1}}
-.city-streak{opacity:0; animation:city-streak 8s linear 12}
-.city-streak-b{animation-delay:3.4s}
-@keyframes city-streak{0%{opacity:0; transform:translateX(-26px)}
-  12%{opacity:.9}42%{opacity:.9}58%,100%{opacity:0; transform:translateX(46px)}}
-body.city-paused .city-twinkle,body.city-paused .city-streak,
-body.city-paused .city-kite{animation-play-state:paused}
-/* 1 Textures + 2 Roughness + 3 Normal map + 4 Ambient occlusion
-   on content surfaces: matte textured rows/cards with embossed
-   edges and contact shadows; glossy glass chrome. */
+  background:#9A5B34; color:#fff;
+  box-shadow:0 2px 8px rgba(8,10,12,.45),0 0 0 2px rgba(35,40,46,.9)}
+body.city-3d .pill-btn.active{color:#E8C39A;
+  box-shadow:inset 0 0 0 1.5px var(--accent-soft-2),0 4px 12px rgba(8,10,12,.4)}
+body.city-3d .avatar .dot{background:#8FBF9F;
+  box-shadow:0 0 6px rgba(143,191,159,.7)}
+/* Soft inner light on bubbles/avatars (matte, not glossy) */
+body.city-3d .msg.out{box-shadow:inset 0 0 18px rgba(216,178,138,.20),
+  inset 0 1px 0 rgba(255,255,255,.18),0 6px 14px var(--city-ao)}
+body.city-3d .msg.in{box-shadow:inset 0 0 16px rgba(190,200,205,.12),
+  inset 0 1px 0 rgba(255,255,255,.14),0 6px 14px var(--city-ao)}
+body.city-3d .avatar{box-shadow:inset 0 0 12px rgba(216,178,138,.24),
+  inset 0 1px 0 rgba(255,255,255,.24),0 4px 10px var(--city-ao)}
+/* Backdrop sheen band drifting across the metal plates */
+.metal-sheen-band{opacity:.5; animation:metal-band 11s ease-in-out 10 alternate}
+@keyframes metal-band{from{transform:translateX(-180px)}to{transform:translateX(180px)}}
+body.city-paused .metal-sheen-band{animation-play-state:paused}
+/* Brushed paint texture + matte roughness + embossed edges
+   + contact shadows on content surfaces. */
 body.city-3d .row,body.city-3d .settings-row,body.city-3d .learn-entry,
 body.city-3d .news-card,body.city-3d .pm-card,body.city-3d .auth-card{
   background:
     radial-gradient(rgba(255,255,255,.05) 1px, transparent 1.4px),
     linear-gradient(160deg, var(--city-surface-2), var(--city-surface));
   background-size:14px 14px,100% 100%;
-  border:1px solid rgba(255,211,160,.16);
+  border:1px solid rgba(216,178,138,.16);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.14),
     inset 0 -1px 0 rgba(0,0,0,.45),0 8px 18px var(--city-ao)}
 body.city-3d .row:active,body.city-3d .settings-row:active{
-  background:linear-gradient(160deg, rgba(58,76,115,.95), rgba(36,52,84,.95))}
+  background:linear-gradient(160deg, rgba(74,83,93,.98), rgba(52,60,68,.98))}
 body.city-3d #app-header,body.city-3d #chat-header{
-  background:linear-gradient(180deg, rgba(27,42,74,.94), rgba(16,27,51,.92));
-  box-shadow:inset 0 1px 0 rgba(255,211,160,.25),0 10px 24px var(--city-ao)}
+  background:linear-gradient(180deg, rgba(51,58,66,.98), rgba(35,40,46,.98));
+  box-shadow:inset 0 1px 0 rgba(216,178,138,.25),0 10px 24px var(--city-ao)}
 body.city-3d #space-pill,body.city-3d #composer{
-  background:linear-gradient(180deg, rgba(38,54,90,.92), rgba(18,30,54,.94));
-  border:1px solid rgba(255,211,160,.28);
+  background:linear-gradient(180deg, rgba(65,74,84,.98), rgba(42,48,55,.98));
+  border:1px solid rgba(216,178,138,.28);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.28),
     inset 0 -8px 16px rgba(0,0,0,.35),0 14px 30px var(--city-ao),
-    0 22px 26px -18px rgba(255,190,110,.5)}
+    0 22px 26px -18px rgba(216,178,138,.32)}
 body.city-3d .pill-btn{color:var(--muted)}
-body.city-3d .pill-learn,body.city-3d .pill-news{color:#FFCE8A}
-body.city-3d .chip{background:rgba(22,35,63,.85); color:var(--muted);
-  border:1px solid rgba(255,211,160,.2);
+body.city-3d .pill-learn,body.city-3d .pill-news{color:#E8C39A}
+body.city-3d .chip{background:rgba(42,48,55,.85); color:var(--muted);
+  border:1px solid rgba(216,178,138,.2);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 5px 12px var(--city-ao)}
-body.city-3d .chip.active{color:#FFCE8A; background:rgba(90,58,28,.85)}
+body.city-3d .chip.active{color:#E8C39A; background:#5C4630}
 body.city-3d #msg-input,body.city-3d input,body.city-3d textarea,
-body.city-3d select{background:rgba(16,27,51,.94); color:var(--text);
-  border:1px solid rgba(255,211,160,.24);
+body.city-3d select{background:rgba(35,40,46,.94); color:var(--text);
+  border:1px solid rgba(216,178,138,.24);
   box-shadow:inset 0 2px 6px rgba(0,0,0,.45),inset 0 -1px 0 rgba(255,255,255,.12)}
 body.city-3d .btn-primary,body.city-3d .send-btn,body.city-3d .mic-btn,
-body.city-3d .pill-new,body.city-3d .toggle.on{background-color:#B5442F;
+body.city-3d .pill-new,body.city-3d .toggle.on{background-color:#8A5A38;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 18px var(--city-ao),
-    0 0 14px rgba(255,120,90,.35)}
-body.city-3d .btn-outline{background:rgba(24,37,64,.92); color:#FFCE8A;
-  border-color:rgba(255,211,160,.4)}
-body.city-3d .modal-card{background:linear-gradient(170deg,#26365A,#16233F);
-  box-shadow:inset 0 1px 0 rgba(255,211,160,.3),0 24px 48px rgba(0,0,0,.6)}
-body.dark.city-3d .modal-card{background:linear-gradient(170deg,#182740,#0E1A2E)}
-body.city-3d .day-chip{background:rgba(22,35,63,.9); color:#FFCE8A;
+    0 0 14px rgba(211,154,106,.35)}
+body.city-3d .btn-outline{background:#31383F; color:#E8C39A;
+  border-color:rgba(216,178,138,.4)}
+body.city-3d .modal-card{background:linear-gradient(170deg,#414A54,#2E343B);
+  box-shadow:inset 0 1px 0 rgba(216,178,138,.3),0 24px 48px rgba(0,0,0,.6)}
+body.dark.city-3d .modal-card{background:linear-gradient(170deg,#31383F,#1B2025)}
+body.city-3d .day-chip{background:#2E343B; color:#E8C39A;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 6px 14px var(--city-ao)}
 body.city-3d #chat-screen{background-image:none}
 body.city-3d .section-title,body.city-3d .today-hello,
-body.city-3d .today-line{text-shadow:0 2px 10px rgba(4,8,18,.8)}
+body.city-3d .today-line{text-shadow:0 2px 10px rgba(8,10,12,.8)}
 body.city-3d .learn-head,body.city-3d .ch-head{
-  background:rgba(16,27,51,.92);
+  background:rgba(35,40,46,.98);
   box-shadow:0 10px 24px var(--city-ao)}
-/* Elder mode / Data Saver / reduced motion: city stays readable
+/* Elder mode / Data Saver / reduced motion: theme stays readable
    and completely still; elder surfaces go solid high-contrast. */
-body.city-still .city-twinkle,body.city-still .city-streak,
-body.city-still .city-kite{animation:none}
-body.city-still .city-layer-far,body.city-still .city-layer-mid,
-body.city-still .city-layer-kite{transform:none}
+body.city-still .metal-sheen-band{animation:none}
+body.city-still .city-layer-far,body.city-still .city-layer-mid{transform:none}
 body.elder-mode.city-3d #city-scene{opacity:.22}
 body.elder-mode.city-3d .row,body.elder-mode.city-3d .settings-row,
 body.elder-mode.city-3d .learn-entry,body.elder-mode.city-3d .news-card,
@@ -2040,8 +2003,8 @@ body.elder-mode.city-3d .pm-card,body.elder-mode.city-3d .auth-card{
 body.elder-mode.city-3d .section-title,body.elder-mode.city-3d .today-hello,
 body.elder-mode.city-3d .today-line{text-shadow:none}
 @media (prefers-reduced-motion: reduce){
-  .city-twinkle,.city-streak,.city-kite{animation:none}
-  .city-layer-far,.city-layer-mid,.city-layer-kite{transform:none}
+  .metal-sheen-band{animation:none}
+  .city-layer-far,.city-layer-mid{transform:none}
 }
 @media (prefers-reduced-transparency: reduce){
   body.city-3d #space-pill,body.city-3d #composer,
@@ -2050,7 +2013,7 @@ body.elder-mode.city-3d .today-line{text-shadow:none}
 }
 
 /* ============================================================
-   CITY SCREEN-ISOLATION FIX (2026-12-29, build-171 screenshot)
+   SCREEN-ISOLATION FIX (kept for metallic paint) (2026-12-29, build-171 screenshot)
    Hadhvik: "Looks clumsy" — Newsletter over Today: greeting,
    online/pinned/unread lines and chat rows bled through the
    transparent overlay; Today/Calendar/Refresh pills overlapped
@@ -2059,7 +2022,7 @@ body.elder-mode.city-3d .today-line{text-shadow:none}
    the screen underneath showed through every gap.
    Fix, every screen: scene dimmed to a backdrop, each screen
    an opaque-enough panel, every content surface solid. The
-   city is visible only faintly behind the main shell's top
+   backdrop is visible only faintly behind the main shell's top
    zone and in gaps — never through text. Checked: chats/Today,
    Learn + courses (learning-screen), News, Calls, Calendar,
    Tasks, Settings (tab-pages), open chat, Status, Channels,
@@ -2071,74 +2034,178 @@ body.dark.city-3d #city-scene{opacity:.42}
    pages (chats/Today, Status, Calls, Calendar, Tasks,
    Settings) share this; inactive tabs stay .hidden. */
 body.city-3d #app-screen,body.city-3d #auth-screen{
-  background:linear-gradient(180deg,rgba(18,30,55,.9),rgba(16,27,51,.97) 200px,var(--city-screen) 380px)}
+  background:linear-gradient(180deg,rgba(43,49,56,.96),rgba(35,40,46,.99) 200px,var(--city-screen) 380px)}
 body.dark.city-3d #app-screen,body.dark.city-3d #auth-screen{
-  background:linear-gradient(180deg,rgba(10,19,34,.92),rgba(10,19,34,.98) 200px,var(--city-screen) 380px)}
+  background:linear-gradient(180deg,rgba(23,27,31,.97),rgba(23,27,31,.99) 200px,var(--city-screen) 380px)}
 body.city-3d .tab-page{background:transparent}
 body.city-3d #today-section,body.city-3d .settings-profile,
 body.city-3d .status-my{background:linear-gradient(160deg,var(--city-surface-2),var(--city-surface));
-  border:1px solid rgba(255,211,160,.16); border-radius:18px;
+  border:1px solid rgba(216,178,138,.16); border-radius:18px;
   margin:10px 12px 4px; box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 8px 18px var(--city-ao)}
 body.city-3d #today-section{padding:16px 18px 14px}
-/* Open chat: solid night panel, bubbles solid. */
+/* Open chat: solid graphite panel, bubbles solid. */
 body.city-3d #chat-screen{
-  background:linear-gradient(180deg,rgba(18,30,55,.94),var(--city-screen) 220px)}
-body.city-3d .msg.out{background:linear-gradient(160deg,#8A4636,#7A3B2E)}
-body.city-3d .msg.in{background:linear-gradient(160deg,#2A3E66,#223354)}
-body.dark.city-3d .msg.in{background:linear-gradient(160deg,#203354,#182740)}
+  background:linear-gradient(180deg,rgba(43,49,56,.98),var(--city-screen) 220px)}
+body.city-3d .msg.out{background:linear-gradient(160deg,#7D5638,#6E4A30)}
+body.city-3d .msg.in{background:linear-gradient(160deg,#454F59,#3A434D)}
+body.dark.city-3d .msg.in{background:linear-gradient(160deg,#363F48,#31383F)}
 /* Headers / pill / composer: solid, no bleed either way. */
 body.city-3d #app-header,body.city-3d #chat-header{
-  background:linear-gradient(180deg,#1B2A4A,#101B33); backdrop-filter:none; -webkit-backdrop-filter:none}
+  background:linear-gradient(180deg,#2E343B,#23282E); backdrop-filter:none; -webkit-backdrop-filter:none}
 body.dark.city-3d #app-header,body.dark.city-3d #chat-header{
-  background:linear-gradient(180deg,#101C30,#0A1322)}
+  background:linear-gradient(180deg,#22282E,#171B1F)}
 body.city-3d #space-pill,body.city-3d #composer{
-  background:linear-gradient(180deg,#26365A,#16233F); backdrop-filter:none; -webkit-backdrop-filter:none}
+  background:linear-gradient(180deg,#414A54,#2E343B); backdrop-filter:none; -webkit-backdrop-filter:none}
 body.dark.city-3d #space-pill,body.dark.city-3d #composer{
-  background:linear-gradient(180deg,#182740,#0E1A2E)}
+  background:linear-gradient(180deg,#31383F,#1B2025)}
 body.city-3d .learn-head,body.city-3d .ch-head{
-  background:var(--city-screen-2); border-bottom:1px solid rgba(255,211,160,.18)}
+  background:var(--city-screen-2); border-bottom:1px solid rgba(216,178,138,.18)}
 /* Every content surface solid: rows, cards, chips, buttons,
    inputs, calendar cells, course/news controls. */
-body.city-3d .chip{background:#16233F; color:var(--muted)}
-body.city-3d .chip.active{background:#5A3A1C; color:#FFCE8A}
-body.dark.city-3d .chip{background:#101C30}
+body.city-3d .chip{background:#2E343B; color:var(--muted)}
+body.city-3d .chip.active{background:#5C4630; color:#E8C39A}
+body.dark.city-3d .chip{background:#22282E}
 body.city-3d input,body.city-3d textarea,body.city-3d select,
-body.city-3d #msg-input{background:#101C30}
-body.city-3d .btn-outline{background:#182740}
-body.city-3d .news-btn{background:#182740; color:var(--text); border-color:rgba(255,211,160,.3)}
-body.city-3d .news-btn-primary{background:#B5442F; color:#fff; border-color:#B5442F}
-body.city-3d .news-source-chip{background:#16233F; color:var(--muted); border:1px solid rgba(255,211,160,.22)}
-body.city-3d .news-cal-day{background:#16233F; color:var(--text)}
-body.city-3d .news-cal-selected{background:#B5442F; color:#fff}
-body.city-3d .cal-day{background:#16233F; border-color:rgba(255,211,160,.14)}
+body.city-3d #msg-input{background:#22282E}
+body.city-3d .btn-outline{background:#31383F}
+body.city-3d .news-btn{background:#31383F; color:var(--text); border-color:rgba(216,178,138,.3)}
+body.city-3d .news-btn-primary{background:#8A5A38; color:#fff; border-color:#8A5A38}
+body.city-3d .news-source-chip{background:#2E343B; color:var(--muted); border:1px solid rgba(216,178,138,.22)}
+body.city-3d .news-cal-day{background:#2E343B; color:var(--text)}
+body.city-3d .news-cal-selected{background:#8A5A38; color:#fff}
+body.city-3d .cal-day{background:#2E343B; border-color:rgba(216,178,138,.14)}
 body.city-3d .cal-day.empty{background:transparent; border-color:transparent}
-body.city-3d .cal-day.selected{background:#B5442F; color:#fff}
+body.city-3d .cal-day.selected{background:#8A5A38; color:#fff}
 body.city-3d .cleanup-card,body.city-3d .ielts-chip,
-body.city-3d .pm-back,body.city-3d .speech-bar-btn{background:#182740}
-body.city-3d .day-chip{background:#16233F}
+body.city-3d .pm-back,body.city-3d .speech-bar-btn{background:#31383F}
+body.city-3d .day-chip{background:#2E343B}
 body.city-3d #global-search,body.city-3d #in-chat-search{
-  background:#16233F; backdrop-filter:none; -webkit-backdrop-filter:none}
+  background:#2E343B; backdrop-filter:none; -webkit-backdrop-filter:none}
 body.city-3d #global-search input,body.city-3d #in-chat-search input{background:transparent; border:none; box-shadow:none}
-/* Banners: solid city panels, readable, above tab content. */
-body.city-3d .connection-banner{background:#4A3A10; color:#FFE08A; position:relative; z-index:5}
+/* Banners: solid panels, readable, above tab content. */
+body.city-3d .connection-banner{background:#4A3D28; color:#FFE2B8; position:relative; z-index:5}
 body.city-3d .update-banner,body.city-3d .reminder-banner{
-  background:#1E3A2A; color:#D8F3DC; position:relative; z-index:5}
+  background:#2E4638; color:#D8F3DC; position:relative; z-index:5}
 /* Modals/sheets/floats: darker scrim, solid card, above overlays. */
-body.city-3d .modal{background:rgba(4,8,18,.74)}
+body.city-3d .modal{background:rgba(8,10,12,.76)}
 body.city-3d #float-window,body.city-3d #call-float,
 body.city-3d .reaction-bar,body.city-3d .speech-bar{
-  background:#16233F; backdrop-filter:none; -webkit-backdrop-filter:none;
-  border:1px solid rgba(255,211,160,.24)}
+  background:#2E343B; backdrop-filter:none; -webkit-backdrop-filter:none;
+  border:1px solid rgba(216,178,138,.24)}
 body.dark.city-3d #float-window,body.dark.city-3d #call-float,
-body.dark.city-3d .reaction-bar,body.dark.city-3d .speech-bar{background:#101C30}
-body.city-3d .toast{background:#101C30}
+body.dark.city-3d .reaction-bar,body.dark.city-3d .speech-bar{background:#22282E}
+body.city-3d .toast{background:#22282E}
 /* Elder: scene barely there, surfaces solid (unchanged rule). */
 body.elder-mode.city-3d #city-scene{opacity:.14}
 body.city-3d .voice-rec-bar,body.city-3d .emoji-picker,
 body.city-3d .sticker-picker,body.city-3d #in-chat-search-results{
-  background:#16233F; backdrop-filter:none; -webkit-backdrop-filter:none}
+  background:#2E343B; backdrop-filter:none; -webkit-backdrop-filter:none}
 body.city-3d .archived-row,body.city-3d .method-btn,
 body.city-3d .smart-replies button,body.city-3d .poll-opt,
 body.city-3d .sticker-tab,body.city-3d .markup-tool,
-body.city-3d .gl-rsvp{background:#182740}
-body.city-3d .share-banner{background:#4A3A10; color:#FFE08A}
+body.city-3d .gl-rsvp{background:#31383F}
+body.city-3d .share-banner{background:#4A3D28; color:#FFE2B8}
+
+/* ============================================================
+   ANIMATED SHEEN — dull metallic paint in motion.
+   A soft light band sweeps slowly across headers, cards,
+   pill nav and composer over a brushed-paint texture
+   (fine vertical brush lines + paint speckle). Base colours
+   stay solid underneath, so screen isolation and AA
+   contrast are unchanged; the sheen peak is only ~10%
+   white. Finite: 10s x 12 alternate (~2 min) then rest.
+   Background-position only; paused hidden; still under
+   elder / Data Saver / reduced motion.
+   ============================================================ */
+body.city-3d #app-header,body.city-3d #chat-header,
+body.city-3d .learn-head,body.city-3d .ch-head,
+body.city-3d #space-pill,body.city-3d #composer,
+body.city-3d .row,body.city-3d .settings-row,body.city-3d .learn-entry,
+body.city-3d .news-card,body.city-3d .pm-card,body.city-3d .auth-card,
+body.city-3d #today-section,body.city-3d .settings-profile,
+body.city-3d .status-my,body.city-3d .modal-card,
+body.city-3d .btn-primary,body.city-3d .send-btn,body.city-3d .pill-new{
+  background-image:
+    linear-gradient(105deg, transparent 42%, rgba(235,240,243,.10) 50%, transparent 58%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.022) 0 1px, transparent 1px 3px),
+    radial-gradient(rgba(255,255,255,.035) 1px, transparent 1.4px),
+    linear-gradient(160deg, var(--city-surface-2), var(--city-surface));
+  background-size:220% 100%,100% 100%,14px 14px,100% 100%;
+  animation:metal-sheen 10s ease-in-out 12 alternate}
+body.city-3d #app-header,body.city-3d #chat-header,
+body.city-3d .learn-head,body.city-3d .ch-head{
+  background-image:
+    linear-gradient(105deg, transparent 42%, rgba(235,240,243,.09) 50%, transparent 58%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.02) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg,#343B43,#23282E)}
+body.dark.city-3d #app-header,body.dark.city-3d #chat-header,
+body.dark.city-3d .learn-head,body.dark.city-3d .ch-head{
+  background-image:
+    linear-gradient(105deg, transparent 42%, rgba(235,240,243,.08) 50%, transparent 58%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg,#262C33,#171B1F)}
+body.city-3d #space-pill,body.city-3d #composer{
+  background-image:
+    linear-gradient(105deg, transparent 42%, rgba(235,240,243,.11) 50%, transparent 58%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.024) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg,#454E58,#2E343B)}
+body.dark.city-3d #space-pill,body.dark.city-3d #composer{
+  background-image:
+    linear-gradient(105deg, transparent 42%, rgba(235,240,243,.09) 50%, transparent 58%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.02) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg,#31383F,#1B2025)}
+body.city-3d .btn-primary,body.city-3d .send-btn,body.city-3d .pill-new{
+  background-color:#8A5A38;
+  background-image:
+    linear-gradient(105deg, transparent 42%, rgba(255,244,230,.14) 50%, transparent 58%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg,#96663F,#7A4E2E)}
+body.city-3d .news-card,body.city-3d .learn-entry{animation-delay:2.5s}
+body.city-3d .settings-row,body.city-3d .pm-card{animation-delay:5s}
+body.city-3d #space-pill,body.city-3d #composer{animation-delay:1.2s}
+@keyframes metal-sheen{
+  from{background-position:120% 0,0 0,0 0,0 0}
+  to{background-position:-120% 0,0 0,0 0,0 0}}
+/* Overlay screens: opaque brushed-graphite panels (isolation
+   kept — nothing underneath can bleed through). */
+body.city-3d .learning-screen,body.city-3d .dupclean-screen,
+body.city-3d .channels-screen,body.city-3d .dialpad-screen{
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg,var(--city-screen-2),var(--city-screen) 240px)}
+/* Call screen: solid graphite (video-on stays black). */
+body.city-3d .call-screen{background:linear-gradient(180deg,#2E343B,#1B2025)}
+body.city-3d .call-screen.video-on{background:#000}
+/* Still modes: no sheen sweep anywhere. */
+body.city-paused #app-header,body.city-paused #chat-header,
+body.city-paused .learn-head,body.city-paused .ch-head,
+body.city-paused #space-pill,body.city-paused #composer,
+body.city-paused .row,body.city-paused .settings-row,
+body.city-paused .learn-entry,body.city-paused .news-card,
+body.city-paused .pm-card,body.city-paused .auth-card,
+body.city-paused #today-section,body.city-paused .settings-profile,
+body.city-paused .status-my,body.city-paused .modal-card,
+body.city-paused .btn-primary,body.city-paused .send-btn,
+body.city-paused .pill-new{animation-play-state:paused}
+body.city-still #app-header,body.city-still #chat-header,
+body.city-still .learn-head,body.city-still .ch-head,
+body.city-still #space-pill,body.city-still #composer,
+body.city-still .row,body.city-still .settings-row,
+body.city-still .learn-entry,body.city-still .news-card,
+body.city-still .pm-card,body.city-still .auth-card,
+body.city-still #today-section,body.city-still .settings-profile,
+body.city-still .status-my,body.city-still .modal-card,
+body.city-still .btn-primary,body.city-still .send-btn,
+body.city-still .pill-new{animation:none}
+@media (prefers-reduced-motion: reduce){
+  body.city-3d #app-header,body.city-3d #chat-header,
+  body.city-3d .learn-head,body.city-3d .ch-head,
+  body.city-3d #space-pill,body.city-3d #composer,
+  body.city-3d .row,body.city-3d .settings-row,
+  body.city-3d .learn-entry,body.city-3d .news-card,
+  body.city-3d .pm-card,body.city-3d .auth-card,
+  body.city-3d #today-section,body.city-3d .settings-profile,
+  body.city-3d .status-my,body.city-3d .modal-card,
+  body.city-3d .btn-primary,body.city-3d .send-btn,
+  body.city-3d .pill-new{animation:none}
+}

@@ -1,23 +1,25 @@
 /* ============================================================
-   Ksri Live 3D City theme — www/city-theme.js
-   (docs/UI_DESIGN.md, "Live 3D City theme")
+   Ksri Animated Dull Metallic Paint theme — www/city-theme.js
+   (docs/UI_DESIGN.md, "Animated dull metallic paint theme")
 
-   Hadhvik asked (2026-12-29, night-city screenshot): "Make the
-   app look live 3D city theme. Use all 11 option" — textures,
-   roughness map, normal map, ambient occlusion, key light,
-   subsurface scattering, emission and bloom, planar
-   reflection, volumetric light, depth of field and filmic
-   tone mapping. The look itself is pure CSS/SVG in
-   www/styles.css + the #city-scene markup in index.html; this
-   module only owns the on/off choice and the gentle parallax.
+   Hadhvik asked (2026-12-29): "Make animated dull metalic
+   paint style" — replacing the 3D city look that read as
+   clumsy on his phone. Brushed gunmetal/graphite/pewter,
+   matte sheen sweep, muted copper accents. The look itself
+   is pure CSS/SVG in www/styles.css + the backdrop markup
+   in index.html; this module only owns the on/off choice
+   and the gentle parallax. Internal names (city-3d class,
+   ksri_city_theme_v1 key, KsriCityTheme) are kept so the
+   saved choice and complete backups carry over unchanged;
+   KsriMetallicTheme is exported as an alias.
 
    - Persisted in its own localStorage key, ksri_city_theme_v1
      ({enabled: true|false}), like ksri_elder_mode_v1, so it can
      travel in a complete backup (www/backup-complete.js).
      ABSENT means ON: he asked for the app to look this way, so
-     the first launch after updating shows the city; turning it
-     off in Settings restores the previous look exactly (every
-     city rule is scoped under body.city-3d).
+     the first launch after updating shows the metallic paint;
+     turning it off in Settings restores the previous look
+     exactly (every theme rule is scoped under body.city-3d).
    - Parallax is transform-only via two CSS variables
      (--city-px / --city-py, a few px), driven by pointer move
      and by scroll position, rAF-throttled, passive listeners,
@@ -34,7 +36,7 @@
    a stored "off" removes it before app.js renders).
    In Node it is inert until called with injected deps.
 
-   Browser:  window.KsriCityTheme
+   Browser:  window.KsriMetallicTheme (alias KsriCityTheme)
    Node:     const CT = require('./city-theme.js')
    ============================================================ */
 (function (global) {
@@ -193,7 +195,7 @@
       var top = (t && typeof t.scrollTop === 'number') ? t.scrollTop : 0;
       queue(px, -Math.min(4, top / 240));
     }, { passive: true, capture: true });
-    /* Pause every city animation while the app is hidden. */
+    /* Pause every theme animation while the app is hidden. */
     doc.addEventListener('visibilitychange', function () {
       try {
         doc.body.classList.toggle(PAUSED_CLASS, !!doc.hidden);
@@ -218,6 +220,7 @@
   }
   if (global) {
     global.KsriCityTheme = api;
+    global.KsriMetallicTheme = api;
     /* Apply the stored choice before app.js renders, and wire
        parallax once. Guarded so Node/tests stay inert. */
     try {

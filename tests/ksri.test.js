@@ -12781,64 +12781,62 @@ test('ai engineer: rendered home, area, concept, animation, calculators (fake DO
   ctrl.destroy();
 });
 
-/* ---- Live 3D City theme (2026-12-29, docs/UI_DESIGN.md) ---- */
-test('city theme: all 11 effects mapped in scene + CSS layer', () => {
-  const layer = css.slice(css.indexOf('LIVE 3D CITY THEME'));
-  assert.ok(layer.length > 4000, 'city layer present at end of styles.css');
-  for (const fx of ['1 Textures', '2 Roughness map', '3 Normal map',
-    '4 Ambient occlusion', '5 Key light', '6 Subsurface scatter',
-    '7 Emission and bloom', '8 Planar reflection',
-    '9 Volumetric light', '10 Depth of field',
-    '11 Filmic tone mapping']) {
-    assert.ok(layer.includes(fx), 'effect mapped: ' + fx);
+/* ---- Animated dull metallic paint theme (2026-12-29) ---- */
+test('metallic paint: brushed gunmetal scene + sheen layer', () => {
+  const layer = css.slice(css.indexOf('ANIMATED DULL METALLIC PAINT'));
+  assert.ok(layer.length > 6000, 'metallic layer present at end of styles.css');
+  for (const fx of ['gunmetal', 'graphite', 'pewter', 'copper',
+    'brushed', 'sheen', 'ANIMATED SHEEN', '@keyframes metal-sheen',
+    '@keyframes metal-band', 'metal-sheen-band']) {
+    assert.ok(layer.includes(fx), 'metallic element mapped: ' + fx);
   }
-  /* Scene markup: layered SVG night street, decorative only. */
-  for (const s of ['id="city-scene" aria-hidden="true"', 'city-layer-far',
-    'city-layer-mid', 'city-kite', 'city-volumetric', 'city-reflections',
-    'city-sign-warm', 'city-windows', 'city-brick', 'city-asphalt',
+  /* Backdrop markup: brushed plates, decorative only, no city. */
+  for (const s of ['id="city-scene" aria-hidden="true"', 'metal-plate',
+    'metal-brush', 'metal-speckle', 'metal-copper', 'metal-sheen-band',
     'city-grade', 'src="city-theme.js"']) {
     assert.ok(indexHtml.includes(s), 'index.html should contain ' + s);
   }
+  for (const gone of ['city-kite', 'CAFE', 'HOTEL', 'city-windows',
+    'city-brick', 'city-asphalt']) {
+    assert.ok(!indexHtml.includes(gone), 'city scene removed: ' + gone);
+  }
   assert.match(indexHtml, /<body class="city-3d">/,
-    'default-on first paint is already the city');
-  /* Depth of field + parallax are transform/filter on layers,
-     never layout; animation finite, paused when hidden. */
-  assert.match(layer, /\.city-layer-far\{filter:blur\(2\.2px\)/);
-  assert.match(layer, /--city-px/);
+    'default-on first paint is already metallic (class kept for continuity)');
+  /* Sheen is finite, background-position/transform only, paused
+     hidden, still in elder/data-saver/reduced-motion. */
   assert.ok(!/animation:[^;]*infinite/.test(layer),
-    'no infinite animation in city layer');
-  assert.match(layer, /body\.city-paused/);
-  assert.match(layer, /body\.city-still/);
-  assert.match(layer, /body\.elder-mode\.city-3d #city-scene\{opacity:\.22\}/);
-  assert.match(layer, /@media \(prefers-reduced-motion: reduce\)\{\s*\.city-twinkle/);
-  /* Build-161 lesson: city layer never sizes the pill nav, so
-     labelled Learn/News pills cannot clip again. */
+    'no infinite animation in metallic layer');
+  assert.match(layer, /animation:metal-sheen 10s ease-in-out 12 alternate/);
+  assert.match(layer, /body\.city-paused \.metal-sheen-band\{animation-play-state:paused\}/);
+  assert.match(layer, /body\.city-still #app-header/);
+  assert.match(layer, /@media \(prefers-reduced-motion: reduce\)\{\s*\.metal-sheen-band\{animation:none\}/);
+  assert.match(layer, /body\.elder-mode\.city-3d #city-scene\{opacity:\.14\}/);
+  /* Build-161 lesson: theme layer never sizes the pill nav. */
   assert.ok(!/body\.city-3d \.pill-btn\{[^}]*width/.test(layer),
-    'city layer sets no pill width');
+    'theme layer sets no pill width');
   assert.ok(!/body\.city-3d #space-pill\{[^}]*width/.test(layer),
-    'city layer sets no pill container width');
+    'theme layer sets no pill container width');
   const doc = fs.readFileSync(path.join(root, 'docs', 'UI_DESIGN.md'), 'utf8');
-  assert.match(doc, /Live 3D City theme/, 'doc records the theme');
-  assert.match(doc, /Make the app look live 3D city theme/,
+  assert.match(doc, /Animated dull metallic paint theme/, 'doc records the theme');
+  assert.match(doc, /Make animated dull metalic paint style/,
     'doc records the request');
 });
 
-test('city theme: AA contrast on city surfaces, light and dark', () => {
-  /* Computed ratios for the exact city palette pairs. */
-  assert.ok(uiRatio('#F2F5F7', '#1E2C47') >= 7, 'city text on card AAA');
-  assert.ok(uiRatio('#B9C6D2', '#1E2C47') >= 4.5, 'city muted on card AA');
-  assert.ok(uiRatio('#F2F5F7', '#111C2E') >= 7, 'dark city text AAA');
-  assert.ok(uiRatio('#AFC0CE', '#111C2E') >= 4.5, 'dark city muted AA');
-  assert.ok(uiRatio('#FFFFFF', '#B5442F') >= 4.5,
-    'white on city filled accent AA');
-  assert.ok(uiRatio('#FFB36B', '#1E2C47') >= 4.5, 'city accent text AA');
-  assert.ok(uiRatio('#F2F5F7', '#7A3B2E') >= 4.5,
-    'city text on outgoing bubble AA');
-  assert.ok(uiRatio('#FFFFFF', '#16233F') >= 7, 'white on city header AAA');
-  assert.ok(uiRatio('#FFA08F', '#1E2C47') >= 4.5, 'city danger AA');
+test('metallic paint: AA contrast on gunmetal surfaces, light and dark', () => {
+  assert.ok(uiRatio('#F2F3F1', '#3D454F') >= 7, 'text on pewter card AAA');
+  assert.ok(uiRatio('#C9CDC9', '#3D454F') >= 4.5, 'muted on pewter card AA');
+  assert.ok(uiRatio('#F2F3F1', '#23282E') >= 7, 'dark text AAA');
+  assert.ok(uiRatio('#BFC5C2', '#23282E') >= 4.5, 'dark muted AA');
+  assert.ok(uiRatio('#FFFFFF', '#8A5A38') >= 4.5,
+    'white on dull copper filled accent AA');
+  assert.ok(uiRatio('#E3B088', '#3D454F') >= 4.5, 'copper accent text AA');
+  assert.ok(uiRatio('#F2F3F1', '#6E4A30') >= 4.5,
+    'text on outgoing bronze bubble AA');
+  assert.ok(uiRatio('#FFFFFF', '#2E343B') >= 7, 'white on graphite header AAA');
+  assert.ok(uiRatio('#E8A58F', '#3D454F') >= 4.5, 'danger on pewter AA');
 });
 
-test('city theme: toggle module default-on, persists, still modes', () => {
+test('metallic paint: toggle module default-on, persists, still modes', () => {
   const CT = require('../www/city-theme.js');
   const mem = {};
   const store = { getItem: (k) => (k in mem ? mem[k] : null),
@@ -12846,43 +12844,42 @@ test('city theme: toggle module default-on, persists, still modes', () => {
   assert.equal(CT.isEnabled({ storage: store }), true,
     'absent choice defaults ON');
   mem[CT.STORAGE_KEY] = '{"enabled":false}';
-  assert.equal(CT.isEnabled({ storage: store }), false, 'stored off wins');
+  assert.equal(CT.isEnabled({ storage: store }), false,
+    'stored off (from city era) still wins — choice carries over');
   mem[CT.STORAGE_KEY] = 'corrupt{';
   assert.equal(CT.isEnabled({ storage: store }), true,
     'corrupt choice falls back to default on');
-  /* apply() toggles body classes on a fake DOM. */
   const cls = new Set();
   const doc = { body: { classList: {
     toggle: (c, f) => { if (f) cls.add(c); else cls.delete(c); },
     remove: (c) => cls.delete(c), contains: (c) => cls.has(c) } } };
   assert.equal(CT.setEnabled(true, { storage: store, document: doc }), true);
   assert.ok(cls.has('city-3d') && !cls.has('city-still'),
-    'on + motion allowed: live city');
+    'on + motion allowed: animated metallic');
   assert.equal(CT.apply({ storage: store, document: doc, elder: true }), true);
-  assert.ok(cls.has('city-still'), 'elder mode: city still');
+  assert.ok(cls.has('city-still'), 'elder mode: metallic still');
   assert.equal(CT.apply({ storage: store, document: doc, dataSaver: true }), true);
-  assert.ok(cls.has('city-still'), 'data saver: city still');
+  assert.ok(cls.has('city-still'), 'data saver: metallic still');
   assert.equal(CT.apply({ storage: store, document: doc, reducedMotion: true }), true);
-  assert.ok(cls.has('city-still'), 'reduced motion: city still');
+  assert.ok(cls.has('city-still'), 'reduced motion: metallic still');
   assert.equal(CT.setEnabled(false, { storage: store, document: doc }), false);
-  assert.ok(!cls.has('city-3d'), 'off removes the city class exactly');
+  assert.ok(!cls.has('city-3d'), 'off removes the theme class exactly');
   assert.equal(mem[CT.STORAGE_KEY], '{"enabled":false}', 'choice persisted');
-  /* Settings wiring + backup store. */
-  assert.match(appJs, /3D City theme/, 'Settings row copy');
+  /* Settings wiring renamed + backup store kept. */
+  assert.match(appJs, /Metallic paint theme/, 'Settings row copy renamed');
+  assert.ok(!/3D City theme/.test(appJs), 'old city copy gone from app');
   assert.match(appJs, /function toggleCityTheme\(\)/, 'toggle wired');
   assert.match(appJs, /KsriCityTheme\.apply\(\)/,
     'applyTheme re-syncs still state');
   const bc = require('../www/backup-complete.js');
   assert.ok(bc.STORES.includes('ksri_city_theme_v1'),
-    'city theme choice travels in complete backup');
+    'theme choice travels in complete backup');
 });
 
-test('city theme: screen isolation — no bleed-through (build-171 screenshot)', () => {
-  /* Screenshot: Newsletter (learning-screen overlay) over Today —
-     greeting/online/pinned/chat rows bled through transparent
-     overlay + alpha cards. Every overlay screen must be an
-     opaque panel above the shell; content surfaces solid. */
-  const layer = css.slice(css.indexOf('LIVE 3D CITY THEME'));
+test('metallic paint: screen isolation kept — no bleed-through', () => {
+  /* Build-172 fix must survive the re-skin: every overlay
+     screen opaque + isolated, content surfaces solid. */
+  const layer = css.slice(css.indexOf('ANIMATED DULL METALLIC PAINT'));
   assert.ok(!/body\.city-3d \.learning-screen[^}]*background:transparent/.test(layer),
     'learning/news overlay never transparent');
   assert.ok(!/body\.city-3d \.channels-screen[^}]*background:transparent/.test(layer),
@@ -12891,26 +12888,40 @@ test('city theme: screen isolation — no bleed-through (build-171 screenshot)',
     'Learn/News/cleanup overlay opaque + isolated above shell');
   assert.match(layer, /body\.city-3d \.channels-screen,body\.city-3d \.dialpad-screen\{[^}]*z-index:55; isolation:isolate\}/,
     'channels/dialpad overlay opaque + isolated');
-  /* Solid surface tokens (no alpha) light + dark. */
-  assert.match(layer, /--city-surface:#182740; --city-surface-2:#1E2E4D/);
-  assert.match(layer, /--city-surface:#101C2E; --city-surface-2:#14243C/);
-  /* Scene dimmed to backdrop; main shell solid below top zone. */
+  assert.match(layer, /--city-surface:#31383F; --city-surface-2:#3D454F/);
+  assert.match(layer, /--city-surface:#23282E; --city-surface-2:#2E353D/);
   assert.match(layer, /body\.city-3d #city-scene\{opacity:\.5\}/);
   assert.match(layer, /body\.elder-mode\.city-3d #city-scene\{opacity:\.14\}/);
   for (const sel of ['#app-screen', '#chat-screen', '#today-section',
     '.settings-profile', '.status-my', '.learn-head', '.news-btn',
     '.news-source-chip', '.news-cal-day', '.cal-day', '.chip',
     '#space-pill', '#composer', '#app-header', '.modal',
-    '#float-window', '.speech-bar', '.connection-banner']) {
+    '#float-window', '.speech-bar', '.connection-banner',
+    '.call-screen']) {
     assert.ok(layer.includes('body.city-3d ' + sel) ||
       layer.includes('body.dark.city-3d ' + sel) ||
       layer.includes(',' + sel) || layer.includes(sel + ','),
-      'city isolation covers ' + sel);
+      'metallic isolation covers ' + sel);
   }
-  /* News controls that overlapped the greeting are solid. */
-  assert.match(layer, /body\.city-3d \.news-btn\{background:#182740/);
-  assert.match(layer, /body\.city-3d \.news-source-chip\{background:#16233F/);
-  /* Labelled pills still never sized by the city layer. */
+  assert.match(layer, /body\.city-3d \.news-btn\{background:#31383F/);
+  assert.match(layer, /body\.city-3d \.news-source-chip\{background:#2E343B/);
   assert.ok(!/body\.city-3d \.pill-(btn|learn|news)\{[^}]*width/.test(layer),
     'Learn/News labels keep fit-layer sizing');
+});
+
+test('metallic paint: sheen covers chrome/cards, still modes stop it', () => {
+  const layer = css.slice(css.indexOf('ANIMATED SHEEN'));
+  for (const sel of ['#app-header', '#chat-header', '.learn-head',
+    '#space-pill', '#composer', '.row', '.settings-row',
+    '.learn-entry', '.news-card', '.modal-card', '.btn-primary',
+    '.send-btn']) {
+    assert.ok(layer.includes(sel), 'sheen covers ' + sel);
+  }
+  assert.match(layer, /repeating-linear-gradient\(90deg/,
+    'brushed paint lines in sheen stack');
+  assert.match(layer, /body\.city-still #app-header/);
+  assert.match(layer, /body\.city-paused #app-header/);
+  assert.match(layer, /body\.city-3d \.call-screen\.video-on\{background:#000\}/,
+    'video call stays black');
+  assert.ok(!/animation:[^;]*infinite/.test(layer), 'sheen finite');
 });
