@@ -13122,8 +13122,8 @@ test('ksri logo: matte K-in-bubble in app, SVG file, launcher icon', () => {
   assert.match(svg, /#B96A44/, 'muted clay dot');
   assert.ok(!/linearGradient/.test(svg), 'no gloss gradient');
   const man = fs.readFileSync(path.join(root, 'plugins', 'ksri-widget', 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
-  assert.match(man, /android:icon="@mipmap\/ksri_launcher"/, 'launcher icon replaced');
-  assert.match(man, /tools:replace="android:icon,android:roundIcon"/, 'merger replace');
+  assert.ok(!/android:icon=/.test(man), 'no library icon override (build 176 merger failure)');
+  assert.ok(!/tools:replace=/.test(man), 'no tools:replace attribute in library manifest');
   const adaptive = fs.readFileSync(path.join(root, 'plugins', 'ksri-widget', 'android', 'src', 'main', 'res', 'mipmap-anydpi-v26', 'ksri_launcher.xml'), 'utf8');
   assert.match(adaptive, /adaptive-icon/, 'adaptive icon');
   assert.match(adaptive, /ksri_logo_foreground/, 'vector foreground');

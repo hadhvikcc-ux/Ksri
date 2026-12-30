@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Ksri logo as the launcher icon (2026-12-30): the generated
-         Capacitor template points android:icon at its own default
-         mipmap, and android/ is generated in CI, so the icon is
-         replaced here through the manifest merger. tools:replace
-         makes this library value win over the app template's. -->
-    <application
-        android:icon="@mipmap/ksri_launcher"
-        android:roundIcon="@mipmap/ksri_launcher_round"
-        tools:replace="android:icon,android:roundIcon">
+    <!-- NOTE (2026-12-30, build 176 failed): do NOT set
+         android:icon/android:roundIcon here. A library manifest
+         cannot override the app manifest's icon: tools:replace
+         must be declared in the higher-priority (app) manifest,
+         which CI generates from the Capacitor template, so the
+         merger rejects the conflict and assembleDebug fails.
+         The logo resources (mipmap ksri_launcher + drawable
+         ksri_logo*) stay in this plugin for a future workflow
+         step that copies them into the generated app module;
+         until then the launcher keeps the template icon and the
+         Ksri logo shows in-app. See docs/LOGO_PROFILE_PHOTO.md. -->
+    <application>
         <!-- Home-screen widget: daily word + streak + quick
              contacts (KsriHomeWidgetProvider).
 
