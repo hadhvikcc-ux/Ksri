@@ -30,6 +30,10 @@ name: Android
 # publicly downloadable by anyone (Actions artifacts need a GitHub
 # sign-in; Release assets do not). That is the accepted trade-off for
 # in-app updates without a server.
+# LAUNCHER ICON: a step below copies the Ksri logo resources
+# (matte K-in-bubble, plugins/ksri-widget res/) into the generated
+# app module and points the manifest at @mipmap/ksri_launcher — a
+# plugin manifest cannot override the app icon (build 176 failed).
 # VERSIONS: versionCode = GitHub run number and versionName =
 # 1.0.<run number> (both stamped below), so the build number the app
 # compares, the version Android shows, and the release title all agree.
@@ -69,6 +73,54 @@ jobs:
         run: |
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
+
+      - name: Install Ksri launcher icon (matte K-in-bubble logo)
+        # The Capacitor template ships a blue placeholder icon, and a
+        # library (plugin) manifest CANNOT override the app icon —
+        # build 176 failed assembleDebug trying that (tools:replace
+        # must live in the app manifest, which CI generates here).
+        # So copy the logo resources from the ksri-widget plugin into
+        # the generated app module and point the generated manifest
+        # at them. Fail loudly if anything is missing — silently
+        # shipping the template icon again is the bug being fixed
+        # (hadhvik, 2026-12-30: "Logo had not changed").
+        run: |
+          set -e
+          SRC=plugins/ksri-widget/android/src/main/res
+          DST=android/app/src/main/res
+          for f in \
+            mipmap-anydpi/ksri_launcher.xml \
+            mipmap-anydpi/ksri_launcher_round.xml \
+            mipmap-anydpi-v26/ksri_launcher.xml \
+            mipmap-anydpi-v26/ksri_launcher_round.xml \
+            drawable/ksri_logo.xml \
+            drawable/ksri_logo_foreground.xml \
+            values/ksri_logo_colors.xml; do
+            if [ ! -f "$SRC/$f" ]; then
+              echo "::error::Missing logo resource $SRC/$f — refusing to ship the template icon"
+              exit 1
+            fi
+            mkdir -p "$DST/$(dirname "$f")"
+            cp "$SRC/$f" "$DST/$f"
+            echo "copied $f"
+          done
+          python3 - << 'PYEOF'
+          import pathlib, re
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          text = p.read_text()
+          text, n1 = re.subn(r'android:icon="[^"]*"', 'android:icon="@mipmap/ksri_launcher"', text, count=1)
+          text, n2 = re.subn(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ksri_launcher_round"', text, count=1)
+          if n1 == 0:
+              raise SystemExit('android:icon not found in generated AndroidManifest.xml — template changed; refusing to ship the template icon')
+          if n2 == 0:
+              # No roundIcon in template: add it next to icon.
+              text = text.replace('android:icon="@mipmap/ksri_launcher"',
+                                  'android:icon="@mipmap/ksri_launcher"\n        android:roundIcon="@mipmap/ksri_launcher_round"', 1)
+          p.write_text(text)
+          print('manifest icon set to @mipmap/ksri_launcher')
+          PYEOF
+          grep -n "android:icon\|android:roundIcon" android/app/src/main/AndroidManifest.xml
+          ls -l "$DST/mipmap-anydpi" "$DST/mipmap-anydpi-v26" | grep ksri_launcher
 
       - name: Bump versionCode so each build installs as an update
         # `npx cap add android` generates versionCode 1 on every build.
