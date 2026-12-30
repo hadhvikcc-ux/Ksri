@@ -258,3 +258,44 @@ AA contrast (surfaces unchanged, ratios re-asserted),
 elder mode's injected sizes, reduced-motion/Data Saver
 still modes, metallic toggle default-on. Phone verdict
 pending.
+
+## Matte finish theme (2026-12-30)
+
+Hadhvik, build-174 screenshot: "Looks clumsy..make matt finish UI". The screenshot showed global search as a giant
+oval blob covering the screen: result rows overflowed the
+right edge, Cancel floated mid-left, Today bled underneath.
+
+Root cause: `#global-search` was a 999px-radius flex row
+containing the input, Cancel and the results list, so the
+pill ballooned as results rendered.
+
+Fixes:
+
+- **Search panel**: full-screen opaque panel (radius 0,
+  isolated above the shell) with a header row (search field
+  + Cancel), vertically scrolling results, and fitted rows —
+  name, sender and preview ellipsise, compact dates
+  ("Today 4:28 pm", "29/11/26"). In-chat search rows fitted
+  the same way.
+- **Other overlays audited** for blob/overflow: modal sheet,
+  reaction bar, speech bar, float window, emoji/sticker
+  pickers, toast — capped to the viewport, overflow-x hidden.
+- **Matte finish** replaces animated metallic paint: flat
+  matte surfaces, no sheen sweep/gloss/metallic shine
+  (backdrop scene hidden, animation none), soft low-contrast
+  borders, minimal shadow, calm neutrals (light warm paper,
+  dark flat charcoal) with a muted clay accent.
+
+Kept exactly: build-172 screen isolation (opaque isolated
+overlay screens, solid surfaces, no bleed on any screen —
+chats/Today, Learn + courses, News, Calls, Calendar, Tasks,
+Settings, open chat, Status, Channels, dial pad, cleanup,
+modals/sheets, elder/dark/light re-checked), AA contrast
+(computed/asserted both palettes), labelled Learn/News
+pills never sized by the theme layer, elder sizes untouched.
+
+Controls: default on; Settings → "Matte finish theme" turns
+it off and restores the previous look exactly. Internal
+class/storage names (`body.city-3d`, `ksri_city_theme_v1`)
+kept so the saved choice and backups carry over;
+`KsriMatteTheme` exported as an alias. Phone verdict pending.

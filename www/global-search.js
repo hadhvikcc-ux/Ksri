@@ -454,10 +454,18 @@
       ? global.todayLabel(ms) : '';
     var time = (global && typeof global.nowTime === 'function')
       ? global.nowTime(ms) : '';
-    var label = (str(day) + ' ' + str(time)).trim();
-    if (label) return label;
-    try { return new Date(ms).toLocaleDateString(); }
-    catch (e) { return ''; }
+    /* Compact: "Today 4:28 pm" / "Yesterday 9:54 pm" /
+       "29/11/26" — the full "29/11/2026 10:35 pm" pushed
+       result rows off the right edge on hadhvik's phone. */
+    if (day === 'Today' || day === 'Yesterday') {
+      return (day + ' ' + str(time)).trim();
+    }
+    try {
+      var d = new Date(ms);
+      var p = function (n) { return ('0' + n).slice(-2); };
+      return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' +
+        String(d.getFullYear()).slice(-2);
+    } catch (e) { return str(day); }
   }
 
   function kindLabel(r) {
@@ -478,13 +486,15 @@
           '" data-post-id="' + esc(r.postId || r.messageId) + '"'
         : ' data-chat-id="' + esc(r.chatId) + '"') +
       ' data-message-id="' + esc(r.messageId) + '">' +
-      '<b>' + esc(r.containerName || '') + '</b>' +
-      (isPost ? ' <span class="muted tiny">Channel</span>' : '') +
-      (r.chatArchived ? ' <span class="muted tiny">Archived</span>' : '') +
-      ' <span class="muted tiny">' + esc(whenLabel(r.timestamp)) + '</span><br>' +
-      '<span class="muted small">' + esc(r.senderName || '') +
-      (label ? ' · ' + esc(label) : '') + '</span><br>' +
-      '<span>' + snippetHtml(r) + '</span></button>';
+      '<span class="gs-top"><b class="gs-name">' +
+      esc(r.containerName || '') + '</b>' +
+      (isPost ? '<span class="muted tiny gs-tag">Channel</span>' : '') +
+      (r.chatArchived ? '<span class="muted tiny gs-tag">Archived</span>' : '') +
+      '<span class="muted tiny gs-when">' +
+      esc(whenLabel(r.timestamp)) + '</span></span>' +
+      '<span class="muted small gs-sub">' + esc(r.senderName || '') +
+      (label ? ' · ' + esc(label) : '') + '</span>' +
+      '<span class="gs-snippet">' + snippetHtml(r) + '</span></button>';
   }
 
   function filterChipsHtml(activeFilter) {

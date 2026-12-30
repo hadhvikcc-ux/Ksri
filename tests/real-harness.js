@@ -385,7 +385,8 @@ run('www/connection.js'); /* CONNECTION RESILIENCE */
 run('www/call-links.js'); /* CALL LINKS */
 run('www/export-contact.js'); /* EXPORT + CONTACT CARD */
 run('www/learning-record.js'); /* LEARNING RECORD */
-run('www/city-theme.js'); /* METALLIC PAINT THEME */
+run('www/global-search.js'); /* GLOBAL SEARCH */
+run('www/city-theme.js'); /* MATTE FINISH THEME */
 run('www/app.js');
 
 // Boot waits up to 6s for Auth to restore a session in production;
@@ -8104,29 +8105,42 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   }
   /* ==== END EXPORT + CONTACT CARD + LEARNING RECORD + BATCH 6 ==== */
 
-  /* ==== METALLIC PAINT THEME (2026-12-29): rendered Settings
+  /* ==== MATTE FINISH THEME (2026-12-30, ex-metallic): rendered Settings
      toggle, default on, off restores, choice persists ==== */
   {
     ctx.renderSettings();
     let html = els['settings-list'].innerHTML || '';
-    check('metallic paint: Settings row rendered, default on',
-      html.indexOf('Metallic paint theme') !== -1 &&
-      html.indexOf('Animated dull metallic paint is on') !== -1 &&
+    check('matte finish: Settings row rendered, default on',
+      html.indexOf('Matte finish theme') !== -1 &&
+      html.indexOf('Flat matte finish is on') !== -1 &&
       ctx.cityThemeOn() === true);
     ctx.toggleCityTheme();
     html = els['settings-list'].innerHTML || '';
-    check('metallic paint: toggle off persists + row flips',
+    check('matte finish: toggle off persists + row flips',
       ctx.localStorage.getItem('ksri_city_theme_v1') === '{"enabled":false}' &&
       html.indexOf('Previous look is on') !== -1 &&
       ctx.cityThemeOn() === false);
     ctx.toggleCityTheme();
-    check('metallic paint: toggle back on persists',
+    check('matte finish: toggle back on persists',
       ctx.localStorage.getItem('ksri_city_theme_v1') === '{"enabled":true}' &&
       ctx.cityThemeOn() === true);
-    check('metallic paint: module wired before app.js',
+    check('matte finish: module wired before app.js',
       !!ctx.KsriCityTheme && ctx.KsriCityTheme.STORAGE_KEY === 'ksri_city_theme_v1');
-    check('metallic paint: KsriMetallicTheme alias exported',
-      !!ctx.KsriMetallicTheme && ctx.KsriMetallicTheme === ctx.KsriCityTheme);
+    check('matte finish: KsriMatteTheme alias exported',
+      !!ctx.KsriMatteTheme && ctx.KsriMatteTheme === ctx.KsriCityTheme &&
+      !!ctx.KsriMetallicTheme);
+    /* Search overlay regression (build-174 oval): rendered
+       results are structured fitted rows, compact dates. */
+    const gsHtml = ctx.KsriGlobalSearch.resultRowHtml({
+      kind: 'message', chatId: 'c1', messageId: 'm1',
+      containerName: 'bbp250126@gmail.com', senderName: 'You',
+      text: 'install chesava?', snippet: 'install chesava?',
+      timestamp: new Date(2026, 10, 29, 22, 35).getTime() });
+    check('matte finish: search results render fitted gs rows',
+      gsHtml.indexOf('class="gs-top"') !== -1 &&
+      gsHtml.indexOf('class="gs-name"') !== -1 &&
+      gsHtml.indexOf('class="muted tiny gs-when">29/11/26<') !== -1 &&
+      gsHtml.indexOf('29/11/2026') === -1);
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

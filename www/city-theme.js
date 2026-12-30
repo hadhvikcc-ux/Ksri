@@ -1,23 +1,24 @@
 /* ============================================================
-   Ksri Animated Dull Metallic Paint theme — www/city-theme.js
-   (docs/UI_DESIGN.md, "Animated dull metallic paint theme")
+   Ksri Matte Finish theme — www/city-theme.js
+   (docs/UI_DESIGN.md, "Matte finish theme")
 
-   Hadhvik asked (2026-12-29): "Make animated dull metalic
-   paint style" — replacing the 3D city look that read as
-   clumsy on his phone. Brushed gunmetal/graphite/pewter,
-   matte sheen sweep, muted copper accents. The look itself
+   Hadhvik asked (2026-12-30, build-174 screenshot): "Looks
+   clumsy..make matt finish UI" — replacing the animated
+   metallic paint. Flat matte surfaces, no sheen/gloss, soft
+   low-contrast borders, minimal shadow, calm neutrals with
+   a muted accent. The look itself
    is pure CSS/SVG in www/styles.css + the backdrop markup
    in index.html; this module only owns the on/off choice
    and the gentle parallax. Internal names (city-3d class,
    ksri_city_theme_v1 key, KsriCityTheme) are kept so the
    saved choice and complete backups carry over unchanged;
-   KsriMetallicTheme is exported as an alias.
+   KsriMatteTheme (and legacy KsriMetallicTheme) are aliases.
 
    - Persisted in its own localStorage key, ksri_city_theme_v1
      ({enabled: true|false}), like ksri_elder_mode_v1, so it can
      travel in a complete backup (www/backup-complete.js).
      ABSENT means ON: he asked for the app to look this way, so
-     the first launch after updating shows the metallic paint;
+     the first launch after updating shows the matte finish;
      turning it off in Settings restores the previous look
      exactly (every theme rule is scoped under body.city-3d).
    - Parallax is transform-only via two CSS variables
@@ -36,7 +37,7 @@
    a stored "off" removes it before app.js renders).
    In Node it is inert until called with injected deps.
 
-   Browser:  window.KsriMetallicTheme (alias KsriCityTheme)
+   Browser:  window.KsriMatteTheme (aliases KsriCityTheme/KsriMetallicTheme)
    Node:     const CT = require('./city-theme.js')
    ============================================================ */
 (function (global) {
@@ -221,6 +222,7 @@
   if (global) {
     global.KsriCityTheme = api;
     global.KsriMetallicTheme = api;
+    global.KsriMatteTheme = api;
     /* Apply the stored choice before app.js renders, and wire
        parallax once. Guarded so Node/tests stay inert. */
     try {

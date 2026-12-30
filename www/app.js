@@ -1460,8 +1460,8 @@ function scheduleDraftSave() {
 function clearChatDraft(chat) { if (chat) chat.draft = ''; }
 function applyTheme() {
   document.body.classList.toggle('dark', state.settings.theme === 'dark');
-  /* Metallic paint theme (www/city-theme.js): re-apply so the
-     still/motion state follows Data Saver and elder mode. */
+  /* Matte finish theme (www/city-theme.js): re-apply so the
+     still state follows Data Saver and elder mode. */
   try { if (window.KsriCityTheme) window.KsriCityTheme.apply(); } catch (e) {}
 }
 function cityThemeOn() {
@@ -1474,7 +1474,7 @@ function toggleCityTheme() {
     if (window.KsriCityTheme) on = window.KsriCityTheme.toggle();
   } catch (e) { /* toast below still names the visible state */ }
   renderSettings();
-  toast(on ? 'Metallic paint theme on' : 'Metallic paint theme off — previous look restored');
+  toast(on ? 'Matte finish theme on' : 'Matte finish theme off — previous look restored');
 }
 function applyFontSize() { var s = state.settings.fontSize; document.documentElement.style.fontSize = s === 'small' ? '14px' : s === 'large' ? '18px' : '16px'; }
 
@@ -7505,9 +7505,17 @@ function closeInChatSearch() {
 function searchResultRow(chat, m, q) {
   var who = m.from === 'me' ? 'You' : (m.from || 'Ksri user');
   var text = m.fileName || m.text || ('[' + (m.type || 'message') + ']');
+  var day = todayLabel(m.time);
+  var when = (day === 'Today' || day === 'Yesterday')
+    ? day + ' ' + nowTime(m.time)
+    : (function () { var d = new Date(m.time);
+        var p = function (n) { return ('0' + n).slice(-2); };
+        return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' +
+          String(d.getFullYear()).slice(-2); })();
   return '<button class="menu-item search-result" onclick="jumpToMessage(\'' + chat.id + '\',\'' + m.id + '\')">' +
-    '<b>' + esc(who) + '</b> <span class="muted tiny">' + esc(todayLabel(m.time)) + ' ' + esc(nowTime(m.time)) + '</span><br>' +
-    '<span>' + esc(String(text).slice(0, 140)) + '</span></button>';
+    '<span class="gs-top"><b class="gs-name">' + esc(who) + '</b>' +
+    '<span class="muted tiny gs-when">' + esc(when) + '</span></span>' +
+    '<span class="gs-snippet">' + esc(String(text).slice(0, 140)) + '</span></button>';
 }
 function onInChatSearchInput() {
   var chat = getChat(currentChatId); if (!chat) return;
@@ -15687,7 +15695,7 @@ function renderSettings() {
     tog(ic('lock') + ' App Lock', appLockEnabled() ? 'Ksri asks for your PIN on open and after 30 s away' : 'Lock Ksri behind a PIN when you open it', appLockEnabled(), 'toggleAppLock()') +
     (s.appLockPin ? tog(ic('shield') + ' Fingerprint unlock', appLockBiometricOn() ? 'Your fingerprint unlocks Ksri' : 'Fingerprint unlock is off', appLockBiometricOn(), 'toggleAppLockBiometric()') : '') +
     tog(ic('moon') + ' Dark mode', s.theme === 'dark' ? 'Dark theme is on' : 'Light theme is on', s.theme === 'dark', 'toggleTheme()') +
-    tog(ic('image') + ' Metallic paint theme', cityThemeOn() ? 'Animated dull metallic paint is on — turn off for the previous look' : 'Previous look is on — turn on for animated dull metallic paint', cityThemeOn(), 'toggleCityTheme()') +
+    tog(ic('image') + ' Matte finish theme', cityThemeOn() ? 'Flat matte finish is on — turn off for the previous look' : 'Previous look is on — turn on for the flat matte finish', cityThemeOn(), 'toggleCityTheme()') +
     row(ic('type') + ' Font size', s.fontSize.charAt(0).toUpperCase() + s.fontSize.slice(1), 'cycleFontSize()') +
     tog(ic('type') + ' Elder-friendly mode', 'Extra-large text, bigger buttons, high contrast, simpler home', !!(window.KsriElderMode && window.KsriElderMode.isEnabled()), 'toggleElderMode()') +
     row(ic('send') + ' Outbox', outboxSettingsValue(), 'openOutbox()') +

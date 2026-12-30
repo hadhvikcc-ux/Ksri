@@ -107,7 +107,7 @@
     ksri_ai_course_v1: 'AI Agents & GenAI course progress',
     ksri_fde_course_v1: 'Forward Deployed Engineer course progress',
     ksri_ai_engineer_v1: 'AI Engineer Mastery progress & mastered concepts',
-    ksri_city_theme_v1: 'Metallic paint theme setting',
+    ksri_city_theme_v1: 'Matte finish theme setting',
     settings: 'App settings (never your App Lock PIN)'
   };
 

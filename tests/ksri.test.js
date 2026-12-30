@@ -12866,8 +12866,8 @@ test('metallic paint: toggle module default-on, persists, still modes', () => {
   assert.ok(!cls.has('city-3d'), 'off removes the theme class exactly');
   assert.equal(mem[CT.STORAGE_KEY], '{"enabled":false}', 'choice persisted');
   /* Settings wiring renamed + backup store kept. */
-  assert.match(appJs, /Metallic paint theme/, 'Settings row copy renamed');
-  assert.ok(!/3D City theme/.test(appJs), 'old city copy gone from app');
+  assert.match(appJs, /Matte finish theme/, 'Settings row copy renamed to matte');
+  assert.ok(!/3D City theme|Metallic paint theme/.test(appJs), 'old city/metallic copy gone from app');
   assert.match(appJs, /function toggleCityTheme\(\)/, 'toggle wired');
   assert.match(appJs, /KsriCityTheme\.apply\(\)/,
     'applyTheme re-syncs still state');
@@ -12972,4 +12972,100 @@ test('ui refinement: calmer metallic, isolation + AA kept', () => {
   assert.ok(uiRatio('#F2F3F1', '#3D454F') >= 7, 'text AAA kept');
   assert.ok(uiRatio('#C9CDC9', '#3D454F') >= 4.5, 'muted AA kept');
   assert.ok(uiRatio('#FFFFFF', '#8A5A38') >= 4.5, 'copper AA kept');
+});
+
+/* ---- Matte finish + search overlay fix (2026-12-30) ---- */
+test('matte finish: search overlay is a fitted opaque panel, not an oval', () => {
+  /* Build-174 screenshot regression: #global-search was a
+     999px-radius flex row holding input+Cancel+results. */
+  const layer = css.slice(css.indexOf('MATTE FINISH + SEARCH OVERLAY FIX'));
+  assert.ok(layer.length > 4000, 'matte layer present at end of styles.css');
+  assert.match(layer, /#global-search\{position:absolute; inset:0; z-index:65;/,
+    'search is a full-screen panel');
+  assert.match(layer, /#global-search\{[^}]*border-radius:0;/,
+    'search panel radius 0 — no oval blob');
+  assert.match(layer, /#global-search\{[^}]*flex-direction:column;/,
+    'search stacks head over results, not a row');
+  assert.match(layer, /#global-search\{[^}]*overflow:hidden; isolation:isolate;/,
+    'search opaque + isolated, Today cannot bleed through');
+  assert.match(layer, /\.global-search-head\{display:flex; align-items:center;/,
+    'header row holds field + Cancel');
+  assert.match(layer, /#global-search-input\{flex:1 1 auto; min-width:0;/,
+    'field shrinks inside the header');
+  assert.match(layer, /\.global-search-cancel\{flex:0 0 auto; width:auto; margin:0;/,
+    'Cancel sits in the header, never floating mid-screen');
+  assert.match(layer, /#global-search-results\{[^}]*overflow-y:auto; overflow-x:hidden;/,
+    'results scroll vertically only');
+  assert.match(layer, /\.menu-item\.search-result\{display:block; width:100%; max-width:100%;/,
+    'result rows fit the width');
+  assert.match(layer, /\.gs-name\{flex:1 1 auto; min-width:0; white-space:nowrap;\s*overflow:hidden; text-overflow:ellipsis\}/,
+    'name ellipsises');
+  assert.match(layer, /\.gs-sub,\.gs-snippet\{display:block; min-width:0; white-space:nowrap;\s*overflow:hidden; text-overflow:ellipsis/,
+    'sender + preview ellipsise');
+  assert.match(layer, /\.gs-tag,\.gs-when\{flex:0 0 auto; white-space:nowrap\}/,
+    'compact date never wraps off-edge');
+  /* Markup: head wrapper + structured rows + compact dates. */
+  assert.match(indexHtml, /class="global-search-head"/,
+    'search head wrapper in markup');
+  assert.match(indexHtml, /class="global-search-cancel"/,
+    'Cancel in the head');
+  const gs = fs.readFileSync(path.join(root, 'www', 'global-search.js'), 'utf8');
+  assert.match(gs, /class="gs-top"><b class="gs-name">/,
+    'structured result row');
+  assert.match(gs, /day === 'Today' \|\| day === 'Yesterday'/,
+    'compact when-label');
+  assert.match(appJs, /class="gs-top"><b class="gs-name">/,
+    'in-chat search rows fitted too');
+  /* Other overlays capped to the viewport. */
+  assert.match(layer, /\.modal-card\{width:100%; max-width:min\(480px,100%\);/,
+    'modal sheet capped');
+  assert.match(layer, /\.reaction-bar\{max-width:calc\(100% - 24px\);/,
+    'reaction bar capped');
+  assert.match(layer, /#float-window\{max-width:calc\(100vw - 24px\);/,
+    'float window capped');
+  assert.match(layer, /\.emoji-picker,\.sticker-picker\{overflow-x:hidden;/,
+    'pickers cannot overflow sideways');
+});
+
+test('matte finish: flat surfaces, no sheen/gloss, AA, toggle renamed', () => {
+  const layer = css.slice(css.indexOf('MATTE FINISH + SEARCH OVERLAY FIX'));
+  /* Scene hidden, sheen animation killed, flat surfaces. */
+  assert.match(layer, /body\.city-3d #city-scene\{display:none\}/,
+    'backdrop scene hidden under matte');
+  assert.match(layer, /\.metal-sheen-band\{animation:none\}/,
+    'sheen band still');
+  assert.ok(!/animation:[^;]*infinite/.test(layer), 'no infinite animation');
+  assert.match(layer, /background:var\(--card\); background-image:none;/,
+    'flat matte card surfaces');
+  assert.match(layer, /border:1px solid var\(--border\); box-shadow:none; animation:none\}/,
+    'soft borders, minimal shadow, no motion');
+  assert.ok(!/linear-gradient\(105deg/.test(layer),
+    'no sheen gradient in matte layer');
+  assert.ok(!/repeating-linear-gradient/.test(layer),
+    'no brushed-metal texture in matte layer');
+  /* Isolation restated flat. */
+  assert.match(layer, /body\.city-3d \.learning-screen,body\.city-3d \.dupclean-screen\{\s*background:var\(--bg\); z-index:60; isolation:isolate\}/,
+    'Learn/News opaque flat panel');
+  assert.match(layer, /body\.city-3d \.channels-screen,body\.city-3d \.dialpad-screen\{\s*background:var\(--bg\); z-index:55; isolation:isolate\}/,
+    'Channels/dialpad opaque flat panel');
+  assert.ok(!/body\.city-3d \.pill-(btn|learn|news)\{[^}]*width/.test(layer),
+    'matte layer never sizes labelled pills');
+  /* AA contrast, light paper + dark charcoal. */
+  assert.ok(uiRatio('#2B2B28', '#F7F5F1') >= 7, 'light text AAA');
+  assert.ok(uiRatio('#5C5A54', '#F7F5F1') >= 4.5, 'light muted AA');
+  assert.ok(uiRatio('#7A4E2E', '#F7F5F1') >= 4.5, 'light accent AA');
+  assert.ok(uiRatio('#FFFFFF', '#8A5A38') >= 4.5, 'white on clay AA');
+  assert.ok(uiRatio('#2B2B28', '#E4D5C4') >= 4.5, 'light outgoing bubble AA');
+  assert.ok(uiRatio('#F0EFEA', '#2A2B29') >= 7, 'dark text AAA');
+  assert.ok(uiRatio('#C6C4BC', '#2A2B29') >= 4.5, 'dark muted AA');
+  assert.ok(uiRatio('#D9A97E', '#2A2B29') >= 4.5, 'dark accent AA');
+  assert.ok(uiRatio('#F0EFEA', '#5C4630') >= 4.5, 'dark outgoing bubble AA');
+  /* Toggle copy + alias; saved choice key unchanged. */
+  assert.match(appJs, /Matte finish theme on/, 'toast renamed');
+  const ct = fs.readFileSync(path.join(root, 'www', 'city-theme.js'), 'utf8');
+  assert.match(ct, /KsriMatteTheme/, 'matte alias exported');
+  assert.match(ct, /ksri_city_theme_v1/, 'storage key kept, choice carries over');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'UI_DESIGN.md'), 'utf8');
+  assert.match(doc, /Matte finish theme \(2026-12-30\)/, 'doc records matte');
+  assert.match(doc, /matt finish UI/, 'doc records the request');
 });
