@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ksri logo foreground (2026-12-30): matte K in a chat bubble.
+     Same artwork as www/ksri-logo.svg, inset into the adaptive-icon
+     safe zone. Flat charcoal / paper / muted clay, no gloss. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="512" android:viewportHeight="512">
+    <group android:scaleX="0.78" android:scaleY="0.78"
+        android:translateX="56" android:translateY="56">
+        <path android:fillColor="#F4EFE6"
+            android:pathData="M118,92h276a62,62 0 0,1 62,62v168a62,62 0 0,1 -62,62H238l-92,76v-76h-28a62,62 0 0,1 -62,-62V154a62,62 0 0,1 62,-62z"/>
+        <path android:strokeColor="#2B2B28" android:strokeWidth="42"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M196,164v148M318,164l-86,66 92,82"/>
+        <path android:fillColor="#B96A44"
+            android:pathData="M382,106a26,26 0 1,0 0.001,0z"/>
+    </group>
+</vector>

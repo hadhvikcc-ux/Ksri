@@ -2613,3 +2613,13 @@ body.elder-mode.city-3d .row,body.elder-mode.city-3d .settings-row,
 body.elder-mode.city-3d .learn-entry,body.elder-mode.city-3d .news-card,
 body.elder-mode.city-3d .pm-card,body.elder-mode.city-3d .auth-card{
   background:var(--card); box-shadow:none; text-shadow:none}
+
+/* Ksri logo (2026-12-30): flat matte K-in-bubble, no gloss/shadow */
+.ksri-logo{display:block; flex:0 0 auto; border-radius:22%; box-shadow:none}
+.ksri-logo.sm{width:34px; height:34px}
+.ksri-logo.md{width:56px; height:56px}
+.ksri-logo.lg{width:76px; height:76px}
+.ksri-logo.xl{width:96px; height:96px; margin:0 auto 10px}
+.about-logo{display:flex; justify-content:center; margin:2px 0 10px}
+.app-lock-logo{display:flex; flex-direction:column; align-items:center; gap:8px}
+body.elder-mode .ksri-logo.sm{width:40px; height:40px}

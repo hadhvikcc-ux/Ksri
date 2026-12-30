@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Ksri logo">
+  <title>Ksri</title>
+  <!-- Matte finish: flat charcoal, paper, muted clay. K in a chat bubble, clay signal dot. -->
+  <rect width="512" height="512" rx="112" fill="#2B2B28"/>
+  <path d="M118 92h276a62 62 0 0 1 62 62v168a62 62 0 0 1-62 62H238l-92 76v-76h-28a62 62 0 0 1-62-62V154a62 62 0 0 1 62-62z" fill="#F4EFE6"/>
+  <path d="M196 164v148M318 164l-86 66 92 82" fill="none" stroke="#2B2B28" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="382" cy="132" r="26" fill="#B96A44"/>
+</svg>

@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Ksri logo as the launcher icon (2026-12-30): the generated
+         Capacitor template points android:icon at its own default
+         mipmap, and android/ is generated in CI, so the icon is
+         replaced here through the manifest merger. tools:replace
+         makes this library value win over the app template's. -->
+    <application
+        android:icon="@mipmap/ksri_launcher"
+        android:roundIcon="@mipmap/ksri_launcher_round"
+        tools:replace="android:icon,android:roundIcon">
         <!-- Home-screen widget: daily word + streak + quick
              contacts (KsriHomeWidgetProvider).
 

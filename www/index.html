@@ -89,6 +89,7 @@
        <svg class="ic"><use href="#i-…"/></svg>; JS-generated
        HTML uses ic(name). No emoji icons anywhere in the chrome. -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="i-ksri-logo" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#2B2B28"/><path d="M118 92h276a62 62 0 0 1 62 62v168a62 62 0 0 1-62 62H238l-92 76v-76h-28a62 62 0 0 1-62-62V154a62 62 0 0 1 62-62z" fill="#F4EFE6"/><path d="M196 164v148M318 164l-86 66 92 82" fill="none" stroke="#2B2B28" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/><circle cx="382" cy="132" r="26" fill="#B96A44"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
     <symbol id="i-status" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></symbol>
@@ -173,12 +174,12 @@
        session, so a returning user never sees the sign-in screen
        flash up first (that looked like an auto log-off). -->
   <div id="boot-loading" class="boot-loading hidden">
-    <div class="logo sm">K</div>
+    <svg class="ksri-logo md" role="img" aria-label="Ksri logo"><use href="#i-ksri-logo"/></svg>
     <p>Signing you in…</p>
     <p class="tiny" style="opacity:.85">Checking your saved session — this takes a moment.</p>
   </div>
   <div id="boot-error" class="boot-loading hidden">
-    <div class="logo sm">K</div>
+    <svg class="ksri-logo md" role="img" aria-label="Ksri logo"><use href="#i-ksri-logo"/></svg>
     <p>Couldn't connect to Ksri</p>
     <p class="tiny" style="opacity:.85">Check your connection and try again.</p>
     <button class="btn-primary" style="width:auto;margin-top:12px" onclick="retryBoot()">Try again</button>
@@ -187,7 +188,7 @@
   <!-- ============ AUTH / ONBOARDING ============ -->
   <div id="auth-screen" class="screen">
     <div class="auth-hero">
-      <div class="va-art" aria-hidden="true"><span class="va-dot"></span><span class="va-split"></span><span class="va-dome"></span><span class="va-dot sm"></span></div>
+      <div class="va-art"><svg class="ksri-logo xl" role="img" aria-label="Ksri logo"><use href="#i-ksri-logo"/></svg></div>
       <h1>Ksri</h1>
       <p class="tagline">Chat, call &amp; share — sign in with your Google account.</p>
     </div>
@@ -220,7 +221,7 @@
   <!-- ============ MAIN APP ============ -->
   <div id="app-screen" class="screen hidden">
     <header id="app-header">
-      <div class="brand"><span class="logo sm">K</span><span class="brand-name">Ksri</span></div>
+      <div class="brand"><svg class="ksri-logo sm" role="img" aria-label="Ksri logo"><use href="#i-ksri-logo"/></svg><span class="brand-name">Ksri</span></div>
       <div class="header-actions">
         <button class="icon-btn" title="Calendar" onclick="switchTab('calendar')"><svg class="ic"><use href="#i-calendar"/></svg></button>
         <button class="icon-btn" title="Tasks" onclick="switchTab('tasks')"><svg class="ic"><use href="#i-check-square"/></svg></button>

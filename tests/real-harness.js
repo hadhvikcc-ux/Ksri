@@ -558,6 +558,18 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.state.user.photo = undefined;
   ctx.updateMyAvatar();
   ctx.closeModal();
+  // Update simulation (2026-12-30): photo set, then state rebuilt
+  // without it (what an update/cold start did) and the server copy
+  // missing — the uid-keyed cache restores it and flags re-upload.
+  const MYPHOTO = 'data:image/jpeg;base64,' + 'B'.repeat(80);
+  ctx.writeProfilePhotoCache(ctx.state.user.uid || 'u1', MYPHOTO);
+  ctx.state.user.photo = undefined;
+  check('photo cache flags heal re-upload after update', ctx.restoreOwnProfilePhoto(ctx.state.user.uid || 'u1', null) === true);
+  ctx.updateMyAvatar();
+  check('my photo restored in Settings after update', (els['settings-avatar'].innerHTML || '').indexOf('<img src="' + MYPHOTO + '"') !== -1);
+  ctx.state.user.photo = undefined;
+  ctx.writeProfilePhotoCache(ctx.state.user.uid || 'u1', null);
+  ctx.updateMyAvatar();
 
   // Send a real message (no simulated reply).
   els['msg-input'].value = 'Hello real friend';

@@ -375,6 +375,79 @@ function setAvatarEl(el, color, name, photo) {
   if (photo) { el.innerHTML = '<img src="' + esc(photo) + '" alt="">'; }
   else { el.textContent = initials(name); }
 }
+/* PROFILE PHOTO PERSISTENCE (2026-12-30 fix): boot used to rebuild
+   state.user from the Firestore profile WITHOUT avatarPhoto and
+   then save() — wiping the photo from ksri_v1 on every cold start /
+   app update, and the next profile/privacy save then wrote
+   avatarPhoto:null over the server copy too. Three layers now:
+   (1) the server profile is the source of truth and its
+       avatarPhoto is merged into state.user on every boot/sign-in;
+   (2) a dedicated local cache (ksri_profile_photo_v1, keyed by uid)
+       survives version changes and state rewrites, and restores the
+       photo before first render when the server copy is missing;
+   (3) if only the local copy exists it is re-uploaded, so the
+       server heals. Only an explicit Remove clears both. */
+var PROFILE_PHOTO_CACHE_KEY = 'ksri_profile_photo_v1';
+function validProfilePhoto(v) {
+  return (typeof v === 'string' && v.indexOf('data:image/') === 0 && v.length > 32) ? v : null;
+}
+function readProfilePhotoCache(uid) {
+  try {
+    var raw = localStorage.getItem(PROFILE_PHOTO_CACHE_KEY);
+    var c = raw ? JSON.parse(raw) : null;
+    if (c && uid && c.uid === uid) return validProfilePhoto(c.photo);
+  } catch (e) {}
+  return null;
+}
+function writeProfilePhotoCache(uid, photo) {
+  try {
+    if (uid && validProfilePhoto(photo)) {
+      localStorage.setItem(PROFILE_PHOTO_CACHE_KEY, JSON.stringify({ uid: uid, photo: photo, updatedAt: Date.now() }));
+    } else if (!photo) {
+      localStorage.removeItem(PROFILE_PHOTO_CACHE_KEY);
+    }
+  } catch (e) { /* cache is a safety net; server copy still counts */ }
+}
+/* Merge the own photo into a freshly built state.user. serverPhoto
+   is p.avatarPhoto (may be null/undefined on old docs); returns
+   true when the photo came only from this phone and should be
+   re-uploaded to heal the server copy. */
+function restoreOwnProfilePhoto(uid, serverPhoto) {
+  if (!state.user) return false;
+  var server = validProfilePhoto(serverPhoto);
+  var local = validProfilePhoto(state.user.photo) || readProfilePhotoCache(uid);
+  if (server) {
+    state.user.photo = server;
+    writeProfilePhotoCache(uid, server);
+    return false;
+  }
+  if (local) {
+    state.user.photo = local;
+    writeProfilePhotoCache(uid, local);
+    return true;
+  }
+  state.user.photo = null;
+  return false;
+}
+function reuploadOwnProfilePhoto() {
+  if (!state.user || !validProfilePhoto(state.user.photo)) return;
+  if (!(firebaseReady && window.KsriFirebase && window.KsriFirebase.user && window.KsriFirebase.upsertUserProfile)) return;
+  window.KsriFirebase.upsertUserProfile({
+    displayName: state.user.name, bio: state.user.bio, avatarColor: state.user.color,
+    avatarPhoto: state.user.photo,
+    photoVisibility: normalizeVisibility(state.settings.profilePhoto),
+    statusVisibility: normalizeStatusVisibility(state.settings.statusVisibility),
+    lastSeenVisibility: normalizeVisibility(state.settings.lastSeen)
+  }).catch(function (e) {
+    toastError('Your profile photo is saved on this phone, but could not be restored to your account yet — check your connection. (Details: ' + ((e && e.code) || 'profile-photo-restore') + ')');
+  });
+}
+/* Ksri logo (2026-12-30): matte K in a chat bubble — flat charcoal,
+   paper and muted clay, no gloss. Inline SVG symbol #i-ksri-logo
+   in index.html; www/ksri-logo.svg is the same artwork as a file. */
+function ksriLogoHtml(cls) {
+  return '<svg class="ksri-logo' + (cls ? ' ' + cls : '') + '" role="img" aria-label="Ksri logo"><use href="#i-ksri-logo"/></svg>';
+}
 /* One toast at a time, with a single timer: the old version started a
    fresh 2.2s timer on every call and never cleared the previous one,
    so an earlier toast's timer hid a LATER toast almost instantly —
@@ -1530,7 +1603,9 @@ function enterAfterSignIn() {
         method: p.phone ? 'phone' : 'email', value: p.phone || p.email || '',
         uid: fbUser.uid, joinedAt: (state.user && state.user.joinedAt) || Date.now()
       };
+      var healPhoto = restoreOwnProfilePhoto(fbUser.uid, p.avatarPhoto);
       save();
+      if (healPhoto) reuploadOwnProfilePhoto();
       authEnterInFlight = false;
       enterApp();
       toast('Welcome back, ' + state.user.name + '!');
@@ -6040,7 +6115,7 @@ function showAppLock() {
   var bio = appLockBiometricOn();
   el.innerHTML =
     '<div class="app-lock-card">' +
-    '<div class="app-lock-logo">Ksri</div>' +
+    '<div class="app-lock-logo">' + ksriLogoHtml('lg') + '<div>Ksri</div></div>' +
     '<h3>' + ic('lock') + ' Ksri is locked</h3>' +
     '<p class="muted small">Enter your App Lock PIN to continue.</p>' +
     '<input id="app-lock-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" autocomplete="off">' +
@@ -15774,6 +15849,7 @@ function saveMyProfile() {
   var n = $('edit-name').value.trim(); if (!n) { toast('Name cannot be empty'); return; }
   state.user.name = n; state.user.bio = $('edit-bio').value.trim() || state.user.bio;
   if (pendingAvatarPhoto !== undefined) { state.user.photo = pendingAvatarPhoto; pendingAvatarPhoto = undefined; }
+  writeProfilePhotoCache(state.user.uid || myUid(), state.user.photo);
   save(); closeModal(); updateMyAvatar(); renderSettings(); toast('Profile updated');
   /* REAL MODE: write the profile to Firestore now — the photo (and
      the name/bio) must reach other phones live through the profile
@@ -15785,7 +15861,7 @@ function saveMyProfile() {
       photoVisibility: normalizeVisibility(state.settings.profilePhoto),
       statusVisibility: normalizeStatusVisibility(state.settings.statusVisibility),
       lastSeenVisibility: normalizeVisibility(state.settings.lastSeen)
-    }).catch(function () { /* best effort */ });
+    }).catch(function (e) { toastError('Profile saved on this phone, but could not sync to your account — check your connection and tap Save again. (Details: ' + ((e && e.code) || 'profile-save') + ')'); });
   }
 }
 function openPrivacy() {
@@ -15818,7 +15894,7 @@ function savePrivacy() {
       photoVisibility: normalizeVisibility(state.settings.profilePhoto),
       statusVisibility: normalizeStatusVisibility(state.settings.statusVisibility),
       lastSeenVisibility: normalizeVisibility(state.settings.lastSeen)
-    }).catch(function () { /* best effort */ });
+    }).catch(function (e) { toastError('Profile saved on this phone, but could not sync to your account — check your connection and tap Save again. (Details: ' + ((e && e.code) || 'profile-save') + ')'); });
   }
 }
 function toggleTheme() {
@@ -17171,7 +17247,7 @@ function clearAllData() {
   });
 }
 function openAbout() {
-  openModal('<h3>About Ksri</h3><p>Ksri v1.0.0 — a WhatsApp-style messenger. Sign in with your Google account; your chats sync live and keep working offline.</p>' +
+  openModal('<div class="about-logo">' + ksriLogoHtml('lg') + '</div><h3>About Ksri</h3><p>Ksri v1.0.0 — a WhatsApp-style messenger. Sign in with your Google account; your chats sync live and keep working offline.</p>' +
     '<p class="muted small">Beyond WhatsApp: scheduled messages, keyword smart replies, dictionary translation, chat folders, chat lock, polls, notes &amp; reminders, custom themes &amp; wallpapers, broadcast lists, Learning practice and photo cleanup.</p>' +
     '<p class="muted small">Built with Capacitor 8 · App ID com.hadhvik.ksri</p>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>');
@@ -22134,6 +22210,7 @@ function afterFirebaseAuth() {
     var fbUser = window.KsriFirebase.user;
     window.KsriFirebase.getUserProfile(fbUser.uid).then(function (p) {
       var hasIdentity = !!(p && (p.displayName || p.phone || p.email));
+      var prevLocalPhoto = (state.user && state.user.uid === fbUser.uid) ? validProfilePhoto(state.user.photo) : null;
       if (p && hasIdentity) {
         state.user = {
           name: p.displayName || p.phone || p.email, bio: p.bio || '',
@@ -22191,7 +22268,13 @@ function afterFirebaseAuth() {
         state.settings.closeFriends = _cf;
       }
       if (p && p.statusVisibility) state.settings.statusVisibility = normalizeStatusVisibility(p.statusVisibility);
+      /* Photo persistence: never let the profile rebuild above drop
+         the photo — server copy wins, local/cache copy restores and
+         re-uploads when the server copy is missing. */
+      if (state.user && !validProfilePhoto(state.user.photo) && prevLocalPhoto) state.user.photo = prevLocalPhoto;
+      var healPhoto = restoreOwnProfilePhoto(fbUser.uid, p && p.avatarPhoto);
       save();
+      if (healPhoto && p && hasIdentity) reuploadOwnProfilePhoto();
       authEnterInFlight = false;
       enterApp();
     }).catch(function () {

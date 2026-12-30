@@ -13069,3 +13069,64 @@ test('matte finish: flat surfaces, no sheen/gloss, AA, toggle renamed', () => {
   assert.match(doc, /Matte finish theme \(2026-12-30\)/, 'doc records matte');
   assert.match(doc, /matt finish UI/, 'doc records the request');
 });
+
+test('profile photo survives update: boot merge, cache restore, heal re-upload', () => {
+  // Regression (2026-12-30): boot rebuilt state.user without
+  // avatarPhoto and saved over ksri_v1, so the photo vanished on
+  // every update/cold start. Simulate a version bump: fresh user
+  // object (no photo) + existing server/cache copies.
+  const ctx = loadAppVm();
+  const store = {};
+  ctx.localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; }
+  };
+  const photo = 'data:image/jpeg;base64,' + 'A'.repeat(80);
+  // Server copy wins and refreshes the cache.
+  ctx.state.user = { name: 'Kishor', uid: 'u1' };
+  assert.equal(ctx.restoreOwnProfilePhoto('u1', photo), false, 'server copy needs no heal');
+  assert.equal(ctx.state.user.photo, photo, 'photo merged into rebuilt user');
+  assert.equal(JSON.parse(store.ksri_profile_photo_v1).photo, photo, 'cache written');
+  // Update simulation: state rewritten without photo, server copy
+  // wiped by the old bug — cache restores it and asks for re-upload.
+  ctx.state.user = { name: 'Kishor', uid: 'u1' };
+  assert.equal(ctx.restoreOwnProfilePhoto('u1', null), true, 'local-only copy heals server');
+  assert.equal(ctx.state.user.photo, photo, 'photo restored from cache after update');
+  // Another account never inherits the cached photo.
+  ctx.state.user = { name: 'Other', uid: 'u2' };
+  assert.equal(ctx.restoreOwnProfilePhoto('u2', null), false);
+  assert.equal(ctx.state.user.photo, null, 'cache is keyed by uid');
+  // Explicit remove clears the cache.
+  ctx.writeProfilePhotoCache('u1', null);
+  assert.equal(store.ksri_profile_photo_v1, undefined, 'remove clears cache');
+  // Both boot paths merge; save failures are visible, not silent.
+  assert.match(appJs, /restoreOwnProfilePhoto\(fbUser\.uid, p\.avatarPhoto\)/, 'sign-in merge');
+  assert.match(appJs, /restoreOwnProfilePhoto\(fbUser\.uid, p && p\.avatarPhoto\)/, 'boot merge');
+  assert.match(appJs, /reuploadOwnProfilePhoto\(\)/, 'heal re-upload wired');
+  assert.match(appJs, /could not sync to your account/, 'visible save failure');
+  const bc = fs.readFileSync(path.join(root, 'www', 'backup-complete.js'), 'utf8');
+  assert.match(bc, /ksri_profile_photo_v1/, 'photo cache in complete backup');
+});
+
+test('ksri logo: matte K-in-bubble in app, SVG file, launcher icon', () => {
+  const indexHtml = fs.readFileSync(path.join(root, 'www', 'index.html'), 'utf8');
+  assert.match(indexHtml, /symbol id="i-ksri-logo" viewBox="0 0 512 512"/, 'logo symbol');
+  assert.ok((indexHtml.match(/i-ksri-logo/g) || []).length >= 5, 'header/boot/auth use logo');
+  assert.match(appJs, /function ksriLogoHtml/, 'logo helper');
+  assert.match(appJs, /about-logo/, 'About shows logo');
+  assert.match(css, /\.ksri-logo\{[^}]*box-shadow:none/, 'flat matte, no gloss shadow');
+  const svg = fs.readFileSync(path.join(root, 'www', 'ksri-logo.svg'), 'utf8');
+  assert.match(svg, /#2B2B28/, 'charcoal');
+  assert.match(svg, /#F4EFE6/, 'paper');
+  assert.match(svg, /#B96A44/, 'muted clay dot');
+  assert.ok(!/linearGradient/.test(svg), 'no gloss gradient');
+  const man = fs.readFileSync(path.join(root, 'plugins', 'ksri-widget', 'android', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(man, /android:icon="@mipmap\/ksri_launcher"/, 'launcher icon replaced');
+  assert.match(man, /tools:replace="android:icon,android:roundIcon"/, 'merger replace');
+  const adaptive = fs.readFileSync(path.join(root, 'plugins', 'ksri-widget', 'android', 'src', 'main', 'res', 'mipmap-anydpi-v26', 'ksri_launcher.xml'), 'utf8');
+  assert.match(adaptive, /adaptive-icon/, 'adaptive icon');
+  assert.match(adaptive, /ksri_logo_foreground/, 'vector foreground');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'LOGO_PROFILE_PHOTO.md'), 'utf8');
+  assert.match(doc, /Profile picture removed/, 'doc records report');
+});
