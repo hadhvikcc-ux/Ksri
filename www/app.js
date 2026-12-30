@@ -2483,7 +2483,28 @@ function renderSmartReplies() {
     SMART_REPLIES.slice(0, 4).map(function (r) { return '<button onclick="sendSmartReply(\'' + esc(r).replace(/'/g, "\\'") + '\')">' + esc(r) + '</button>'; }).join('');
 }
 function sendSmartReply(text) { $('msg-input').value = text; sendMessage(); }
+/* Composer input is a textarea that grows with the draft (max
+   ~5 lines, then scrolls). It must never collapse: the old row of
+   seven 44px icon buttons squeezed it to a tiny oval on phones
+   (build-178 screenshot), so secondary actions live in the +
+   overflow menu below. */
+function resizeComposerInput() {
+  var input = $('msg-input'); if (!input || !input.style) return;
+  input.style.height = 'auto';
+  var h = input.scrollHeight || 48;
+  var floor = (document.body && document.body.classList && document.body.classList && typeof document.body.classList.contains === 'function' && document.body.classList.contains('elder-mode')) ? 56 : 48;
+  input.style.height = Math.max(floor, Math.min(h, 132)) + 'px';
+}
+function openComposerMore() {
+  openModal('<h3>Message options</h3>' +
+    '<button class="menu-item" onclick="closeModal();toggleStickerPicker()">' + ic('sticker') + ' Stickers</button>' +
+    '<button class="menu-item" onclick="closeModal();openSchedulePicker()">' + ic('clock') + ' Schedule message</button>' +
+    '<button class="menu-item" onclick="closeModal();openPollCreator()">' + ic('chart') + ' Poll</button>' +
+    '<button class="menu-item" onclick="closeModal();openGroupListsMenu()">' + ic('check-square') + ' Lists and events</button>' +
+    '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>');
+}
 function onTypingInput() {
+  resizeComposerInput();
   scheduleDraftSave();
   var v = $('msg-input').value.trim();
   $('send-btn').style.display = v ? 'block' : 'none';
@@ -5950,6 +5971,8 @@ function openChatMenuFor(id) {
     return;
   }
   var html = '<h3>' + esc(chat.name) + '</h3>' +
+    '<button class="menu-item" onclick="closeModal();openInChatSearch()">' + ic('search') + ' Search in chat</button>' +
+    '<button class="menu-item" onclick="closeModal();startChatGroupCallPrompt()">' + ic('users') + ' Group call</button>' +
     '<button class="menu-item" onclick="closeModal();startChatScreenShare()">' + ic('screen') + ' Share screen in call</button>' +
     '<button class="menu-item" onclick="closeModal();openLiveLocationPicker(\'' + id + '\')">' + ic('pin') + ' ' + (isLiveLocationActive(id) ? 'Sharing live location — tap to stop' : 'Share live location') + '</button>' +
     '<button class="menu-item" onclick="closeModal();openFloatingChat(\'' + id + '\')">' + ic('window') + ' Open as floating window</button>' +

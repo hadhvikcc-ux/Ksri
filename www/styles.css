@@ -2623,3 +2623,98 @@ body.elder-mode.city-3d .pm-card,body.elder-mode.city-3d .auth-card{
 .about-logo{display:flex; justify-content:center; margin:2px 0 10px}
 .app-lock-logo{display:flex; flex-direction:column; align-items:center; gap:8px}
 body.elder-mode .ksri-logo.sm{width:40px; height:40px}
+
+/* ============================================================
+   CHAT SCREEN LAYOUT FIX (2026-12-31)
+   Hadhvik, build-178 screenshot: "Chat is not showing
+   cirrectly ..also last seen, profile picture, back button
+   not showing". Visible: header avatar initial near-white on
+   light matte (invisible), name truncated to "bbp25..."
+   despite space, six header icons crowded, composer input
+   collapsed to a tiny oval between seven 44px icon buttons,
+   bubble text clipped at the right edge, quick replies huge.
+   Root causes: the matte layer lightened the header but the
+   avatar kept white-on-translucent styling from the dark-
+   header era; header/composer icon rows never shrank, so the
+   flexible name/input absorbed all the squeeze.
+   Fix: back 44px always visible; avatar disc with real
+   contrast (photo or initial); name flexes, last-seen wraps
+   under it; secondary header actions (group call, screen
+   share) move to the chat menu, search too on narrow
+   phones; composer keeps emoji/attach/+ overflow/send and
+   the textarea flexes with a floor, growing to ~5 lines;
+   bubbles cap at 82% and wrap; quick replies compact.
+   ============================================================ */
+#chat-header{display:flex; align-items:center; gap:4px;
+  padding:calc(6px + env(safe-area-inset-top)) 8px 6px;
+  min-width:0; overflow:hidden}
+#chat-header .chat-back{flex:0 0 44px; width:44px; height:44px;
+  min-width:44px; min-height:44px; color:var(--text)}
+#chat-header .avatar{flex:0 0 42px; width:42px; height:42px;
+  font-size:16px; background:#8A5A38; color:#fff;
+  border:1px solid rgba(43,43,40,.18)}
+body.dark #chat-header .avatar{background:#5C4630; color:#F0EFEA;
+  border-color:rgba(240,239,234,.22)}
+#chat-header .avatar img{width:100%; height:100%; object-fit:cover}
+.chat-head-info{flex:1 1 auto; min-width:0; padding:2px 4px}
+.chat-head-info b{display:block; font-size:16px; line-height:1.25;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#chat-status{display:block; font-size:13px; line-height:1.3;
+  color:var(--muted); white-space:normal; overflow-wrap:anywhere}
+#chat-header .header-actions{display:flex; gap:0; flex:0 0 auto;
+  margin-left:auto}
+#chat-header .icon-btn{flex:0 0 40px; width:40px; height:44px;
+  min-width:40px; min-height:44px; padding:0; color:var(--text)}
+#chat-header .header-secondary{display:none}
+@media (max-width:380px){
+  #chat-header .header-search{display:none}
+  #chat-header .avatar{flex-basis:38px; width:38px; height:38px}
+}
+/* Composer: input can never collapse again */
+#composer{display:flex; align-items:flex-end; gap:2px;
+  padding:8px 8px calc(8px + env(safe-area-inset-bottom));
+  min-width:0; overflow:hidden}
+#composer .composer-btn{flex:0 0 42px; width:42px; height:48px;
+  min-width:42px; min-height:48px; padding:0; color:var(--muted)}
+#msg-input{flex:1 1 auto; min-width:96px; width:auto;
+  min-height:48px; max-height:132px; height:48px;
+  padding:13px 14px; border-radius:24px; resize:none;
+  overflow-y:auto; font-size:15px; line-height:1.35}
+#composer .send-btn,#composer .mic-btn{flex:0 0 48px; width:48px;
+  height:48px; min-width:48px; min-height:48px}
+@media (max-width:340px){
+  #composer .composer-btn{flex-basis:38px; width:38px; min-width:38px}
+  #msg-input{min-width:72px; padding:13px 11px}
+}
+/* Bubbles wrap inside the screen, never clip */
+.messages{overflow-x:hidden; min-width:0}
+.msg{max-width:82%; overflow-wrap:anywhere; word-break:break-word;
+  box-sizing:border-box}
+.msg .meta{white-space:nowrap}
+/* Quick replies: compact, one scrolling row */
+.smart-replies{display:flex; gap:6px; padding:6px 10px 2px;
+  overflow-x:auto; overflow-y:hidden; scrollbar-width:none}
+.smart-replies::-webkit-scrollbar{display:none}
+.smart-replies button{flex:0 0 auto; min-height:36px;
+  padding:7px 12px; font-size:13px; border-radius:999px;
+  white-space:nowrap}
+.smart-replies:empty{display:none; padding:0}
+/* Elder mode: bigger, still fitted */
+body.elder-mode #chat-header .chat-back{flex-basis:52px; width:52px;
+  height:52px; min-width:52px; min-height:52px}
+body.elder-mode #chat-header .avatar{flex-basis:48px; width:48px;
+  height:48px; font-size:19px}
+body.elder-mode .chat-head-info b{font-size:19px}
+body.elder-mode #chat-status{font-size:15px}
+body.elder-mode #chat-header .icon-btn{flex-basis:44px; width:44px;
+  height:52px; min-width:44px; min-height:52px}
+body.elder-mode #composer .composer-btn{flex-basis:48px; width:48px;
+  height:56px; min-width:48px; min-height:56px}
+body.elder-mode #msg-input{min-height:56px; height:56px;
+  font-size:18px; padding:15px 16px}
+body.elder-mode #composer .send-btn,body.elder-mode #composer .mic-btn{
+  flex-basis:56px; width:56px; height:56px; min-width:56px;
+  min-height:56px}
+body.elder-mode .smart-replies button{min-height:48px; font-size:16px;
+  padding:10px 16px}
+body.elder-mode .msg{max-width:88%; font-size:17px}

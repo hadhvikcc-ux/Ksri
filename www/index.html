@@ -371,18 +371,18 @@
   <!-- ============ CHAT VIEW ============ -->
   <div id="chat-screen" class="screen hidden">
     <header id="chat-header">
-      <button class="icon-btn" onclick="closeChat()"><svg class="ic"><use href="#i-back"/></svg></button>
+      <button class="icon-btn chat-back" title="Back" aria-label="Back to chats" onclick="closeChat()"><svg class="ic"><use href="#i-back"/></svg></button>
       <div class="avatar" id="chat-avatar" style="cursor:pointer" onclick="openChatInfo()">?</div>
       <div class="chat-head-info" onclick="openChatInfo()">
         <b id="chat-name">—</b>
         <span class="muted small" id="chat-status">online</span>
       </div>
       <div class="header-actions">
-        <button class="icon-btn" title="Search in chat" onclick="openInChatSearch()"><svg class="ic"><use href="#i-search"/></svg></button>
+        <button class="icon-btn header-search" title="Search in chat" onclick="openInChatSearch()"><svg class="ic"><use href="#i-search"/></svg></button>
         <button class="icon-btn" title="Voice call" onclick="startChatCall(false)"><svg class="ic"><use href="#i-phone"/></svg></button>
         <button class="icon-btn" title="Video call" onclick="startChatCall(true)"><svg class="ic"><use href="#i-video"/></svg></button>
-        <button class="icon-btn" title="Group call" onclick="startChatGroupCallPrompt()"><svg class="ic"><use href="#i-users"/></svg></button>
-        <button class="icon-btn" title="Share screen in call" onclick="startChatScreenShare()"><svg class="ic"><use href="#i-screen"/></svg></button>
+        <button class="icon-btn header-secondary" title="Group call" onclick="startChatGroupCallPrompt()"><svg class="ic"><use href="#i-users"/></svg></button>
+        <button class="icon-btn header-secondary" title="Share screen in call" onclick="startChatScreenShare()"><svg class="ic"><use href="#i-screen"/></svg></button>
         <button class="icon-btn" title="Chat menu" onclick="openChatMenu()"><svg class="ic"><use href="#i-dots"/></svg></button>
       </div>
     </header>
@@ -414,14 +414,11 @@
       <button id="voice-rec-send" class="vn-rec-btn vn-rec-send hidden" onclick="sendLockedVoiceNote()"><svg class="ic"><use href="#i-send"/></svg> Send</button>
     </div>
     <footer id="composer">
-      <button class="icon-btn" title="Emoji" onclick="toggleEmojiPicker()"><svg class="ic"><use href="#i-smile"/></svg></button>
-      <button class="icon-btn" title="Stickers" onclick="toggleStickerPicker()"><svg class="ic"><use href="#i-sticker"/></svg></button>
-      <input id="msg-input" type="text" placeholder="Message" autocomplete="off" oninput="onTypingInput()" onkeydown="if(event.key==='Enter')sendMessage()">
-      <button class="icon-btn" title="Attach" onclick="document.getElementById('attach-input').click()"><svg class="ic"><use href="#i-attach"/></svg></button>
+      <button class="icon-btn composer-btn" title="Emoji" aria-label="Emoji" onclick="toggleEmojiPicker()"><svg class="ic"><use href="#i-smile"/></svg></button>
+      <textarea id="msg-input" rows="1" placeholder="Message" autocomplete="off" aria-label="Message" oninput="onTypingInput()" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"></textarea>
+      <button class="icon-btn composer-btn" title="Attach" aria-label="Attach" onclick="document.getElementById('attach-input').click()"><svg class="ic"><use href="#i-attach"/></svg></button>
       <input id="attach-input" type="file" class="hidden" onchange="attachFile(event)">
-      <button class="icon-btn" title="Schedule message" onclick="openSchedulePicker()"><svg class="ic"><use href="#i-clock"/></svg></button>
-      <button class="icon-btn" title="Poll" onclick="openPollCreator()"><svg class="ic"><use href="#i-chart"/></svg></button>
-      <button class="icon-btn" title="Lists and events" onclick="openGroupListsMenu()"><svg class="ic"><use href="#i-check-square"/></svg></button>
+      <button class="icon-btn composer-btn" title="More message options" aria-label="More message options" onclick="openComposerMore()"><svg class="ic"><use href="#i-plus"/></svg></button>
       <button id="send-btn" class="send-btn" onclick="sendMessage()"><svg class="ic"><use href="#i-send"/></svg></button>
       <button id="mic-btn" class="mic-btn" title="Hold to record voice note — slide left to cancel, slide up to lock" onpointerdown="startVoiceNote(event)" onpointermove="voiceMicMove(event)" onpointerup="stopVoiceNote(event)" onpointercancel="voiceMicCancel(event)" oncontextmenu="event.preventDefault()"><svg class="ic"><use href="#i-mic"/></svg></button>
     </footer>

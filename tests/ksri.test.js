@@ -2777,10 +2777,13 @@ test('screen sharing: setting off shows a modal, not a toast; installed-app reas
   assert.match(ctx.getShareSupport().reason, /in this browser/);
 });
 
-test('chat header fits a narrow phone: 6 action buttons, Share reachable', () => {
+test('chat header fits a narrow phone: secondary actions in menu, Share reachable', () => {
   const header = indexHtml.slice(indexHtml.indexOf('<header id="chat-header">'), indexHtml.indexOf('</header>', indexHtml.indexOf('<header id="chat-header">')));
-  // Back button + 6 action buttons (search, voice, video, group, share, menu).
-  assert.equal((header.match(/class="icon-btn"/g) || []).length, 7);
+  // Back + search/voice/video/menu visible; group + share are
+  // secondary (hidden, in the ⋮ menu) since the 2026-12-31
+  // chat-screen fix — six crowded icons truncated the name.
+  assert.equal((header.match(/class="icon-btn/g) || []).length, 7);
+  assert.equal((header.match(/header-secondary/g) || []).length, 2);
   for (const fn of ['openInChatSearch()', 'startChatCall(false)', 'startChatCall(true)', 'startChatGroupCallPrompt()', 'startChatScreenShare()', 'openChatMenu()']) {
     assert.ok(header.includes(fn), 'chat header should keep ' + fn);
   }
@@ -6169,7 +6172,8 @@ test('stickers: wiring, rendered handlers, published globals', () => {
   assert.match(indexHtml, /id="i-sticker"/);
   assert.match(indexHtml, /id="i-pen"/);
   assert.match(indexHtml, /id="sticker-picker"/);
-  assert.match(indexHtml, /title="Stickers" onclick="toggleStickerPicker\(\)"/);
+  assert.match(appJs, /toggleStickerPicker\(\)[^<]*Stickers/,
+    'stickers in composer + overflow (2026-12-31 chat fix)');
   for (const cls of ['.msg.msg-sticker', '.sticker-picker', '.sticker-grid', '.sticker-cell',
     '.checkerboard', '#sticker-canvas', '#markup-canvas', '.markup-swatch', '.markup-tool']) {
     assert.ok(css.includes(cls), 'css ' + cls);
@@ -7389,7 +7393,7 @@ test('group lists & events: module + integration hooks', { skip: !integrated }, 
   assert.ok(indexHtml.indexOf('group-lists.js') !== -1 &&
     indexHtml.indexOf('group-lists.js') < indexHtml.indexOf('app.js'),
     'group-lists.js script tag before app.js');
-  assert.ok(indexHtml.includes('openGroupListsMenu()'), 'composer entry point');
+  assert.ok(appJs.includes('openGroupListsMenu()'), 'composer + overflow entry point');
   // Render hook + mapRealMessage fields + chat-menu entry + notif tap.
   assert.ok(appJs.includes('groupListsMessageHtml(chat, m)'), 'messageHtml render hook');
   assert.ok(appJs.includes('groupList: d.groupList'), 'mapRealMessage carries groupList');
@@ -13129,4 +13133,63 @@ test('ksri logo: matte K-in-bubble in app, SVG file, launcher icon', () => {
   assert.match(adaptive, /ksri_logo_foreground/, 'vector foreground');
   const doc = fs.readFileSync(path.join(root, 'docs', 'LOGO_PROFILE_PHOTO.md'), 'utf8');
   assert.match(doc, /Profile picture removed/, 'doc records report');
+});
+
+/* ---- Chat screen layout fix (2026-12-31, build-178 screenshot) ---- */
+test('chat screen: header back/avatar/name/last-seen visible, actions fit', () => {
+  const layer = css.slice(css.indexOf('CHAT SCREEN LAYOUT FIX'));
+  assert.ok(layer.length > 2500, 'chat layout layer present');
+  assert.match(layer, /#chat-header \.chat-back\{flex:0 0 44px; width:44px; height:44px;/,
+    'back button 44px, never squeezed out');
+  assert.match(layer, /#chat-header \.avatar\{flex:0 0 42px;[^}]*background:#8A5A38; color:#fff;/,
+    'avatar disc has real contrast, initial visible on matte');
+  assert.ok(uiRatio('#FFFFFF', '#8A5A38') >= 4.5, 'avatar initial AA');
+  assert.match(layer, /\.chat-head-info\{flex:1 1 auto; min-width:0;/,
+    'name flexes into the freed space');
+  assert.match(layer, /#chat-status\{display:block;[^}]*white-space:normal;/,
+    'last seen readable under the name');
+  assert.match(layer, /#chat-header \.header-secondary\{display:none\}/,
+    'group call + screen share move to the chat menu');
+  assert.match(layer, /@media \(max-width:380px\)\{\s*#chat-header \.header-search\{display:none\}/,
+    'search also yields on narrow phones');
+  assert.match(indexHtml, /class="icon-btn chat-back"[^>]*aria-label="Back to chats"/,
+    'back button labelled in markup');
+  assert.match(indexHtml, /class="icon-btn header-secondary" title="Group call"/,
+    'group call marked secondary');
+  assert.match(appJs, /openInChatSearch\(\)[^<]*Search in chat/,
+    'search reachable from chat menu');
+  assert.match(appJs, /startChatGroupCallPrompt\(\)[^<]*Group call/,
+    'group call reachable from chat menu');
+});
+
+test('chat screen: composer input never collapses, bubbles wrap, replies compact', () => {
+  const layer = css.slice(css.indexOf('CHAT SCREEN LAYOUT FIX'));
+  assert.match(layer, /#msg-input\{flex:1 1 auto; min-width:96px; width:auto;/,
+    'input flexes with a floor — no tiny oval');
+  assert.match(layer, /#msg-input\{[^}]*max-height:132px;[^}]*resize:none;/,
+    'multiline grows to ~5 lines then scrolls');
+  assert.match(layer, /#composer \.composer-btn\{flex:0 0 42px;/,
+    'only emoji/attach/+ sit beside the input');
+  assert.match(layer, /#composer \.send-btn,#composer \.mic-btn\{flex:0 0 48px;/,
+    'send/mic fixed');
+  assert.match(indexHtml, /<textarea id="msg-input" rows="1"/,
+    'composer is a growing textarea');
+  assert.match(indexHtml, /onclick="openComposerMore\(\)"/,
+    '+ overflow in markup');
+  assert.ok(!/title="Schedule message" onclick="openSchedulePicker\(\)"><svg/.test(indexHtml),
+    'schedule no longer crowds the composer row');
+  for (const item of ['Stickers', 'Schedule message', 'Poll', 'Lists and events']) {
+    assert.ok(appJs.includes(item), item + ' in + overflow menu');
+  }
+  assert.match(appJs, /function resizeComposerInput\(\)/, 'auto-resize wired');
+  assert.match(appJs, /function onTypingInput\(\) \{\s*resizeComposerInput\(\);/,
+    'typing/draft restore resizes');
+  assert.match(layer, /\.msg\{max-width:82%; overflow-wrap:anywhere;/,
+    'bubbles cap and wrap, no right-edge clipping');
+  assert.match(layer, /\.smart-replies button\{flex:0 0 auto; min-height:36px;/,
+    'quick replies compact');
+  assert.match(layer, /body\.elder-mode #msg-input\{min-height:56px;/,
+    'elder composer bigger, still fitted');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'UI_DESIGN.md'), 'utf8');
+  assert.match(doc, /Chat screen layout fix \(2026-12-31\)/, 'doc records fix');
 });

@@ -8155,6 +8155,29 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
       gsHtml.indexOf('29/11/2026') === -1);
   }
 
+  /* ==== CHAT SCREEN LAYOUT FIX (2026-12-31): + overflow menu
+     renders secondary actions; composer resize floors ==== */
+  {
+    ctx.openComposerMore();
+    const menu = els['modal-card'].innerHTML || '';
+    check('chat layout: + overflow renders stickers/schedule/poll/lists',
+      menu.indexOf('Stickers') !== -1 &&
+      menu.indexOf('Schedule message') !== -1 &&
+      menu.indexOf('Poll') !== -1 &&
+      menu.indexOf('Lists and events') !== -1);
+    ctx.closeModal();
+    els['msg-input'].value = 'line one\nline two\nline three';
+    els['msg-input'].scrollHeight = 90;
+    ctx.resizeComposerInput();
+    check('chat layout: composer grows with multiline draft',
+      els['msg-input'].style.height === '90px');
+    els['msg-input'].value = '';
+    els['msg-input'].scrollHeight = 20;
+    ctx.resizeComposerInput();
+    check('chat layout: composer floors at 48px, never collapses',
+      els['msg-input'].style.height === '48px');
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

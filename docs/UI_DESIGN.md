@@ -299,3 +299,44 @@ it off and restores the previous look exactly. Internal
 class/storage names (`body.city-3d`, `ksri_city_theme_v1`)
 kept so the saved choice and backups carry over;
 `KsriMatteTheme` exported as an alias. Phone verdict pending.
+
+## Chat screen layout fix (2026-12-31)
+
+Hadhvik, build-178 screenshot: "Chat is not showing
+cirrectly ..also last seen, profile picture, back button
+not showing". The header avatar initial was near-white on
+the light matte header (invisible), the name truncated to
+"bbp25..." beside six crowded header icons, the composer
+input had collapsed to a tiny oval between seven 44px icon
+buttons, bubble text clipped at the right edge, and quick
+replies were oversized.
+
+Root causes: the matte layer lightened the header but the
+avatar kept white-on-translucent styling from the
+dark-header era; header/composer icon rows never shrank, so
+the flexible name and input absorbed all the squeeze.
+
+Fixes (final CSS layer in `www/styles.css`, markup in
+`www/index.html`, overflow menus in `www/app.js`):
+
+- **Header**: back button 44px, always visible; avatar disc
+  with real contrast (clay disc, white initial, AA) or the
+  profile photo; name flexes into the freed space and
+  ellipsises only when genuinely long; last-seen readable
+  under the name. Voice/video/menu stay; group call and
+  screen share move into the chat (⋮) menu, search too on
+  phones ≤380px (also in the menu at every width).
+- **Composer**: emoji, attach and a **+** overflow
+  (Stickers, Schedule message, Poll, Lists and events)
+  beside a growing textarea — flex with a 96px floor, so it
+  can never collapse; grows to ~5 lines then scrolls;
+  Enter sends, Shift+Enter adds a line. Send/mic fixed 48px.
+- **Bubbles** cap at 82% and wrap (`overflow-wrap:anywhere`),
+  no right-edge clipping; messages pane hides horizontal
+  overflow. **Quick replies** compact (36px) in one
+  scrolling row, hidden when empty.
+- **Elder mode**: back/avatar/actions/input/send all larger
+  (52–56px), still fitted; dark/light checked in CSS.
+
+No behaviour change beyond where secondary actions live.
+Phone verdict pending.
