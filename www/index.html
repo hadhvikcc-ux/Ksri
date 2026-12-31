@@ -312,7 +312,10 @@
         <button class="chip" onclick="goToToday()">Today</button>
       </div>
       <div id="cal-grid" class="cal-grid"></div>
-      <div style="padding:0 14px"><button class="btn-primary" onclick="openEventCreator(null)"><svg class="ic"><use href="#i-plus"/></svg> Add event</button></div>
+      <div style="padding:0 14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn-primary" style="flex:1" onclick="openEventCreator(null)"><svg class="ic"><use href="#i-plus"/></svg> Add event</button><button class="btn-primary" style="flex:1" onclick="openBirthdayCreator()"><svg class="ic"><use href="#i-plus"/></svg> Add birthday</button></div>
+      <h3 class="section-title">Upcoming birthdays</h3>
+      <div style="padding:0 14px 8px"><input id="birthday-search" type="search" placeholder="Search birthdays" aria-label="Search birthdays" oninput="renderBirthdays()"></div>
+      <div id="birthday-list" class="list"></div>
       <h3 class="section-title">Upcoming events</h3>
       <div id="event-list" class="list"></div>
       <h3 class="section-title"><svg class="ic"><use href="#i-bell"/></svg> Reminders (1 day before)</h3>
@@ -481,6 +484,7 @@
   <!-- CHANNELS: full-screen channel/discover overlay -->
   <div id="channels-screen" class="channels-screen hidden"></div>
   <div id="speech-bar" class="speech-bar hidden" role="region" aria-label="Reading aloud controls"></div>
+  <div id="birthday-overlay" class="birthday-overlay hidden" role="dialog" aria-modal="true" aria-label="Birthday celebration"></div>
   <div id="toast" class="toast hidden"></div>
 </div>
 <script src="firebase-config.js"></script>

@@ -8261,6 +8261,45 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
       !ctx.profileUnsubs['uScopeA'] && !ctx.profileUnsubs['uScopeB']);
   }
 
+  /* ==== BIRTHDAYS (2026-12-31) ==== */
+  {
+    const now = new Date();
+    const dm = ctx.getChat('dm_u1_u2');
+    dm.draft = '';
+    ctx.saveBirthdayStore({ items: [
+      { id: 'bday1', name: 'Friend', day: now.getDate(), month: now.getMonth() + 1,
+        year: now.getFullYear() - 30, chatId: 'dm_u1_u2', note: 'Loves cake' },
+      { id: 'bday2', name: 'Second', day: now.getDate(), month: now.getMonth() + 1,
+        year: null, chatId: null, note: '' },
+      { id: 'bday3', name: 'Leap', day: 29, month: 2, year: 2000, chatId: null, note: '' }
+    ], seen: {}, snoozed: {} });
+    check('birthdays: leap day falls back to 28 Feb',
+      ctx.birthdayOccurrence({ day: 29, month: 2 }, 2027).getDate() === 28);
+    ctx.renderBirthdays();
+    check('birthdays: upcoming list shows today + age',
+      els['birthday-list'].innerHTML.indexOf('Friend') !== -1 &&
+      els['birthday-list'].innerHTML.indexOf('turns 30') !== -1);
+    ctx.checkBirthdayCelebration();
+    check('birthdays: celebration overlay on open',
+      els['birthday-overlay'].innerHTML.indexOf('Happy Birthday, Friend!') !== -1 &&
+      els['birthday-overlay'].innerHTML.indexOf('Send message') !== -1 &&
+      !els['birthday-overlay']._cls.has('hidden'));
+    ctx.snoozeBirthday();
+    check('birthdays: remind later queues next birthday',
+      els['birthday-overlay'].innerHTML.indexOf('Happy Birthday, Second!') !== -1);
+    ctx.closeBirthdayCelebration();
+    check('birthdays: queue drains and overlay hides',
+      els['birthday-overlay']._cls.has('hidden'));
+    ctx.checkBirthdayCelebration();
+    check('birthdays: handled birthdays do not re-spam same day',
+      els['birthday-overlay']._cls.has('hidden'));
+    ctx.sendBirthdayWish('bday1');
+    check('birthdays: send wish prefills editable draft',
+      dm.draft.indexOf('Happy Birthday, Friend!') !== -1 &&
+      els['msg-input'].value === dm.draft);
+    dm.draft = '';
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

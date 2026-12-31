@@ -1810,6 +1810,8 @@ function enterApp() {
   applyTheme(); applyFontSize();
   renderAll();
   updateLearnBadge();
+  scheduleBirthdayNotifications();
+  setTimeout(function () { checkBirthdayCelebration(); }, 600);
   /* Premium minimal: hide the header/pill while scrolling, swipe
      between spaces, stagger the chat rows in on first render. */
   wireChromeHideAndSwipe();
@@ -6432,7 +6434,9 @@ function openChatInfoFor(id) {
   var media = chat.messages.filter(function (m) { return m.type === 'image'; }).length;
   var starred = chat.messages.filter(function (m) { return m.starred; }).length;
   var counts = '<div class="muted small">' + ic('image') + ' ' + media + ' photos shared · ' + ic('star') + ' ' + starred + ' starred</div>';
-  var closeBtn = chatMediaButtons(chat) + (chat.real ? '<button class="btn-outline" onclick="openGroupListsOverview(\'' + id + '\')">' + ic('check-square') + ' Lists &amp; events</button>' : '') +
+  var birthdayBtn = (!chat.isGroup && !chat.isNotes && !chat.restored)
+    ? '<button class="btn-outline" onclick="openBirthdayCreator(null,\'' + esc(chat.name).replace(/'/g, "\\'") + '\',\'' + id + '\')">🎂 ' + (birthdayForChat(id) ? 'Edit birthday' : 'Add birthday') + '</button>' : '';
+  var closeBtn = birthdayBtn + chatMediaButtons(chat) + (chat.real ? '<button class="btn-outline" onclick="openGroupListsOverview(\'' + id + '\')">' + ic('check-square') + ' Lists &amp; events</button>' : '') +
     '<button class="btn-outline" onclick="openExportChat(\'' + id + '\')">' + ic('download') + ' Export chat</button>' +
     (chat.restored ? '' : '<button class="btn-outline" onclick="openShareContactCard(\'' + id + '\')">' + ic('user') + ' Share contact card</button>') +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Close</button>';
@@ -7873,6 +7877,7 @@ function openNewChat() {
     '<button class="menu-item" onclick="createGroupFlow()">' + ic('users') + ' New group</button>' +
     '<button class="menu-item" onclick="createBroadcastFlow()">' + ic('megaphone') + ' New broadcast list</button>' +
     '<button class="menu-item" onclick="openNotesChat()">' + ic('note') + ' Notes to Self</button>' +
+    '<button class="menu-item" onclick="openBirthdayCreator()">🎂 Add birthday reminder</button>' +
     '<button class="btn-outline" style="width:100%" onclick="closeModal()">Cancel</button>';
   openModal(html);
 }
@@ -20751,6 +20756,338 @@ function renderDupCleaner() {
   el.innerHTML = head + '<div class="learn-body">' + body + '</div>';
 }
 
+/* ---------- BIRTHDAYS (2026-12-31) ----------
+   Local-only birthday reminders in ksri_birthdays_v1 (in the
+   complete backup). Yearly repeat in Calendar, upcoming list +
+   search, and a once-a-day celebration overlay with finite
+   fireworks on app open. Nothing is shared with contacts. */
+var BIRTHDAY_STORE_KEY = 'ksri_birthdays_v1';
+var birthdayQueue = [];
+var birthdayCurrent = null;
+var birthdayFireworksTimer = null;
+function birthdayStore() {
+  try {
+    var raw = localStorage.getItem(BIRTHDAY_STORE_KEY);
+    var data = raw ? JSON.parse(raw) : null;
+    if (data && Array.isArray(data.items)) {
+      data.seen = data.seen || {}; data.snoozed = data.snoozed || {};
+      return data;
+    }
+  } catch (e) { /* corrupt store: start clean, never crash boot */ }
+  return { items: [], seen: {}, snoozed: {} };
+}
+function saveBirthdayStore(data) {
+  try { localStorage.setItem(BIRTHDAY_STORE_KEY, JSON.stringify(data)); return true; }
+  catch (e) { toastError('Birthday could not be saved on this phone. Details: BDAY-SAVE'); return false; }
+}
+function birthdays() { return birthdayStore().items; }
+function birthdayOccurrence(b, year) {
+  /* 29 Feb birthdays celebrate on 28 Feb in non-leap years. */
+  var day = b.day;
+  if (b.month === 2 && day === 29 && new Date(year, 1, 29).getMonth() !== 1) day = 28;
+  return new Date(year, b.month - 1, day);
+}
+function birthdayNext(b, from) {
+  var now = from || new Date();
+  var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var occ = birthdayOccurrence(b, today.getFullYear());
+  if (occ < today) occ = birthdayOccurrence(b, today.getFullYear() + 1);
+  return occ;
+}
+function birthdayAge(b, occ) { return b.year ? occ.getFullYear() - b.year : null; }
+function birthdayWhenLabel(b) {
+  var next = birthdayNext(b);
+  var today = new Date(); today = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  var days = Math.round((next - today) / 86400000);
+  var age = birthdayAge(b, next);
+  var date = next.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  var when = days === 0 ? 'Today 🎂' : days === 1 ? 'Tomorrow' : 'in ' + days + ' days';
+  return date + ' · ' + when + (age ? ' · turns ' + age : '');
+}
+function birthdayForChat(chatId) {
+  return birthdays().find(function (b) { return b.chatId === chatId; }) || null;
+}
+function renderBirthdays() {
+  var el = $('birthday-list'); if (!el) return;
+  var q = (($('birthday-search') || {}).value || '').trim().toLowerCase();
+  var items = birthdays().slice().sort(function (a, b) { return birthdayNext(a) - birthdayNext(b); });
+  if (q) items = items.filter(function (b) {
+    return (b.name + ' ' + (b.note || '')).toLowerCase().indexOf(q) !== -1;
+  });
+  el.innerHTML = items.length ? items.map(function (b) {
+    var chat = b.chatId ? getChat(b.chatId) : null;
+    return '<div class="row"><div class="avatar">🎂</div>' +
+      '<div class="body"><div class="top"><span class="name">' + esc(b.name) + '</span>' +
+      '<span class="time">' + esc(birthdayWhenLabel(b)) + '</span></div>' +
+      '<div class="sub">' + (chat ? ic('chat') + ' ' + esc(chat.name) : 'No Ksri chat linked') +
+      (b.note ? ' · ' + esc(b.note) : '') + '</div></div>' +
+      '<div class="meta">' +
+      (chat ? '<button class="btn-link" style="width:auto;margin:0" onclick="sendBirthdayWish(\'' + b.id + '\')">Send wish</button>' : '') +
+      '<button class="btn-link" style="width:auto;margin:0" onclick="openBirthdayCreator(\'' + b.id + '\')">Edit</button>' +
+      '<button class="btn-link" style="width:auto;margin:0;color:var(--danger)" onclick="deleteBirthday(\'' + b.id + '\')">Delete</button>' +
+      '</div></div>';
+  }).join('') : '<p class="muted center" style="padding:16px">' +
+    (q ? 'No birthdays match your search.' : 'No birthdays yet. Tap 🎂 Add birthday — Ksri will celebrate on the day.') + '</p>';
+}
+function birthdayChatOptions(selectedId) {
+  var chats = state.chats.filter(function (c) { return !c.isGroup && !c.isNotes && !c.restored; });
+  return '<option value="">No linked chat</option>' + chats.map(function (c) {
+    return '<option value="' + esc(c.id) + '"' + (c.id === selectedId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+  }).join('');
+}
+function openBirthdayCreator(editId, presetName, presetChatId) {
+  var b = editId ? birthdays().find(function (x) { return x.id === editId; }) : null;
+  if (!b && presetChatId) b = birthdayForChat(presetChatId);
+  var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var now = new Date();
+  var html = '<h3>🎂 ' + (b ? 'Edit birthday' : 'Add birthday') + '</h3>' +
+    '<p class="muted small">Kept on this phone (and in your backup) — never shared. On the day, Ksri celebrates when you open the app and prompts you to send a wish.</p>' +
+    (b ? '<input id="bday-id" type="hidden" value="' + esc(b.id) + '">' : '') +
+    '<label>Name</label><input id="bday-name" type="text" placeholder="e.g. Amma" value="' + esc(b ? b.name : (presetName || '')) + '">' +
+    '<div style="display:flex;gap:8px"><div style="flex:1"><label>Day</label><input id="bday-day" type="number" min="1" max="31" value="' + (b ? b.day : now.getDate()) + '"></div>' +
+    '<div style="flex:2"><label>Month</label><select id="bday-month">' + months.map(function (m, i) {
+      return '<option value="' + (i + 1) + '"' + ((b ? b.month : now.getMonth() + 1) === i + 1 ? ' selected' : '') + '>' + m + '</option>';
+    }).join('') + '</select></div>' +
+    '<div style="flex:1"><label>Year (optional)</label><input id="bday-year" type="number" min="1900" max="' + now.getFullYear() + '" placeholder="1990" value="' + (b && b.year ? b.year : '') + '"></div></div>' +
+    '<label>Linked Ksri chat</label><select id="bday-chat">' + birthdayChatOptions(b ? b.chatId : presetChatId) + '</select>' +
+    '<label>Note (optional)</label><input id="bday-note" type="text" placeholder="e.g. Loves jasmine flowers" value="' + esc(b ? (b.note || '') : '') + '">' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button>' +
+    '<button class="btn-primary" onclick="saveBirthday()">Save birthday</button></div>';
+  openModal(html);
+}
+function saveBirthday() {
+  var name = $('bday-name').value.trim();
+  var day = parseInt($('bday-day').value, 10);
+  var month = parseInt($('bday-month').value, 10);
+  var yearRaw = $('bday-year').value.trim();
+  var year = yearRaw ? parseInt(yearRaw, 10) : null;
+  if (!name) { toast('Whose birthday is it? Add a name'); return; }
+  if (!(day >= 1 && day <= 31) || !(month >= 1 && month <= 12)) { toast('Pick a valid day and month'); return; }
+  if (new Date(2024, month - 1, day).getMonth() !== month - 1) { toast('That date does not exist — check the day'); return; }
+  if (yearRaw && (!(year >= 1900) || year > new Date().getFullYear())) { toast('Year looks wrong — fix it or leave it empty'); return; }
+  var data = birthdayStore();
+  var idEl = $('bday-id');
+  var b = idEl ? data.items.find(function (x) { return x.id === idEl.value; }) : null;
+  if (!b) { b = { id: uid(), createdAt: Date.now() }; data.items.push(b); }
+  b.name = name; b.day = day; b.month = month; b.year = year;
+  b.chatId = $('bday-chat').value || null;
+  b.note = $('bday-note').value.trim();
+  if (!saveBirthdayStore(data)) return;
+  closeModal(); renderBirthdays(); renderCalendar();
+  scheduleBirthdayNotifications();
+  toast('🎂 Birthday saved for ' + name + ' — ' + birthdayWhenLabel(b));
+  /* Added for today: celebrate straight away so it can be tested. */
+  checkBirthdayCelebration();
+}
+function deleteBirthday(id) {
+  var b = birthdays().find(function (x) { return x.id === id; });
+  confirmModal('Delete ' + (b ? b.name + '\'s' : 'this') + ' birthday reminder?', function () {
+    var data = birthdayStore();
+    data.items = data.items.filter(function (x) { return x.id !== id; });
+    delete data.seen[id]; delete data.snoozed[id];
+    saveBirthdayStore(data);
+    renderBirthdays(); renderCalendar(); scheduleBirthdayNotifications();
+    toast('Birthday deleted');
+  });
+}
+function birthdayNotifId(b) {
+  var h = 0, s = 'bday-' + b.id;
+  for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 100000000;
+  return 700000000 + h;
+}
+/* Birthday-morning local notification (9:00 AM on the day), only
+   when notification permission is already granted — never a
+   surprise prompt. Rescheduled on save/delete/app open. */
+function scheduleBirthdayNotifications() {
+  var plugin = (typeof notifPlugin === 'function') ? notifPlugin() : null;
+  if (!plugin || !plugin.schedule) return;
+  var items = birthdays();
+  try {
+    if (plugin.cancel && items.length) {
+      plugin.cancel({ notifications: items.map(function (b) { return { id: birthdayNotifId(b) }; }) });
+    }
+    var check = plugin.checkPermissions ? plugin.checkPermissions() : Promise.resolve({ display: 'granted' });
+    Promise.resolve(check).then(function (res) {
+      if (!res || res.display !== 'granted') return;
+      var notifs = items.map(function (b) {
+        var occ = birthdayNext(b);
+        var at = new Date(occ.getFullYear(), occ.getMonth(), occ.getDate(), 9, 0, 0);
+        if (at.getTime() <= Date.now()) {
+          occ = birthdayOccurrence(b, occ.getFullYear() + 1);
+          at = new Date(occ.getFullYear(), occ.getMonth(), occ.getDate(), 9, 0, 0);
+        }
+        var age = birthdayAge(b, occ);
+        return {
+          id: birthdayNotifId(b),
+          title: '🎂 Happy Birthday, ' + b.name + '!',
+          body: 'Today is ' + b.name + '\'s birthday' + (age ? ' — turns ' + age : '') + '. Open Ksri to send a wish.',
+          schedule: { at: at },
+          extra: { kind: 'birthday', birthdayId: b.id }
+        };
+      });
+      if (notifs.length) plugin.schedule({ notifications: notifs });
+    }).catch(function () { /* tray unavailable: overlay still works */ });
+  } catch (e) { /* overlay still works */ }
+}
+function todaysBirthdays() {
+  var now = new Date();
+  return birthdays().filter(function (b) {
+    var occ = birthdayOccurrence(b, now.getFullYear());
+    return occ.getDate() === now.getDate() && occ.getMonth() === now.getMonth();
+  });
+}
+/* On app open: celebrate each of today's birthdays once per day.
+   Seen is marked on Close/Send; Remind later snoozes 2 hours.
+   Resuming the app does not re-spam a birthday already handled. */
+function checkBirthdayCelebration(forceId) {
+  if (!state.user) return;
+  if (birthdayCurrent) return;
+  var data = birthdayStore();
+  var today = fmtDateStr(new Date());
+  birthdayQueue = todaysBirthdays().filter(function (b) {
+    if (forceId) return b.id === forceId;
+    if (data.seen[b.id] === today) return false;
+    if (data.snoozed[b.id] && data.snoozed[b.id] > Date.now()) return false;
+    return true;
+  });
+  if (birthdayQueue.length) showBirthdayCelebration(birthdayQueue.shift());
+}
+function birthdayReducedMotion() {
+  try {
+    if (document.body && document.body.classList.contains('elder-mode')) return true;
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch (e) { return false; }
+}
+function showBirthdayCelebration(b) {
+  birthdayCurrent = b;
+  var el = $('birthday-overlay'); if (!el) { birthdayCurrent = null; return; }
+  var age = birthdayAge(b, birthdayOccurrence(b, new Date().getFullYear()));
+  var chat = b.chatId ? getChat(b.chatId) : null;
+  el.innerHTML =
+    '<canvas id="birthday-fireworks" aria-hidden="true"></canvas>' +
+    '<div class="birthday-card">' +
+    '<div class="birthday-cake" aria-hidden="true">🎂</div>' +
+    '<h2>Happy Birthday, ' + esc(b.name) + '!</h2>' +
+    '<p>' + (age ? 'Turning ' + age + ' today. ' : 'It is today. ') +
+    (chat ? 'Send ' + esc(b.name) + ' a birthday wish?' : 'Link a Ksri chat to send a wish, or just celebrate.') +
+    (b.note ? '<br><span class="muted small">' + esc(b.note) + '</span>' : '') + '</p>' +
+    '<button class="btn-primary" onclick="sendBirthdayWish(\'' + b.id + '\')">' +
+    (chat ? '💬 Send message' : '💬 Find ' + esc(b.name) + ' on Ksri') + '</button>' +
+    '<div class="modal-actions"><button class="btn-outline" onclick="snoozeBirthday()">Remind later</button>' +
+    '<button class="btn-outline" onclick="closeBirthdayCelebration()">Close</button></div>' +
+    (birthdayQueue.length ? '<p class="muted small">' + birthdayQueue.length + ' more birthday' + (birthdayQueue.length > 1 ? 's' : '') + ' today</p>' : '') +
+    '</div>';
+  el.classList.remove('hidden');
+  startBirthdayFireworks();
+}
+function stopBirthdayFireworks() {
+  if (birthdayFireworksTimer) { clearInterval(birthdayFireworksTimer); birthdayFireworksTimer = null; }
+}
+/* Finite matte-friendly fireworks: soft clay/gold/sage bursts for
+   about 6 seconds, then rest. No flashing strobe; tap dismisses
+   via Close/Remind later; elder/reduced-motion shows still card. */
+function startBirthdayFireworks() {
+  stopBirthdayFireworks();
+  var canvas = $('birthday-fireworks');
+  if (!canvas || !canvas.getContext || birthdayReducedMotion()) return;
+  var ctx = canvas.getContext('2d'); if (!ctx) return;
+  canvas.width = window.innerWidth || 360;
+  canvas.height = window.innerHeight || 640;
+  var colors = ['#B96A44', '#C9A227', '#7D8C6F', '#A85751', '#E4D5B7'];
+  var parts = [];
+  var started = Date.now();
+  function burst() {
+    var cx = canvas.width * (0.2 + Math.random() * 0.6);
+    var cy = canvas.height * (0.15 + Math.random() * 0.35);
+    var color = colors[Math.floor(Math.random() * colors.length)];
+    for (var i = 0; i < 36; i++) {
+      var a = (Math.PI * 2 * i) / 36;
+      var sp = 1.2 + Math.random() * 2.4;
+      parts.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, color: color });
+    }
+  }
+  burst(); burst();
+  birthdayFireworksTimer = setInterval(function () {
+    var elapsed = Date.now() - started;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (elapsed < 4500 && Math.random() < 0.12) burst();
+    parts = parts.filter(function (p) { return p.life > 0; });
+    parts.forEach(function (p) {
+      p.x += p.vx; p.y += p.vy; p.vy += 0.03; p.life -= 0.012;
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    if (elapsed > 6000 || !parts.length) {
+      stopBirthdayFireworks();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }, 33);
+}
+function markBirthdaySeen(id) {
+  var data = birthdayStore();
+  data.seen[id] = fmtDateStr(new Date());
+  delete data.snoozed[id];
+  saveBirthdayStore(data);
+}
+function nextBirthdayCelebration() {
+  birthdayCurrent = null;
+  stopBirthdayFireworks();
+  var el = $('birthday-overlay');
+  if (birthdayQueue.length) { showBirthdayCelebration(birthdayQueue.shift()); return; }
+  if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
+}
+function closeBirthdayCelebration() {
+  if (birthdayCurrent) markBirthdaySeen(birthdayCurrent.id);
+  nextBirthdayCelebration();
+}
+function snoozeBirthday() {
+  if (birthdayCurrent) {
+    var data = birthdayStore();
+    data.snoozed[birthdayCurrent.id] = Date.now() + 2 * 3600000;
+    saveBirthdayStore(data);
+    toast('🎂 We will remind you again in 2 hours');
+  }
+  nextBirthdayCelebration();
+}
+function birthdayWishText(b) {
+  var age = birthdayAge(b, birthdayOccurrence(b, new Date().getFullYear()));
+  return '🎂 Happy Birthday, ' + b.name + '!' +
+    (age ? ' Wishing you a wonderful year ahead' : ' Wishing you a wonderful year') +
+    ' filled with health, happiness and success. 🎉';
+}
+function sendBirthdayWish(id) {
+  var b = birthdays().find(function (x) { return x.id === id; });
+  if (!b) return;
+  markBirthdaySeen(id);
+  birthdayCurrent = null; stopBirthdayFireworks();
+  var el = $('birthday-overlay');
+  if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
+  birthdayQueue = [];
+  var chat = b.chatId ? getChat(b.chatId) : null;
+  if (!chat) {
+    chat = state.chats.find(function (c) { return !c.isGroup && c.name === b.name; }) || null;
+  }
+  if (!chat) {
+    toast('Find ' + b.name + ' on Ksri, then send your wish 🎂');
+    openNewChat();
+    return;
+  }
+  openChat(chat.id);
+  var wish = birthdayWishText(b);
+  var input = $('msg-input');
+  if (chat.draft && chat.draft.trim() && chat.draft.indexOf(wish) === -1) {
+    chat.draft = chat.draft.replace(/\s+$/, '') + '\n' + wish;
+  } else if (!chat.draft) {
+    chat.draft = wish;
+  }
+  if (input) { input.value = chat.draft; }
+  save(); onTypingInput();
+  if (input && input.focus) input.focus();
+  toast('🎂 Birthday wish ready — edit it, then tap Send');
+}
+
 /* ---------- CALENDAR + TODO LINKED TO CHATS ---------- */
 function fmtDateStr(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function dateStrOff(off) { var d = new Date(); d.setDate(d.getDate() + off); return fmtDateStr(d); }
@@ -20825,18 +21162,32 @@ function renderCalendar() {
   var byDate = {};
   state.events.forEach(function (e) { (byDate[e.date] = byDate[e.date] || []).push(e); });
   state.notes.forEach(function (n) { if (n.targetDate && !n.done) (byDate[n.targetDate] = byDate[n.targetDate] || []).push({ title: 'Note: ' + n.text }); });
+  var bdayByDate = {};
+  birthdays().forEach(function (b) {
+    var occ = birthdayOccurrence(b, calView.y);
+    if (occ.getMonth() === calView.m) {
+      var ds2 = fmtDateStr(occ);
+      (bdayByDate[ds2] = bdayByDate[ds2] || []).push(b);
+    }
+  });
   var html = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(function (d) { return '<div class="cal-weekday">' + d + '</div>'; }).join('');
   for (var i = 0; i < first; i++) html += '<div class="cal-day empty"></div>';
   for (var d = 1; d <= days; d++) {
     var ds = calView.y + '-' + ('0' + (calView.m + 1)).slice(-2) + '-' + ('0' + d).slice(-2);
     var evs = byDate[ds] || [];
     html += '<div class="cal-day' + (ds === today ? ' today' : '') + (calView.selected === ds ? ' selected' : '') + '" onclick="selectCalDay(\'' + ds + '\')">' +
-      '<span>' + d + '</span>' + (evs.length ? '<i class="cal-dot" title="' + evs.length + ' event(s)"></i>' : '') + '</div>';
+      '<span>' + d + '</span>' + (evs.length ? '<i class="cal-dot" title="' + evs.length + ' event(s)"></i>' : '') +
+      ((bdayByDate[ds] || []).length ? '<i class="cal-dot cal-dot-birthday" title="Birthday">🎂</i>' : '') + '</div>';
   }
   $('cal-grid').innerHTML = html;
   var sorted = state.events.slice().sort(function (a, b) { return eventDateTime(a) - eventDateTime(b); });
   var list = calView.selected ? sorted.filter(function (e) { return e.date === calView.selected; }) : sorted.filter(function (e) { return e.date >= today; });
-  $('event-list').innerHTML = (calView.selected ? '<p class="muted small" style="padding:4px 14px">Showing events for <b>' + esc(calView.selected) + '</b> · <a href="#" onclick="clearCalDay();return false">Show all upcoming</a></p>' : '') +
+  var selBdays = calView.selected ? (bdayByDate[calView.selected] || []) : [];
+  $('event-list').innerHTML = selBdays.map(function (b) {
+    return '<div class="row"><div class="avatar">🎂</div><div class="body"><div class="top"><span class="name">' + esc(b.name) + '\'s birthday</span><span class="time">' + esc(birthdayWhenLabel(b)) + '</span></div>' +
+      '<div class="sub">Yearly birthday reminder' + (b.note ? ' · ' + esc(b.note) : '') + '</div></div>' +
+      '<div class="meta"><button class="btn-link" style="width:auto;margin:0" onclick="openBirthdayCreator(\'' + b.id + '\')">Edit</button></div></div>';
+  }).join('') + (calView.selected ? '<p class="muted small" style="padding:4px 14px">Showing events for <b>' + esc(calView.selected) + '</b> · <a href="#" onclick="clearCalDay();return false">Show all upcoming</a></p>' : '') +
     (list.length ? list.map(function (ev) {
       var c = getChat(ev.chatId);
       return '<div class="row"><div class="avatar">' + ic('calendar') + '</div>' +
@@ -20847,6 +21198,7 @@ function renderCalendar() {
         '<button class="btn-link" style="width:auto;margin:0" onclick="openEventCreator(\'' + ev.chatId + '\',null,\'' + ev.id + '\')">Edit</button>' +
         '<button class="btn-link" style="width:auto;margin:0;color:var(--danger)" onclick="deleteEvent(\'' + ev.id + '\')">Delete</button></div></div>';
     }).join('') : '<p class="muted center" style="padding:16px">' + (calView.selected ? 'No events on this day. Tap ＋ Add event to add one.' : 'No upcoming events yet. Tap ＋ Add event.') + '</p>');
+  renderBirthdays();
   renderReminderList();
   updatePlannerBadges();
 }
@@ -21837,6 +22189,7 @@ function registerNotifTapListener() {
         if (window.KsriReminders) window.KsriReminders.openMessageReminder(x);
         else ensureReminders().then(function () { window.KsriReminders.openMessageReminder(x); }, function () {});
       }
+      else if (x && x.kind === 'birthday' && state.user) checkBirthdayCelebration(x.birthdayId);
       else if (x && x.kind === 'auto-backup' && state.user) openBackup();
       else if (x && x.chatId && state.user) openChat(x.chatId);
     });
@@ -22336,7 +22689,8 @@ function openRealNewChat() {
     '<button class="menu-item" onclick="closeModal();createGroupFlow()">' + ic('users') + ' New group</button>' +
     '<button class="menu-item" onclick="openJoinGroup()">' + ic('link') + ' Join a group with invite link</button>' +
     '<button class="menu-item" onclick="openQrAdd()">' + ic('qr') + ' QR code — add by scanning</button>' +
-    '<button class="menu-item" onclick="closeModal();openNotesChat()">' + ic('note') + ' Notes to Self</button>';
+    '<button class="menu-item" onclick="closeModal();openNotesChat()">' + ic('note') + ' Notes to Self</button>' +
+    '<button class="menu-item" onclick="openBirthdayCreator()">🎂 Add birthday reminder</button>';
   openModal(html);
 }
 function searchRealUser() {

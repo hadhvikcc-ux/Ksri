@@ -13270,3 +13270,50 @@ test('profile listener scoping: group members only while open', () => {
   assert.match(doc, /batch 7/i, 'doc records batch 7');
   assert.match(doc, /538/, 'doc records 538 total');
 });
+
+test('birthdays: calendar CRUD, yearly repeat, backup store', () => {
+  for (const fn of ['function openBirthdayCreator(', 'function saveBirthday()',
+    'function deleteBirthday(', 'function renderBirthdays()',
+    'function birthdayOccurrence(', 'function birthdayNext(',
+    'function scheduleBirthdayNotifications()']) {
+    assert.ok(appJs.includes(fn), 'app.js defines ' + fn);
+  }
+  assert.match(indexHtml, /onclick="openBirthdayCreator\(\)">/,
+    'Calendar Add birthday button');
+  assert.match(indexHtml, /id="birthday-search"[^>]*oninput="renderBirthdays\(\)"/,
+    'birthday search');
+  assert.match(indexHtml, /id="birthday-list"/, 'upcoming birthdays list');
+  assert.match(appJs, /cal-dot-birthday/, 'calendar month birthday marker');
+  assert.match(appJs, /Add birthday reminder/, 'New chat entry');
+  assert.match(appJs, /birthdayForChat\(id\) \? 'Edit birthday' : 'Add birthday'/,
+    'contact profile entry');
+  assert.match(appJs, /29 Feb birthdays celebrate on 28 Feb/,
+    'leap-day rule documented in code');
+  const bc = require('../www/backup-complete.js');
+  assert.ok(bc.STORES.includes('ksri_birthdays_v1'), 'birthdays in complete backup');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'BIRTHDAYS.md'), 'utf8');
+  assert.match(doc, /fireworks/i, 'doc records fireworks');
+  assert.match(doc, /never shared|Nothing is written to/, 'doc records local-only privacy');
+});
+
+test('birthdays: celebration overlay once a day, queue, snooze, send wish', () => {
+  for (const fn of ['function checkBirthdayCelebration(', 'function showBirthdayCelebration(',
+    'function startBirthdayFireworks()', 'function snoozeBirthday()',
+    'function closeBirthdayCelebration()', 'function sendBirthdayWish(']) {
+    assert.ok(appJs.includes(fn), 'app.js defines ' + fn);
+  }
+  assert.match(indexHtml, /id="birthday-overlay"[^>]*aria-label="Birthday celebration"/,
+    'overlay in markup');
+  assert.match(appJs, /Happy Birthday, ' \+ esc\(b\.name\)/, 'celebration message');
+  assert.match(appJs, /elapsed > 6000/, 'fireworks finite ~6s');
+  assert.match(appJs, /birthdayReducedMotion\(\)/, 'elder/reduced-motion still card');
+  assert.match(appJs, /data\.seen\[b\.id\] === today/, 'once per day gate');
+  assert.match(appJs, /2 \* 3600000/, 'remind later snoozes 2 hours');
+  assert.match(appJs, /birthdayQueue\.shift\(\)/, 'multiple birthdays queue');
+  assert.match(appJs, /chat\.draft = wish/, 'wish prefilled editable');
+  assert.match(appJs, /kind: 'birthday'/, 'morning notification tap kind');
+  assert.match(css, /\.birthday-overlay\{position:fixed; inset:0; z-index:1200;/,
+    'full-screen overlay layer');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\{#birthday-fireworks\{display:none\}\}/,
+    'reduced-motion hides fireworks');
+});
