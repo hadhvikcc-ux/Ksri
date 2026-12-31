@@ -3080,8 +3080,10 @@ test('profile view: the other person sees the other person live profile', () => 
   assert.match(appJs, /Loading profile…/);
   // A rename re-renders the open profile view.
   assert.match(appJs, /refreshOpenProfileView\(uid\)/);
-  // Group members resolve to live profile names via subscription.
-  assert.match(appJs, /if \(chat\.isGroup\) others\.forEach\(function \(u\) \{ subscribeToProfile\(u\); \}\)/);
+  // Group members resolve to live profile names via subscription,
+  // scoped to the open group chat / group info (not all session).
+  assert.match(appJs, /function syncProfileScope\(\)/);
+  assert.doesNotMatch(appJs, /if \(chat\.isGroup\) others\.forEach\(function \(u\) \{ subscribeToProfile\(u\); \}\)/);
   // Tapping the chat header avatar opens the same profile view as
   // tapping the name.
   assert.match(indexHtml, /id="chat-avatar"[^>]*onclick="openChatInfo\(\)"/);
@@ -3965,8 +3967,8 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   // Batch 6 (2026-12-19): version 6, 460 items total — 70 in each
   // English list (58 through batch 5, +12) and 90 Telugu / 90
   // Hindi practice words (75 through batch 5, +15).
-  assert.equal(seed.version, 6, 'seed is batch 6 (version 6)');
-  const seedCounts = { phrases: 70, idioms: 70, words: 70, expressions: 70 };
+  assert.equal(seed.version, 7, 'seed is batch 7 (version 7)');
+  const seedCounts = { phrases: 82, idioms: 82, words: 82, expressions: 82 };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
     assert.ok(Array.isArray(seed.english[id]), 'seed has english.' + id);
     assert.equal(seed.english[id].length, seedCounts[id], 'seed ' + id + ' has ' + seedCounts[id] + ' items');
@@ -3977,7 +3979,7 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   }
   for (const lang of ['telugu', 'hindi']) {
     assert.ok(Array.isArray(seed[lang]), 'seed has ' + lang);
-    assert.equal(seed[lang].length, 90, 'seed ' + lang + ' has 90 practice words');
+    assert.equal(seed[lang].length, 105, 'seed ' + lang + ' has 105 practice words');
     for (const e of seed[lang]) {
       assert.ok(e.letter && e.name && e.roman && e.hint && e.example, 'seed ' + lang + ' entries carry letter + name + roman + hint + example: ' + JSON.stringify(e));
     }
@@ -4050,7 +4052,7 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
   }
   const seedTotal = ['phrases', 'idioms', 'words', 'expressions']
     .reduce((n, id) => n + seed.english[id].length, 0) + seed.telugu.length + seed.hindi.length;
-  assert.equal(seedTotal, 460, 'seed carries 460 items in total');
+  assert.equal(seedTotal, 538, 'seed carries 538 items in total');
   // Simulated merges against the real seed file, through the real
   // merge code and a working localStorage.
   const mergeStore = {};
@@ -4068,20 +4070,20 @@ test('Learning updates: GitHub fetch wiring, seed file shape, no duplicates', ()
     batches1234.english[id] = seed.english[id].slice(0, 46);
   }
   mergeStore.ksri_learning_updates = JSON.stringify(batches1234);
-  assert.equal(ctx.learningMergeUpdates(seed), 156, 'batches 1-4 phone gains batches 5+6');
-  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 6, 'stored version rises to 6');
+  assert.equal(ctx.learningMergeUpdates(seed), 234, 'batches 1-4 phone gains batches 5+6');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 7, 'stored version rises to 7');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'repeat merge adds nothing (already up to date)');
   // A fresh phone gains all 460, then nothing on a repeat tap.
   delete mergeStore.ksri_learning_updates;
-  assert.equal(ctx.learningMergeUpdates(seed), 460, 'fresh phone gains all 460 items');
+  assert.equal(ctx.learningMergeUpdates(seed), 538, 'fresh phone gains all 460 items');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'fresh phone repeat merge adds nothing');
   const stored = JSON.parse(mergeStore.ksri_learning_updates);
-  assert.equal(stored.version, 6, 'fresh phone stores version 6');
+  assert.equal(stored.version, 7, 'fresh phone stores version 7');
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    assert.equal(stored.english[id].length, 70, 'stored extras hold 70 ' + id);
+    assert.equal(stored.english[id].length, 82, 'stored extras hold 82 ' + id);
   }
-  assert.equal(stored.telugu.length, 90, 'stored extras hold 90 Telugu words');
-  assert.equal(stored.hindi.length, 90, 'stored extras hold 90 Hindi words');
+  assert.equal(stored.telugu.length, 105, 'stored extras hold 105 Telugu words');
+  assert.equal(stored.hindi.length, 105, 'stored extras hold 105 Hindi words');
   delete mergeStore.ksri_learning_updates;
   // The Update button renders on the hub home, the English list
   // screens and the Telugu / Hindi screens.
@@ -7940,16 +7942,16 @@ test('Learning Module 11 + batch 5: shape, progress preservation, merge', () => 
   // Batch 5 slice of the batch-6 seed: 460 total, batch 5 was
   // +12/+12/+12/+12 English, +15/+15 script (batch 6 pinned below).
   const seed = JSON.parse(fs.readFileSync(path.join(root, 'content', 'learning-updates.json'), 'utf8'));
-  assert.equal(seed.version, 6, 'seed is batch 6 (version 6)');
+  assert.equal(seed.version, 7, 'seed is batch 7 (version 7)');
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    assert.equal(seed.english[id].length, 70, 'seed ' + id + ' has 70 items');
+    assert.equal(seed.english[id].length, 82, 'seed ' + id + ' has 82 items');
     assert.equal(seed.english[id].slice(46, 58).length, 12, 'batch 5 adds 12 ' + id);
     for (const e of seed.english[id].slice(46, 58)) {
       assert.ok(e.title && e.meaning && e.example && !e.source, 'batch 5 ' + id + ' authored entry: ' + e.title);
     }
   }
   for (const lang of ['telugu', 'hindi']) {
-    assert.equal(seed[lang].length, 90, 'seed ' + lang + ' has 90 practice words');
+    assert.equal(seed[lang].length, 105, 'seed ' + lang + ' has 105 practice words');
     assert.equal(seed[lang].slice(60, 75).length, 15, 'batch 5 adds 15 ' + lang + ' words');
     for (const e of seed[lang].slice(60, 75)) {
       assert.ok(e.letter && e.name === 'Practice word' && e.roman && e.hint && e.example, 'batch 5 ' + lang + ' entry shape: ' + e.letter);
@@ -7957,7 +7959,7 @@ test('Learning Module 11 + batch 5: shape, progress preservation, merge', () => 
   }
   const total = ['phrases', 'idioms', 'words', 'expressions']
     .reduce((n, id) => n + seed.english[id].length, 0) + seed.telugu.length + seed.hindi.length;
-  assert.equal(total, 460, 'seed carries 460 items in total');
+  assert.equal(total, 538, 'seed carries 538 items in total');
   // Duplicate- and containment-free vs bundled content, Vocabulary
   // Upgrade ladders, all course terms (incl. Module 11) and batches 1-4.
   const ctx = loadAppVm();
@@ -8015,11 +8017,11 @@ test('Learning Module 11 + batch 5: shape, progress preservation, merge', () => 
   const batches14 = { version: 4, english: {}, telugu: seed.telugu.slice(0, 60), hindi: seed.hindi.slice(0, 60) };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) batches14.english[id] = seed.english[id].slice(0, 46);
   mergeStore.ksri_learning_updates = JSON.stringify(batches14);
-  assert.equal(ctx.learningMergeUpdates(seed), 156, 'existing user: Added 156');
-  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 6, 'stored version rises to 6');
+  assert.equal(ctx.learningMergeUpdates(seed), 234, 'existing user: Added 156');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 7, 'stored version rises to 7');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'repeat tap: Already up to date');
   delete mergeStore.ksri_learning_updates;
-  assert.equal(ctx.learningMergeUpdates(seed), 460, 'fresh user: Added 460');
+  assert.equal(ctx.learningMergeUpdates(seed), 538, 'fresh user: Added 460');
   assert.equal(ctx.learningMergeUpdates(seed), 0, 'fresh repeat tap: Already up to date');
   // Hub renders Module 11 after Module 10 at 0 of 100; a Module 11
   // lesson renders items + dialogue + Listen + practice + Mark complete.
@@ -10393,31 +10395,31 @@ test('learning record: keys, control states, honest copy, wiring', () => {
   }
 });
 
-test('batch 6: counts, duplicate-freedom, Added 78 merge', () => {
+test('batch 7: counts, duplicate-freedom, Added 78 merge', () => {
   const seed = JSON.parse(fs.readFileSync(
     path.join(root, 'content', 'learning-updates.json'), 'utf8'));
-  assert.equal(seed.version, 6, 'seed is batch 6 (version 6)');
+  assert.equal(seed.version, 7, 'seed is batch 7 (version 7)');
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    assert.equal(seed.english[id].length, 70, 'seed ' + id + ' has 70');
-    assert.equal(seed.english[id].slice(58).length, 12, 'batch 6 adds 12 ' + id);
-    for (const e of seed.english[id].slice(58)) {
+    assert.equal(seed.english[id].length, 82, 'seed ' + id + ' has 82');
+    assert.equal(seed.english[id].slice(70).length, 12, 'batch 7 adds 12 ' + id);
+    for (const e of seed.english[id].slice(70)) {
       assert.ok(e.title && e.meaning && e.example && !e.source,
-        'batch 6 ' + id + ' authored entry: ' + e.title);
+        'batch 7 ' + id + ' authored entry: ' + e.title);
     }
   }
   for (const lang of ['telugu', 'hindi']) {
-    assert.equal(seed[lang].length, 90, 'seed ' + lang + ' has 90');
-    assert.equal(seed[lang].slice(75).length, 15, 'batch 6 adds 15 ' + lang);
-    for (const e of seed[lang].slice(75)) {
+    assert.equal(seed[lang].length, 105, 'seed ' + lang + ' has 105');
+    assert.equal(seed[lang].slice(90).length, 15, 'batch 7 adds 15 ' + lang);
+    for (const e of seed[lang].slice(90)) {
       assert.ok(e.letter && e.name === 'Practice word' && e.roman &&
-        e.hint && e.example, 'batch 6 ' + lang + ' entry shape: ' + e.letter);
+        e.hint && e.example, 'batch 7 ' + lang + ' entry shape: ' + e.letter);
     }
   }
   const total = ['phrases', 'idioms', 'words', 'expressions']
     .reduce((n, id) => n + seed.english[id].length, 0) +
     seed.telugu.length + seed.hindi.length;
-  assert.equal(total, 460, 'seed carries 460 items');
-  // Duplicate/containment-free vs bundled, ladders, course, batches 1-5.
+  assert.equal(total, 538, 'seed carries 538 items');
+  // Duplicate/containment-free vs bundled, ladders, course, batches 1-6.
   const ctx = loadAppVm();
   const byId = {};
   for (const c of ctx.KSRI_LEARNING_CONTENT.categories) byId[c.id] = c;
@@ -10430,7 +10432,7 @@ test('batch 6: counts, duplicate-freedom, Added 78 merge', () => {
   const existing = [];
   for (const other of ['phrases', 'idioms', 'words', 'expressions']) {
     for (const e of byId[other].entries) existing.push(e.title);
-    for (const e of seed.english[other].slice(0, 58)) existing.push(e.title);
+    for (const e of seed.english[other].slice(0, 70)) existing.push(e.title);
   }
   for (const th of byId['vocabulary-upgrade'].themes) {
     for (const r of th.rows) for (const x of r) existing.push(x);
@@ -10440,56 +10442,56 @@ test('batch 6: counts, duplicate-freedom, Added 78 merge', () => {
   }
   const existingNorm = existing.map((raw) => ({
     raw, n: norm(raw), t: norm(raw).split(' ').filter(Boolean) }));
-  const batch6 = [];
+  const batch7 = [];
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    for (const e of seed.english[id].slice(58)) {
-      batch6.push({ id, raw: e.title, n: norm(e.title),
+    for (const e of seed.english[id].slice(70)) {
+      batch7.push({ id, raw: e.title, n: norm(e.title),
         t: norm(e.title).split(' ').filter(Boolean) });
     }
   }
-  for (const c of batch6) {
+  for (const c of batch7) {
     for (const e of existingNorm) {
       const clash = e.n === c.n ||
         (c.t.length === 1 && e.t.includes(c.t[0])) ||
         (c.t.length >= 2 && e.t.length >= 2 && (seq(c.t, e.t) || seq(e.t, c.t)));
-      assert.ok(!clash, 'batch 6 ' + c.id + ' near-duplicate: ' + c.raw + ' <> ' + e.raw);
+      assert.ok(!clash, 'batch 7 ' + c.id + ' near-duplicate: ' + c.raw + ' <> ' + e.raw);
     }
-    for (const o of batch6) {
+    for (const o of batch7) {
       if (o === c) continue;
       const clash = o.n === c.n ||
         (c.t.length >= 2 && o.t.length >= 2 && (seq(c.t, o.t) || seq(o.t, c.t))) ||
         (c.t.length === 1 && o.t.includes(c.t[0]));
-      assert.ok(!clash, 'batch 6 internal near-duplicate: ' + c.raw + ' <> ' + o.raw);
+      assert.ok(!clash, 'batch 7 internal near-duplicate: ' + c.raw + ' <> ' + o.raw);
     }
   }
   for (const lang of ['telugu', 'hindi']) {
     const taken = new Set();
     for (const lv of byId[lang].levels) for (const e of lv.entries) taken.add(e.letter);
-    for (const e of seed[lang].slice(0, 75)) taken.add(e.letter);
+    for (const e of seed[lang].slice(0, 90)) taken.add(e.letter);
     const seen = new Set();
-    for (const e of seed[lang].slice(75)) {
-      assert.ok(!taken.has(e.letter), 'batch 6 ' + lang + ' word is new: ' + e.letter);
-      assert.ok(!seen.has(e.letter), 'batch 6 ' + lang + ' internal dup: ' + e.letter);
+    for (const e of seed[lang].slice(90)) {
+      assert.ok(!taken.has(e.letter), 'batch 7 ' + lang + ' word is new: ' + e.letter);
+      assert.ok(!seen.has(e.letter), 'batch 7 ' + lang + ' internal dup: ' + e.letter);
       seen.add(e.letter);
     }
   }
-  // Merge: batch-5 phone gains exactly 78, repeat gains 0.
+  // Merge: batch-6 phone gains exactly 78, repeat gains 0.
   const mergeStore = {};
   ctx.localStorage = {
     getItem: (k) => (k in mergeStore ? mergeStore[k] : null),
     setItem: (k, v) => { mergeStore[k] = String(v); },
     removeItem: (k) => { delete mergeStore[k]; }
   };
-  const batches15 = { version: 5, english: {},
-    telugu: seed.telugu.slice(0, 75), hindi: seed.hindi.slice(0, 75) };
+  const batches16 = { version: 6, english: {},
+    telugu: seed.telugu.slice(0, 90), hindi: seed.hindi.slice(0, 90) };
   for (const id of ['phrases', 'idioms', 'words', 'expressions']) {
-    batches15.english[id] = seed.english[id].slice(0, 58);
+    batches16.english[id] = seed.english[id].slice(0, 70);
   }
-  mergeStore.ksri_learning_updates = JSON.stringify(batches15);
+  mergeStore.ksri_learning_updates = JSON.stringify(batches16);
   assert.equal(ctx.learningMergeUpdates(seed), 78,
-    'batch-5 phone: Added 78');
-  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 6,
-    'stored version rises to 6');
+    'batch-6 phone: Added 78');
+  assert.equal(JSON.parse(mergeStore.ksri_learning_updates).version, 7,
+    'stored version rises to 7');
   assert.equal(ctx.learningMergeUpdates(seed), 0,
     'repeat tap: Already up to date');
 });
@@ -11705,7 +11707,7 @@ test('sprint: newsletter race/prune/daily + lazy trio + search debounce + backlo
   }
   assert.match(appJs, /function onGlobalSearchInput\(\)/, 'search debounced');
   assert.match(indexHtml, /oninput="onGlobalSearchInput\(\)"/);
-  assert.match(appJs, /state\.showArchived \? arch\.map\(chatRow\)/, 'hidden archived list not rebuilt');
+  assert.match(appJs, /state\.showArchived \? arch\.map\(function \(c\) \{ return chatRowCached\(c\); \}\)/, 'hidden archived list not rebuilt');
   const backlog = fs.readFileSync(path.join(root, 'docs', 'IMPROVEMENT_BACKLOG.md'), 'utf8');
   assert.match(backlog, /Ranked next items/);
   assert.match(backlog, /caretaker/i);
@@ -13222,4 +13224,49 @@ test('chat screen: composer input never collapses, bubbles wrap, replies compact
     'elder composer bigger, still fitted');
   const doc = fs.readFileSync(path.join(root, 'docs', 'UI_DESIGN.md'), 'utf8');
   assert.match(doc, /Chat screen layout fix \(2026-12-31\)/, 'doc records fix');
+});
+
+test('renderChats coalescing: schedule, signature-skip, hidden badge-only', () => {
+  for (const s of ['function scheduleRenderChats()', 'function chatRowCached(c, lm)',
+    'function chatRowSignature(c, lm)', 'function chatsTabHidden()',
+    'function updateUnreadBadge()']) {
+    assert.ok(appJs.includes(s), 'app.js defines ' + s);
+  }
+  // Async snapshot sources coalesce; user actions stay synchronous.
+  assert.match(appJs, /unsubscribeStaleProfiles\(\);\s+save\(\);\s+scheduleRenderChats\(\);/,
+    'chat-list snapshot coalesces');
+  assert.match(appJs, /floatChatId === chatId\) renderFloatMessages\(\);\s+scheduleRenderChats\(\);/,
+    'message snapshot coalesces');
+  assert.match(appJs, /if \(tab === 'chats'\) renderChats\(\);/,
+    'tab switch renders synchronously on return');
+  // Hidden tab: badge + shortcuts only, no row building.
+  assert.match(appJs, /if \(chatsTabHidden\(\)\) \{\s+updateUnreadBadge\(\);/,
+    'hidden Chats tab is badge-only');
+  // Unchanged list skips the innerHTML assignment.
+  assert.match(appJs, /if \(\$\('chat-list'\)\.innerHTML !== listHtml\)/,
+    'unchanged list signature-skips DOM write');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'RENDER_PROFILE_SCOPE_BATCH7.md'), 'utf8');
+  assert.match(doc, /coalesc/i, 'doc records coalescing');
+  assert.match(doc, /badge/i, 'doc records hidden badge-only');
+});
+
+test('profile listener scoping: group members only while open', () => {
+  for (const s of ['function desiredProfileUids()', 'function syncProfileScope()']) {
+    assert.ok(appJs.includes(s), 'app.js defines ' + s);
+  }
+  // 1:1 contacts always; group members only for open chat/info.
+  assert.match(appJs, /if \(c\.real && !c\.isGroup && c\.otherUid\) keep\[c\.otherUid\] = true;/,
+    '1:1 contacts always subscribed');
+  assert.match(appJs, /\[currentChatId, openInfoChatId\]/,
+    'group scope follows open chat and info');
+  assert.doesNotMatch(appJs, /if \(chat\.isGroup\) others\.forEach\(function \(u\) \{ subscribeToProfile\(u\); \}\)/,
+    'closed groups no longer subscribe every member');
+  assert.match(appJs, /currentChatId = id;\s+syncProfileScope\(\);/,
+    'opening a chat syncs scope');
+  assert.match(appJs, /currentChatId = null;\s+syncProfileScope\(\);/,
+    'leaving a chat syncs scope');
+  const doc = fs.readFileSync(path.join(root, 'docs', 'RENDER_PROFILE_SCOPE_BATCH7.md'), 'utf8');
+  assert.match(doc, /profile listener scoping/i, 'doc records scoping');
+  assert.match(doc, /batch 7/i, 'doc records batch 7');
+  assert.match(doc, /538/, 'doc records 538 total');
 });

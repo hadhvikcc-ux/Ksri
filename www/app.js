@@ -1985,7 +1985,45 @@ function chatMatches(chat, q) {
   if (chat.name.toLowerCase().indexOf(q) !== -1) return true;
   return (chat.messages || []).some(function (m) { return (m.text || '').toLowerCase().indexOf(q) !== -1; });
 }
+/* Chat-list render coalescing: async sources (profile / chat /
+   message snapshots) can fire in bursts — several in the same
+   frame used to rebuild the whole list each time. They now call
+   scheduleRenderChats(), which collapses a burst into one render
+   on the next animation frame. Direct user actions still call
+   renderChats() synchronously, so taps feel instant. */
+var renderChatsScheduled = false;
+var renderChatsCount = 0; /* test/diagnostic counter */
+function scheduleRenderChats() {
+  if (renderChatsScheduled) return;
+  renderChatsScheduled = true;
+  var run = function () { renderChatsScheduled = false; renderChats(); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else setTimeout(run, 0);
+}
+function updateUnreadBadge() {
+  var totalUnread = state.chats.reduce(function (s, c) { return s + (c.archived ? 0 : (c.unread || 0)); }, 0);
+  var badge = $('nav-unread');
+  if (badge) {
+    badge.textContent = totalUnread;
+    badge.classList.toggle('hidden', totalUnread === 0);
+  }
+  return totalUnread;
+}
+function chatsTabHidden() {
+  var t = $('tab-chats');
+  return !!(t && t.classList && t.classList.contains('hidden'));
+}
 function renderChats() {
+  /* Hidden Chats tab: only the unread badge (and the signature-
+     deduped shortcuts) can be seen, so skip building rows, folder
+     chips and Today. switchTab('chats') renders fully on return,
+     so nothing is stale when the list becomes visible. */
+  if (chatsTabHidden()) {
+    updateUnreadBadge();
+    if (typeof syncShortcuts === 'function') syncShortcuts();
+    return;
+  }
+  renderChatsCount++;
   var q = ($('global-search-input') ? $('global-search-input').value.trim() : '');
   var list = state.chats.filter(function (c) { return !c.archived; });
   /* REAL MODE: seeded demo contacts are not real people — hide them and
@@ -2009,41 +2047,50 @@ function renderChats() {
   }
   if (q) list = list.filter(function (c) { return chatMatches(c, q); });
   renderGlobalSearchResults(q);
+  /* Precompute each chat's last message once per render instead of
+     scanning history again in every sort comparison and row. */
+  var lastById = {};
+  list.forEach(function (c) { lastById[c.id] = lastMsg(c); });
   list = list.slice().sort(function (a, b) {
     if ((b.pinned ? 1 : 0) !== (a.pinned ? 1 : 0)) return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
-    var la = lastMsg(a), lb = lastMsg(b);
+    var la = lastById[a.id], lb = lastById[b.id];
     return (lb ? lb.time : 0) - (la ? la.time : 0);
   });
   var locked = list.filter(function (c) { return c.locked; });
   var visible = list.filter(function (c) { return !c.locked || state.unlocked; });
 
   var ls = $('locked-section');
+  var lockedHtml = '';
   if (locked.length && !state.unlocked) {
-    ls.innerHTML = '<div class="row" onclick="unlockLockedChats()"><div class="avatar">' + ic('lock') + '</div>' +
+    lockedHtml = '<div class="row" onclick="unlockLockedChats()"><div class="avatar">' + ic('lock') + '</div>' +
       '<div class="body"><div class="top"><span class="name">Locked chats</span></div>' +
       '<div class="sub">' + locked.length + ' locked chat' + (locked.length > 1 ? 's' : '') + ' · tap to unlock with PIN</div></div></div>';
   } else if (locked.length && state.unlocked) {
-    ls.innerHTML = '<div class="row" onclick="lockAllChats()"><div class="avatar">' + ic('unlock') + '</div>' +
+    lockedHtml = '<div class="row" onclick="lockAllChats()"><div class="avatar">' + ic('unlock') + '</div>' +
       '<div class="body"><div class="top"><span class="name">Locked chats (unlocked)</span></div>' +
       '<div class="sub">Tap to lock again</div></div></div>';
-  } else ls.innerHTML = '';
+  }
+  if (ls.innerHTML !== lockedHtml) ls.innerHTML = lockedHtml;
 
-  $('chat-list').innerHTML = visible.map(chatRow).join('') ||
+  /* Signature-skip: unchanged rows reuse their cached HTML, and an
+     unchanged whole list skips the innerHTML assignment (which
+     would otherwise destroy scroll/focus state in the rows). */
+  var listHtml = visible.map(function (c) { return chatRowCached(c, lastById[c.id]); }).join('') ||
     '<p class="muted center" style="padding:30px 16px">' +
     (MR ? MR.emptyStateText(state.folder, q) : 'No chats here yet.<br>Tap ＋ to start a new chat.') + '</p>';
+  if ($('chat-list').innerHTML !== listHtml) $('chat-list').innerHTML = listHtml;
 
   var arch = state.chats.filter(function (c) { return c.archived; });
   if (realMode) arch = arch.filter(function (c) { return c.real || c.isNotes || c.restored; });
-  $('archived-row').innerHTML = arch.length ? (ic('archive') + ' Archived (' + arch.length + ')' + (state.showArchived ? ' ▾' : ' ▸')) : '';
+  var archRowHtml = arch.length ? (ic('archive') + ' Archived (' + arch.length + ')' + (state.showArchived ? ' ▾' : ' ▸')) : '';
+  if ($('archived-row').innerHTML !== archRowHtml) $('archived-row').innerHTML = archRowHtml;
   $('archived-list').classList.toggle('hidden', !state.showArchived);
   /* Skip building archived rows while the section is hidden —
      renderChats runs on every message/presence update. */
-  $('archived-list').innerHTML = state.showArchived ? arch.map(chatRow).join('') : '';
+  var archHtml = state.showArchived ? arch.map(function (c) { return chatRowCached(c); }).join('') : '';
+  if ($('archived-list').innerHTML !== archHtml) $('archived-list').innerHTML = archHtml;
 
-  var totalUnread = state.chats.reduce(function (s, c) { return s + (c.archived ? 0 : c.unread); }, 0);
-  var badge = $('nav-unread');
-  badge.textContent = totalUnread;
-  badge.classList.toggle('hidden', totalUnread === 0);
+  var totalUnread = updateUnreadBadge();
   renderToday(totalUnread);
   /* ksri-shortcuts: chat activity (new message, rename, archive)
      can change the group-call / direct-share set. Signature-
@@ -2091,8 +2138,43 @@ function renderToday(totalUnread) {
     '<div class="micro-label">Learn</div><div class="today-line"><button class="today-name today-tap" onclick="openLearningHub()">' + ic('book') + 'English learning · phrases, idioms & meetings</button></div>';
 }
 
-function chatRow(c) {
-  var lm = lastMsg(c);
+/* Row signature cache: everything chatRow can display, in one
+   string. A row whose signature is unchanged reuses its HTML
+   instead of rebuilding avatar/preview/ticks on every render.
+   Media bytes (dataUrl) are excluded — the preview never shows
+   them — and the photo is hashed, not embedded. */
+var chatRowCache = {};
+var chatRowBuildCount = 0; /* test/diagnostic counter */
+function chatRowSignature(c, lm) {
+  var photo = c.photo || '';
+  var h = 0;
+  for (var i = 0; i < photo.length; i++) h = ((h << 5) - h + photo.charCodeAt(i)) | 0;
+  var lmSig = '';
+  if (lm) {
+    try {
+      lmSig = JSON.stringify(lm, function (k, v) {
+        return (k === 'dataUrl' || k === 'reactions') ? undefined : v;
+      });
+    } catch (e) { lmSig = String(lm.id || '') + ':' + String(lm.time || 0); }
+  }
+  return [c.id, c.name, c.color, photo.length, h, c.pinned ? 1 : 0,
+    c.locked ? 1 : 0, c.unread || 0, isChatMuted(c) ? 1 : 0,
+    c.draft || '', chatIsOnline(c) ? 1 : 0,
+    (c.real && !c.isGroup && c.otherUid && isBlockedUid(c.otherUid)) ? 1 : 0,
+    c.isGroup ? 1 : 0, lm ? nowTime(lm.time) : '', lmSig].join('|');
+}
+function chatRowCached(c, lm) {
+  if (lm === undefined) lm = lastMsg(c);
+  var sig = chatRowSignature(c, lm);
+  var hit = chatRowCache[c.id];
+  if (hit && hit.sig === sig) return hit.html;
+  chatRowBuildCount++;
+  var html = chatRow(c, lm);
+  chatRowCache[c.id] = { sig: sig, html: html };
+  return html;
+}
+function chatRow(c, lm) {
+  if (lm === undefined) lm = lastMsg(c);
   var preview = '';
   if (lm) {
     if (lm.deleted) preview = ic('x-circle') + ' This message was deleted';
@@ -2140,6 +2222,7 @@ function openChat(id) {
   if (voicePlayer.chatId && voicePlayer.chatId !== id) pauseVoicePlayback();
   if (voiceRec && voiceRec.chatId !== id) cancelVoiceRecording();
   currentChatId = id;
+  syncProfileScope(); /* group members subscribe while this chat is open */
   chat.unread = 0; chat.markedUnread = false;
   save();
   /* REAL MODE: mark the other person's messages read, and subscribe to
@@ -2186,6 +2269,7 @@ function closeChat() {
   updateComposerForChat(null);
   stopRealMessages();
   currentChatId = null;
+  syncProfileScope(); /* group-only profile listeners end on leave */
   renderPinnedBanner(null);
   $('chat-screen').classList.add('hidden');
   $('app-screen').classList.remove('hidden');
@@ -5941,7 +6025,7 @@ function closeModal() {
     var pv = mediaPreview.previewUrl; mediaPreview = null;
     if (pv) { try { if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(pv); } catch (e) { /* ignore */ } }
   }
-  openInfoChatId = null; $('modal').classList.add('hidden'); $('modal-card').innerHTML = ''; $('modal').classList.remove('modal-above-call'); $('modal').classList.remove('modal-viewonce');
+  openInfoChatId = null; syncProfileScope(); $('modal').classList.add('hidden'); $('modal-card').innerHTML = ''; $('modal').classList.remove('modal-above-call'); $('modal').classList.remove('modal-viewonce');
 }
 /* In-page confirmation, replacing the native confirm() dialog. A
    sandboxed iframe without allow-modals makes confirm() return false
@@ -6344,6 +6428,7 @@ function openChatInfo() { if (currentChatId) openChatInfoFor(currentChatId); }
 function openChatInfoFor(id) {
   var chat = getChat(id); if (!chat) return;
   openInfoChatId = id;
+  syncProfileScope(); /* group members subscribe while info is open */
   var media = chat.messages.filter(function (m) { return m.type === 'image'; }).length;
   var starred = chat.messages.filter(function (m) { return m.starred; }).length;
   var counts = '<div class="muted small">' + ic('image') + ' ' + media + ' photos shared · ' + ic('star') + ' ' + starred + ' starred</div>';
@@ -21450,7 +21535,7 @@ function applyProfileUpdate(uid, p) {
       if (openChat && !openChat.isGroup && openChat.otherUid === uid) updateChatStatus(openChat);
     }
     if (wasOnline === nowOnline) return;
-    renderChats(); /* online dot + Today "online now" line */
+    scheduleRenderChats(); /* online dot + Today "online now" line */
     return;
   }
   var name = p.displayName || p.phone || p.email || 'Ksri user';
@@ -21484,7 +21569,7 @@ function applyProfileUpdate(uid, p) {
     }
     renderMessages();
   }
-  renderChats();
+  scheduleRenderChats();
   refreshOpenProfileView(uid);
 }
 /* If the Contact/Group info modal is open for a chat this profile
@@ -21497,16 +21582,41 @@ function refreshOpenProfileView(uid) {
   var c = getChat(openInfoChatId); if (!c) return;
   if ((!c.isGroup && c.otherUid === uid) || (c.isGroup && (c.participants || []).indexOf(uid) !== -1)) openChatInfoFor(openInfoChatId);
 }
-function unsubscribeStaleProfiles() {
+/* Profile listener scoping: 1:1 contacts stay subscribed all
+   session (chat-list name/photo, online dot, header last-seen and
+   statuses all read them). Group members are subscribed only
+   while that group chat or its info modal is open — a member of
+   five groups used to hold five listeners (plus a presence
+   heartbeat firing every 5 minutes) for people whose names are
+   only shown inside the group. A uid who is also a 1:1 contact
+   keeps the 1:1 subscription. Cached profiles stay in
+   realUserCache, so sender names still resolve after leaving;
+   reopening re-subscribes and the listener fires immediately
+   with the current profile, so a rename/photo made meanwhile
+   lands on open. */
+function desiredProfileUids() {
   var keep = {};
+  var me = myUid();
   state.chats.forEach(function (c) {
     if (c.real && !c.isGroup && c.otherUid) keep[c.otherUid] = true;
-    if (c.real && c.isGroup) (c.participants || []).forEach(function (u) { keep[u] = true; });
   });
+  [currentChatId, openInfoChatId].forEach(function (id) {
+    if (!id) return;
+    var c = getChat(id);
+    if (c && c.real && c.isGroup) {
+      (c.participants || []).forEach(function (u) { if (u !== me) keep[u] = true; });
+    }
+  });
+  return keep;
+}
+function syncProfileScope() {
+  var keep = desiredProfileUids();
+  Object.keys(keep).forEach(function (uid) { subscribeToProfile(uid); });
   Object.keys(profileUnsubs).forEach(function (uid) {
     if (!keep[uid]) { try { profileUnsubs[uid](); } catch (e) { /* ignore */ } delete profileUnsubs[uid]; }
   });
 }
+function unsubscribeStaleProfiles() { syncProfileScope(); }
 function upsertRealChat(doc) {
   var me = myUid(); if (!me) return null;
   var tomb = deletedChatTombstone(doc._id);
@@ -21585,15 +21695,16 @@ function upsertRealChat(doc) {
           $('chat-name').textContent = chat.name;
           setAvatarEl($('chat-avatar'), chat.color, chat.name, chat.photo);
         }
-        renderChats();
+        scheduleRenderChats();
         refreshOpenProfileView(otherUid);
       }).catch(function () { /* name stays generic — best effort */ });
     }
   }
-  /* Groups: subscribe to every member's profile too, so the member
-     list in Group info and the sender name on a group notification
-     show live profile names, never a raw uid. */
-  if (chat.isGroup) others.forEach(function (u) { subscribeToProfile(u); });
+  /* Groups: member profiles are NOT subscribed here — they are
+     scoped to the open group chat / group info (syncProfileScope),
+     so a closed group's members hold no listeners. If this group
+     is the open one, its member set may have just changed. */
+  if (chat.isGroup && (currentChatId === chat.id || openInfoChatId === chat.id)) syncProfileScope();
   return chat;
 }
 /* ---------- NOTIFICATIONS: messages + incoming calls ----------
@@ -21796,7 +21907,10 @@ function maybeNotifyChatMessage(doc) {
   /* Resolve the sender's name from the live profile cache; fall
      back to the chat name for a DM (that IS the peer's name). */
   var senderUid = doc.lastMessageBy;
-  if (senderUid && !realUserCache[senderUid]) subscribeToProfile(senderUid);
+  /* A group sender who is not a 1:1 contact is not subscribed just
+     for a notification (profile scoping) — the cached name or
+     groupPeerName is used, never a raw uid. */
+  if (senderUid && !realUserCache[senderUid] && !chat.isGroup) subscribeToProfile(senderUid);
   var senderName = (senderUid && realUserCache[senderUid] && realUserCache[senderUid].displayName) ||
     (chat.isGroup ? groupPeerName(senderUid) : (chat.name || 'Ksri'));
   notifyMessage(chat, senderName, doc.lastMessage || '');
@@ -21816,7 +21930,7 @@ function startRealChats() {
     state.chats = state.chats.filter(function (c) { return !c.real || ids[c.id]; });
     unsubscribeStaleProfiles();
     save();
-    renderChats();
+    scheduleRenderChats();
     /* A new DM changes whose statuses we listen to. */
     startRealStatuses();
     if (currentChatId) { var cc = getChat(currentChatId); if (cc) renderMessages(); }
@@ -21963,7 +22077,7 @@ function startRealMessages(chatId) {
     Object.keys(senders).forEach(function (uid) { subscribeToProfile(uid); });
     if (currentChatId === chatId) renderMessages();
     if (floatChatId === chatId) renderFloatMessages();
-    renderChats();
+    scheduleRenderChats();
   });
   /* Live locations in this chat ride alongside its messages: the
      same open/close lifecycle, so the map bubble moves while the

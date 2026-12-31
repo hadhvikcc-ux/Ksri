@@ -3026,6 +3026,12 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
   ctx.realUserCache['gp2'] = { uid: 'gp2', displayName: 'Reenuu', online: true, lastSeen: Date.now() };
   ctx.realUserCache['gp3'] = { uid: 'gp3', displayName: 'Asha', online: false, lastSeen: Date.now() - 999999 };
   ctx.openChat('g-real');
+  // Opening the group now subscribes member profiles (scoping);
+  // the fake listener fires immediately with a generic profile,
+  // so re-seed the members' real presence after it has fired.
+  ctx.realUserCache['gp1'] = { uid: 'gp1', displayName: 'Chandu', online: true, lastSeen: Date.now() };
+  ctx.realUserCache['gp2'] = { uid: 'gp2', displayName: 'Reenuu', online: true, lastSeen: Date.now() };
+  ctx.realUserCache['gp3'] = { uid: 'gp3', displayName: 'Asha', online: false, lastSeen: Date.now() - 999999 };
   // Fresh gate for this file: the 1:1 test already released its own.
   let releaseGroupSecond = null;
   function makeGroupFile(name, size, type) {
@@ -7208,6 +7214,7 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
       MR.filterFolderChats(ctx.state.chats, 'unread', {}).every((c) => c.id !== 'mr-arch'));
 
     // Rendered list follows the folder; archived stays below, unfiltered.
+    ctx.switchTab('chats'); /* hidden Chats tab is badge-only now */
     ctx.setFolder('unread');
     let listHtml = els['chat-list'].innerHTML;
     check('folders: Unread list shows unread chats only',
@@ -8176,6 +8183,82 @@ ctx.KSRI_AUTH_WAIT_MS = 5;
     ctx.resizeComposerInput();
     check('chat layout: composer floors at 48px, never collapses',
       els['msg-input'].style.height === '48px');
+  }
+
+  /* ==== RENDER COALESCING + PROFILE SCOPING (2026-12-31) ==== */
+  {
+    els['tab-chats']._cls.delete('hidden');
+    if (els['global-search-input']) els['global-search-input'].value = '';
+    ctx.renderChats();
+    const builds1 = ctx.chatRowBuildCount;
+    ctx.renderChats();
+    check('coalescing: unchanged rows are signature-skipped',
+      ctx.chatRowBuildCount === builds1);
+    const dm = ctx.getChat('dm_u1_u2');
+    const oldUnread = dm.unread;
+    dm.unread = oldUnread + 1;
+    ctx.renderChats();
+    check('coalescing: a changed row rebuilds',
+      ctx.chatRowBuildCount > builds1);
+    dm.unread = oldUnread;
+    const renders1 = ctx.renderChatsCount;
+    ctx.scheduleRenderChats(); ctx.scheduleRenderChats();
+    ctx.scheduleRenderChats(); ctx.scheduleRenderChats();
+    ctx.scheduleRenderChats();
+    await sleep(20);
+    check('coalescing: a burst of schedules renders once',
+      ctx.renderChatsCount === renders1 + 1);
+    /* Hidden Chats tab: badge only, list untouched. */
+    els['chat-list'].innerHTML = 'SENTINEL';
+    els['tab-chats']._cls.add('hidden');
+    dm.unread = 3;
+    const renders2 = ctx.renderChatsCount;
+    ctx.renderChats();
+    const expectedUnread = ctx.state.chats.reduce(
+      (s, c) => s + (c.archived ? 0 : (c.unread || 0)), 0);
+    check('coalescing: hidden tab updates only the unread badge',
+      els['chat-list'].innerHTML === 'SENTINEL' &&
+      ctx.renderChatsCount === renders2 &&
+      Number(els['nav-unread'].textContent) === expectedUnread);
+    dm.unread = oldUnread;
+    els['tab-chats']._cls.delete('hidden');
+    ctx.renderChats();
+    check('coalescing: returning to Chats renders the list again',
+      els['chat-list'].innerHTML !== 'SENTINEL');
+    /* Profile scoping: group members subscribe only while open. */
+    ctx.KsriFirebase.user = { uid: 'u1', email: 'returning@ksri.app' };
+    ctx.upsertRealChat({ _id: 'gScope', participants: ['u1', 'uScopeA', 'uScopeB'],
+      type: 'group', name: 'Scope Group', lastMessage: '',
+      updatedAt: { toMillis: () => Date.now() }, typing: {} });
+    check('profile scope: closed group members hold no listeners',
+      !ctx.profileUnsubs['uScopeA'] && !ctx.profileUnsubs['uScopeB']);
+    check('profile scope: 1:1 contact stays subscribed',
+      !!ctx.profileUnsubs['u2']);
+    const gScope = ctx.getChat('gScope');
+    gScope.messages.push({ id: 'gs1', from: 'Old Name', senderId: 'uScopeA',
+      text: 'hello group', time: Date.now(), type: 'text', ticks: 2,
+      starred: false, reactions: {} });
+    ctx.openChat('gScope');
+    gScope.messages.push({ id: 'gs2', from: 'Old Name', senderId: 'uScopeA',
+      text: 'hello again', time: Date.now(), type: 'text', ticks: 2,
+      starred: false, reactions: {} });
+    check('profile scope: opening the group subscribes members',
+      !!ctx.profileUnsubs['uScopeA'] && !!ctx.profileUnsubs['uScopeB']);
+    ctx.applyProfileUpdate('uScopeA',
+      { displayName: 'New Name', avatarColor: '#123456', online: true, lastSeen: Date.now() });
+    check('profile scope: rename lands in the open group',
+      gScope.messages[gScope.messages.length - 1].from === 'New Name' &&
+      (els['messages'].innerHTML || '').indexOf('New Name') !== -1);
+    ctx.closeChat();
+    check('profile scope: leaving the group unsubscribes members',
+      !ctx.profileUnsubs['uScopeA'] && !ctx.profileUnsubs['uScopeB'] &&
+      !!ctx.profileUnsubs['u2']);
+    ctx.openChatInfoFor('gScope');
+    check('profile scope: group info subscribes members',
+      !!ctx.profileUnsubs['uScopeA'] && !!ctx.profileUnsubs['uScopeB']);
+    ctx.closeModal();
+    check('profile scope: closing group info unsubscribes members',
+      !ctx.profileUnsubs['uScopeA'] && !ctx.profileUnsubs['uScopeB']);
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

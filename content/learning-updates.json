@@ -350,6 +350,66 @@
         "example": "Welcome aboard — your desk is by the window.",
         "meaning": "Welcoming someone joining a team or group.",
         "title": "Welcome aboard."
+      },
+      {
+        "example": "He promised to help, but actions speak louder than words.",
+        "meaning": "What a person does matters more than what they say.",
+        "title": "Actions speak louder than words."
+      },
+      {
+        "example": "She arrived first and got the ticket; the early bird catches the worm.",
+        "meaning": "A person who starts early has an advantage.",
+        "title": "The early bird catches the worm."
+      },
+      {
+        "example": "Admit the mistake; honesty is the best policy.",
+        "meaning": "It is always better to tell the truth.",
+        "title": "Honesty is the best policy."
+      },
+      {
+        "example": "Read widely, because knowledge is power.",
+        "meaning": "Knowing more gives a person strength and advantage.",
+        "title": "Knowledge is power."
+      },
+      {
+        "example": "The queue is long, but patience is a virtue.",
+        "meaning": "Being able to wait calmly is a good quality.",
+        "title": "Patience is a virtue."
+      },
+      {
+        "example": "Repair the leak today; a stitch in time saves nine.",
+        "meaning": "Fixing a small problem now prevents a bigger one later.",
+        "title": "A stitch in time saves nine."
+      },
+      {
+        "example": "The offer sounded perfect, but all that glitters is not gold.",
+        "meaning": "Things that look attractive may not be valuable or good.",
+        "title": "All that glitters is not gold."
+      },
+      {
+        "example": "I forgot my umbrella and got wet; live and learn.",
+        "meaning": "You learn from mistakes and experience.",
+        "title": "Live and learn."
+      },
+      {
+        "example": "She applied for the senior role; fortune favors the bold.",
+        "meaning": "People who take risks are more likely to succeed.",
+        "title": "Fortune favors the bold."
+      },
+      {
+        "example": "We both suggested the same gift; great minds think alike.",
+        "meaning": "Said when two people have the same idea at the same time.",
+        "title": "Great minds think alike."
+      },
+      {
+        "example": "Do not blame only him; it takes two to tango.",
+        "meaning": "Both people involved are responsible for a situation.",
+        "title": "It takes two to tango."
+      },
+      {
+        "example": "After a hard day, laughter is the best medicine.",
+        "meaning": "Laughing can make a person feel better.",
+        "title": "Laughter is the best medicine."
       }
     ],
     "idioms": [
@@ -702,6 +762,66 @@
         "example": "You will have your work cut out finishing by Friday.",
         "meaning": "To face a difficult task.",
         "title": "To have your work cut out"
+      },
+      {
+        "example": "She has been feeling blue since her friend moved away.",
+        "meaning": "To feel sad or depressed.",
+        "title": "To feel blue"
+      },
+      {
+        "example": "I cannot wrap my head around how the machine works.",
+        "meaning": "To understand something complicated or surprising.",
+        "title": "To wrap your head around something"
+      },
+      {
+        "example": "Take his promise with a grain of salt; he often exaggerates.",
+        "meaning": "To not believe something completely because it may not be true.",
+        "title": "To take something with a grain of salt"
+      },
+      {
+        "example": "The party got out of hand when extra guests arrived.",
+        "meaning": "To become difficult or impossible to control.",
+        "title": "To get out of hand"
+      },
+      {
+        "example": "The patient is improving, but she is not out of the woods yet.",
+        "meaning": "To be past the most difficult or dangerous part of a situation.",
+        "title": "To be out of the woods"
+      },
+      {
+        "example": "The bully got a taste of his own medicine.",
+        "meaning": "To receive the same bad treatment that you gave to others.",
+        "title": "To get a taste of your own medicine"
+      },
+      {
+        "example": "After the quarrel, she gave him the cold shoulder for a week.",
+        "meaning": "To deliberately ignore someone or treat them in an unfriendly way.",
+        "title": "To give someone the cold shoulder"
+      },
+      {
+        "example": "The plan went down in flames when funding was withdrawn.",
+        "meaning": "To fail completely and suddenly.",
+        "title": "To go down in flames"
+      },
+      {
+        "example": "Hang in there; the exam will be over soon.",
+        "meaning": "To keep going and not give up during a difficult time.",
+        "title": "To hang in there"
+      },
+      {
+        "example": "Ignore the small error; we have bigger fish to fry.",
+        "meaning": "To have more important things to deal with.",
+        "title": "To have bigger fish to fry"
+      },
+      {
+        "example": "The old farmer finally kicked the bucket at ninety.",
+        "meaning": "An informal way of saying to die.",
+        "title": "To kick the bucket"
+      },
+      {
+        "example": "He shot himself in the foot by arriving late to the interview.",
+        "meaning": "To do something that harms your own chances.",
+        "title": "To shoot yourself in the foot"
       }
     ],
     "phrases": [
@@ -1054,6 +1174,66 @@
         "example": "Her final song brought the house down.",
         "meaning": "To make an audience applaud or laugh with great enthusiasm.",
         "title": "To bring the house down"
+      },
+      {
+        "example": "After the apology, they drew a line under the argument and moved on.",
+        "meaning": "To decide that a matter is finished and stop dwelling on it.",
+        "title": "To draw a line under something"
+      },
+      {
+        "example": "She kept her options open by applying to three universities.",
+        "meaning": "To avoid committing yourself so that you can still choose later.",
+        "title": "To keep your options open"
+      },
+      {
+        "example": "Taking the long view, the training course will pay for itself.",
+        "meaning": "To consider the distant future rather than only immediate results.",
+        "title": "To take the long view"
+      },
+      {
+        "example": "He kept a level head while everyone else panicked.",
+        "meaning": "To stay calm and think clearly in a difficult situation.",
+        "title": "To keep a level head"
+      },
+      {
+        "example": "It took her a month to learn the ropes in the new office.",
+        "meaning": "To learn how a job or activity is done.",
+        "title": "To learn the ropes"
+      },
+      {
+        "example": "After months of losses, the business finally turned the corner.",
+        "meaning": "To begin to improve after a difficult period.",
+        "title": "To turn the corner"
+      },
+      {
+        "example": "They kept the new product under wraps until launch day.",
+        "meaning": "To keep something secret until the right time.",
+        "title": "To keep something under wraps"
+      },
+      {
+        "example": "To make a long story short, we missed the train and took a bus.",
+        "meaning": "To tell only the main points of a story, skipping the details.",
+        "title": "To make a long story short"
+      },
+      {
+        "example": "In this project, the client calls the shots.",
+        "meaning": "To be the person who makes the decisions.",
+        "title": "To call the shots"
+      },
+      {
+        "example": "Look before you leap and read the contract first.",
+        "meaning": "To think carefully about the risks before acting.",
+        "title": "To look before you leap"
+      },
+      {
+        "example": "It was raining, and to make matters worse, the car would not start.",
+        "meaning": "To make an already bad situation even worse.",
+        "title": "To make matters worse"
+      },
+      {
+        "example": "The new course bridges the gap between school and work.",
+        "meaning": "To reduce or remove the difference between two things or groups.",
+        "title": "To bridge the gap"
       }
     ],
     "words": [
@@ -1406,6 +1586,66 @@
         "example": "Her mellifluous voice made the poem sing.",
         "meaning": "Sweetly flowing, like honey, especially of a voice.",
         "title": "Mellifluous"
+      },
+      {
+        "example": "The garrulous taxi driver talked for the whole journey.",
+        "meaning": "Talking a great deal, especially about unimportant things.",
+        "title": "Garrulous"
+      },
+      {
+        "example": "The hapless team lost three matches in a row.",
+        "meaning": "Unlucky; having no luck.",
+        "title": "Hapless"
+      },
+      {
+        "example": "There was an ineffable sadness in her smile.",
+        "meaning": "Too great or beautiful to describe in words.",
+        "title": "Ineffable"
+      },
+      {
+        "example": "Our jovial host made everyone feel welcome.",
+        "meaning": "Cheerful and friendly.",
+        "title": "Jovial"
+      },
+      {
+        "example": "The warm winter day was an anomaly.",
+        "meaning": "Something that is different from what is normal or expected.",
+        "title": "Anomaly"
+      },
+      {
+        "example": "Voter apathy kept many people at home.",
+        "meaning": "A lack of interest, enthusiasm or concern.",
+        "title": "Apathy"
+      },
+      {
+        "example": "She has a real aptitude for mathematics.",
+        "meaning": "A natural ability to do something well.",
+        "title": "Aptitude"
+      },
+      {
+        "example": "The deadline seemed completely arbitrary.",
+        "meaning": "Based on chance or personal choice rather than reason.",
+        "title": "Arbitrary"
+      },
+      {
+        "example": "He has an aversion to crowded places.",
+        "meaning": "A strong dislike of something.",
+        "title": "Aversion"
+      },
+      {
+        "example": "The film's banal dialogue put us to sleep.",
+        "meaning": "So ordinary and unoriginal that it is boring.",
+        "title": "Banal"
+      },
+      {
+        "example": "The complicated instructions bewildered the new students.",
+        "meaning": "To confuse someone completely.",
+        "title": "Bewilder"
+      },
+      {
+        "example": "Sending the email to the wrong person was a blunder.",
+        "meaning": "A careless or stupid mistake.",
+        "title": "Blunder"
       }
     ]
   },
@@ -2039,6 +2279,111 @@
       "letter": "ज़मीन",
       "name": "Practice word",
       "roman": "zamīn"
+    },
+    {
+      "example": "पु + स्त + का + लय = पुस्तकालय",
+      "hint": "Library.",
+      "letter": "पुस्तकालय",
+      "name": "Practice word",
+      "roman": "pustakālay"
+    },
+    {
+      "example": "का + र्या + लय = कार्यालय",
+      "hint": "Office.",
+      "letter": "कार्यालय",
+      "name": "Practice word",
+      "roman": "kāryālay"
+    },
+    {
+      "example": "बैं + क = बैंक",
+      "hint": "Bank.",
+      "letter": "बैंक",
+      "name": "Practice word",
+      "roman": "baiṅk"
+    },
+    {
+      "example": "उ + द्या + न = उद्यान",
+      "hint": "Park; garden.",
+      "letter": "उद्यान",
+      "name": "Practice word",
+      "roman": "udyān"
+    },
+    {
+      "example": "स + मु + द्र + तट = समुद्र तट",
+      "hint": "Beach; seashore.",
+      "letter": "समुद्र तट",
+      "name": "Practice word",
+      "roman": "samudra taṭ"
+    },
+    {
+      "example": "द्वी + प = द्वीप",
+      "hint": "Island.",
+      "letter": "द्वीप",
+      "name": "Practice word",
+      "roman": "dvīp"
+    },
+    {
+      "example": "रे + गि + स्ता + न = रेगिस्तान",
+      "hint": "Desert.",
+      "letter": "रेगिस्तान",
+      "name": "Practice word",
+      "roman": "registān"
+    },
+    {
+      "example": "ब + र्फ़ = बर्फ़",
+      "hint": "Snow; ice.",
+      "letter": "बर्फ़",
+      "name": "Practice word",
+      "roman": "barf"
+    },
+    {
+      "example": "ग + रज = गरज",
+      "hint": "Thunder.",
+      "letter": "गरज",
+      "name": "Practice word",
+      "roman": "garaj"
+    },
+    {
+      "example": "बि + ज + ली = बिजली",
+      "hint": "Lightning.",
+      "letter": "बिजली",
+      "name": "Practice word",
+      "roman": "bijlī"
+    },
+    {
+      "example": "इं + द्र + ध + नु + ष = इंद्रधनुष",
+      "hint": "Rainbow.",
+      "letter": "इंद्रधनुष",
+      "name": "Practice word",
+      "roman": "indradhanuṣ"
+    },
+    {
+      "example": "छा + या = छाया",
+      "hint": "Shadow; shade.",
+      "letter": "छाया",
+      "name": "Practice word",
+      "roman": "chāyā"
+    },
+    {
+      "example": "त्यो + हा + र = त्योहार",
+      "hint": "Festival.",
+      "letter": "त्योहार",
+      "name": "Practice word",
+      "roman": "tyohār"
+    },
+    {
+      "example": "वि + वा + ह = विवाह",
+      "hint": "Wedding; marriage.",
+      "letter": "विवाह",
+      "name": "Practice word",
+      "roman": "vivāh"
+    },
+    {
+      "example": "ज + न्म + दि + न = जन्मदिन",
+      "hint": "Birthday.",
+      "letter": "जन्मदिन",
+      "name": "Practice word",
+      "roman": "janmadin"
     }
   ],
   "note": "Extra Learning hub content for Ksri. The app fetches this file from GitHub when the user taps Update in the Learning hub and merges new items into the lists on the phone. To grow the lists further, add items here and raise the version number. English entries carry title + meaning + example. Telugu and Hindi entries are reading-practice words in the same shape as the Level 5 entries in www/learning-content.js (letter + name + roman + hint + example). Items already in the app are skipped automatically, so nothing is ever duplicated.",
@@ -2672,8 +3017,113 @@
       "letter": "నేల",
       "name": "Practice word",
       "roman": "nēla"
+    },
+    {
+      "example": "గ్రం + థా + ల + యం = గ్రంథాలయం",
+      "hint": "Library.",
+      "letter": "గ్రంథాలయం",
+      "name": "Practice word",
+      "roman": "granthālayam"
+    },
+    {
+      "example": "కా + ర్యా + ల + యం = కార్యాలయం",
+      "hint": "Office.",
+      "letter": "కార్యాలయం",
+      "name": "Practice word",
+      "roman": "kāryālayam"
+    },
+    {
+      "example": "బ్యాం + కు = బ్యాంకు",
+      "hint": "Bank.",
+      "letter": "బ్యాంకు",
+      "name": "Practice word",
+      "roman": "byāṅku"
+    },
+    {
+      "example": "ఉ + ద్యా + న + వ + నం = ఉద్యానవనం",
+      "hint": "Park; garden.",
+      "letter": "ఉద్యానవనం",
+      "name": "Practice word",
+      "roman": "udyānavanam"
+    },
+    {
+      "example": "స + ము + ద్ర + తీ + రం = సముద్రతీరం",
+      "hint": "Beach; seashore.",
+      "letter": "సముద్రతీరం",
+      "name": "Practice word",
+      "roman": "samudratīram"
+    },
+    {
+      "example": "ద్వీ + పం = ద్వీపం",
+      "hint": "Island.",
+      "letter": "ద్వీపం",
+      "name": "Practice word",
+      "roman": "dvīpam"
+    },
+    {
+      "example": "ఎ + డా + రి = ఎడారి",
+      "hint": "Desert.",
+      "letter": "ఎడారి",
+      "name": "Practice word",
+      "roman": "eḍāri"
+    },
+    {
+      "example": "మం + చు = మంచు",
+      "hint": "Snow; ice.",
+      "letter": "మంచు",
+      "name": "Practice word",
+      "roman": "mañcu"
+    },
+    {
+      "example": "ఉ + రు + ము = ఉరుము",
+      "hint": "Thunder.",
+      "letter": "ఉరుము",
+      "name": "Practice word",
+      "roman": "urumu"
+    },
+    {
+      "example": "మె + రు + పు = మెరుపు",
+      "hint": "Lightning.",
+      "letter": "మెరుపు",
+      "name": "Practice word",
+      "roman": "merupu"
+    },
+    {
+      "example": "ఇం + ద్ర + ధ + ను + స్సు = ఇంద్రధనుస్సు",
+      "hint": "Rainbow.",
+      "letter": "ఇంద్రధనుస్సు",
+      "name": "Practice word",
+      "roman": "indradhanussu"
+    },
+    {
+      "example": "నీ + డ = నీడ",
+      "hint": "Shadow; shade.",
+      "letter": "నీడ",
+      "name": "Practice word",
+      "roman": "nīḍa"
+    },
+    {
+      "example": "పం + డు + గ = పండుగ",
+      "hint": "Festival.",
+      "letter": "పండుగ",
+      "name": "Practice word",
+      "roman": "paṇḍuga"
+    },
+    {
+      "example": "వి + వా + హం = వివాహం",
+      "hint": "Wedding; marriage.",
+      "letter": "వివాహం",
+      "name": "Practice word",
+      "roman": "vivāham"
+    },
+    {
+      "example": "పు + ట్టి + న + రో + జు = పుట్టినరోజు",
+      "hint": "Birthday.",
+      "letter": "పుట్టినరోజు",
+      "name": "Practice word",
+      "roman": "puṭṭinarōju"
     }
   ],
-  "updated": "2026-12-19",
-  "version": 6
+  "updated": "2026-12-31",
+  "version": 7
 }

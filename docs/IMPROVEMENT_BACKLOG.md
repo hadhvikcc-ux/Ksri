@@ -77,73 +77,72 @@ Reconnecting-banner fix, expected build 158)
    `streakInfo` pinned in tests; widget keeps its cached
    word if the engine has not loaded.
 
+## Shipped 2026-12-31 (recommendations 1-3, expected build 181)
+
+1. **Learning update batch 7** — +78 authored items (12 phrases,
+   12 idioms, 12 words, 12 expressions, 15 Telugu, 15 Hindi),
+   version 7, 538 total, via the Update button.
+2. **renderChats coalescing** — async snapshot sources schedule
+   one coalesced render; signature-skip unchanged rows and
+   unchanged list DOM writes; hidden Chats tab updates only the
+   unread badge; last message precomputed once per render.
+3. **Profile listener scoping** — group members subscribe only
+   while that group chat/info is open and unsubscribe on leave;
+   1:1 contacts stay subscribed all session. (Presence-only
+   fast path shipped by caretaker 2026-12-31, build 180.)
+   Detail: docs/RENDER_PROFILE_SCOPE_BATCH7.md.
+
 ## Ranked next items
 
-1. **Learning update batch 7** — +78 authored items
-   (13 per list), version 7, via the Update button.
-2. **auto-backup deferred stub** (~48 KB) — tiny eager
+1. **auto-backup deferred stub** (~48 KB) — tiny eager
    schedule check, full module on first backup/settings open.
-3. **reminders deferred** (~36 KB) — due-reminder check
+2. **reminders deferred** (~36 KB) — due-reminder check
     stays at startup; picker/list UI lazy-loads.
-4. **renderChats coalescing** — async sources (profile /
-    chat / message snapshots) schedule a coalesced render;
-    signature-skip unchanged rows; hidden Chats tab updates
-    only the unread badge; precompute last-message once per
-    render instead of per sort comparison.
-5. **Profile listener scoping** — group participants
-    subscribe when that chat/info opens, not all session
-    (11 base + N profiles today). (Presence-only fast path
-    shipped by caretaker 2026-12-31, expected build 180: a
-    heartbeat changing only online/lastSeen no longer loops
-    all chats/messages or re-renders status/messages/chat
-    list; lastMsg scans backwards instead of filtering the
-    whole history per row/sort comparison. Listener scoping
-    itself remains.)
-6. **Channels lazy-load + listener defer** (~81 KB + 2
+3. **Channels lazy-load + listener defer** (~81 KB + 2
     listeners until Updates first opens; gate the section
     render on Status-tab visibility).
-7. **Status listeners deferred** until Updates first opens
+4. **Status listeners deferred** until Updates first opens
     (1 + 3 per 30 contacts today); render only the visible
     tab at boot.
-8. **save() cost** — state serialisation on every change;
+5. **save() cost** — state serialisation on every change;
     coalesce bursts, measure with large histories, keep the
     view-once/pending-upload stripping guarantees.
-9. **call-links + global-search lazy-load** (~58 KB; load search on first keystroke) and channel jump-to-post. — tapping a channel
+6. **call-links + global-search lazy-load** (~58 KB; load search on first keystroke) and channel jump-to-post. — tapping a channel
     result opens the channel at that post, not just the top.
-10. **Outbox media entries** — record photo/voice/file sends
+7. **Outbox media entries** — record photo/voice/file sends
     in the ledger (status only; bytes still not stored).
-11. **Daily-plan undo** — a ticked step can be un-ticked;
+8. **Daily-plan undo** — a ticked step can be un-ticked;
     streak recomputes honestly.
-12. **Newsletter same-source dedupe** — identical headlines
+9. **Newsletter same-source dedupe** — identical headlines
     across days collapse in search results.
-13. **Expense splitter edit/rename** — rename a split, edit
+10. **Expense splitter edit/rename** — rename a split, edit
     amounts before settling, with history kept.
-14. **username + status-upgrades lazy-load** (~46 KB, small shims) and rules header tidy + emulator validation** — refresh the
+11. **username + status-upgrades lazy-load** (~46 KB, small shims) and rules header tidy + emulator validation** — refresh the
     stale firestore.rules header comment; validate rules in
     an emulator before the next publish hadhvik makes.
-15. **Phone-proof sweep** — work the pending on-phone test
+12. **Phone-proof sweep** — work the pending on-phone test
     list build by build (calls first) and fix whatever it
     surfaces before adding new surface area.
-16. **Speech-bar progress** — show "sentence X of Y" in the
+13. **Speech-bar progress** — show "sentence X of Y" in the
    bar from the existing chunk index, announced politely.
-17. **Focus-visible sweep** — remaining div/SVG controls
+14. **Focus-visible sweep** — remaining div/SVG controls
    (chips, rows, toggles) get the same visible focus ring the
    PM stages and elder switch now have.
-18. **Selected-stage contrast (normal mode)** — PM
+15. **Selected-stage contrast (normal mode)** — PM
     selected stage is white on brand accent (~3.9:1) outside
     elder mode; darken the selected fill only.
-19. **Timer accessibility** — PM interview timer announces
+16. **Timer accessibility** — PM interview timer announces
     start/stop and time-up politely without per-second
     announcements; IELTS quiz timer (if added) same rule.
-20. **Search-input sweep** — remaining module search boxes
+17. **Search-input sweep** — remaining module search boxes
     (Maths, Newsletter, global search) keep caret/focus the
     way PM search now does.
 
-21. **Dictation/writing save honesty** — check the remaining
+18. **Dictation/writing save honesty** — check the remaining
     learning-dictation and guided-writing writes for the same
     silent-quota pattern and warn once per streak.
 
-22. **Practice-engine load failure surface** — if the engine
+19. **Practice-engine load failure surface** — if the engine
     fails to load, the hub daily-word card silently drops
     today's word; show the same honest retry note there as
     the Practice screen now has.
