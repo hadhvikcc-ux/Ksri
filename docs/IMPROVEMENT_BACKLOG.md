@@ -92,8 +92,13 @@ Reconnecting-banner fix, expected build 158)
     render instead of per sort comparison.
 5. **Profile listener scoping** — group participants
     subscribe when that chat/info opens, not all session
-    (11 base + N profiles today); presence-only updates take
-    a fast path instead of full renders.
+    (11 base + N profiles today). (Presence-only fast path
+    shipped by caretaker 2026-12-31, expected build 180: a
+    heartbeat changing only online/lastSeen no longer loops
+    all chats/messages or re-renders status/messages/chat
+    list; lastMsg scans backwards instead of filtering the
+    whole history per row/sort comparison. Listener scoping
+    itself remains.)
 6. **Channels lazy-load + listener defer** (~81 KB + 2
     listeners until Updates first opens; gate the section
     render on Status-tab visibility).

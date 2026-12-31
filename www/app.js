@@ -1455,7 +1455,16 @@ function ensureNoActiveCall(retry) {
 
 /* ---------- persistence helpers ---------- */
 function getChat(id) { return state.chats.find(function (c) { return c.id === id; }); }
-function lastMsg(chat) { var ms = (chat.messages || []).filter(function (m) { return !m.deleted; }); return ms[ms.length - 1]; }
+/* Last non-deleted message. Scans backwards and returns on the
+   first hit instead of filtering (allocating) the whole history —
+   renderChats calls this per row and per sort comparison, so with
+   long histories the filter version rebuilt every chat's message
+   array on every render. Same result, no allocation. */
+function lastMsg(chat) {
+  var ms = (chat && chat.messages) || [];
+  for (var i = ms.length - 1; i >= 0; i--) { if (!ms[i].deleted) return ms[i]; }
+  return undefined;
+}
 /* ---------- CHAT POLISH: drafts / unread / mute / tone ---------- */
 function isChatMuted(chat, now) {
   if (!chat) return false;
@@ -21403,8 +21412,47 @@ function subscribeToProfile(uid) {
     applyProfileUpdate(uid, p);
   });
 }
+/* True when anything other than presence (online / lastSeen)
+   changed between two profile docs. Every contact's phone writes a
+   presence heartbeat to its profile doc every 5 minutes, so most
+   listener firings carry no identity change at all. */
+function profileIdentityChanged(prev, p) {
+  if (!prev || !p) return true;
+  var keys = {};
+  Object.keys(prev).forEach(function (k) { keys[k] = true; });
+  Object.keys(p).forEach(function (k) { keys[k] = true; });
+  return Object.keys(keys).some(function (k) {
+    if (k === 'online' || k === 'lastSeen') return false;
+    var a = prev[k], b = p[k];
+    if (a === b) return false;
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+      try { return JSON.stringify(a) !== JSON.stringify(b); } catch (e) { return true; }
+    }
+    return true;
+  });
+}
 function applyProfileUpdate(uid, p) {
+  var prevProfile = realUserCache[uid];
   realUserCache[uid] = p;
+  /* PRESENCE-ONLY FAST PATH: a heartbeat that changes nothing but
+     online/lastSeen used to loop every chat and every message,
+     rebuild the status list and re-render the open conversation
+     and the whole chat list — for every contact, every 5 minutes.
+     When identity is unchanged, only the online dot / last-seen
+     line can differ, and only when the visible online state
+     actually flips; a steady heartbeat changes nothing on screen,
+     so it now costs one cache write and no renders at all. */
+  if (!profileIdentityChanged(prevProfile, p)) {
+    var wasOnline = canSeeLastSeen(uid, prevProfile) && isProfileOnline(prevProfile);
+    var nowOnline = canSeeLastSeen(uid, p) && isProfileOnline(p);
+    if (currentChatId) {
+      var openChat = getChat(currentChatId);
+      if (openChat && !openChat.isGroup && openChat.otherUid === uid) updateChatStatus(openChat);
+    }
+    if (wasOnline === nowOnline) return;
+    renderChats(); /* online dot + Today "online now" line */
+    return;
+  }
   var name = p.displayName || p.phone || p.email || 'Ksri user';
   state.chats.forEach(function (c) {
     if (!c.real) return;

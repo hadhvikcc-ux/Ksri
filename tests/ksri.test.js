@@ -2826,6 +2826,36 @@ test('profile names sync automatically (live listener, not one-time read)', () =
   assert.match(appJs, /unsubscribeStaleProfiles\(\)/);
 });
 
+test('presence heartbeat takes the fast path (no full re-render)', () => {
+  const ctx = loadAppVm();
+  // Identity diff ignores presence fields only.
+  const base = { displayName: 'Asha', avatarColor: '#123456', photoVisibility: 'Everyone', online: true, lastSeen: 1000 };
+  assert.equal(ctx.profileIdentityChanged(base, { ...base, lastSeen: 2000 }), false);
+  assert.equal(ctx.profileIdentityChanged(base, { ...base, online: false, lastSeen: 2000 }), false);
+  assert.equal(ctx.profileIdentityChanged(base, { ...base, displayName: 'Asha K' }), true);
+  assert.equal(ctx.profileIdentityChanged(base, { ...base, photoVisibility: 'Nobody' }), true);
+  assert.equal(ctx.profileIdentityChanged(base, { ...base, avatarPhoto: 'data:image/png;base64,xx' }), true);
+  assert.equal(ctx.profileIdentityChanged(null, base), true);
+  assert.equal(ctx.profileIdentityChanged(base, null), true);
+  // The fast path returns before the message loop / status rebuild,
+  // and a rename still takes the full path below it.
+  const fn = appJs.slice(appJs.indexOf('function applyProfileUpdate'));
+  assert.ok(fn.indexOf('profileIdentityChanged(prevProfile, p)') < fn.indexOf('m.from = name;'),
+    'presence check must run before the full rename loop');
+  assert.match(fn, /if \(wasOnline === nowOnline\) return;/);
+});
+
+test('lastMsg scans backwards without filtering the whole history', () => {
+  const ctx = loadAppVm();
+  assert.equal(ctx.lastMsg({ messages: [] }), undefined);
+  assert.equal(ctx.lastMsg({}), undefined);
+  const a = { id: 'a' }, b = { id: 'b', deleted: true }, c = { id: 'c' };
+  assert.equal(ctx.lastMsg({ messages: [a, b] }), a);
+  assert.equal(ctx.lastMsg({ messages: [a, b, c] }), c);
+  assert.equal(ctx.lastMsg({ messages: [{ id: 'x', deleted: true }] }), undefined);
+  assert.doesNotMatch(appJs, /function lastMsg\(chat\) \{ var ms = \(chat\.messages \|\| \[\]\)\.filter/);
+});
+
 test('real group calls: pair ids and offerer rule', () => {
   const ctx = loadAppVm();
   // The pair id is the two uids sorted, so both sides agree on one id.
